@@ -1,0 +1,160 @@
+import { expect, test } from "bun:test";
+import { parseImportFile } from "./file-import";
+
+const extended = {
+  ts: "2024-01-02T12:34:56.500Z",
+  ms_played: 30_500,
+  master_metadata_album_artist_name: "Artist",
+  master_metadata_track_name: "Track",
+  master_metadata_album_album_name: "Album",
+  skipped: true,
+  ip_addr: "192.0.2.1",
+};
+
+const standard = { endTime: "2024-01-02 12:35", artistName: "Artist", trackName: "Track", msPlayed: 30_000 };
+const row = { artist: "Artist", track: "Track", album: "Album", timestamp: Date.parse("2024-01-02T12:34:26Z") / 1000 };
+const standardRow = { ...row, album: "", timestamp: Date.parse("2024-01-02T12:34:30Z") / 1000 };
+
+function zip(entries: [name: string, text: string, declaredSize?: number][]) {
+  const localFiles = [];
+  const directory = [];
+  let offset = 0;
+  for (const [path, text, declaredSize] of entries) {
+    const name = Buffer.from(path);
+    const body = Buffer.from(text);
+    const compressed = Bun.deflateSync(body);
+    const crc = Bun.hash.crc32(body);
+    const size = declaredSize ?? body.length;
+
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(size, 22);
+    local.writeUInt16LE(name.length, 26);
+    localFiles.push(local, name, compressed);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(size, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    directory.push(central, name);
+    offset += local.length + name.length + compressed.length;
+  }
+  const central = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new File([...localFiles, central, end], "export.zip");
+}
+
+test("recognizes renamed Spotify history and keeps only valid music plays of at least 30 seconds", async () => {
+  const history = [
+    null,
+    { ...extended, ts: "2024-02-31T12:34:56Z" },
+    { ...extended, ms_played: 29_999 },
+    { ...extended, ms_played: "30500" },
+    { ...extended, spotify_episode_uri: "spotify:episode:example" },
+    { ...extended, audiobook_title: "Book" },
+    { ...extended, master_metadata_track_name: null },
+    extended,
+  ];
+  const file = new File([JSON.stringify(history)], "history.json");
+  expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", spotify: true, rows: [row] });
+});
+
+test("reads older Spotify history JSON with UTC timestamps", async () => {
+  const invalid = { ...standard, endTime: "2024-01-02 24:00" };
+  const file = new File([JSON.stringify([invalid, standard])], "history.json");
+  expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", spotify: true, rows: [standardRow] });
+});
+
+test("combines split Spotify history and ignores unrelated or overlapping files", async () => {
+  const file = zip([
+    ["Spotify Extended Streaming History/Streaming_History_Audio_0.json", JSON.stringify([extended])],
+    ["Streaming_History_Audio_2023-2024_1.json", JSON.stringify([{ ...extended, master_metadata_track_name: "Next" }])],
+    ["Spotify Account Data/StreamingHistory_music_0.json", JSON.stringify([standard])],
+    ["Userdata.json", "unused", 0xffffffff],
+  ]);
+  const parsed = await parseImportFile(file);
+  expect(parsed).toEqual({ kind: "scrobbles", spotify: true, rows: [row, { ...row, track: "Next" }] });
+  expect(await parseImportFile(file)).toEqual(parsed);
+});
+
+test("reads Spotify Account Data ZIPs and ignores podcast exports", async () => {
+  const file = zip([
+    ["Spotify Account Data/StreamingHistory_music_0.json", JSON.stringify([standard])],
+    ["Spotify Account Data/StreamingHistory_podcast_0.json", "unused", 0xffffffff],
+  ]);
+  expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", spotify: true, rows: [standardRow] });
+});
+
+test("rejects malformed and oversized Spotify history without returning a partial import", async () => {
+  const name = "Streaming_History_Audio_0.json";
+  const good = JSON.stringify([extended]);
+  const partial = zip([
+    [name, good],
+    ["Streaming_History_Audio_1.json", "["],
+  ]);
+  await expect(parseImportFile(partial)).rejects.toThrow("valid JSON");
+  await expect(parseImportFile(zip([[name, good, 1]]))).rejects.toThrow("damaged");
+  await expect(parseImportFile(zip([[name, good, 0xffffffff]]))).rejects.toThrow("too large");
+  await expect(parseImportFile(new File(["[]"], name))).rejects.toThrow("at least 30 seconds");
+});
+
+test("keeps ListenBrainz feedback and recording IDs after the listens", async () => {
+  const recordingMbid = "12345678-1234-1234-1234-123456789abc";
+  const file = zip([
+    ["feedback.jsonl", JSON.stringify({ recording_mbid: recordingMbid, score: 1 })],
+    [
+      "listens/2024-01.jsonl",
+      JSON.stringify({
+        listened_at: row.timestamp,
+        track_metadata: { artist_name: "Artist", track_name: "Track", release_name: "Album" },
+        mbid_mapping: { recording_mbid: recordingMbid },
+      }),
+    ],
+    ["user.json", JSON.stringify({ username: "listener" })],
+  ]);
+  const { timestamp, ...names } = row;
+  expect(await parseImportFile(file)).toEqual({
+    kind: "listenbrainz",
+    username: "listener",
+    rows: [
+      { ...names, timestamp, recordingMbid },
+      { ...names, recordingMbid, score: 1 },
+    ],
+  });
+});
+
+test("preserves CSV and Last.fm JSON imports", async () => {
+  const csv = new File([`artist,album,track,timestamp\nArtist,Album,Track,${row.timestamp}\n`], "history.csv");
+  const lastfm = new File(
+    [
+      JSON.stringify({
+        lovedtracks: { track: [{ artist: { name: "Artist" }, name: "Track", date: { uts: row.timestamp } }] },
+      }),
+    ],
+    "tracks.json"
+  );
+  expect(await parseImportFile(csv)).toEqual({ kind: "scrobbles", rows: [row] });
+  expect(await parseImportFile(lastfm)).toEqual({ kind: "loved", rows: [{ ...row, album: "" }] });
+});
+
+test("keeps generic JSON with duration and its own timestamp", async () => {
+  const { artistName, trackName, msPlayed } = standard;
+  const { album, timestamp } = row;
+  const file = new File([JSON.stringify([{ artistName, trackName, msPlayed, album, timestamp }])], "history.json");
+  expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", rows: [row] });
+});

@@ -23,7 +23,7 @@ We feature full support and compatibility with the Last.fm 2.0 and ListenBrainz 
 
 If you're not ready to fully make the switch to Sonosphere, we've got you covered. Our relay allows you to scrobble to both Sonosphere and your existing service at the same time.
 
-And finally, if you have a history of scrobbles and loved tracks somewhere else, you can import them into Sonosphere with one click. In the spirit of open data and portability, we allow users to [import data](https://sonosphere.fm/import) from Last.fm, ListenBrainz, CSV, or JSON and [export](https://sonosphere.fm/settings/data) their entire history back out as CSV or JSON anytime.
+And finally, if you have a history of scrobbles and loved tracks somewhere else, you can import them into Sonosphere with one click. In the spirit of open data and portability, we allow users to [import data](https://sonosphere.fm/import) from Last.fm, ListenBrainz, Spotify, CSV, or JSON and [export](https://sonosphere.fm/settings/data) their entire history back out as CSV or JSON anytime.
 
 ## Free API
 

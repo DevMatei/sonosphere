@@ -9,16 +9,16 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import { IMPORT_CHUNK, IMPORT_MAX, type ImportJob, type ImportRow, type ImportState } from "../../shared/imports";
+import { IMPORT_CHUNK, type ImportJob, type ImportState } from "../../shared/imports";
+import { parseImportFile, type ImportFile } from "../file-import";
 import { t } from "../i18n";
 import { Arrow, Ico } from "../icons";
 import { Button, Input } from "../kit";
 import { importLastfm } from "../lastfm-import";
 import { api, imageUrl, num, TITLES, useApi, useAuth, userUrl, useTitle } from "../lib";
-import { parseListenBrainzZip } from "../listenbrainz-import";
 import { useAction } from "../ui/base";
 import { BrandIcon } from "../ui/profile-link-icon";
-import { active, parseImport, useImportJob } from "./import";
+import { active, useImportJob } from "./import";
 
 type Step = "hello" | "origin" | "import" | "scrobble" | "connect" | "done";
 type Album = { id: number; title: string; artist: string; image: string | null };
@@ -238,20 +238,6 @@ function Card({
 
 type Transfer = { label: string; done: number; total: number };
 
-async function readFile(file: File) {
-  if (file.name.toLowerCase().endsWith(".zip")) {
-    const data = await parseListenBrainzZip(await file.arrayBuffer());
-    return { kind: "listenbrainz", rows: [...data.listens, ...data.feedback], empty: t("player.lbNoListens") };
-  }
-  const body = await file.text();
-  const loved = /loved/i.test(file.name) || /"lovedtracks"/.test(body.slice(0, 2000));
-  return {
-    kind: loved ? "loved" : "scrobbles",
-    rows: parseImport(file.name, body),
-    empty: t("player.fileNothingFound"),
-  };
-}
-
 function useImporter(onStart: () => void) {
   const [job, setJob] = useImportJob();
   const [transfer, setTransfer] = useState<Transfer | null>(null);
@@ -293,20 +279,16 @@ function useImporter(onStart: () => void) {
 
   const fromFile = (file: File) =>
     action.run(async () => {
-      const { kind, rows, empty } = await readFile(file);
-      if (!rows.length) throw new Error(empty);
-      if (rows.length > IMPORT_MAX) {
-        throw new Error(t("player.fileTooBig", { rows: num(rows.length), max: num(IMPORT_MAX) }));
-      }
-      begin({ label: "Uploading", done: 0, total: rows.length });
+      const parsed = await parseImportFile(file);
+      begin({ label: "Uploading", done: 0, total: parsed.rows.length });
       try {
-        await upload(kind, rows);
+        await upload(parsed);
       } finally {
         setTransfer(null);
       }
     });
 
-  const upload = async (kind: string, rows: ImportRow[]) => {
+  const upload = async ({ kind, rows }: ImportFile) => {
     const { job: created } = await api<ImportState>("/import", { body: { kind, total: rows.length } });
     for (let n = 0; n * IMPORT_CHUNK < rows.length; n++) {
       const end = (n + 1) * IMPORT_CHUNK;
@@ -397,7 +379,7 @@ function ImportForm({
       </div>
       <span className="ob-eyebrow">Or from a file</span>
       <div className="ob-import-row">
-        <p>CSV, JSON or a ListenBrainz export.</p>
+        <p>{t("player.importFileFormats")}</p>
         <Button kind="btn ghost" type="button" disabled={busy} onClick={() => file.current?.click()}>
           Choose file
         </Button>

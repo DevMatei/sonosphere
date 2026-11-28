@@ -1,116 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { IMPORT_CHUNK, IMPORT_MAX, type ImportJob, type ImportRow, type ImportState } from "../../shared/imports";
+import { IMPORT_CHUNK, type ImportJob, type ImportState } from "../../shared/imports";
+import { parseImportFile, SPOTIFY_MIN_SECONDS, type ImportFile } from "../file-import";
 import { Spinner } from "../icons";
 import { Button, Input, Select } from "../kit";
 import { importLastfm } from "../lastfm-import";
-import { parseListenBrainzZip } from "../listenbrainz-import";
 import { api, dateTime, num, TITLES, useTitle } from "../lib";
 import { t, tx } from "../i18n";
 import { Section, useAction } from "../ui/base";
-
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  const endRow = () => {
-    row.push(cell);
-    cell = "";
-    if (row.some((c) => c.trim())) rows.push(row);
-    row = [];
-  };
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch !== '"') {
-        cell += ch;
-      } else if (text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else {
-        quoted = false;
-      }
-    } else if (ch === '"') {
-      quoted = true;
-    } else if (ch === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      endRow();
-    } else {
-      cell += ch;
-    }
-  }
-  endRow();
-  return rows;
-}
-
-// Import files are whatever the person uploads, so everything read from them starts out `unknown`.
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => !!v && typeof v === "object";
-const get = (v: unknown, k: string) => (isObj(v) ? v[k] : undefined);
-
-function toStamp(v: unknown) {
-  if (v === undefined || v === null || v === "") return undefined;
-  const n = Number(v);
-  if (Number.isFinite(n)) return n > 1e11 ? Math.floor(n / 1000) : Math.floor(n);
-  const t = Date.parse(String(v));
-  return Number.isFinite(t) ? Math.floor(t / 1000) : undefined;
-}
-
-// Our export is a flat list; Last.fm API dumps are pages of recenttracks (arrays of arrays, or {recenttracks:{track}}).
-function flatten(j: unknown): unknown[] {
-  if (Array.isArray(j)) {
-    return j.flatMap((x) => {
-      const nested = Array.isArray(x) || get(x, "recenttracks") || get(x, "lovedtracks") || isObj(get(x, "track"));
-      return nested ? flatten(x) : [x];
-    });
-  }
-  if (!isObj(j)) return [];
-  return flatten(
-    j.tracks ??
-      j.scrobbles ??
-      j.loved ??
-      get(j.recenttracks, "track") ??
-      j.recenttracks ??
-      get(j.lovedtracks, "track") ??
-      j.lovedtracks ??
-      j.track ??
-      []
-  );
-}
-
-const text = (v: unknown) => String((isObj(v) ? (v["#text"] ?? v.name ?? v.title) : v) ?? "").trim();
-
-function rawTime(r: Obj) {
-  if (isObj(r.date)) return r.date.uts ?? r.date["#text"];
-  return r.timestamp ?? r.date ?? r.played_at ?? r.playedAt ?? r.uts ?? r.endTime;
-}
-
-export function parseImport(name: string, body: string): ImportRow[] {
-  let rows: Obj[];
-  if (name.toLowerCase().endsWith(".json") || /^\s*[[{]/.test(body)) {
-    rows = flatten(JSON.parse(body))
-      .filter(isObj)
-      .filter((r) => get(r["@attr"], "nowplaying") !== "true");
-  } else {
-    const csv = parseCsv(body);
-    if (!csv.length) return [];
-    const head = csv[0].map((h) => h.trim().toLowerCase());
-    const hasHead = head.includes("artist");
-    const cols = hasHead ? head : ["artist", "album", "track", "timestamp"];
-    rows = csv.slice(hasHead ? 1 : 0).map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
-  }
-  return rows
-    .map((r) => ({
-      artist: text(r.artist ?? r.artistName),
-      track: text(r.track ?? r.title ?? r.name ?? r.trackName),
-      album: text(r.album ?? r.albumName),
-      timestamp: toStamp(rawTime(r)),
-    }))
-    .filter((r) => r.artist && r.track);
-}
 
 export const active = (j: ImportJob | null | undefined) => !!j && ["uploading", "queued", "running"].includes(j.status);
 
@@ -218,14 +114,16 @@ export function ImportPage() {
   const [kind, setKind] = useState<"scrobbles" | "loved">("scrobbles");
   const [download, setDownload] = useState<{ done: number; total: number } | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const lastfm = useAction();
   const imp = useAction();
   const cancel = useAction();
-  const [rows, setRows] = useState<ImportRow[] | null>(null);
+  const [parsed, setParsed] = useState<ImportFile | null>(null);
   const [fileName, setFileName] = useState("");
-  const [fromUser, setFromUser] = useState<string | null>(null);
   const [progress, setProgress] = useState("");
-  const [what, setWhat] = useState<"scrobbles" | "loved" | "listenbrainz">("scrobbles");
+  const [what, setWhat] = useState<ImportFile["kind"]>("scrobbles");
+  const rows = parsed?.rows;
+  const fromUser = parsed?.username;
   const items = (count: number) => countOf(what === "loved", count);
   const busy = job === undefined || active(job) || !!download || imp.busy;
 
@@ -263,31 +161,13 @@ export function ImportPage() {
 
   const pick = (file?: File) => {
     if (!file) return;
-    setFileName(file.name);
-    setRows(null);
-    setFromUser(null);
-    setProgress("");
-    const zip = file.name.toLowerCase().endsWith(".zip");
     imp.run(async () => {
-      let parsed: ImportRow[];
-      if (zip) {
-        setProgress(t("player.readingListenBrainz"));
-        const exportData = await parseListenBrainzZip(await file.arrayBuffer());
-        // Feedback goes last: the scrobbles above it save the recording IDs that loves are matched against.
-        parsed = [...exportData.listens, ...exportData.feedback];
-        setFromUser(exportData.username);
-        setWhat("listenbrainz");
-      } else {
-        const body = await file.text();
-        parsed = parseImport(file.name, body);
-        if (/loved/i.test(file.name) || /"lovedtracks"/.test(body.slice(0, 2000))) setWhat("loved");
-        else setWhat("scrobbles");
-      }
-      if (!parsed.length) throw new Error(zip ? t("player.lbNoListens") : t("player.fileNothingFound"));
-      if (parsed.length > IMPORT_MAX) {
-        throw new Error(t("player.fileTooBig", { rows: num(parsed.length), max: num(IMPORT_MAX) }));
-      }
-      setRows(parsed);
+      setFileName(file.name);
+      setParsed(null);
+      setProgress("");
+      const data = await parseImportFile(file);
+      setWhat(data.kind);
+      setParsed(data);
     });
   };
 
@@ -303,8 +183,9 @@ export function ImportPage() {
       }
       const started = await api<ImportState>(`/import/${j!.id}/start`, { body: {} });
       setJob(started.job);
-      setRows(null);
+      setParsed(null);
       setProgress("");
+      if (fileInput.current) fileInput.current.value = "";
     });
 
   return (
@@ -387,10 +268,12 @@ export function ImportPage() {
                 timestamp: <code>timestamp</code>,
               })}
             </p>
+            <p>{t("player.spotifyFileIntro", { count: SPOTIFY_MIN_SECONDS })}</p>
             <div className="import-row">
               <label>
                 {t("player.file")}
                 <Input
+                  ref={fileInput}
                   type="file"
                   accept=".csv,.json,.zip,text/csv,application/json,application/zip,application/x-zip-compressed"
                   onChange={(e) => pick(e.target.files?.[0])}
@@ -398,7 +281,7 @@ export function ImportPage() {
               </label>
               <Select
                 label={t("player.whatFileContains")}
-                disabled={busy}
+                disabled={busy || parsed?.spotify}
                 value={what}
                 onChange={(value) =>
                   setWhat(value === "loved" ? "loved" : value === "listenbrainz" ? "listenbrainz" : "scrobbles")
@@ -410,6 +293,7 @@ export function ImportPage() {
                 ]}
               />
             </div>
+            {imp.busy && !rows && <p role="status">{t("player.readingImportFile")}</p>}
             {rows && (
               <>
                 <p>
