@@ -553,6 +553,29 @@ export default {
   flaggedAutomatically: "ditandai otomatis {ago}",
   openTranscript: "Buka transkrip",
   viewInContext: "Lihat dalam konteks",
+  listeningInspect: "Periksa bukti pemutaran",
+  listeningCaution:
+    "Jeda pemutaran yang tidak wajar bukan bukti penyalahgunaan. Sebelum mengambil tindakan, periksa apakah beberapa layanan mencatat pemutaran yang sama, apakah pemutaran offline dikirim sekaligus, atau apakah ada kesalahan pada stempel waktu klien atau durasi lagu.",
+  listeningRule:
+    "Pendeteksi membandingkan pemutaran berurutan yang bukan hasil impor. Jeda minimum adalah separuh durasi lagu sebelumnya, dibatasi hingga 240 detik, lalu dikurangi toleransi 5 detik. Jika durasinya tidak diketahui, digunakan 25 detik. Pemutaran lagu yang sama dari sumber berbeda dengan jeda kurang dari 60 detik dikecualikan. Skor turun 10 poin per jam; pemutaran yang terkonsentrasi diberi bobot 2× atau 3×.",
+  listeningCaptured: "Bukti yang disimpan dari kiriman terakhir yang memicu penandaan",
+  listeningScore:
+    "Jumlah pasangan: {count}. Poin tambahan: {points} (bobot: {weight}×). Skor terkumpul: {score}. Dicatat: {at}.",
+  listeningSample:
+    "Maksimal 100 pasangan dari kiriman yang memicu penandaan disimpan. Kiriman sebelumnya yang ikut menambah skor tidak disertakan. Durasi lagu berasal dari katalog dan belum diverifikasi dengan lama pemutaran yang sebenarnya.",
+  listeningLegacy:
+    "Tidak ada bukti pemutaran yang disimpan untuk laporan lama ini. Kiriman yang memicu penandaan dan waktu pengirimannya tidak dapat dipulihkan. Rentang di bawah ini secara default mencakup 24 jam sebelum laporan, tetapi kiriman yang terlambat bisa berisi pemutaran yang jauh lebih lama.",
+  listeningReconstruct: "Periksa waktu pemutaran yang tercatat",
+  listeningRangeHelp:
+    "Pilih rentang hingga 7 hari dalam zona waktu setempat. Anomali dihitung ulang dari scrobble saat ini dan durasi lagu di katalog tanpa menggunakan laporan asli. Sumber adalah nama klien atau layanan yang tercatat, bukan perangkat yang terverifikasi. Waktu pengiriman dan versi klien tidak dicatat.",
+  listeningFrom: "Dari",
+  listeningTo: "Hingga",
+  listeningSource: "Sumber atau klien: {source}",
+  listeningGap: "Jeda: {gap} dtk · minimum: {minimum} dtk",
+  listeningDuration: "Durasi lagu sebelumnya: {seconds} dtk",
+  listeningUnknownDuration: "Durasi lagu sebelumnya tidak diketahui. Nilai bawaan digunakan.",
+  listeningNone: "Tidak ada anomali dalam rentang ini. Hasil ini tidak menentukan apakah penandaan awal sudah tepat.",
+  listeningLimit: "Menampilkan 100 pasangan pertama. Persempit rentang untuk memeriksa pasangan lainnya.",
   reportersNote: "{label} {note}",
   reportersNoteLabel: "Catatan pelapor:",
   removeAndSuspendAuthor: "Hapus dan suspensikan penulis",

@@ -563,6 +563,30 @@ export default {
   flaggedAutomatically: "flaggad automatiskt {ago}",
   openTranscript: "Öppna utskrift",
   viewInContext: "Visa i sammanhang",
+  listeningInspect: "Granska underlaget för lyssningen",
+  listeningCaution:
+    "Ovanliga tidsintervall mellan uppspelningar är inget bevis på missbruk. Kontrollera före åtgärd om flera tjänster registrerat samma uppspelningar, om offlineuppspelningar skickats in i en omgång eller om klientens tidsstämplar eller låtarnas längder är felaktiga.",
+  listeningRule:
+    "Kontrollen jämför uppspelningar som följer på varandra och hoppar över importerade poster. Det minsta intervallet är halva längden på föregående låt, högst 240 sekunder, minus 5 sekunders tolerans. Om längden är okänd används 25 sekunder. Uppspelningar av samma låt från olika källor med mindre än 60 sekunders mellanrum räknas bort. Poängen minskar med 10 per timme; koncentrerade uppspelningar viktas 2× eller 3×.",
+  listeningCaptured: "Sparat underlag från den senaste omgången som utlöste flaggningen",
+  listeningScore:
+    "Antal par: {count}. Tillagda poäng: {points} (vikt: {weight}×). Samlad poäng: {score}. Sparat: {at}.",
+  listeningSample:
+    "Upp till 100 par från omgången som utlöste flaggningen sparas. Tidigare omgångar som bidrog till den samlade poängen ingår inte. Låtarnas längder kommer från katalogen och har inte jämförts med faktisk uppspelningstid.",
+  listeningLegacy:
+    "Det finns inget sparat uppspelningsunderlag för den här äldre rapporten. Det går inte att återskapa exakt vilken omgång som utlöste flaggningen eller när den skickades in. Som standard visas de 24 timmarna före rapporten, men försenade inskick kan gälla betydligt äldre uppspelningar.",
+  listeningReconstruct: "Granska sparade uppspelningstider",
+  listeningRangeHelp:
+    "Välj en period på högst 7 dagar i din lokala tidszon. Avvikelserna räknas om utifrån aktuella scrobblingar och katalogens låtlängder utan att använda den ursprungliga rapporten. Källorna är de registrerade namnen på klienter eller tjänster, inte verifierade enheter. Inskickningstider och klientversioner registrerades inte.",
+  listeningFrom: "Från",
+  listeningTo: "Till",
+  listeningSource: "Källa eller klient: {source}",
+  listeningGap: "Intervall: {gap} s · minimum: {minimum} s",
+  listeningDuration: "Längd på föregående låt: {seconds} s",
+  listeningUnknownDuration: "Längden på föregående låt är okänd. Standardvärdet användes.",
+  listeningNone:
+    "Inga avvikelser hittades i den här perioden. Det visar inte om den ursprungliga flaggningen var riktig.",
+  listeningLimit: "De första 100 paren visas. Begränsa perioden för att granska fler par.",
   reportersNote: "{label} {note}",
   reportersNoteLabel: "Anmälarens kommentar:",
   removeAndSuspendAuthor: "Ta bort och spärra författaren",

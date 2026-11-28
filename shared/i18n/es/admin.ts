@@ -563,6 +563,29 @@ export default {
   flaggedAutomatically: "marcado automáticamente {ago}",
   openTranscript: "Abrir transcripción",
   viewInContext: "Ver en contexto",
+  listeningInspect: "Revisar las pruebas de reproducción",
+  listeningCaution:
+    "Los intervalos anómalos no demuestran un abuso. Antes de actuar, comprueba si hay servicios duplicados, lotes sin conexión, errores en las marcas de tiempo del cliente o duraciones de pistas incorrectas.",
+  listeningRule:
+    "El detector compara reproducciones consecutivas que no proceden de una importación. El intervalo mínimo es la mitad de la duración de la pista anterior, con un máximo de 240 segundos, menos 5 segundos de tolerancia. Si no se conoce la duración, se usan 25 segundos. Se excluyen las reproducciones de la misma pista desde fuentes distintas separadas por menos de 60 segundos. La puntuación baja 10 puntos por hora; las reproducciones concentradas tienen un peso de 2× o 3×.",
+  listeningCaptured: "Pruebas guardadas del último lote que activó la alerta",
+  listeningScore:
+    "Pares: {count}. Puntos añadidos: {points} (peso: {weight}×). Puntuación acumulada: {score}. Registrado: {at}.",
+  listeningSample:
+    "Se guardan hasta 100 pares del lote que activó la alerta. No se incluyen los lotes anteriores que contribuyeron a la puntuación acumulada. Las duraciones de las pistas proceden del catálogo y no se han verificado con la reproducción real.",
+  listeningLegacy:
+    "Este informe antiguo no tiene pruebas de reproducción guardadas. No se pueden recuperar el lote exacto que lo activó ni la hora de envío. El intervalo de abajo abarca por defecto las 24 horas previas al informe, pero los envíos tardíos pueden corresponder a reproducciones mucho más antiguas.",
+  listeningReconstruct: "Revisar las horas de reproducción registradas",
+  listeningRangeHelp:
+    "Elige un intervalo de hasta 7 días en tu zona horaria. Las anomalías se recalculan con los scrobbles actuales y las duraciones del catálogo, sin usar el informe original. Las fuentes son los nombres registrados de clientes o servicios, no dispositivos verificados. No se registraron las horas de envío ni las versiones de los clientes.",
+  listeningFrom: "Desde",
+  listeningTo: "Hasta",
+  listeningSource: "Fuente o cliente: {source}",
+  listeningGap: "Intervalo: {gap} s · mínimo: {minimum} s",
+  listeningDuration: "Duración de la pista anterior: {seconds} s",
+  listeningUnknownDuration: "Se desconoce la duración de la pista anterior; se aplicó el valor predeterminado.",
+  listeningNone: "No hay anomalías en este intervalo. Esto no determina si la alerta original era correcta.",
+  listeningLimit: "Se muestran los primeros 100 pares. Acorta el intervalo para revisar más pares.",
   reportersNote: "{label} {note}",
   reportersNoteLabel: "Nota de quien reporta:",
   removeAndSuspendAuthor: "Eliminar y suspender al autor",

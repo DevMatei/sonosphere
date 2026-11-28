@@ -566,6 +566,30 @@ export default {
   flaggedAutomatically: "automatisch markiert {ago}",
   openTranscript: "Verlauf öffnen",
   viewInContext: "Im Kontext ansehen",
+  listeningInspect: "Hinweise aus dem Hörverlauf prüfen",
+  listeningCaution:
+    "Ungewöhnliche Abstände zwischen Wiedergaben sind kein Beweis für Missbrauch. Prüfe vor einer Maßnahme, ob mehrere Dienste dieselben Wiedergaben melden, Offline-Daten gesammelt gesendet wurden, Zeitstempel der Clients fehlerhaft sind oder Titel falsche Laufzeiten haben.",
+  listeningRule:
+    "Die Erkennung vergleicht aufeinanderfolgende Wiedergaben, die nicht importiert wurden. Der Mindestabstand ist die halbe Laufzeit des vorherigen Titels, höchstens 240 Sekunden, abzüglich 5 Sekunden Toleranz. Bei unbekannter Laufzeit gelten 25 Sekunden. Wiedergaben desselben Titels aus verschiedenen Quellen im Abstand von weniger als 60 Sekunden zählen nicht. Der Punktestand sinkt um 10 Punkte pro Stunde; stark konzentrierte Wiedergaben werden 2× oder 3× gewichtet.",
+  listeningCaptured: "Gespeicherte Hinweise aus dem letzten Paket, das die Markierung ausgelöst hat",
+  listeningScore:
+    "Wiedergabepaare: {count}. Hinzugekommene Punkte: {points} (Gewichtung: {weight}×). Gesamtpunktestand: {score}. Erfasst: {at}.",
+  listeningSample:
+    "Aus dem auslösenden Paket werden bis zu 100 Wiedergabepaare gespeichert. Frühere Pakete, die zum Gesamtpunktestand beigetragen haben, sind nicht enthalten. Die Laufzeiten stammen aus dem Katalog und wurden nicht anhand der tatsächlichen Wiedergabe überprüft.",
+  listeningLegacy:
+    "Zu dieser älteren Meldung wurden keine Wiedergabedaten als Nachweis gespeichert. Welches Paket die Markierung ausgelöst hat und wann es übermittelt wurde, lässt sich nicht mehr ermitteln. Standardmäßig sind unten die 24 Stunden vor der Meldung ausgewählt. Bei verspäteter Übermittlung können die Wiedergaben deutlich weiter zurückliegen.",
+  listeningReconstruct: "Gespeicherte Wiedergabezeiten prüfen",
+  listeningRangeHelp:
+    "Wähle in deiner lokalen Zeitzone einen Zeitraum von bis zu 7 Tagen. Auffälligkeiten werden anhand der aktuellen Scrobbles und der Laufzeiten im Katalog neu berechnet. Die ursprüngliche Meldung dient dabei nicht als Grundlage. Als Quellen werden die erfassten Clients oder Dienste angezeigt; die Geräte wurden nicht verifiziert. Übermittlungszeiten und Client-Versionen wurden nicht erfasst.",
+  listeningFrom: "Von",
+  listeningTo: "Bis",
+  listeningSource: "Quelle oder Client: {source}",
+  listeningGap: "Abstand: {gap} s · mindestens: {minimum} s",
+  listeningDuration: "Laufzeit des vorherigen Titels: {seconds} s",
+  listeningUnknownDuration: "Die Laufzeit des vorherigen Titels ist unbekannt. Der Ersatzwert wurde verwendet.",
+  listeningNone:
+    "Keine entsprechenden Auffälligkeiten in diesem Zeitraum. Daraus lässt sich nicht ableiten, ob die ursprüngliche Markierung berechtigt war.",
+  listeningLimit: "Die ersten 100 Paare werden angezeigt. Grenze den Zeitraum ein, um weitere Paare zu prüfen.",
   reportersNote: "{label} {note}",
   reportersNoteLabel: "Notiz der meldenden Person:",
   removeAndSuspendAuthor: "Entfernen und Verfasser sperren",

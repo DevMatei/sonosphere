@@ -522,6 +522,28 @@ export default {
   flaggedAutomatically: "{ago}自动标记",
   openTranscript: "打开对话记录",
   viewInContext: "查看上下文",
+  listeningInspect: "检查播放证据",
+  listeningCaution:
+    "播放间隔异常并不能证明存在滥用。处理前，请检查是否有多个服务重复记录、离线记录批量提交、客户端时间戳错误或曲目时长不准确的情况。",
+  listeningRule:
+    "检测会比较相邻的非导入播放记录。最小间隔为上一首曲目时长的一半（最多 240 秒），再减去 5 秒容差。时长未知时，使用 25 秒作为最小间隔。来自不同来源且间隔不足 60 秒的同一曲目播放记录会被排除。分数每小时减少 10 分；集中于特定对象的播放按 2 倍或 3 倍计权。",
+  listeningCaptured: "最近一次触发标记的批次中保存的证据",
+  listeningScore: "播放记录对数：{count}。新增分数：{points}（权重：{weight} 倍）。累计分数：{score}。记录时间：{at}。",
+  listeningSample:
+    "触发标记的批次最多保存 100 对。此前对累计分数有贡献的批次不包含在内。曲目时长取自曲库，未按实际播放时长验证。",
+  listeningLegacy:
+    "这份较早的举报没有保存播放证据，无法找回触发标记的确切批次及其提交时间。下方默认显示举报前 24 小时的记录，但延迟提交的记录可能来自更早的播放。",
+  listeningReconstruct: "检查已记录的播放时间",
+  listeningRangeHelp:
+    "请在本地时区选择最多 7 天的范围。异常情况会根据当前播放记录和曲库中的曲目时长重新计算，不使用原始举报中的数据。来源是记录中的客户端或服务名称，并非经过验证的设备。系统未记录提交时间和客户端版本。",
+  listeningFrom: "开始时间",
+  listeningTo: "结束时间",
+  listeningSource: "来源或客户端：{source}",
+  listeningGap: "间隔：{gap} 秒 · 最小间隔：{minimum} 秒",
+  listeningDuration: "上一首曲目的时长：{seconds} 秒",
+  listeningUnknownDuration: "上一首曲目的时长未知，已使用默认值。",
+  listeningNone: "此范围内未发现符合条件的异常记录。这不能说明原始标记是否正确。",
+  listeningLimit: "仅显示前 100 对。缩小范围以检查其他记录。",
   reportersNote: "{label}{note}",
   reportersNoteLabel: "举报人备注：",
   removeAndSuspendAuthor: "移除并暂停作者",

@@ -566,6 +566,30 @@ export default {
   flaggedAutomatically: "signalé automatiquement {ago}",
   openTranscript: "Ouvrir la transcription",
   viewInContext: "Voir dans son contexte",
+  listeningInspect: "Examiner les éléments du rapport d’écoute",
+  listeningCaution:
+    "Des intervalles d’écoute atypiques ne prouvent pas un abus. Avant d’agir, vérifie si plusieurs services ont enregistré les mêmes écoutes, si des lots proviennent d’écoutes hors connexion ou si les horodatages des clients ou les durées des titres sont erronés.",
+  listeningRule:
+    "Le détecteur compare les écoutes consécutives qui ne proviennent pas d’un import. L’intervalle minimal correspond à la moitié de la durée du titre précédent, plafonnée à 240 secondes, moins une tolérance de 5 secondes. Si la durée est inconnue, l’intervalle minimal est de 25 secondes. Les écoutes du même titre issues de sources différentes à moins de 60 secondes d’intervalle sont exclues. Le score baisse de 10 points par heure ; les écoutes concentrées ont un poids de 2× ou de 3×.",
+  listeningCaptured: "Éléments conservés du dernier lot ayant déclenché le signalement",
+  listeningScore:
+    "Paires : {count}. Points ajoutés : {points} (poids : {weight}×). Score cumulé : {score}. Enregistrement : {at}.",
+  listeningSample:
+    "Jusqu’à 100 paires du lot ayant déclenché le signalement sont conservées. Les lots précédents ayant contribué au score cumulé ne sont pas inclus. Les durées sont celles du catalogue, sans vérification de la durée réelle de lecture.",
+  listeningLegacy:
+    "Aucune donnée d’écoute n’a été conservée pour cet ancien signalement. Il est impossible de retrouver le lot exact qui l’a déclenché ou son heure d’envoi. La période ci-dessous couvre par défaut les 24 heures précédant le signalement, mais les envois tardifs peuvent concerner des écoutes bien plus anciennes.",
+  listeningReconstruct: "Examiner les heures d’écoute enregistrées",
+  listeningRangeHelp:
+    "Choisis une période de 7 jours maximum dans ton fuseau horaire. Les anomalies sont recalculées à partir des scrobbles actuels et des durées du catalogue, sans utiliser le signalement d’origine. Les sources sont les noms enregistrés des clients ou des services, pas des appareils vérifiés. Les heures d’envoi et les versions des clients n’ont pas été enregistrées.",
+  listeningFrom: "Du",
+  listeningTo: "Au",
+  listeningSource: "Source ou client : {source}",
+  listeningGap: "Intervalle : {gap} s · minimum : {minimum} s",
+  listeningDuration: "Durée du titre précédent : {seconds} s",
+  listeningUnknownDuration: "La durée du titre précédent est inconnue. La valeur par défaut a été utilisée.",
+  listeningNone:
+    "Aucune anomalie correspondante sur cette période. Cela ne permet pas de déterminer si le signalement initial était justifié.",
+  listeningLimit: "Seules les 100 premières paires sont affichées. Réduis la période pour examiner les autres paires.",
   reportersNote: "{label} {note}",
   reportersNoteLabel: "Note de l’auteur du signalement :",
   removeAndSuspendAuthor: "Supprimer et suspendre l’auteur",

@@ -622,6 +622,30 @@ export default {
   flaggedAutomatically: "automātiski atzīmēts {ago}",
   openTranscript: "Atvērt saraksti",
   viewInContext: "Skatīt kontekstā",
+  listeningInspect: "Pārbaudīt atskaņojumu pierādījumus",
+  listeningCaution:
+    "Neparasti intervāli starp atskaņojumiem nepierāda ļaunprātīgu izmantošanu. Pirms rīkojies, pārbaudi, vai vairāki pakalpojumi nav reģistrējuši tos pašus atskaņojumus, vai ieraksti nav sūtīti vienā grupā pēc bezsaistes perioda un vai laika zīmogi vai dziesmu ilgumi nav kļūdaini.",
+  listeningRule:
+    "Noteicējs salīdzina secīgus neimportētus atskaņojumus. Minimālais intervāls ir puse no iepriekšējās dziesmas ilguma, bet ne vairāk par 240 sekundēm, atskaitot 5 sekundes pielaidei. Ja ilgums nav zināms, izmanto 25 sekundes. Vienas dziesmas atskaņojumus no dažādiem avotiem ar mazāk nekā 60 sekunžu intervālu neņem vērā. Punktu kopsumma samazinās par 10 punktiem stundā; koncentrētus atskaņojumus vērtē ar koeficientu 2× vai 3×.",
+  listeningCaptured: "Saglabātie pierādījumi no pēdējās atskaņojumu grupas, kas izraisīja atzīmēšanu",
+  listeningScore:
+    "Pāru skaits: {count}. Pievienotie punkti: {points} (koeficients: {weight}×). Punktu kopsumma: {score}. Fiksēts: {at}.",
+  listeningSample:
+    "No grupas, kas izraisīja atzīmēšanu, saglabā līdz 100 pāriem. Agrākās grupas, kas ietekmēja punktu kopsummu, nav iekļautas. Dziesmu ilgumi ņemti no kataloga, un faktiskais atskaņošanas ilgums nav pārbaudīts.",
+  listeningLegacy:
+    "Šim senākajam ziņojumam nav saglabāti atskaņojumu pierādījumi. Precīzo atskaņojumu grupu, kas izraisīja atzīmēšanu, un tās nosūtīšanas laiku vairs nevar noteikt. Tālāk pēc noklusējuma atlasītas 24 stundas pirms ziņojuma, bet ar aizkavēšanos nosūtītajos datos var būt daudz senāki atskaņojumi.",
+  listeningReconstruct: "Pārbaudīt saglabātos atskaņošanas laikus",
+  listeningRangeHelp:
+    "Izvēlies līdz 7 dienām savā laika joslā. Neatbilstības pārrēķina pēc pašreizējiem skrobļiem un katalogā norādītajiem ilgumiem, neizmantojot sākotnējo ziņojumu. Avoti ir saglabātie lietotņu vai pakalpojumu nosaukumi, nevis pārbaudītas ierīces. Nosūtīšanas laiki un lietotņu versijas netika reģistrētas.",
+  listeningFrom: "No",
+  listeningTo: "Līdz",
+  listeningSource: "Avots vai lietotne: {source}",
+  listeningGap: "Intervāls: {gap} s · minimums: {minimum} s",
+  listeningDuration: "Iepriekšējās dziesmas ilgums: {seconds} s",
+  listeningUnknownDuration: "Iepriekšējās dziesmas ilgums nav zināms. Izmantota noklusējuma vērtība.",
+  listeningNone:
+    "Šajā intervālā nav atrastas atbilstošas neatbilstības. Tas neļauj noteikt, vai sākotnējā atzīme bija pamatota.",
+  listeningLimit: "Parādīti pirmie 100 pāri. Sašaurini intervālu, lai pārbaudītu citus pārus.",
   reportersNote: "{label} {note}",
   reportersNoteLabel: "Ziņotāja piezīme:",
   removeAndSuspendAuthor: "Noņemt un apturēt autoru",

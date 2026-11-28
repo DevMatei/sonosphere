@@ -529,6 +529,28 @@ export default {
   flaggedAutomatically: "{ago} 자동으로 표시됨",
   openTranscript: "대화 내용 열기",
   viewInContext: "앞뒤 맥락 보기",
+  listeningInspect: "재생 기록 근거 확인",
+  listeningCaution:
+    "재생 간격이 비정상적이라고 해서 부정 사용이 입증되는 것은 아닙니다. 조치하기 전에 여러 서비스의 중복 기록, 오프라인 재생의 일괄 전송, 클라이언트의 타임스탬프 오류, 잘못된 곡 길이가 있는지 확인하세요.",
+  listeningRule:
+    "감지기는 가져온 기록을 제외하고 연속된 재생을 비교합니다. 최소 간격은 이전 곡 길이의 절반(최대 240초)에서 허용 오차 5초를 뺀 값입니다. 곡 길이를 모르면 25초를 적용합니다. 서로 다른 출처에서 같은 곡이 60초 미만의 간격으로 재생된 경우는 제외합니다. 점수는 시간당 10점씩 줄어들며, 재생이 특정 대상에 집중되면 가중치를 2배 또는 3배로 적용합니다.",
+  listeningCaptured: "가장 최근 감지를 유발한 일괄 기록에서 저장된 근거",
+  listeningScore: "재생 쌍: {count}개. 추가 점수: {points}점(가중치 {weight}배). 누적 점수: {score}점. 기록: {at}.",
+  listeningSample:
+    "감지를 유발한 일괄 기록에서 최대 100쌍을 저장합니다. 누적 점수에 기여한 이전 일괄 기록은 포함되지 않습니다. 곡 길이는 카탈로그에 등록된 값이며 실제 재생 시간으로 확인된 값이 아닙니다.",
+  listeningLegacy:
+    "이전 신고에는 저장된 재생 근거가 없습니다. 감지를 유발한 정확한 일괄 기록과 제출 시각은 복원할 수 없습니다. 아래 범위는 기본적으로 신고 전 24시간이지만, 제출이 지연된 경우 훨씬 이전의 재생이 포함될 수 있습니다.",
+  listeningReconstruct: "저장된 재생 시각 확인",
+  listeningRangeHelp:
+    "현지 시간대를 기준으로 최대 7일을 선택하세요. 원래 신고 대신 현재 스크로블과 카탈로그에 등록된 곡 길이로 이상 여부를 다시 계산합니다. 출처에는 기록된 클라이언트 또는 서비스 이름이 표시되며, 확인된 기기를 뜻하지 않습니다. 제출 시각과 클라이언트 버전은 기록되지 않았습니다.",
+  listeningFrom: "시작",
+  listeningTo: "종료",
+  listeningSource: "출처 또는 클라이언트: {source}",
+  listeningGap: "간격: {gap}초 · 최소: {minimum}초",
+  listeningDuration: "이전 곡 길이: {seconds}초",
+  listeningUnknownDuration: "이전 곡의 길이를 알 수 없어 기본값을 적용했습니다.",
+  listeningNone: "이 범위에 해당하는 이상 기록이 없습니다. 이 결과만으로는 처음 감지가 타당했는지 판단할 수 없습니다.",
+  listeningLimit: "처음 100쌍을 표시합니다. 다른 쌍을 확인하려면 범위를 좁히세요.",
   reportersNote: "{label} {note}",
   reportersNoteLabel: "신고자 메모:",
   removeAndSuspendAuthor: "삭제 후 작성자 게시 제한",
