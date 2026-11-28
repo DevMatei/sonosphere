@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/bun";
 import { pg } from "../db/client";
 import { exclusive, getJson, setAdd, setJson, setTake } from "../kv";
 import { now } from "../util";
-import { es, esOn, putTemplate } from "./es";
+import { es, esOn, EsUnavailable, putTemplate } from "./es";
 
 // Every insert, rename and delete of an artist, album or track is announced by a trigger (migration 0050) as
 // "tracks:123"; each process queues what it hears in one shared set and one of them writes the queue out every few
@@ -13,6 +13,7 @@ type Doc = { id: number; name: string; artist: string | null; pop: number };
 const QUEUE = "search:dirty";
 const QUEUE_CAP = 200_000;
 const SWEPT = "search:swept";
+const RETRY = "search:retry";
 const DAY = 86_400;
 
 const SELECT: Record<Kind, string> = {
@@ -104,7 +105,19 @@ async function sweep() {
 
 async function sweepIfDue() {
   const at = await getJson<number>(SWEPT);
-  if (!at || at < now() - DAY) await exclusive("search-sweep", 10 * 60_000, sweep);
+  if (!at || at < now() - DAY) await sync("search-sweep", 10 * 60_000, sweep);
+}
+
+async function sync(lock: string, ttlMs: number, job: () => Promise<void>) {
+  await exclusive(lock, ttlMs, async () => {
+    if (await getJson<boolean>(RETRY)) return;
+    try {
+      await job();
+    } catch (e) {
+      if (e instanceof EsUnavailable) await setJson(RETRY, true, 30_000);
+      throw e;
+    }
+  });
 }
 
 const report = (e: unknown) => {
@@ -129,7 +142,7 @@ export function startSearchSync() {
   clearInterval(g.__spinSearchFlush);
   clearInterval(g.__spinSearchSweep);
   clearTimeout(g.__spinSearchFirst);
-  g.__spinSearchFlush = setInterval(() => exclusive("search-flush", 60_000, flush).catch(report), 3000);
+  g.__spinSearchFlush = setInterval(() => sync("search-flush", 60_000, flush).catch(report), 3000);
   g.__spinSearchSweep = setInterval(() => sweepIfDue().catch(report), 15 * 60_000);
   g.__spinSearchFirst = setTimeout(() => sweepIfDue().catch(report), 30_000);
 }

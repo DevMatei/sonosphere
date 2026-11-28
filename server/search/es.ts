@@ -1,3 +1,4 @@
+import { isNetworkError } from "../util";
 import { digits, NUMBER_WORDS } from "./numbers";
 
 // Elasticsearch on the machine that holds the MusicBrainz copy, reached like it through a tunnel.
@@ -10,24 +11,37 @@ const base = raw ? `${raw.protocol}//${raw.host}` : "";
 
 export const esOn = !!raw;
 
+export class EsUnavailable extends Error {
+  override name = "EsUnavailable";
+}
+
 export async function es<T>(method: string, path: string, body?: unknown, timeoutMs = 10_000): Promise<T> {
   const ndjson = Array.isArray(body);
-  const res = await fetch(base + path, {
-    method,
-    headers: {
-      authorization: auth,
-      "content-type": ndjson ? "application/x-ndjson" : "application/json",
-    },
-    body:
-      body === undefined
-        ? undefined
-        : ndjson
-          ? body.map((l) => JSON.stringify(l)).join("\n") + "\n"
-          : JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new Error(`elasticsearch ${method} ${path}: ${res.status} ${(await res.text()).slice(0, 300)}`);
-  return (await res.json()) as T;
+  try {
+    const res = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: auth,
+        "content-type": ndjson ? "application/x-ndjson" : "application/json",
+      },
+      body:
+        body === undefined
+          ? undefined
+          : ndjson
+            ? body.map((l) => JSON.stringify(l)).join("\n") + "\n"
+            : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      const message = `elasticsearch ${method} ${path}: ${res.status} ${(await res.text()).slice(0, 300)}`;
+      if (res.status === 429 || res.status >= 500) throw new EsUnavailable(message);
+      throw new Error(message);
+    }
+    return (await res.json()) as T;
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+    throw new EsUnavailable(`elasticsearch ${method} ${path} unavailable`, { cause: e });
+  }
 }
 
 const TEMPLATE = {

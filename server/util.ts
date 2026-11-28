@@ -14,3 +14,11 @@ export const isObject = (v: unknown): v is Record<string, unknown> => !!v && typ
 export const asObject = (v: unknown): Record<string, unknown> | null => (isObject(v) ? v : null);
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const first = async <T>(rows: PromiseLike<T[]>): Promise<T | null> => (await rows)[0] ?? null;
+
+const NETWORK_ERRORS = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE", "EAI_AGAIN", "ConnectionClosed"]);
+
+export function isNetworkError(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  if (e.name === "TimeoutError" || e.name === "AbortError") return true;
+  return "code" in e && typeof e.code === "string" && NETWORK_ERRORS.has(e.code);
+}

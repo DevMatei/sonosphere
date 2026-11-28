@@ -1,11 +1,10 @@
 import { attempt, getJson, setJson } from "../kv";
-import { asObject } from "../util";
+import { asObject, isNetworkError, UUID } from "../util";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { catalogueGet, NoCapacity } from "../spotify/service";
 import * as mbdb from "./mbdb";
 import { spotifyCatalogue } from "../spotify/catalogue";
 import type { ArtistCredit, Credits } from "../../shared/credits";
-import { UUID } from "../util";
 
 type Json = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -287,17 +286,12 @@ async function apiReleaseTypes(mbids: string[]): Promise<Map<string, string>> {
   return out;
 }
 
-let ownDownAt = 0;
 async function own<T>(local: () => Promise<T>, api: () => Promise<T>): Promise<T> {
-  if (mbdb.mbdbOn && Date.now() - ownDownAt > 60_000) {
+  if (mbdb.available()) {
     try {
       return await local();
     } catch (e) {
-      ownDownAt = Date.now();
-      console.error(
-        "MusicBrainz copy unavailable, asking musicbrainz.org for a minute:",
-        e instanceof Error ? e.message : e
-      );
+      mbdb.pause(e);
     }
   }
   return api();
@@ -338,7 +332,7 @@ export const mbReleaseTypes = (mbids: string[]) =>
     () => apiReleaseTypes(mbids)
   );
 /** Whether lookups are cheap (our own copy) rather than one a second. */
-export const mbLocal = () => mbdb.mbdbOn && Date.now() - ownDownAt > 60_000;
+export const mbLocal = mbdb.available;
 
 const WDQS = "https://query.wikidata.org/sparql";
 
@@ -393,21 +387,27 @@ export async function coverArt(
 ): Promise<Uint8Array | null> {
   await pausedFor("caa");
   await turn("caa", 250);
-  const res = await fetch(`https://coverartarchive.org/${of}/${mbid}/front-1200`, {
-    headers: { "User-Agent": agent() },
-    signal: AbortSignal.timeout(30_000),
-  });
-  // 403: the archive holds the image but withholds it
-  if (res.status === 404 || res.status === 403) return null;
-  if (res.status === 429) {
-    await pause("caa", Number(res.headers.get("retry-after")) || 60);
+  try {
+    const res = await fetch(`https://coverartarchive.org/${of}/${mbid}/front-1200`, {
+      headers: { "User-Agent": agent() },
+      signal: AbortSignal.timeout(30_000),
+    });
+    // 403: the archive holds the image but withholds it
+    if (res.status === 404 || res.status === 403) return null;
+    if (res.status === 429) {
+      await pause("caa", Number(res.headers.get("retry-after")) || 60);
+      throw new Busy("caa");
+    }
+    if (res.status >= 500) return null;
+    if (!res.ok) throw new Error(`Cover Art Archive answered ${res.status}`);
+    if (Number(res.headers.get("content-length")) > 15_000_000) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return bytes.length && bytes.length <= 15_000_000 ? bytes : null;
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+    await pause("caa", 60);
     throw new Busy("caa");
   }
-  if (res.status >= 500) return null;
-  if (!res.ok) throw new Error(`Cover Art Archive answered ${res.status}`);
-  if (Number(res.headers.get("content-length")) > 15_000_000) return null;
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  return bytes.length && bytes.length <= 15_000_000 ? bytes : null;
 }
 
 // Lookups for a page someone opened go first; background jobs in spare time use Spotify only when the apps have

@@ -14,7 +14,7 @@ import type { ReportResolved, ReportsClosed, StaffReport, StaffReportList } from
 type Decision = "dismiss" | "remove" | "suspend" | "mute";
 type Option = [string, string];
 
-const THIS_TYPE: Record<string, AdminKey> = {
+const THIS_TYPE: Partial<Record<string, AdminKey>> = {
   shout: "admin.thisShout",
   wiki: "admin.thisWiki",
   journal: "admin.thisJournal",
@@ -24,7 +24,7 @@ const THIS_TYPE: Record<string, AdminKey> = {
   dm: "admin.thisDm",
   group: "admin.thisGroup",
 };
-const THIS_TYPE_BY: Record<string, AdminKey> = {
+const THIS_TYPE_BY: Partial<Record<string, AdminKey>> = {
   shout: "admin.thisShoutBy",
   wiki: "admin.thisWikiBy",
   journal: "admin.thisJournalBy",
@@ -40,10 +40,12 @@ const sentences = (...parts: string[]) => parts.filter(Boolean).join(" ");
 function decisionCopy(r: StaffReport, action: Decision) {
   const isUser = r.type === "user";
   const dm = r.type === "dm" || r.type === "group";
-  const author = r.author ?? "";
-  let what = t(THIS_TYPE[r.type]);
+  const author = r.author ?? t("admin.aDeletedUser");
+  const by = r.author ? THIS_TYPE_BY[r.type] : undefined;
+  let what: string;
   if (isUser) what = t("admin.whoseProfile", { name: author });
-  else if (r.author) what = t(THIS_TYPE_BY[r.type], { name: r.author });
+  else if (by) what = t(by, { name: author });
+  else what = t(THIS_TYPE[r.type] ?? "admin.thisItem");
   const gone = t(GONE[r.type] ?? "admin.goneDefault");
   const others = r.others ? t("admin.othersClosed", { count: r.others }) : "";
   switch (action) {

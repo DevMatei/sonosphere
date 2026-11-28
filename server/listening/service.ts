@@ -49,13 +49,17 @@ export async function unscramble(artist: string, track: string): Promise<{ artis
   if (!m || !mbdb.mbdbOn) return null;
   const key = `${norm(artist)}\n${norm(track)}`;
   if (uploads.has(key)) return uploads.get(key)!;
+  if (!mbdb.available()) return null;
   let found: { artist: string; track: string } | null = null;
   try {
     const real = await mbdb.recorded(m[1]!, m[2]!);
     if (real && !(await mbdb.recorded(artist, track))) found = { artist: real.artist, track: real.title };
   } catch (e) {
-    console.error("unscramble:", e);
-    Sentry.captureException(e);
+    if (mbdb.isConnectionError(e)) mbdb.pause(e);
+    else {
+      console.error("unscramble:", e);
+      Sentry.captureException(e);
+    }
     return null;
   }
   if (uploads.size >= 5000) uploads.clear();

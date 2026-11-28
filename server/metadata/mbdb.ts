@@ -2,6 +2,7 @@ import postgres from "postgres";
 import type { ListedTrack, MbAlbum, MbArtist, MbTrack } from "./sources";
 import { looseKey } from "../search/rank";
 import { digits } from "../search/numbers";
+import { isNetworkError, isObject } from "../util";
 
 const url = process.env.MBDB_URL || "";
 const g = globalThis as { __spinMbdb?: postgres.Sql };
@@ -10,6 +11,23 @@ const sql = url
   : null;
 
 export const mbdbOn = !!sql;
+let retryAt = 0;
+
+export const available = () => mbdbOn && Date.now() >= retryAt;
+
+export function pause(e: unknown) {
+  if (!available()) return;
+  retryAt = Date.now() + 60_000;
+  console.error("MusicBrainz copy unavailable for a minute:", e instanceof Error ? e.message : e);
+}
+
+export function isConnectionError(e: unknown): boolean {
+  if (isNetworkError(e)) return true;
+  return (
+    isObject(e) && (e.code === "CONNECT_TIMEOUT" || e.code === "CONNECTION_CLOSED" || e.code === "CONNECTION_DESTROYED")
+  );
+}
+
 const db = () => {
   if (!sql) throw new Error("MBDB_URL is not set");
   return sql;
