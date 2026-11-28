@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API는 Last.fm 2.0 프로토콜을 따르기 때문에 대부분의 스크로블러 코드는 루트 URL만 바꾸면 작동해요. 플레이어에서 스크로블만 하고 싶다면 {help}을 참고하세요.",
   apiHelpLink: "스크로블 도움말",
+  scalarIntro: "{reference}에서 엔드포인트를 살펴보고, 코드 예제를 확인하고, 테스트 요청을 보낼 수 있습니다.",
+  scalarReference: "Scalar API 레퍼런스",
   basics: "기본 사항",
   rootUrl: "루트 URL:",
   basicsSend: "{method}, {apiKey}와 파라미터를 쿼리 문자열(읽기) 또는 폼 인코딩된 POST(쓰기)로 보내세요.",

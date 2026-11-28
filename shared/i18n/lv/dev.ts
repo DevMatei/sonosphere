@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API atbilst Last.fm 2.0 protokolam, tāpēc lielākā daļa skrobleru koda darbojas, nomainot saknes URL. Vienkārši gribi skroblēt no atskaņotāja? Skati {help}.",
   apiHelpLink: "palīdzību skroblēšanā",
+  scalarIntro: "Izmanto {reference}, lai pārlūkotu galapunktus, skatītu koda piemērus un sūtītu testa pieprasījumus.",
+  scalarReference: "Scalar API uzziņu lapu",
   basics: "Pamati",
   rootUrl: "Saknes URL:",
   basicsSend:

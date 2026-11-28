@@ -1,0 +1,100 @@
+@font-face {
+  font-family: "Source Sans 3 Variable";
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url("/developers/scalar/source-sans-3-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Radio Canada Variable";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("/developers/scalar/radio-canada-latin-wght-normal.woff2") format("woff2");
+}
+
+:root {
+  --scalar-font: var(--font);
+  --scalar-radius: 0px;
+  --scalar-custom-header-height: 54px;
+}
+
+:root:not([data-scheme]):has(body.light-mode) {
+  color-scheme: light;
+}
+
+:root:not([data-scheme]):has(body.dark-mode) {
+  color-scheme: dark;
+}
+
+.light-mode,
+.dark-mode {
+  --scalar-background-1: var(--bg);
+  --scalar-background-2: var(--card);
+  --scalar-background-3: var(--panel);
+  --scalar-background-accent: var(--now);
+  --scalar-border-color: var(--line);
+  --scalar-color-1: var(--ink);
+  --scalar-color-2: var(--ink-2);
+  --scalar-color-3: var(--muted);
+  --scalar-color-accent: var(--link);
+  --scalar-link-color: var(--link);
+  --scalar-color-green: var(--ok);
+  --scalar-color-red: var(--bad);
+  --scalar-button-1: light-dark(var(--accent), var(--sun));
+  --scalar-button-1-hover: light-dark(var(--accent-dark), var(--sun-dark));
+  --scalar-button-1-color: light-dark(var(--on-accent), var(--on-sun));
+  --scalar-sidebar-background-1: var(--panel);
+  --scalar-sidebar-item-active-background: var(--now);
+  --scalar-sidebar-color-active: var(--link);
+  --scalar-shadow-1: none;
+  --scalar-shadow-2: 0 0 0 1px var(--line);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 16px / 1.45 var(--font);
+}
+
+.scalar-site-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--scalar-custom-header-height);
+  padding-inline: 20px;
+  background: var(--bar);
+  color: var(--on-accent);
+}
+
+.scalar-site-header a {
+  padding-block: 8px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.scalar-site-header a:hover {
+  text-decoration: underline;
+}
+
+.scalar-site-header a:focus-visible {
+  outline: 2px solid var(--sun);
+  outline-offset: 2px;
+}
+
+.scalar-site-header .scalar-site-brand {
+  color: var(--sun);
+  font: 700 22px / 1 var(--display);
+  letter-spacing: -0.02em;
+}
+
+.scalar-app :is(h1, h2, h3) {
+  font-family: var(--display);
+  letter-spacing: -0.02em;
+}

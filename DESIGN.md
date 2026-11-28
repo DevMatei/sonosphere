@@ -4,7 +4,7 @@ An editorial music site: warm paper (deep indigo in dark mode), ink type, cobalt
 
 ## Color
 
-Use the `light-dark()` tokens in `src/styles.css` (`--bg`, `--panel`, `--card`, `--ink`, `--ink-2`, `--muted`, `--line`, `--edge`, `--fill`, `--accent`, `--link`, `--sun`, `--ok`, `--bad`) or `site-*` Tailwind utilities. Never hard-code a mode.
+Use the `light-dark()` tokens in `shared/site-theme.css` (`--bg`, `--panel`, `--card`, `--ink`, `--ink-2`, `--muted`, `--line`, `--accent`, `--link`, `--sun`, `--ok`, `--bad`) or `site-*` Tailwind utilities. Never hard-code a mode.
 
 - Cobalt: masthead, footer, primary buttons. Yellow: wordmark, selected sub-tab, active nav underline, chart bars, highlights. Yellow surfaces take dark text.
 - No blue on dark backgrounds. `--link` is cobalt in light and yellow in dark; use it for accent-colored text.

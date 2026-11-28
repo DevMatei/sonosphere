@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "Die API folgt dem Last.fm-2.0-Protokoll, daher funktioniert der meiste Scrobbler-Code, wenn du die Root-URL änderst. Du willst nur aus einem Player scrobbeln? Sieh dir die {help} an.",
   apiHelpLink: "Hilfe zum Scrobbeln",
+  scalarIntro: "In der {reference} kannst du Endpunkte durchsuchen, Codebeispiele ansehen und Testanfragen senden.",
+  scalarReference: "API-Referenz in Scalar",
   basics: "Grundlagen",
   rootUrl: "Root-URL:",
   basicsSend:

@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API:et följer Last.fm 2.0-protokollet, så det mesta scrobblerkod fungerar genom att byta rot-URL. Vill du bara scrobbla från en spelare? Se {help}.",
   apiHelpLink: "hjälpen för scrobbling",
+  scalarIntro: "Bläddra bland ändpunkter, se kodexempel och skicka testanrop via {reference}.",
+  scalarReference: "API-referensen i Scalar",
   basics: "Grunder",
   rootUrl: "Rot-URL:",
   basicsSend:

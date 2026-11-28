@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API 遵循 Last.fm 2.0 协议，因此大多数记录器代码只需更改根 URL 即可使用。只想从播放器记录播放？请参阅{help}。",
   apiHelpLink: "播放记录帮助",
+  scalarIntro: "在 {reference} 中浏览端点、查看代码示例并发送测试请求。",
+  scalarReference: "Scalar API 参考文档",
   basics: "基础",
   rootUrl: "根 URL：",
   basicsSend: "以查询字符串（读取）或表单编码的 POST（写入）发送 {method}、{apiKey} 和其他参数。",

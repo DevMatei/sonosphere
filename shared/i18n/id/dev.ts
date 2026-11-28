@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API mengikuti protokol Last.fm 2.0, jadi sebagian besar kode scrobbler bekerja dengan mengubah URL akar. Hanya ingin scrobble dari pemutar? Lihat {help}.",
   apiHelpLink: "bantuan scrobbling",
+  scalarIntro: "Jelajahi endpoint, lihat contoh kode, dan kirim permintaan uji dari {reference}.",
+  scalarReference: "referensi API di Scalar",
   basics: "Dasar",
   rootUrl: "URL akar:",
   basicsSend: "Kirim {method}, {apiKey} dan parameter sebagai query string (baca) atau POST form-encoded (tulis).",

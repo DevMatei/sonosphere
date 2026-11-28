@@ -915,6 +915,8 @@ const methods: Record<string, Method> = {
   },
 };
 
+export const compatMethods = Object.keys(methods).sort();
+
 export async function call(p: Params, origin: string, ip: string): Promise<Reply> {
   const name = String(p.method || "").toLowerCase();
   const method = Object.hasOwn(methods, name) ? methods[name] : undefined;

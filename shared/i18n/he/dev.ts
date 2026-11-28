@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "ה־API פועל לפי פרוטוקול Last.fm 2.0, כך שרוב קוד הסקרובל עובד פשוט בהחלפת כתובת הבסיס. רוצים רק לסקרבל מנגן? כדאי לעיין ב{help}.",
   apiHelpLink: "עזרה בסקרובלים",
+  scalarIntro: "אפשר לעיין בנקודות הקצה ובדוגמאות הקוד ולשלוח בקשות בדיקה דרך {reference}.",
+  scalarReference: "מדריך ה-API ב-Scalar",
   basics: "יסודות",
   rootUrl: "כתובת בסיס:",
   basicsSend: "שולחים {method}, {apiKey} ופרמטרים כ־query string (קריאה) או כ־POST מקודד טופס (כתיבה).",

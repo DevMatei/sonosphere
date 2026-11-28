@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API-ul urmează protocolul Last.fm 2.0, așa că majoritatea codului de scrobble funcționează schimbând doar URL-ul de bază. Vrei doar să faci scrobble dintr-un player? Vezi {help}.",
   apiHelpLink: "ghidul de scrobble",
+  scalarIntro: "Explorează endpoint-urile, consultă exemple de cod și trimite cereri de test din {reference}.",
+  scalarReference: "referința API din Scalar",
   basics: "Noțiuni de bază",
   rootUrl: "URL de bază:",
   basicsSend: "Trimite {method}, {apiKey} și parametrii ca query string (citiri) sau ca POST form-encoded (scrieri).",

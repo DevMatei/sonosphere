@@ -3,9 +3,9 @@ import type { Server } from "bun";
 import * as Sentry from "@sentry/bun";
 import { api } from "./api";
 import { appRoutes } from "./app";
-import { handleListenBrainz } from "./listenbrainz/routes";
+import { handleListenBrainz, listenBrainzOpenApi } from "./listenbrainz/routes";
 import { handleRelay } from "./compat/relay";
-import { handleCompat } from "./compat/routes";
+import { compatOpenApi, compatRoutes } from "./compat/routes";
 import { sentryTunnel } from "./sentry-tunnel";
 import { dropStaleTokens } from "./compat/repo";
 import { dropExpiredEmailTokens, purgeUnverified, warnUnverified } from "./auth/email";
@@ -20,7 +20,7 @@ import { sweepUnused } from "./images/repo";
 import { startDm } from "./dm/routes";
 import { dropExpiredNowPlaying, ensureTallies } from "./listening/repo";
 import { upgrade, websocket, type SocketData } from "./realtime";
-import { publicNowPlaying, publicPlayingWebsocket } from "./listening/public";
+import { publicPlayingOpenApi, publicPlayingRoutes, publicPlayingWebsocket } from "./listening/public";
 import { startTasteWorker } from "./recommend/worker";
 import { startSpotify } from "./spotify/service";
 import { DISCORD_INVITE } from "../shared/discord";
@@ -36,6 +36,9 @@ import { syncAdmins } from "./site/roles";
 import { pg } from "./db/client";
 import { readiness } from "./readiness";
 import { docsRoutes } from "./developer-docs";
+import { apiReferenceRoutes } from "./api-reference";
+import { OPENAPI_PATH } from "../shared/docs";
+import { openApiHandler } from "./openapi";
 import { HTTPS } from "./auth/session";
 import { pwaRoutes } from "./pwa";
 
@@ -112,17 +115,16 @@ const server = Bun.serve<SocketData>({
   routes: secured({
     ...pwaRoutes,
     ...docsRoutes,
+    ...apiReferenceRoutes(production),
+    [OPENAPI_PATH]: openApiHandler([...listenBrainzOpenApi, ...publicPlayingOpenApi, ...compatOpenApi]),
     "/health/ready": () => readiness(() => pg`SELECT 1`),
     "/api/ws": (req: Request, srv: Server<SocketData>) => upgrade(req, srv),
-    "/api/user/nowplaying": (req: Request, srv: Server<SocketData>) => publicNowPlaying(req, srv),
-    "/api/user/nowplaying/stream": (req: Request, srv: Server<SocketData>) => publicNowPlaying(req, srv),
-    "/api/user/nowplaying/ws": (req: Request, srv: Server<SocketData>) => publicNowPlaying(req, srv),
+    ...publicPlayingRoutes,
     "/api/diag": sentryTunnel,
     "/api/*": api.handle,
     "/discord": () =>
       new Response(null, { status: 302, headers: { Location: DISCORD_INVITE, "Cache-Control": "no-store" } }),
-    "/2.0": handleCompat,
-    "/2.0/": handleCompat,
+    ...compatRoutes,
     "/1/*": handleListenBrainz,
     "/relay/*": handleRelay,
     ...app,

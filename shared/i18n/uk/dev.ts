@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API відповідає протоколу Last.fm 2.0, тож більшість коду для скроблінгу запрацює після зміни кореневого URL. Хочеш просто скроблити з плеєра? Дивись {help}.",
   apiHelpLink: "довідку зі скроблів",
+  scalarIntro: "У {reference} можна переглядати кінцеві точки й приклади коду та надсилати тестові запити.",
+  scalarReference: "довіднику API в Scalar",
   basics: "Основи",
   rootUrl: "Кореневий URL:",
   basicsSend:

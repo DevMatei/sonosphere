@@ -7,6 +7,78 @@ import { canSee } from "../users/service";
 import { nowPlaying } from "./repo";
 import type { PublicNowPlaying } from "../../shared/live";
 import * as Sentry from "@sentry/bun";
+import docs from "../../shared/i18n/en/openapi";
+import { integer, json, nullable, object, query, text, type ApiEndpoint } from "../openapi";
+
+const snapshotPath = "/api/user/nowplaying";
+const streamPath = `${snapshotPath}/stream`;
+const socketPath = `${snapshotPath}/ws`;
+const nameSchema = { ...text, minLength: 1, maxLength: 60 };
+const nameParameter = query("name", nameSchema, true);
+const eventStream = "text/event-stream";
+
+const snapshotSchema = object({
+  t: { ...text, const: "nowplaying" },
+  user: object({ username: text }),
+  nowPlaying: nullable(
+    object({
+      trackId: integer,
+      title: text,
+      artist: text,
+      album: nullable(text),
+      duration: integer,
+      startedAt: integer,
+      imageUrl: nullable({ ...text, format: "uri" }),
+    })
+  ),
+});
+const errorSchema = object({ error: text });
+const errors = {
+  400: json(errorSchema, docs.badName),
+  403: json(errorSchema, docs.privateListening),
+  404: json(errorSchema, docs.userMissing),
+  429: { ...json(errorSchema, docs.rateLimit), headers: { "Retry-After": { schema: integer } } },
+  500: json(errorSchema, docs.error),
+};
+export const publicPlayingOpenApi: readonly ApiEndpoint[] = [
+  {
+    method: "GET",
+    path: snapshotPath,
+    operation: {
+      tags: [docs.nowPlaying],
+      summary: docs.snapshot,
+      parameters: [nameParameter],
+      responses: { 200: json(snapshotSchema), ...errors },
+    },
+  },
+  {
+    method: "GET",
+    path: streamPath,
+    operation: {
+      tags: [docs.nowPlaying],
+      summary: docs.stream,
+      description: docs.streamEvents,
+      parameters: [nameParameter],
+      responses: {
+        200: {
+          description: docs.ok,
+          content: {
+            [eventStream]: {
+              schema: text,
+              examples: {
+                nowplaying: {
+                  value:
+                    'event: nowplaying\ndata: {"t":"nowplaying","user":{"username":"USERNAME"},"nowPlaying":null}\n\n',
+                },
+              },
+            },
+          },
+        },
+        ...errors,
+      },
+    },
+  },
+];
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -58,8 +130,9 @@ function publicUser(user: User | null): User {
 async function requestUser(req: Request): Promise<User> {
   const wait = await hits(`public-nowplaying:${ipOf(req)}`, 60, 60);
   if (wait) throw new HttpError(429, "tooManyRequestsTryAgain", wait);
-  const name = new URL(req.url).searchParams.get("name");
-  if (!name || name.length > 60) throw new HttpError(400, "nameRequiredMost60Characters");
+  const name = new URL(req.url).searchParams.get(nameParameter.name);
+  if (name === null || name.length < nameSchema.minLength || name.length > nameSchema.maxLength)
+    throw new HttpError(400, "nameRequiredMost60Characters");
   return publicUser(await findByName(name));
 }
 
@@ -171,14 +244,14 @@ timers.__spinPublicPlaying = setInterval(() => {
 }, 15_000);
 
 /** Public, credential-free GET/OPTIONS endpoints. Deliberately bypasses session-based API routing. */
-export async function publicNowPlaying(req: Request, server?: Server<SocketData>): Promise<Response | undefined> {
+async function publicNowPlaying(req: Request, server?: Server<SocketData>): Promise<Response | undefined> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "GET")
     return Response.json({ error: "Use GET" }, { status: 405, headers: { ...CORS, Allow: "GET, OPTIONS" } });
   try {
     const user = await requestUser(req);
     const url = new URL(req.url);
-    if (url.pathname.endsWith("/ws")) {
+    if (url.pathname === socketPath) {
       checkCapacity(ipOf(req));
       const data: SocketData = {
         userId: 0,
@@ -196,8 +269,7 @@ export async function publicNowPlaying(req: Request, server?: Server<SocketData>
       if (server?.upgrade(req, { data })) return;
       return Response.json({ error: "Expected a WebSocket" }, { status: 426, headers: CORS });
     }
-    if (!url.pathname.endsWith("/stream"))
-      return Response.json(await snapshot(user.id, originOf(req)), { headers: CORS });
+    if (url.pathname !== streamPath) return Response.json(await snapshot(user.id, originOf(req)), { headers: CORS });
     checkCapacity(ipOf(req));
     let connection: Connection | undefined;
     let dispose = () => {};
@@ -243,7 +315,7 @@ export async function publicNowPlaying(req: Request, server?: Server<SocketData>
     return new Response(stream, {
       headers: {
         ...CORS,
-        "Content-Type": "text/event-stream; charset=utf-8",
+        "Content-Type": `${eventStream}; charset=utf-8`,
         "Cache-Control": "no-cache, no-store, no-transform",
         "X-Accel-Buffering": "no",
       },
@@ -252,6 +324,12 @@ export async function publicNowPlaying(req: Request, server?: Server<SocketData>
     return errorResponse(e);
   }
 }
+
+export const publicPlayingRoutes = {
+  [snapshotPath]: publicNowPlaying,
+  [streamPath]: publicNowPlaying,
+  [socketPath]: publicNowPlaying,
+};
 
 export const publicPlayingWebsocket = {
   open(ws: ServerWebSocket<SocketData>) {

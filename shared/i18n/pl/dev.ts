@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API działa zgodnie z protokołem Last.fm 2.0, więc większość kodu scrobblerów zadziała po zmianie głównego URL. Chcesz tylko scrobblować z odtwarzacza? Zajrzyj do {help}.",
   apiHelpLink: "pomocy ze scrobblowaniem",
+  scalarIntro: "W {reference} możesz przeglądać punkty końcowe, zobaczyć przykłady kodu i wysyłać żądania testowe.",
+  scalarReference: "dokumentacji API w Scalarze",
   basics: "Podstawy",
   rootUrl: "Główny URL:",
   basicsSend:

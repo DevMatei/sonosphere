@@ -21,15 +21,31 @@ import { findTrack } from "../catalog/repo";
 import { mbdbOn, recordingOf } from "../metadata/mbdb";
 import * as repo from "./repo";
 import type { TopAlbum, TopArtist, TopList, TopTrack } from "../../shared/listening";
+import type { ApiEndpoint } from "../openapi";
+import {
+  feedbackScore,
+  importService,
+  listenBrainzEndpoints as endpoints,
+  listenType,
+  maxFeedbackRecordings,
+  pagingLimits,
+  recordingLookups,
+  singleListenCount,
+  statsEndpoints,
+  statsKinds,
+  statsRange,
+  type StatKind,
+  submittedListens,
+} from "./openapi";
 
 type User = users.User;
 type Json = Record<string, unknown>;
 type Ctx = { req: Request; q: URLSearchParams; params: string[]; viewer: () => Promise<User | null> };
 type Handler = (c: Ctx) => Promise<Json | Json[] | null>;
 
-const routes: { method: string; re: RegExp; run: Handler }[] = [];
-const on = (method: string, path: string, run: Handler) =>
-  routes.push({ method, re: new RegExp(`^/1${path.replace(/:\w+/g, "([^/]+)")}/?$`), run });
+const routes: (ApiEndpoint & { re: RegExp; run: Handler })[] = [];
+const on = (endpoint: ApiEndpoint, run: Handler) =>
+  routes.push({ ...endpoint, re: new RegExp(`^${endpoint.path.replace(/:\w+/g, "([^/]+)")}/?$`), run });
 
 const str = (v: unknown, max = 255) => (typeof v === "string" ? clean(v, max) : "");
 const uuid = (v: unknown) => {
@@ -57,12 +73,12 @@ async function trackOf(recordingMsid: unknown, recordingMbid: unknown): Promise<
   return mbid ? repo.trackOfRecording(mbid) : null;
 }
 
-function paging(q: URLSearchParams, def: number, max: number) {
-  const n = Number(q.get("count") ?? def);
+function paging(q: URLSearchParams, { defaultCount, maxCount }: { defaultCount: number; maxCount: number }) {
+  const n = Number(q.get("count") ?? defaultCount);
   const o = Number(q.get("offset") ?? 0);
   if (!Number.isInteger(n) || n < 0) bad("invalidCount");
   if (!Number.isInteger(o) || o < 0) bad("invalidOffset");
-  return { count: Math.min(n, max), offset: o };
+  return { count: Math.min(n, maxCount), offset: o };
 }
 
 const tsParam = (q: URLSearchParams, name: string) => {
@@ -126,7 +142,7 @@ const listen = (l: repo.Listen, username: string) => ({
   track_metadata: trackMetadata(l),
 });
 
-on("GET", "/validate-token", async (c) => {
+on(endpoints.validateToken, async (c) => {
   const header = c.req.headers.get("authorization");
   if (!header && !c.q.get("token")) bad("needProvideAuthorizationToken");
   try {
@@ -137,9 +153,6 @@ on("GET", "/validate-token", async (c) => {
   }
   return { code: 200, message: "Token invalid.", valid: false };
 });
-
-const MAX_LISTENS = 1000;
-const TYPES = ["single", "import", "playing_now"];
 
 type Submitted = ScrobbleInput & { mbid: string | null; client: string };
 
@@ -181,15 +194,15 @@ function submitted(l: unknown, type: string): Submitted {
   };
 }
 
-on("POST", "/submit-listens", async (c) => {
+on(endpoints.submitListens, async (c) => {
   const u = await authed(c);
   const b = await body(c.req);
   const type = String(b.listen_type ?? "");
-  if (!TYPES.includes(type)) bad("invalidListenType");
+  if (!listenType.enum.includes(type)) bad("invalidListenType");
   const payload = Array.isArray(b.payload) ? b.payload : bad("missingPayload");
-  if (!payload.length) bad("noListens");
-  if (type !== "import" && payload.length !== 1) bad("tooManyListensForType", { type });
-  if (payload.length > MAX_LISTENS) bad("tooManyListens", { max: MAX_LISTENS });
+  if (payload.length < submittedListens.minItems) bad("noListens");
+  if (type !== "import" && payload.length !== singleListenCount) bad("tooManyListensForType", { type });
+  if (payload.length > submittedListens.maxItems) bad("tooManyListens", { max: submittedListens.maxItems });
   const listens = payload.map((l) => submitted(l, type));
 
   if (type === "playing_now") {
@@ -208,7 +221,7 @@ on("POST", "/submit-listens", async (c) => {
   return { status: "ok" };
 });
 
-on("POST", "/delete-listen", async (c) => {
+on(endpoints.deleteListen, async (c) => {
   const u = await authed(c);
   const b = await body(c.req);
   const at = Number(b.listened_at);
@@ -219,11 +232,11 @@ on("POST", "/delete-listen", async (c) => {
   return { status: "ok" };
 });
 
-on("GET", "/user/:name/listens", async (c) => {
+on(endpoints.listens, async (c) => {
   const u = await named(c.params[0]!);
   const min = tsParam(c.q, "min_ts");
   const max = tsParam(c.q, "max_ts");
-  const { count } = paging(c.q, 25, 1000);
+  const { count } = paging(c.q, pagingLimits.listens);
   const hidden = !canSee(u, await c.viewer());
   const rows = hidden ? [] : await repo.listens(u.id, min, max, count);
   const span = hidden ? { oldest: 0, latest: 0 } : await repo.listenSpan(u.id);
@@ -238,13 +251,13 @@ on("GET", "/user/:name/listens", async (c) => {
   };
 });
 
-on("GET", "/user/:name/listen-count", async (c) => {
+on(endpoints.listenCount, async (c) => {
   const u = await named(c.params[0]!);
   const count = canSee(u, await c.viewer()) ? (await counts({ userId: u.id })).playcount : 0;
   return { payload: { count } };
 });
 
-on("GET", "/user/:name/playing-now", async (c) => {
+on(endpoints.playingNow, async (c) => {
   const u = await named(c.params[0]!);
   const np = canSee(u, await c.viewer()) ? await nowPlaying(u.id) : null;
   const meta = np && (await repo.trackListen(np.trackId));
@@ -254,13 +267,13 @@ on("GET", "/user/:name/playing-now", async (c) => {
 
 // --- importers ---
 
-const SERVICE = /^[a-z0-9_-]{1,20}$/;
+const SERVICE = new RegExp(importService.pattern);
 const service = (v: unknown) => {
-  const s = String(v ?? "lastfm").toLowerCase();
+  const s = String(v ?? importService.default).toLowerCase();
   return SERVICE.test(s) ? s : bad("invalidService");
 };
 
-on("GET", "/latest-import", async (c) => {
+on(endpoints.latestImport, async (c) => {
   const u = await named(c.q.get("user_name") ?? bad("userNameRequired"));
   return {
     musicbrainz_id: u.username,
@@ -268,7 +281,7 @@ on("GET", "/latest-import", async (c) => {
   };
 });
 
-on("POST", "/latest-import", async (c) => {
+on(endpoints.setLatestImport, async (c) => {
   const u = await authed(c);
   const b = await body(c.req);
   const ts = Number(b.ts);
@@ -279,12 +292,12 @@ on("POST", "/latest-import", async (c) => {
 
 // --- people ---
 
-on("GET", "/search/users", async (c) => {
+on(endpoints.searchUsers, async (c) => {
   const term = str(c.q.get("search_term"), 64) || bad("searchTermRequired");
   return { users: (await repo.searchUsers(term)).map((u) => ({ user_name: u.username })) };
 });
 
-on("GET", "/user/:name/services", async (c) => {
+on(endpoints.services, async (c) => {
   const u = await named(c.params[0]!);
   const me = await authed(c);
   if (me.id !== u.id) fail(403, "onlySeeOwnServices");
@@ -292,14 +305,14 @@ on("GET", "/user/:name/services", async (c) => {
   return { user_name: u.username, services: link && !link.broken ? ["spotify"] : [] };
 });
 
-on("GET", "/user/:name/similar-users", async (c) => {
+on(endpoints.similarUsers, async (c) => {
   const u = await named(c.params[0]!);
   if (!canSeeCharts(u, await c.viewer())) return null;
   const list = await neighbours(u.id, 50);
   return { payload: list.map((n) => ({ user_name: n.username, similarity: n.match })) };
 });
 
-on("GET", "/user/:name/similar-to/:other", async (c) => {
+on(endpoints.similarTo, async (c) => {
   const u = await named(c.params[0]!);
   const other = await named(c.params[1]!);
   if (!canSeeCharts(u, await c.viewer())) return null;
@@ -308,17 +321,17 @@ on("GET", "/user/:name/similar-to/:other", async (c) => {
   return { payload: { user_name: other.username, similarity: n!.match } };
 });
 
-on("GET", "/user/:name/followers", async (c) => {
+on(endpoints.followers, async (c) => {
   const u = await named(c.params[0]!);
   return { followers: (await users.followersOf(u.id)).map((f) => f.username), user: u.username };
 });
 
-on("GET", "/user/:name/following", async (c) => {
+on(endpoints.following, async (c) => {
   const u = await named(c.params[0]!);
   return { following: (await users.followingOf(u.id)).map((f) => f.username), user: u.username };
 });
 
-on("POST", "/user/:name/follow", async (c) => {
+on(endpoints.follow, async (c) => {
   const me = await authed(c);
   await limit(`follow:${me.id}`, 100, 3600, "lotFollowsTryAgainWhile");
   const t = await named(c.params[0]!);
@@ -330,7 +343,7 @@ on("POST", "/user/:name/follow", async (c) => {
   return { status: "ok" };
 });
 
-on("POST", "/user/:name/unfollow", async (c) => {
+on(endpoints.unfollow, async (c) => {
   const me = await authed(c);
   const t = await named(c.params[0]!);
   await users.unfollow(me.id, t.id);
@@ -360,23 +373,23 @@ async function feedback(loves: repo.Love[], withMeta: boolean) {
 const score = (q: URLSearchParams) => {
   const s = q.get("score");
   if (s === null) return null;
-  return ["1", "0", "-1"].includes(s) ? Number(s) : bad("invalidScore");
+  return feedbackScore.enum.find((value) => String(value) === s) ?? bad("invalidScore");
 };
 
-on("POST", "/feedback/recording-feedback", async (c) => {
+on(endpoints.setFeedback, async (c) => {
   const u = await authed(c);
   const b = await body(c.req);
   const s = Number(b.score);
-  if (![1, 0, -1].includes(s)) bad("invalidScore");
+  if (!feedbackScore.enum.includes(s)) bad("invalidScore");
   if (!b.recording_msid && !b.recording_mbid) bad("missingRecordingId");
   const trackId = (await trackOf(b.recording_msid, b.recording_mbid)) ?? bad("unknownRecording");
   await setLoved(u.id, trackId, s === 1);
   return { status: "ok" };
 });
 
-on("GET", "/feedback/user/:name/get-feedback", async (c) => {
+on(endpoints.userFeedback, async (c) => {
   const u = await named(c.params[0]!);
-  const { count, offset } = paging(c.q, 100, 100);
+  const { count, offset } = paging(c.q, pagingLimits.feedback);
   const s = score(c.q);
   const shown = canSeeCharts(u, await c.viewer()) && s !== 0 && s !== -1;
   const page = shown ? await repo.lovesOf(u.id, count, offset) : { items: [], total: 0 };
@@ -386,7 +399,7 @@ on("GET", "/feedback/user/:name/get-feedback", async (c) => {
 
 async function forRecordings(c: Ctx, msids: unknown[], mbids: unknown[]) {
   const u = await named(c.params[0]!);
-  if (msids.length + mbids.length > 100) bad("tooManyRecordingsAskAbout");
+  if (msids.length + mbids.length > maxFeedbackRecordings) bad("tooManyRecordingsAskAbout");
   const asked: { msid: string | null; mbid: string | null; trackId: number | null }[] = [];
   for (const m of msids) asked.push({ msid: uuid(m), mbid: null, trackId: await trackOf(m, null) });
   for (const m of mbids) asked.push({ msid: null, mbid: uuid(m), trackId: await trackOf(null, m) });
@@ -405,7 +418,7 @@ async function forRecordings(c: Ctx, msids: unknown[], mbids: unknown[]) {
 
 const list = (v: string | null) => (v ? v.split(",").filter(Boolean) : []);
 
-on("GET", "/feedback/user/:name/get-feedback-for-recordings", (c) =>
+on(endpoints.getFeedbackForRecordings, (c) =>
   forRecordings(
     c,
     [...list(c.q.get("recordings")), ...list(c.q.get("recording_msids"))],
@@ -413,31 +426,25 @@ on("GET", "/feedback/user/:name/get-feedback-for-recordings", (c) =>
   )
 );
 
-on("POST", "/feedback/user/:name/get-feedback-for-recordings", async (c) => {
+on(endpoints.postFeedbackForRecordings, async (c) => {
   const b = await body(c.req);
   const arr = (v: unknown) => (Array.isArray(v) ? v : []);
   return forRecordings(c, arr(b.recording_msids), arr(b.recording_mbids));
 });
 
 async function recordingFeedback(c: Ctx, trackId: number | null) {
-  const { count, offset } = paging(c.q, 100, 100);
+  const { count, offset } = paging(c.q, pagingLimits.feedback);
   const s = score(c.q);
   const page = trackId && s !== 0 && s !== -1 ? await repo.loversOf(trackId, count, offset) : { items: [], total: 0 };
   const items = await feedback(page.items, false);
   return { feedback: items, count: items.length, total_count: page.total, offset };
 }
 
-on("GET", "/feedback/recording/:msid/get-feedback", async (c) =>
-  recordingFeedback(c, await trackOf(c.params[0], null))
-);
+on(endpoints.feedbackByMsid, async (c) => recordingFeedback(c, await trackOf(c.params[0], null)));
 
-on("GET", "/feedback/recording/:mbid/get-feedback-mbid", async (c) =>
-  recordingFeedback(c, await trackOf(null, c.params[0]))
-);
+on(endpoints.feedbackByMbid, async (c) => recordingFeedback(c, await trackOf(null, c.params[0])));
 
 // --- metadata ---
-
-const MAX_LOOKUPS = 100;
 
 // Clients look up the song they're playing to love it, so the now playing update has usually put it in the catalog;
 // the MusicBrainz id is remembered for it so the love finds the track.
@@ -464,12 +471,12 @@ async function lookup(artist: string, title: string): Promise<Json> {
       };
 }
 
-on("GET", "/metadata/lookup", (c) => lookup(str(c.q.get("artist_name")), str(c.q.get("recording_name"))));
+on(endpoints.lookup, (c) => lookup(str(c.q.get("artist_name")), str(c.q.get("recording_name"))));
 
-on("POST", "/metadata/lookup", async (c) => {
+on(endpoints.lookupBatch, async (c) => {
   const b = await body(c.req);
   const asked = Array.isArray(b.recordings) ? b.recordings : bad("invalidJsonDocumentSubmitted");
-  if (asked.length > MAX_LOOKUPS) bad("tooManyRecordingsAskAbout");
+  if (asked.length > recordingLookups.maxItems) bad("tooManyRecordingsAskAbout");
   return Promise.all(
     asked.map(async (r, index) => {
       const o = isObject(r) ? r : {};
@@ -480,18 +487,7 @@ on("POST", "/metadata/lookup", async (c) => {
 
 // --- statistics ---
 
-const RANGES = [
-  "this_week",
-  "this_month",
-  "this_year",
-  "week",
-  "month",
-  "quarter",
-  "half_yearly",
-  "year",
-  "all_time",
-] as const;
-type Range = (typeof RANGES)[number];
+type Range = (typeof statsRange.enum)[number];
 
 /** UTC. The plain ranges are the last whole one; an open range has no `to`. */
 function period(r: Range): { from: number; to?: number } {
@@ -514,19 +510,11 @@ function period(r: Range): { from: number; to?: number } {
 }
 
 function rangeOf(q: URLSearchParams) {
-  const range = (q.get("range") ?? "all_time") as Range;
-  if (!RANGES.includes(range)) bad("invalidRange", { range });
+  const range = (q.get("range") ?? statsRange.default) as Range;
+  if (!statsRange.enum.includes(range)) bad("invalidRange", { range });
   const p = period(range);
   return { range, ...p, scope: { from: p.from || undefined, to: p.to } satisfies Scope };
 }
-
-const KINDS = {
-  artists: { list: "artists", total: "total_artist_count" },
-  releases: { list: "releases", total: "total_release_count" },
-  "release-groups": { list: "release_groups", total: "total_release_group_count" },
-  recordings: { list: "recordings", total: "total_recording_count" },
-} as const;
-type StatKind = keyof typeof KINDS;
 
 async function entries(kind: StatKind, scope: Scope, count: number, offset: number, site: boolean) {
   const load = site ? siteTop : top;
@@ -574,11 +562,11 @@ async function entries(kind: StatKind, scope: Scope, count: number, offset: numb
 }
 
 async function stats(c: Ctx, kind: StatKind, u: User | null) {
-  const { count, offset } = paging(c.q, 25, 100);
+  const { count, offset } = paging(c.q, pagingLimits.stats);
   const { range, from, to, scope } = rangeOf(c.q);
   const r = await entries(kind, u ? { ...scope, userId: u.id } : scope, count, offset, !u);
   if (!r.items.length) return null;
-  const k = KINDS[kind];
+  const k = statsKinds[kind];
   const payload: Json = {
     [k.list]: r.items,
     count: r.items.length,
@@ -593,12 +581,13 @@ async function stats(c: Ctx, kind: StatKind, u: User | null) {
   return { payload };
 }
 
-for (const kind of Object.keys(KINDS) as StatKind[]) {
-  on("GET", `/stats/user/:name/${kind}`, async (c) => {
+for (const kind of Object.keys(statsKinds) as StatKind[]) {
+  const endpoints = statsEndpoints(kind);
+  on(endpoints.user, async (c) => {
     const u = await named(c.params[0]!);
     return canSeeCharts(u, await c.viewer()) ? stats(c, kind, u) : null;
   });
-  on("GET", `/stats/sitewide/${kind}`, (c) => stats(c, kind, null));
+  on(endpoints.sitewide, (c) => stats(c, kind, null));
 }
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -633,7 +622,7 @@ function label(bucket: repo.Bucket, ts: number) {
   return `${DAYS[(d.getUTCDay() + 6) % 7]} ${d.getUTCDate()} ${month} ${d.getUTCFullYear()}`;
 }
 
-on("GET", "/stats/user/:name/listening-activity", async (c) => {
+on(endpoints.activity, async (c) => {
   const u = await named(c.params[0]!);
   if (!canSeeCharts(u, await c.viewer())) return null;
   const { range, from: since, to = now() + 1 } = rangeOf(c.q);
@@ -660,7 +649,7 @@ on("GET", "/stats/user/:name/listening-activity", async (c) => {
   };
 });
 
-on("GET", "/stats/user/:name/daily-activity", async (c) => {
+on(endpoints.dailyActivity, async (c) => {
   const u = await named(c.params[0]!);
   if (!canSeeCharts(u, await c.viewer())) return null;
   const { range, from, to = now() + 1 } = rangeOf(c.q);
@@ -681,7 +670,7 @@ on("GET", "/stats/user/:name/daily-activity", async (c) => {
 async function listeners(c: Ctx, table: typeof artists | typeof albums) {
   const mbid = uuid(c.params[0]) ?? bad("invalidMbid");
   const found = (await repo.byMbid(table, mbid)) ?? fail(404, "entityNotFound");
-  const { count } = paging(c.q, 25, 100);
+  const { count } = paging(c.q, pagingLimits.stats);
   const { range, from, to = now() + 1 } = rangeOf(c.q);
   const where = table === artists ? eq(scrobbles.artistId, found.id) : eq(scrobbles.albumId, found.id);
   const r = await repo.topListeners(where, from, to, count);
@@ -704,8 +693,10 @@ async function listeners(c: Ctx, table: typeof artists | typeof albums) {
   };
 }
 
-on("GET", "/stats/artist/:mbid/listeners", (c) => listeners(c, artists));
-on("GET", "/stats/release-group/:mbid/listeners", (c) => listeners(c, albums));
+on(endpoints.artistListeners, (c) => listeners(c, artists));
+on(endpoints.releaseGroupListeners, (c) => listeners(c, albums));
+
+export const listenBrainzOpenApi: readonly ApiEndpoint[] = routes;
 
 // --- the handler ---
 

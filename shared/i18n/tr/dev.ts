@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "API, Last.fm 2.0 protokolünü izler; bu yüzden çoğu scrobbler kodu yalnızca kök URL değiştirilerek çalışır. Sadece bir oynatıcıdan scrobble etmek mi istiyorsun? {help} sayfasına bak.",
   apiHelpLink: "scrobble yardımı",
+  scalarIntro: "{reference} ile uç noktalara göz at, kod örneklerini incele ve test istekleri gönder.",
+  scalarReference: "Scalar API referansı",
   basics: "Temel bilgiler",
   rootUrl: "Kök URL:",
   basicsSend: "{method}, {apiKey} ve parametreleri sorgu dizesi (okuma) ya da form kodlu POST (yazma) olarak gönder.",

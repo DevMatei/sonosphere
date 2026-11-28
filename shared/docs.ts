@@ -1,6 +1,9 @@
 import type en from "./i18n/en/index";
 import { lookup, pick, type Key, type Locale, type Namespace } from "./i18n/core";
 
+export const API_REFERENCE_PATH = "/developers/scalar";
+export const OPENAPI_PATH = "/openapi.json";
+
 export type DocKey = Key<typeof en>;
 export type Span =
   | string
@@ -143,6 +146,8 @@ export function developerDocs(origin: string): DocPage {
     title: "dev.apiHeading",
     body: [
       { p: tr("dev.apiIntro", { help: { to: "/help", label: tr("dev.apiHelpLink") } }) },
+      { p: tr("dev.scalarIntro", { reference: { href: API_REFERENCE_PATH, label: tr("dev.scalarReference") } }) },
+      { p: { href: OPENAPI_PATH, label: "openapi.json" } },
       { p: { href: "/llms.txt", label: "llms.txt" } },
       { h2: tr("dev.basics") },
       {

@@ -12,6 +12,8 @@ export default {
   apiIntro:
     "APIはLast.fm 2.0プロトコルに準拠しているため、ほとんどのスクロブラーのコードはルートURLを変更するだけで動作します。プレーヤーからスクロブルしたいだけなら、{help}をご覧ください。",
   apiHelpLink: "スクロブルのヘルプ",
+  scalarIntro: "{reference}では、エンドポイントやコード例を確認し、テストリクエストを送信できます。",
+  scalarReference: "Scalar API リファレンス",
   basics: "基本",
   rootUrl: "ルートURL:",
   basicsSend:
