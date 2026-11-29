@@ -1,8 +1,8 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { getOrCreateArtistTx } from "../catalog/repo";
-import { db, transact } from "../db/client";
+import { db, transact, type Tx } from "../db/client";
 import { matches } from "../db/dialect";
-import { artists, eventArtists, eventAttendance, events, userArtists, users } from "../db/schema";
+import { artists, eventArtists, eventAttendance, events, shouts, userArtists, users } from "../db/schema";
 import { publicCols } from "../users/repo";
 import { like, now } from "../util";
 import {
@@ -206,13 +206,19 @@ export async function updateEvent(id: number, e: NewEvent, artistNames: string[]
   });
 }
 
-export const deleteOwnEvent = async (id: number, creatorId: number): Promise<boolean> => {
-  const deleted = await db
+export async function deleteEventTx(tx: Tx, id: number, creatorId?: number): Promise<boolean> {
+  const [deleted] = await tx
     .delete(events)
-    .where(and(eq(events.id, id), eq(events.creatorId, creatorId)))
+    .where(and(eq(events.id, id), creatorId === undefined ? undefined : eq(events.creatorId, creatorId)))
     .returning({ id: events.id });
-  return deleted.length > 0;
-};
+  if (!deleted && creatorId !== undefined) return false;
+
+  await tx.delete(shouts).where(and(eq(shouts.targetType, "event"), eq(shouts.targetId, id)));
+  return !!deleted;
+}
+
+export const deleteOwnEvent = (id: number, creatorId: number): Promise<boolean> =>
+  transact((tx) => deleteEventTx(tx, id, creatorId));
 
 /** Null withdraws the answer. */
 export async function setAttendance(eventId: number, userId: number, status: Attendance | null): Promise<void> {

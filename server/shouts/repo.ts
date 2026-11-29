@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
-import { db, transact } from "../db/client";
-import { blocks, shouts, users } from "../db/schema";
+import { db, transact, type Conn } from "../db/client";
+import { blocks, events, shouts, users } from "../db/schema";
+import { missing } from "../http";
 import { publicCols, publicUser } from "../users/repo";
 import { first, now } from "../util";
 import type { Shout } from "../../shared/shouts";
@@ -89,12 +90,23 @@ export async function addShout(
   body: string,
   parentId: number | null = null
 ): Promise<number> {
-  const [row] = await db
-    .insert(shouts)
-    .values({ authorId, targetType: type, targetId: id, body, parentId, createdAt: now() })
-    .returning({ id: shouts.id });
-  if (!row) throw new Error("The post was not saved");
-  return row.id;
+  const insert = async (conn: Conn): Promise<number> => {
+    const [row] = await conn
+      .insert(shouts)
+      .values({ authorId, targetType: type, targetId: id, body, parentId, createdAt: now() })
+      .returning({ id: shouts.id });
+    if (!row) throw new Error("The post was not saved");
+    return row.id;
+  };
+
+  if (type !== "event") return insert(db);
+
+  return transact(async (tx) => {
+    // Hold the event row until the shout is visible to a concurrent deletion.
+    const [event] = await tx.select({ id: events.id }).from(events).where(eq(events.id, id)).for("key share");
+    if (!event) return missing("eventNotFound");
+    return insert(tx);
+  });
 }
 
 /** The post keeps its place in the thread and its replies; only the text changes. */
