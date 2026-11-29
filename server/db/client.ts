@@ -1,7 +1,11 @@
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
-import { applyMigrations, checkMigrations } from "./migrate";
+import { applyMigrations } from "./migrate";
+
+if (process.env.MIGRATIONS === "check") {
+  throw new Error("Migration preflight requires the deployer that restores a disposable database.");
+}
 
 export const databaseUrl = process.env.DATABASE_URL || "postgres://localhost/sonosphere";
 
@@ -14,10 +18,8 @@ export const pg = (g.__spinPg ??= postgres(databaseUrl, {
   onnotice: () => {},
   types: { asNumber },
 }));
-// A deploy's trial boot: its migrations are rolled back, so it must leave the data and background jobs alone.
-export const preflight = process.env.MIGRATIONS === "check";
-if (preflight) await checkMigrations(databaseUrl);
-else await applyMigrations(databaseUrl);
+export const preflight = process.env.PREFLIGHT === "1";
+await applyMigrations(databaseUrl);
 
 export const db = drizzle(pg, { schema });
 type Db = typeof db;

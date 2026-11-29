@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: sh backup.sh [label]. Keeps 48h of hourly dumps, then one a day for 14 days, one a week for 8 weeks,
+# Usage: sh backup.sh [label] [UTC stamp]. Keeps 48h of hourly dumps, then one a day for 14 days, one a week for 8 weeks,
 # and the last 5 pre-deploy dumps. With BACKUP_S3_* set, one dump a day and every pre-deploy dump are also copied
 # to that S3-compatible bucket, which keeps one a day for 14 days, one a week for 8 weeks and the last 3 pre-deploy dumps.
 # Restore: docker compose stop deployer app, then
@@ -9,8 +9,8 @@ set -e
 export PGUSER=$POSTGRES_USER PGPASSWORD=$POSTGRES_PASSWORD PGDATABASE=$POSTGRES_DB
 OUT=/backups
 LABEL=${1:-hourly}
-STAMP=$(date -u +%Y%m%d-%H%M%S)
-TMP="$OUT/.tmp-$STAMP.dump"
+STAMP=${2:-$(date -u +%Y%m%d-%H%M%S)}
+TMP="$OUT/.tmp-$STAMP-$LABEL.dump"
 NAME="spin-$STAMP-$LABEL.dump"
 MAX_MB=${BACKUP_S3_MAX_MB:-5000}
 

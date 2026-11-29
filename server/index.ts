@@ -45,7 +45,7 @@ import { pwaRoutes } from "./pwa";
 
 const production = process.env.NODE_ENV === "production";
 
-if (!production && process.env.IMPORT !== "0") {
+if (!production && !preflight && process.env.IMPORT !== "0") {
   const { importPages, IMPORT_DIR } = await import("./dev/import");
   const { imported } = await import("./dev/import.repo");
   if (!(await imported())) {

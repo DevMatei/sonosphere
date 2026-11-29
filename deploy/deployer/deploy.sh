@@ -4,6 +4,7 @@
 # Discord webhook in /opt/spin/discord.webhook if there is one. Purges Cloudflare after a release when
 # /opt/spin/cloudflare.zone and /opt/spin/cloudflare.token are present.
 # Also deploys the Discord bot when its main changes, once its settings are in /opt/spin/bot.env.
+# Upgrade this deployer before the first app release that requires restored-database preflight.
 A=/opt/spin
 SRC=$A/src
 REPO=github.com/sonosphere-fm/sonosphere
@@ -54,27 +55,44 @@ waiting_to_retry() {
   [ "$2" = "$failed" ] && [ -n "$retry" ] && [ "$(date +%s)" -lt "$retry" ]
 }
 
-app_answers() {
+# Keep the restored database and trial app off the live network, with no live data mount.
+preflight() (
+  trap 'docker rm -fv spin-preflight spin-preflight-db >/dev/null 2>&1 || true' EXIT
+  trap 'exit 1' HUP INT TERM
+  docker rm -fv spin-preflight spin-preflight-db >/dev/null 2>&1 || true
+  docker run -d --name spin-preflight-db --network none --shm-size 256m \
+    -e POSTGRES_USER=spin -e POSTGRES_DB=sonosphere -e POSTGRES_PASSWORD=preflight postgres:17 >/dev/null || return 1
+
+  if ! trial_db_ready; then
+    echo "Trial database did not become ready"
+    docker logs --tail 30 spin-preflight-db
+    return 1
+  fi
+  docker exec -i spin-preflight-db pg_restore --exit-on-error --no-owner --no-privileges \
+    -U spin -d sonosphere < "$2" || return 1
+  docker run -d --name spin-preflight --network container:spin-preflight-db --env-file "$A/spin.env" \
+    -e PREFLIGHT=1 -e MIGRATIONS= -e VALKEY_URL= -e READINESS_SOCKET=/tmp/sonosphere-ready.sock \
+    -e DATABASE_URL=postgres://spin:preflight@127.0.0.1/sonosphere "sonosphere:$1" >/dev/null || return 1
+
   for _ in $(seq 60); do
-    curl -sf --connect-timeout 1 --max-time 3 -o /dev/null "http://127.0.0.1:$1/health/ready" && return 0
+    docker exec spin-preflight bun -e '
+      fetch("http://localhost/health/ready", { unix: process.env.READINESS_SOCKET, signal: AbortSignal.timeout(3000) })
+        .then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))' && return 0
+    [ "$(docker inspect -f '{{.State.Running}}' spin-preflight)" = true ] || break
     sleep 1
   done
-  echo "Readiness probe failed on port $1; final response:"
-  curl -sS --connect-timeout 1 --max-time 3 -w '\nHTTP %{http_code}\n' "http://127.0.0.1:$1/health/ready" || true
+  echo "Trial app did not become ready"
+  docker logs --tail 30 spin-preflight
   return 1
-}
+)
 
-# Starts the new image next to the live one first, so a release that can't boot never replaces it. Its migrations
-# are only tried and rolled back; the replacement applies them.
-preflight() {
-  docker rm -f spin-preflight > /dev/null 2>&1
-  docker run -d --name spin-preflight --network host --env-file $A/spin.env -e PORT=3100 -e MIGRATIONS=check \
-    -v $A/data:/data "sonosphere:$1" > /dev/null || return 1
-  app_answers 3100
-  ok=$?
-  [ $ok -eq 0 ] || docker logs --tail 30 spin-preflight
-  docker rm -f spin-preflight > /dev/null
-  return $ok
+trial_db_ready() {
+  for _ in $(seq 60); do
+    docker exec spin-preflight-db pg_isready -h 127.0.0.1 -U spin -d sonosphere >/dev/null && return 0
+    [ "$(docker inspect -f '{{.State.Running}}' spin-preflight-db)" = true ] || break
+    sleep 1
+  done
+  return 1
 }
 
 timed() {
@@ -88,7 +106,7 @@ timed() {
 
 backup_db() {
   timed "Backup image build" $COMPOSE build -q backup || return $?
-  timed "Database backup" $COMPOSE exec -T backup sh /deploy/backup.sh deploy
+  timed "Database backup" $COMPOSE exec -T backup sh /deploy/backup.sh deploy "$1"
 }
 
 pull() {
@@ -112,7 +130,8 @@ purge_cloudflare() {
 
 ship() {
   set -e
-  backup_db > /tmp/backup.log 2>&1 &
+  backup_stamp=$(date -u +%Y%m%d-%H%M%S)
+  backup_db "$backup_stamp" > /tmp/backup.log 2>&1 &
   backup=$!
   timed "App image pull" pull "$1" || { wait $backup; return 1; }
   if ! wait $backup; then
@@ -120,7 +139,7 @@ ship() {
     return 1
   fi
   cat /tmp/backup.log
-  timed "Preflight" preflight "$1" || return $?
+  timed "Preflight" preflight "$1" "/opt/spin-backup/spin-$backup_stamp-deploy.dump" || return $?
   previous=$(docker image inspect -f '{{.Id}}' sonosphere:live 2>/dev/null || true)
   docker tag "sonosphere:$1" sonosphere:live || return $?
   if ! timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup; then
