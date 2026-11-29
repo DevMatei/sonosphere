@@ -30,7 +30,7 @@ import { EventList } from "../../ui/events";
 import { FollowButton, Grid, TrackList } from "../../ui/lists";
 import { MoreMenu } from "../../ui/more-menu";
 import { ScrobbleMenu } from "../../ui/scrobble-menu";
-import { shortUrl } from "../../../shared/paths";
+import { shortUserUrl } from "../../../shared/paths";
 import { ReportButton, Shoutbox } from "../../ui/shoutbox";
 import { Hero } from "../music/shared";
 import { ProfileLinkIcon } from "../../ui/profile-link-icon";
@@ -141,7 +141,7 @@ function ProfileActions({ u, mine, onChange }: { u: Profile; mine: boolean; onCh
         <Button kind="btn ghost" href="/scrobble">
           {t("user.scrobbleManually")}
         </Button>
-        <MoreMenu label={t("user.moreActions", { name: u.username })} link={shortUrl(u.username)} />
+        <MoreMenu label={t("user.moreActions", { name: u.username })} link={shortUserUrl(u.id)} />
       </>
     );
   }
@@ -298,7 +298,7 @@ function ProfileMenu({ u, onChange }: { u: Profile; onChange: () => void }) {
 
   return (
     <>
-      <MoreMenu label={t("user.moreActions", { name: u.username })} link={shortUrl(u.username)}>
+      <MoreMenu label={t("user.moreActions", { name: u.username })} link={shortUserUrl(u.id)}>
         {me && (
           <DropdownMenuItem label={u.blocked ? t("user.unblockUser") : t("user.blockUser")} onClick={toggleBlock} />
         )}

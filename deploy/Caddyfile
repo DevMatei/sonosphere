@@ -44,7 +44,7 @@ https://sonosphere.fm, http://sonosphere.fm {
 	import site
 }
 
-# short links: sonosp.here/<username> and sonosp.here/<a|r|t>/<id>
+# short links: sonosp.here/<username>, sonosp.here/u/<id> and sonosp.here/<a|r|t>/<id>
 https://sonosp.here, http://sonosp.here {
 	tls internal
 	import cloudflare

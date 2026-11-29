@@ -1,7 +1,8 @@
-// sonosp.here/<username> and sonosp.here/<a|r|t>/<base-36 id>; Caddy sends that host's paths here.
+// sonosp.here/<username>, sonosp.here/u/<base-36 user id> and sonosp.here/<a|r|t>/<base-36 id>; Caddy sends that
+// host's paths here.
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
-import { albums, artists, catalogueMoves, tracks } from "../db/schema";
+import { albums, artists, catalogueMoves, tracks, users } from "../db/schema";
 import { Router } from "../http";
 import { SITE_URL } from "../mail";
 import { first } from "../util";
@@ -43,6 +44,16 @@ async function pathOf(kind: Kind, id: number) {
 }
 
 router.get("/api/short/:name", (c) => go(userUrl(c.params[0]!)));
+
+router.get("/api/short/u/:code", async (c) => {
+  const code = c.params[0]!;
+  const id = /^[0-9a-z]{1,6}$/.test(code) ? parseInt(code, 36) : 0;
+  const u =
+    id && id <= 2 ** 31 - 1
+      ? await first(db.select({ username: users.username }).from(users).where(eq(users.id, id)))
+      : null;
+  return go(u ? userUrl(u.username) : `/u/${code}`);
+});
 
 // an unknown link lands on the site's not-found page
 router.get("/api/short/:kind/:code", async (c) => {

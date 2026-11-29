@@ -15,4 +15,6 @@ export const userUrl = (name: string) => `/user/${encodeURIComponent(name)}`;
 export const SHORT_KINDS = { a: "artist", r: "album", t: "track" } as const;
 export const shortUrl = (path: string) => `https://sonosp.here/${path}`;
 export const shortMusicUrl = (letter: keyof typeof SHORT_KINDS, id: number) => shortUrl(`${letter}/${id.toString(36)}`);
+/** By account id, so the link follows renames and never lands on whoever takes the old name. */
+export const shortUserUrl = (id: number) => shortUrl(`u/${id.toString(36)}`);
 export const tagUrl = (tag: string) => `/tag/${enc(tag)}`;
