@@ -249,15 +249,17 @@ async function step(j: Job) {
 
 export async function runImportRound() {
   const abandoned = and(eq(importJobs.status, "uploading"), lt(importJobs.updatedAt, now() - 86_400));
-  const stale = await db.select({ id: importJobs.id }).from(importJobs).where(abandoned);
-  if (stale.length) {
-    const ids = stale.map((s) => s.id);
-    await db.delete(importChunks).where(inArray(importChunks.jobId, ids));
-    await db
+  await transact(async (tx) => {
+    const stale = await tx
       .update(importJobs)
       .set({ status: "cancelled", error: "The upload didn't finish." })
-      .where(inArray(importJobs.id, ids));
-  }
+      .where(abandoned)
+      .returning({ id: importJobs.id });
+    if (stale.length) {
+      const ids = stale.map((j) => j.id);
+      await tx.delete(importChunks).where(inArray(importChunks.jobId, ids));
+    }
+  });
   // Keep successful file imports moving instead of sleeping two seconds after every slice.
   // Reload progress/cancellation between slices; cap the round well below the lock lease.
   const until = Date.now() + 10_000;
@@ -321,6 +323,7 @@ router.post<{ ok: true }>("/api/import/:id/chunk", async (c) => {
   // unreadable rows stay as gaps so the counts still line up; they are skipped when filed
   const rows = JSON.stringify(list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" }));
   await transact(async (tx) => {
+    // Lock the job before touching chunks, in the same order as cancellation.
     const [uploading] = await tx
       .update(importJobs)
       .set({ updatedAt: now() })
