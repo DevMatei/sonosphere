@@ -773,7 +773,10 @@ export const eventArtists = pgTable(
       .references(() => artists.id, { onDelete: "cascade" }),
     position: integer().default(0).notNull(),
   },
-  (table) => [primaryKey({ columns: [table.eventId, table.artistId], name: "event_artists_event_id_artist_id_pk" })]
+  (table) => [
+    primaryKey({ columns: [table.eventId, table.artistId], name: "event_artists_event_id_artist_id_pk" }),
+    index("event_artists_artist_event").on(table.artistId, table.eventId),
+  ]
 );
 
 export const eventAttendance = pgTable(

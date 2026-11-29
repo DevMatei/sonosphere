@@ -1,0 +1,1 @@
+CREATE INDEX "event_artists_artist_event" ON "event_artists" USING btree ("artist_id","event_id");
