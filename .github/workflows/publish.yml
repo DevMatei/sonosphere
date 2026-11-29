@@ -1,7 +1,8 @@
 name: Publish image
 
 # The VPS deployer pulls ghcr.io/sonosphere-fm/sonosphere:<commit> once it exists. Auto-translate pushes with
-# GITHUB_TOKEN, which starts no workflows, so its commits are published when it finishes.
+# GITHUB_TOKEN, which starts no workflows, so its commits are published when it finishes. Whatever triggered this,
+# the same commit is checked here before its image is published.
 on:
   push:
     branches:
@@ -20,14 +21,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    if: github.repository == 'sonosphere-fm/sonosphere' && (github.event_name == 'push' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run check
+      - run: bun run build
+      - run: bun test
+
+      - name: Migrations match the schema
+        run: |
+          bun run db:generate
+          if [ -n "$(git status --porcelain -- server/db/migrations)" ]; then
+            echo "server/db/schema.ts changed without a migration. Run bun run db:generate and commit it."
+            exit 1
+          fi
+
+      - run: bun audit --audit-level=high
+
   publish:
-    if: github.repository == 'sonosphere-fm/sonosphere'
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 50
           persist-credentials: false
 
