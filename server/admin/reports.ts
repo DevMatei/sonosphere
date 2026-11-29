@@ -60,8 +60,9 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
       authorBanned: !!author?.banned,
       authorStaff: isStaff(author),
       // what was reported, not what the author may have changed it to since
-      text: (snap.text ?? live?.text ?? "").slice(0, 2000),
-      editedSince: !!live && snap.text !== undefined && live.text.slice(0, 2000) !== snap.text,
+      text: snap.text ?? live?.text ?? "",
+      editedSince:
+        !!live && snap.text !== undefined && (snap.whole ? live.text : live.text.slice(0, 2000)) !== snap.text,
       where: live?.where ?? snap.where ?? "",
       link,
       others: await repo.otherOpen(r),

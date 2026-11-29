@@ -31,9 +31,10 @@ import { storedProfileLinks } from "../../shared/profile-links";
 const text = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
 // What a report recorded about its target when it was filed, for when the target is gone.
-export function snapshotOf(json: string | null): { text?: string; where?: string; author?: string } {
+// reports filed before snapshots kept the whole text hold only its first 2,000 characters
+export function snapshotOf(json: string | null): { text?: string; whole: boolean; where?: string; author?: string } {
   const s = parseObject(json);
-  return { text: text(s.text), where: text(s.where), author: text(s.author) };
+  return { text: text(s.text), whole: s.whole === true, where: text(s.where), author: text(s.author) };
 }
 
 const urlPart = (s: string) =>

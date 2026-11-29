@@ -1,8 +1,8 @@
-import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
-import { flag, randomOrder } from "../db/dialect";
-import { albums, artists, lovedTracks, scrobbles, taggings, tracks } from "../db/schema";
+import { flag } from "../db/dialect";
+import { albums, artists, lovedTracks, taggings, tracks, userTracks } from "../db/schema";
 import type { StationTrack } from "../../shared/stations";
 
 const lovedBy = (viewerId: number) =>
@@ -15,16 +15,15 @@ const lovedBy = (viewerId: number) =>
     )
   );
 
-// Sampling plays rather than tracks means what they play most turns up most.
+// A weighted sample of the user's tallies (keys -ln(u)/plays), so what they play most turns up most without sorting every scrobble.
 export function randomPlays(userId: number, viewerId: number, sample: number): Promise<StationTrack[]> {
-  const plays = db
-    .select({ trackId: scrobbles.trackId })
-    .from(scrobbles)
-    .where(eq(scrobbles.userId, userId))
-    .orderBy(randomOrder())
+  const picked = db
+    .select({ trackId: userTracks.trackId })
+    .from(userTracks)
+    .where(and(eq(userTracks.userId, userId), gt(userTracks.plays, 0)))
+    .orderBy(sql`-ln(random()) / ${userTracks.plays}`)
     .limit(sample)
-    .as("p");
-  const picked = db.selectDistinct({ trackId: plays.trackId }).from(plays).as("x");
+    .as("x");
   return db
     .select({
       id: tracks.id,

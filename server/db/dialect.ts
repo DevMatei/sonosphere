@@ -25,5 +25,3 @@ export const jsonField = (column: AnyColumn, key: string): SQL<string | null> =>
 
 /** `pattern` comes from like() in server/util.ts. */
 export const matches = (column: AnyColumn | SQL, pattern: string): SQL => sql`${column} ILIKE ${pattern} ESCAPE '\\'`;
-
-export const randomOrder = (): SQL => sql`RANDOM()`;
