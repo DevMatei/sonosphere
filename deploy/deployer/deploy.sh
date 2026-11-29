@@ -210,7 +210,22 @@ deploy_bot() {
   fi
 }
 
+restart_database_if_requested() {
+  request=$A/data/database-restart.pending
+  handled=$A/data/database-restart.handled
+  if [ -d "$request" ] && [ ! -L "$request" ] && [ ! -e "$handled" ] && mv -T "$request" "$handled"; then
+    if $COMPOSE restart postgres > "$LOG" 2>&1; then
+      notify 5763719 "PostgreSQL container restarted at an admin's request"
+    else
+      notify 15548997 "PostgreSQL restart failed" "$LOG"
+    fi
+    rmdir "$handled"
+  fi
+}
+
+rmdir "$A/data/database-restart.handled" 2>/dev/null || true
 while true; do
+  restart_database_if_requested
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
   if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ] && ! waiting_to_retry deploy "$head"; then
     if docker manifest inspect "$IMAGE:$head" > /dev/null 2>&1; then

@@ -5,6 +5,14 @@ export type PageRef = { label: string; link: string };
 export type Paged = { limit: number; page: number; offset: number };
 export type Ok = { ok: true };
 
+export type DatabaseActivity = {
+  queryId: string | null;
+  backendType: string;
+  waitType: string | null;
+  processes: number;
+  oldestSeconds: number | null;
+};
+
 export type SiteInfo = {
   registrationsOpen: boolean;
   maxShoutLength: number;

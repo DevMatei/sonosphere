@@ -1,4 +1,22 @@
 export default {
+  databaseActivity: "Database activity",
+  databaseActivityHint:
+    "Active PostgreSQL queries grouped by query ID. This is a snapshot; refresh to see current activity.",
+  databaseRefresh: "Refresh snapshot",
+  databaseRestart: "Restart PostgreSQL",
+  databaseRestartConfirm:
+    "Restart PostgreSQL? Database requests may fail briefly. Active queries and uncommitted transactions will be interrupted.",
+  databaseRestartQueued: "Restart requested. The deployer will process it when it is free.",
+  databaseIdle: "No other queries were active when sampled.",
+  databaseQuery: "Query ID",
+  databaseBackend: "Backend",
+  databaseWait: "Wait type",
+  databaseProcesses: "Processes",
+  databaseOldest: "Oldest (seconds)",
+  databaseUnknown: "Unavailable",
+  databaseNoWait: "None reported",
+  databaseClient: "Client connection",
+  databaseParallel: "Parallel worker",
   reasonSpam: "Spam",
   reasonAbuse: "Harassment",
   reasonInappropriate: "Inappropriate",
