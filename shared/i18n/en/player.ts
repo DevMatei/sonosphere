@@ -43,6 +43,7 @@ export default {
   importInvalidCsv: "That file doesn't contain a valid CSV import.",
   importInvalidJson: "That file doesn't contain a valid JSON import.",
   lbEmpty: "No listens or feedback found in that ListenBrainz export.",
+  lbTooBig: "That ListenBrainz export exceeds the {max}-row import limit. Split it and import it in parts.",
   sourceLastfm: "Last.fm ({user})",
   sourceListenBrainz: "your ListenBrainz export",
   sourceLoved: "your loved tracks",

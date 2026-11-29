@@ -1,5 +1,5 @@
 import { IMPORT_MAX, type ImportRow } from "../shared/imports";
-import { t } from "./i18n";
+import { locale, t } from "./i18n";
 
 type ListenBrainzExport = {
   username: string | null;
@@ -77,20 +77,19 @@ export async function parseListenBrainzExport(
   const feedbackRows: ImportRow[] = [];
   let found = false;
   // Month files sort chronologically, and feedback is kept apart so MBIDs are saved before loves are resolved.
-  files: for (const [name, file] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
-    if (/^listens\/.+\.jsonl$/.test(name)) {
-      found = true;
-      for (const row of lines(await file.text())) {
-        const r = listen(row);
-        if (r) listens.push(r);
-        if (listens.length + feedbackRows.length >= IMPORT_MAX) break files;
+  for (const [name, file] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    const isFeedback = name === "feedback.jsonl";
+    if (!isFeedback && !/^listens\/.+\.jsonl$/.test(name)) continue;
+    found = true;
+    const parseRow = isFeedback ? feedback : listen;
+    const rows = isFeedback ? feedbackRows : listens;
+    for (const row of lines(await file.text())) {
+      const parsed = parseRow(row);
+      if (!parsed) continue;
+      if (listens.length + feedbackRows.length === IMPORT_MAX) {
+        throw new Error(t("player.lbTooBig", { max: IMPORT_MAX.toLocaleString(locale()) }));
       }
-    } else if (name === "feedback.jsonl") {
-      found = true;
-      for (const row of lines(await file.text())) {
-        const r = feedback(row);
-        if (r) feedbackRows.push(r);
-      }
+      rows.push(parsed);
     }
   }
   if (!found) return null;
