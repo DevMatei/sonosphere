@@ -1,16 +1,17 @@
 name: Publish image
 
 # The VPS deployer pulls ghcr.io/sonosphere-fm/sonosphere:<commit> once it exists. Auto-translate pushes with
-# GITHUB_TOKEN, which starts no workflows, so its commits are published when it finishes. Whatever triggered this,
-# the same commit is checked here before its image is published.
+# GITHUB_TOKEN, which starts no workflows, so it calls this workflow with the translated commit SHA. Whatever
+# triggered this, the same commit is checked here before its image is published.
 on:
   push:
     branches:
       - main
-  workflow_run:
-    workflows: ["Auto-translate i18n"]
-    types: [completed]
-    branches: [main]
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -22,13 +23,13 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'sonosphere-fm/sonosphere' && (github.event_name == 'push' || github.event.workflow_run.conclusion == 'success')
+    if: github.repository == 'sonosphere-fm/sonosphere'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.sha || github.sha }}
           fetch-depth: 0
 
       - uses: oven-sh/setup-bun@v2
@@ -58,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.sha || github.sha }}
           fetch-depth: 50
           persist-credentials: false
 

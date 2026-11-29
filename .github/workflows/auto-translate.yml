@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: auto-translate
@@ -23,6 +24,8 @@ jobs:
   translate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
 
@@ -42,11 +45,23 @@ jobs:
       - run: bun run typecheck:locales
 
       # Publish additions and removals together.
-      - run: |
-          git diff --quiet -- shared/i18n && exit 0
+      - id: commit
+        run: |
+          if git diff --quiet -- shared/i18n; then
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git config user.name sonosphere-bot
           git config user.email sonosphere-bot@users.noreply.github.com
           git add shared/i18n
           git commit -m "sync translation keys"
           git pull --rebase origin main
           git push origin HEAD:main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: translate
+    uses: ./.github/workflows/publish.yml
+    with:
+      sha: ${{ needs.translate.outputs.sha }}
+    secrets: inherit
