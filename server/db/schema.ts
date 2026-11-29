@@ -516,7 +516,10 @@ export const lovedTracks = pgTable(
       .references(() => tracks.id, { onDelete: "cascade" }),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.userId, table.trackId], name: "loved_tracks_user_id_track_id_pk" })]
+  (table) => [
+    primaryKey({ columns: [table.userId, table.trackId], name: "loved_tracks_user_id_track_id_pk" }),
+    index("loved_tracks_track_idx").on(table.trackId),
+  ]
 );
 
 // "not interested" on a recommended artist, album or track; artist_id is the item's artist

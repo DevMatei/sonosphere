@@ -1,0 +1,1 @@
+CREATE INDEX "loved_tracks_track_idx" ON "loved_tracks" USING btree ("track_id");
