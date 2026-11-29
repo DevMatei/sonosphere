@@ -28,6 +28,31 @@ notify() {
   }' | curl -s -o /dev/null --max-time 10 -H "content-type: application/json" -d @- "$(tr -d ' \n' < $A/discord.webhook)"
 }
 
+mark_deployed() {
+  echo "$2" > "$A/$1.deployed"
+  rm -f "$A/$1.failed" "$A/$1.retry" "$A/$1.attempts"
+}
+
+mark_failed() {
+  attempts=$(cat "$A/$1.attempts" 2>/dev/null || echo 0)
+  attempts=$((attempts + 1))
+  echo "$attempts" > "$A/$1.attempts"
+  echo "$2" > "$A/$1.failed"
+  if [ "$attempts" -ge 7 ]; then
+    delay=3600
+  else
+    delay=$((60 << (attempts - 1)))
+  fi
+  echo $(( $(date +%s) + delay )) > "$A/$1.retry"
+  echo "retrying $2 in ${delay}s (attempt $attempts)"
+}
+
+waiting_to_retry() {
+  failed=$(cat "$A/$1.failed" 2>/dev/null)
+  retry=$(cat "$A/$1.retry" 2>/dev/null)
+  [ "$2" = "$failed" ] && [ -n "$retry" ] && [ "$(date +%s)" -lt "$retry" ]
+}
+
 app_answers() {
   for _ in $(seq 60); do
     curl -sf --connect-timeout 1 --max-time 3 -o /dev/null "http://127.0.0.1:$1/health/ready" && return 0
@@ -97,7 +122,7 @@ deploy() {
   short=$(echo "$head" | cut -c1-7)
   if ! { git_ -C $SRC fetch -q --depth 50 "https://$REPO" main && git -C $SRC checkout -q --force --detach "$head"; } > $LOG 2>&1; then
     notify 15548997 "Deploy failed: couldn't fetch $short" $LOG
-    echo "$head" > $A/deployed
+    mark_failed deploy "$head"
     return
   fi
   what=$(git -C $SRC log -1 --format='%h %an: %s')
@@ -107,11 +132,11 @@ deploy() {
   if ! (ship "$head") > $LOG 2>&1; then
     cat $LOG
     notify 15548997 "Deploy failed: $what (the live site was left as it was)" $LOG
-    echo "$head" > $A/deployed
+    mark_failed deploy "$head"
     return
   fi
   cat $LOG
-  echo "$head" > $A/deployed
+  mark_deployed deploy "$head"
   notify 5763719 "Deployed $what in $(( $(date +%s) - started ))s"
   # A container can't replace itself, so a throwaway one does it.
   $COMPOSE build -q deployer && docker run -d --rm -v /run/user/1001/docker.sock:/var/run/docker.sock -v $A:$A \
@@ -127,23 +152,24 @@ deploy_bot() {
       ln -sf $A/bot.env $BOT/.env
   } > $LOG 2>&1; then
     notify 15548997 "Bot deploy failed: couldn't fetch $(echo "$head" | cut -c1-7)" $LOG
-    echo "$head" > $A/bot.deployed
+    mark_failed bot "$head"
     return
   fi
   what=$(git -C $BOT log -1 --format='%h %an: %s')
   echo "deploying bot $what"
   if timed "Bot build and start" docker compose -p sono-bot -f $BOT/compose.yaml up -d --build --wait > $LOG 2>&1; then
+    mark_deployed bot "$head"
     notify 5763719 "Deployed bot $what"
   else
     cat $LOG
     notify 15548997 "Bot deploy failed: $what" $LOG
+    mark_failed bot "$head"
   fi
-  echo "$head" > $A/bot.deployed
 }
 
 while true; do
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
-  if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ]; then
+  if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ] && ! waiting_to_retry deploy "$head"; then
     if docker manifest inspect "$IMAGE:$head" > /dev/null 2>&1; then
       deploy "$head"
     elif [ "$head" != "$waiting" ]; then
@@ -152,7 +178,7 @@ while true; do
     fi
   fi
   bot=$(git ls-remote "$BOT_REPO" refs/heads/main | cut -f1)
-  if [ -s $A/bot.env ] && [ -n "$bot" ] && [ "$bot" != "$(cat $A/bot.deployed 2>/dev/null)" ]; then
+  if [ -s $A/bot.env ] && [ -n "$bot" ] && [ "$bot" != "$(cat $A/bot.deployed 2>/dev/null)" ] && ! waiting_to_retry bot "$bot"; then
     deploy_bot "$bot"
   fi
   sleep 10
