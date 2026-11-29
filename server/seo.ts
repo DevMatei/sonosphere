@@ -271,7 +271,7 @@ async function lookup(url: URL): Promise<Page> {
   if (family === "playlist" && !second) {
     const id = idOf(first);
     const playlist = id ? await findPlaylist(id) : null;
-    if (!playlist) return missing;
+    if (!playlist || playlist.banned) return missing;
     return {
       title: playlist.title,
       description: summary(playlist.description) || "Explore this community playlist on Sonosphere.",

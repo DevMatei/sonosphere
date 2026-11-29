@@ -70,7 +70,8 @@ const sources = {
       db
         .select({ id: playlists.id })
         .from(playlists)
-        .where(where)
+        .innerJoin(users, eq(playlists.userId, users.id))
+        .where(and(where, publicUser))
         .orderBy(asc(playlists.id))
         .then((rows) => rows.map((row) => `/playlist/${row.id}`)),
   },
