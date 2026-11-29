@@ -192,3 +192,43 @@ jobs:
       - run: bun --no-env-file test server/catalog/catalog.integration.test.ts
         env:
           CATALOG_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/son283_test
+
+  database-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: sonosphere_perf
+          POSTGRES_PASSWORD: perf
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd 'pg_isready -U postgres -d sonosphere_perf'
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd 'valkey-cli ping'
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - run: bun install --frozen-lockfile
+      - run: bun test server/db/load.test.ts
+        env:
+          SONOSPHERE_PERF_DATABASE_URL: postgres://postgres:perf@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_perf
+          SONOSPHERE_PERF_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}

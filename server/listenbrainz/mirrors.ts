@@ -52,11 +52,13 @@ export async function drainRelayMirrors(): Promise<void> {
   }
 }
 
+export const runRelayDrain = () => exclusive("relay-mirrors", 60_000, drainRelayMirrors);
+
 export function startRelayDrain() {
   const g = globalThis as { __spinRelayDrain?: ReturnType<typeof setInterval> };
   clearInterval(g.__spinRelayDrain);
   const tick = () => {
-    exclusive("relay-mirrors", 60_000, drainRelayMirrors).catch((e) => {
+    runRelayDrain().catch((e) => {
       console.error("relay mirror drain:", e);
       Sentry.captureException(e);
     });
