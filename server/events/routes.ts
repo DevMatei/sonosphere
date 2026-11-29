@@ -1,6 +1,6 @@
 import { requireItem } from "../catalog/service";
 import { confirmed, need, poster } from "../guards";
-import { fail, oneOf, paging, Router, throttle } from "../http";
+import { bad, fail, oneOf, paging, Router, throttle } from "../http";
 import { requireVisibleUser } from "../users/service";
 import { clean, norm, now } from "../util";
 import * as repo from "./repo";
@@ -99,8 +99,9 @@ router.delete<EventOk>("/api/event/:id", async (c) => {
 
 router.post<AttendResult>("/api/event/:id/attend", async (c) => {
   const u = confirmed(poster(c));
+  const answer = c.body.status;
+  const status = answer === null ? null : (oneOf(answer, ANSWERS) ?? bad("invalidAttendanceStatus"));
   const e = (await requireItem("event", c.params[0], ["event"])).row;
-  const status = oneOf(c.body.status, ANSWERS);
   await repo.setAttendance(e.id, u.id, status);
   return { status };
 });

@@ -175,6 +175,7 @@ export default {
   linksNeedAcceptedRequest: "Links can't be sent until your message request is accepted",
   isntPendingRequest: "That isn't a pending request",
   unknownField: "Unknown field",
+  invalidAttendanceStatus: "Invalid RSVP status.",
   tooManyEventsToday: "You can add up to 10 events a day.",
   onlyCreatorDeleteEvent: "Only the creator can delete an event",
   onlyCreatorEditEvent: "Only the creator can edit an event",

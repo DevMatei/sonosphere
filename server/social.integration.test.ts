@@ -261,6 +261,8 @@ describe.skipIf(!testUrl)("social API with PostgreSQL", () => {
     expect(entries.find((entry) => entry.userId === creator.id)?.status).toBe("going");
     expect(entries.find((entry) => entry.userId === attendee.id)?.status).toMatch(/^(interested|going)$/);
     await post(`${path}/attend`, attendee, { status: "going" });
+    await request(`${path}/attend`, attendee, { method: "POST", body: { status: "unknown" }, status: 400 });
+    await request(`${path}/attend`, attendee, { method: "POST", body: {}, status: 400 });
     expect(await request(path, null)).toMatchObject({
       attendees: {
         going: expect.arrayContaining([expect.objectContaining({ username: attendee.username })]),
