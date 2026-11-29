@@ -19,14 +19,15 @@ export function TagChips({ tags }: { tags: { name: string; count?: number }[] })
     </span>
   );
 }
-export function Tagger({ type, id, tags, myTags }: { type: ItemType; id: number; tags: TagCount[]; myTags: string[] }) {
+type TaggerProps = { type: ItemType; id: number; tags: TagCount[]; myTags: string[] };
+
+// keyed so nothing typed or in flight for one item reaches the next
+export const Tagger = (props: TaggerProps) => <ItemTagger key={`${props.type}:${props.id}`} {...props} />;
+
+function ItemTagger({ type, id, tags, myTags }: TaggerProps) {
   const { me } = useAuth();
   const [state, setState] = useState<ItemTags>({ tags, myTags });
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    setState({ tags, myTags });
-    setOpen(false);
-  }, [id, type]);
   return (
     <div className="flex flex-wrap gap-2.5 items-center col-span-full">
       {state.tags.length ? <TagChips tags={state.tags} /> : <span className="muted">{t("music.noTags")}</span>}
@@ -59,12 +60,13 @@ function TagInput({
   onDone: () => void;
 }) {
   const [text, setText] = useState("");
-  const [items, setItems] = useState<TagOpt[]>([]);
+  const [found, setFound] = useState<{ q: string; items: TagOpt[] }>({ q: "", items: [] });
   const [active, setActive] = useState(0);
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
+  const saving = useRef(Promise.resolve());
   const listId = useId();
   const q = text.trim().replace(/\s+/g, " ");
   useEffect(() => {
@@ -72,7 +74,7 @@ function TagInput({
     const load = () =>
       api<TagSuggestions>(`/tags/suggest${qs({ q })}`)
         .then((d) => {
-          if (n === seq.current) setItems(d.items);
+          if (n === seq.current) setFound({ q, items: d.items });
         })
         .catch(() => {});
     const timer = setTimeout(load, q ? 120 : 0);
@@ -80,14 +82,18 @@ function TagInput({
   }, [q]);
   useEffect(() => setActive(0), [q]);
   const has = (n: string) => mine.some((tag) => same(tag, n));
+  const items = found.q === q ? found.items : [];
   const known = items.filter((tag) => !has(tag.name)).slice(0, 8);
   const offerNew = q && !has(q) && !known.some((tag) => same(tag.name, q));
   const opts: TagOpt[] = offerNew ? [{ name: q, count: 0, fresh: true }, ...known] : known;
   const save = (body: { tags: string[] } | { tag: string }, path = "/tags") => {
     setError("");
-    return api<ItemTags>(path, { body: { type, id, ...body } })
-      .then(onChange)
-      .catch((e) => setError(errorText(e)));
+    // one at a time, so each response is a snapshot taken after every earlier change
+    saving.current = saving.current.then(() =>
+      api<ItemTags>(path, { body: { type, id, ...body } })
+        .then(onChange)
+        .catch((e) => setError(errorText(e)))
+    );
   };
   const add = (names: string[]) => {
     const fresh = names.map((s) => s.trim()).filter((s, i, a) => s && !has(s) && a.findIndex((x) => same(x, s)) === i);

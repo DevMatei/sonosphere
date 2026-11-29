@@ -260,7 +260,7 @@ function HomeContent({ name }: { name?: string }) {
                     <Suspense fallback={null}>
                       <HomeRecent name={name} />
                     </Suspense>
-                    {d.friends && d.friends.length > 0 && <FriendsListening initial={d.friends} me={name} />}
+                    {d.friends && d.friends.length > 0 && <FriendsListening key={name} initial={d.friends} me={name} />}
                   </>
                 )}
                 <Section title={week ? t("music.trendingArtists") : t("music.topArtists")} more="/charts">

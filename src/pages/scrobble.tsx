@@ -24,7 +24,12 @@ const presets = (): [string, () => Date][] => [
 const search = (q: string, type: "artists" | "albums" | "tracks") =>
   api<SearchResults>(`/search${qs({ q, type, limit: type === "artists" ? 6 : 12 })}`);
 
+// keyed by account, so a draft typed as one user is never filed for another
 export function ScrobblePage() {
+  return <ScrobbleForm key={useAuth().me!.id} />;
+}
+
+function ScrobbleForm() {
   const { me } = useAuth();
   const [f, setF] = useState({ artist: "", track: "", album: "", when: local() });
   const act = useAction();

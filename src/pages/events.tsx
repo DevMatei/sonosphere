@@ -1,5 +1,5 @@
 import { Ico } from "../icons";
-import { lazy, useState, type ChangeEvent, type FormEvent } from "react";
+import { lazy, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button, Input, Select, Textarea, useConfirm } from "../kit";
 import { Markdown } from "../md";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -106,6 +106,7 @@ export function EventsPage() {
   const [mine, setMine] = useParam("mine");
   const [term, setTerm] = useParam("q");
   const [text, setText] = useState(term);
+  useEffect(() => setText(term), [term]);
   const [saved, setSaved] = useState(storedPlace);
   // a place in the link wins, then one picked before on this device, then the connection's
   const picked = sp.get("country") ? { country: sp.get("country")!, city: sp.get("city") || "" } : saved;

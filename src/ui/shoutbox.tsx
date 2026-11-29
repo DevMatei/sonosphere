@@ -18,21 +18,19 @@ const reasons = (): [string, string][] => [
   ["other", t("messages.reasonOther")],
 ];
 
-export function ReportButton({
-  type,
-  id,
-  label = t("messages.report"),
-  kind = "link small",
-  open: forced,
-  onClose,
-}: {
+type ReportProps = {
   type: "shout" | "wiki" | "journal" | "event" | "playlist" | "obsession" | "user" | "dm" | "group";
   id: number;
   label?: string;
   kind?: string;
   open?: boolean;
   onClose?: () => void;
-}) {
+};
+
+// keyed so a half-written or sent report never carries over to another target
+export const ReportButton = (props: ReportProps) => <Report key={`${props.type}:${props.id}`} {...props} />;
+
+function Report({ type, id, label = t("messages.report"), kind = "link small", open: forced, onClose }: ReportProps) {
   const { me } = useAuth();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("spam");
@@ -102,17 +100,12 @@ export function ReportButton({
     </>
   );
 }
-export function Shoutbox({
-  type,
-  id,
-  limit = 20,
-  word = "post",
-}: {
-  type: ShoutTarget;
-  id: number;
-  limit?: number;
-  word?: "post" | "comment";
-}) {
+type ShoutboxProps = { type: ShoutTarget; id: number; limit?: number; word?: "post" | "comment" };
+
+// keyed so a draft written for one wall can't be posted to the next
+export const Shoutbox = (props: ShoutboxProps) => <Wall key={`${props.type}:${props.id}`} {...props} />;
+
+function Wall({ type, id, limit = 20, word = "post" }: ShoutboxProps) {
   const { me } = useAuth();
   const [page, setPage] = useState(1);
   const [text, setText] = useState("");
