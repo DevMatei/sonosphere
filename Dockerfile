@@ -1,5 +1,5 @@
 FROM oven/bun:1.4.5 AS build
-# deploy.sh generates server/changelog/history.gitlog before invoking Docker.
+# .github/workflows/publish.yml generates server/changelog/history.gitlog before invoking Docker.
 # For a manual build, generate it with the same git log command first.
 WORKDIR /app
 COPY package.json bun.lock ./

@@ -1,0 +1,52 @@
+name: Publish image
+
+# The VPS deployer pulls ghcr.io/sonosphere-fm/sonosphere:<commit> once it exists. Auto-translate pushes with
+# GITHUB_TOKEN, which starts no workflows, so its commits are published when it finishes.
+on:
+  push:
+    branches:
+      - main
+  workflow_run:
+    workflows: ["Auto-translate i18n"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'sonosphere-fm/sonosphere'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 50
+          persist-credentials: false
+
+      - name: Build and push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          image=ghcr.io/sonosphere-fm/sonosphere:$sha
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          if docker manifest inspect "$image" > /dev/null 2>&1; then
+            echo "$image is already published"
+            exit 0
+          fi
+          git log -30 --first-parent --diff-merges=first-parent --numstat \
+            --format='%x00%H%x00%cI%x00%an%x00%s%x00' HEAD -- > server/changelog/history.gitlog
+          docker build --build-arg "GIT_SHA=$sha" \
+            --label "org.opencontainers.image.source=https://github.com/sonosphere-fm/sonosphere" \
+            --label "org.opencontainers.image.revision=$sha" \
+            -t "$image" .
+          docker push "$image"

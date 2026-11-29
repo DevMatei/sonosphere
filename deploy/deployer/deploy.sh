@@ -1,10 +1,12 @@
 #!/bin/sh
-# Polls GitHub's main every 10 seconds and deploys new commits. Needs /opt/spin/github.token (read-only, the repo is
-# private). Posts progress to the Discord webhook in /opt/spin/discord.webhook if there is one.
+# Polls GitHub's main every 10 seconds and deploys a new commit once CI has published its image to GHCR. The checkout
+# only supplies compose.yaml and deploy/. Fetches with /opt/spin/github.token (read-only). Posts progress to the
+# Discord webhook in /opt/spin/discord.webhook if there is one.
 # Also deploys the Discord bot when its main changes, once its settings are in /opt/spin/bot.env.
 A=/opt/spin
 SRC=$A/src
 REPO=github.com/sonosphere-fm/sonosphere
+IMAGE=ghcr.io/sonosphere-fm/sonosphere
 LOG=/tmp/deploy.log
 COMPOSE="docker compose -f $SRC/compose.yaml"
 BOT=$A/bot
@@ -63,14 +65,21 @@ backup_db() {
   timed "Database backup" $COMPOSE exec -T backup sh /deploy/backup.sh deploy
 }
 
+pull() {
+  docker pull -q "$IMAGE:$1" > /dev/null || return 1
+  revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$1")
+  if [ "$revision" != "$1" ]; then
+    echo "$IMAGE:$1 was built from ${revision:-an unknown commit}"
+    return 1
+  fi
+  docker tag "$IMAGE:$1" "sonosphere:$1" && docker rmi -f "$IMAGE:$1" > /dev/null
+}
+
 ship() {
   set -e
-  # Supply only the public commit metadata needed by the server, not the whole repository.
-  git -C "$SRC" log -30 --first-parent --diff-merges=first-parent --numstat \
-    --format='%x00%H%x00%cI%x00%an%x00%s%x00' HEAD -- > "$SRC/server/changelog/history.gitlog" || return $?
   backup_db > /tmp/backup.log 2>&1 &
   backup=$!
-  timed "App image build" docker build --build-arg "GIT_SHA=$1" -t "sonosphere:$1" "$SRC" || { wait $backup; return 1; }
+  timed "App image pull" pull "$1" || { wait $backup; return 1; }
   if ! wait $backup; then
     cat /tmp/backup.log
     return 1
@@ -80,9 +89,7 @@ ship() {
   docker tag "sonosphere:$1" sonosphere:live || return $?
   timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup || return $?
   timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return $?
-  docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi --no-prune -f
-  # Intermediate stages are reusable build cache, especially with Docker's classic builder.
-  # Do not prune them after each release.
+  docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f
 }
 
 deploy() {
@@ -137,7 +144,12 @@ deploy_bot() {
 while true; do
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
   if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ]; then
-    deploy "$head"
+    if docker manifest inspect "$IMAGE:$head" > /dev/null 2>&1; then
+      deploy "$head"
+    elif [ "$head" != "$waiting" ]; then
+      echo "waiting for $IMAGE:$head"
+      waiting=$head
+    fi
   fi
   bot=$(git ls-remote "$BOT_REPO" refs/heads/main | cut -f1)
   if [ -s $A/bot.env ] && [ -n "$bot" ] && [ "$bot" != "$(cat $A/bot.deployed 2>/dev/null)" ]; then
