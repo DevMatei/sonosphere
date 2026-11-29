@@ -1,4 +1,4 @@
-import { and, asc, count, countDistinct, desc, eq, exists, gte, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, exists, gte, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
@@ -181,12 +181,11 @@ function perListener(from: number) {
 }
 
 type Metric = "seconds" | "plays" | "artists";
+type Listener = Omit<ListenerEntry, "value">;
 
-// Totals cover every listener; only open listeners are ranked, so they sort ahead of the rest in each order.
-async function listenerBoards(from: number) {
+// Totals cover every listener; only open listeners are ranked.
+async function listenerStandings(from: number) {
   const t = perListener(from);
-  const rankBy = (col: SQL.Aliased<number>) =>
-    sql<number>`ROW_NUMBER() OVER (ORDER BY ${ranked} DESC, ${col} DESC, ${t.userId})`;
   const r = db
     .select({
       userId: t.userId,
@@ -194,9 +193,6 @@ async function listenerBoards(from: number) {
       plays: t.plays,
       artists: t.artists,
       open: sql<boolean>`${ranked}`.as("open"),
-      bySeconds: rankBy(t.seconds).mapWith(Number).as("by_seconds"),
-      byPlays: rankBy(t.plays).mapWith(Number).as("by_plays"),
-      byArtists: rankBy(t.artists).mapWith(Number).as("by_artists"),
       allSeconds: sql<number>`SUM(${t.seconds}) OVER ()`.mapWith(Number).as("all_seconds"),
       allPlays: sql<number>`SUM(${t.plays}) OVER ()`.mapWith(Number).as("all_plays"),
       listeners: sql<number>`COUNT(*) OVER ()`.mapWith(Number).as("listeners"),
@@ -210,71 +206,36 @@ async function listenerBoards(from: number) {
       seconds: r.seconds,
       plays: r.plays,
       artists: r.artists,
-      bySeconds: r.bySeconds,
-      byPlays: r.byPlays,
-      byArtists: r.byArtists,
       allSeconds: r.allSeconds,
       allPlays: r.allPlays,
       listeners: r.listeners,
     })
     .from(r)
     .innerJoin(users, eq(users.id, r.userId))
-    .where(and(r.open, or(lte(r.bySeconds, LEADERS), lte(r.byPlays, LEADERS), lte(r.byArtists, LEADERS))));
-  const board = (metric: Metric, rank: "bySeconds" | "byPlays" | "byArtists"): Leader[] =>
-    rows
-      .filter((row) => row[rank] <= LEADERS)
-      .sort((a, b) => a[rank] - b[rank])
-      .map((row) => ({ ...publicUser(row), value: row[metric] }));
+    .where(sql`${r.open}`);
   const top = rows[0];
   return {
     totals: { seconds: top?.allSeconds ?? 0, plays: top?.allPlays ?? 0, listeners: top?.listeners ?? 0 },
-    seconds: board("seconds", "bySeconds"),
-    plays: board("plays", "byPlays"),
-    artists: board("artists", "byArtists"),
+    listeners: rows.map(
+      (row): Listener => ({ ...publicUser(row), seconds: row.seconds, plays: row.plays, artists: row.artists })
+    ),
   };
 }
 
-const totalRows = sql<number>`COUNT(*) OVER ()`.mapWith(Number);
-
-async function listenerPage(from: number, metric: Metric, limit: number, offset: number) {
-  const t = perListener(from);
-  const rows = await db
-    .select({ ...publicCols, seconds: t.seconds, plays: t.plays, artists: t.artists, total: totalRows })
-    .from(t)
-    .innerJoin(users, eq(users.id, t.userId))
-    .where(ranked)
-    .orderBy(desc(t[metric]), t.userId)
-    .limit(limit)
-    .offset(offset);
-  const items = rows.map(
-    (row): ListenerEntry => ({
-      ...publicUser(row),
-      value: row[metric],
-      seconds: row.seconds,
-      plays: row.plays,
-      artists: row.artists,
-    })
-  );
-  return { items, total: rows[0]?.total ?? 0 };
-}
-
-async function loveBoard(from: number, limit = LEADERS, offset = 0) {
+async function loveBoard(from: number): Promise<Leader[]> {
   const loves = count().as("loves");
   const rows = await db
-    .select({ ...publicCols, value: loves, total: totalRows })
+    .select({ ...publicCols, value: loves })
     .from(lovedTracks)
     .innerJoin(users, eq(users.id, lovedTracks.userId))
     .where(and(ranked, gte(lovedTracks.createdAt, from)))
     .groupBy(users.id)
-    .orderBy(desc(loves), users.id)
-    .limit(limit)
-    .offset(offset);
-  const items = rows.map((row): Leader => ({ ...publicUser(row), value: row.value }));
-  return { items, total: rows[0]?.total ?? 0 };
+    .orderBy(desc(loves), users.id);
+  return rows.map((row) => ({ ...publicUser(row), value: row.value }));
 }
 
 /** Each open listener's most played artist, the biggest such devotion first, with its share of their plays. */
-async function devotedBoard(from: number, limit = LEADERS, offset = 0) {
+async function devotedBoard(from: number): Promise<FanEntry[]> {
   const pairs = from
     ? db
         .select({ userId: scrobbles.userId, artistId: scrobbles.artistId, n: count().as("n") })
@@ -303,33 +264,63 @@ async function devotedBoard(from: number, limit = LEADERS, offset = 0) {
     .orderBy(pairs.userId, desc(pairs.n), pairs.artistId)
     .as("b");
   const rows = await db
-    .select({ ...publicCols, value: best.n, all: best.all, artist: artists.name, total: totalRows })
+    .select({ ...publicCols, value: best.n, all: best.all, artist: artists.name })
     .from(best)
     .innerJoin(users, eq(users.id, best.userId))
     .innerJoin(artists, eq(artists.id, best.artistId))
-    .orderBy(desc(best.n), best.userId)
-    .limit(limit)
-    .offset(offset);
-  const items = rows.map((row): FanEntry => {
+    .orderBy(desc(best.n), best.userId);
+  return rows.map((row) => {
     const value = Number(row.value);
     return { ...publicUser(row), value, artist: row.artist, share: value / (Number(row.all) || 1) };
   });
-  return { items, total: rows[0]?.total ?? 0 };
 }
 
 const LEADER_DAYS: Record<LeaderPeriod, number> = { "7day": 7, "1month": 30, "12month": 365, overall: 0 };
 const since = (period: LeaderPeriod) => (LEADER_DAYS[period] ? now() - LEADER_DAYS[period] * 86400 : 0);
 
-// These scan a whole window of plays; ten minutes old is fresh enough for a leaderboard.
-export async function leaderboard(period: LeaderPeriod): Promise<Leaderboard> {
-  const key = `leaderboard:${period}`;
-  const cached = await getJson<Leaderboard>(key);
-  if (cached) return cached;
+type Standings = { totals: Leaderboard["totals"]; listeners: Listener[]; fans: FanEntry[]; loves: Leader[] };
+
+const building = new Map<LeaderPeriod, Promise<Standings>>();
+
+async function buildStandings(period: LeaderPeriod): Promise<Standings> {
   const from = since(period);
-  const [listeners, loves, devoted] = await Promise.all([listenerBoards(from), loveBoard(from), devotedBoard(from)]);
-  const out = { period, ...listeners, loves: loves.items, devoted: devoted.items };
-  await setJson(key, out, 600_000);
+  const [{ totals, listeners }, fans, loves] = await Promise.all([
+    listenerStandings(from),
+    devotedBoard(from),
+    loveBoard(from),
+  ]);
+  const out = { totals, listeners, fans, loves };
+  await setJson(`leaderboards:${period}`, out, 600_000);
   return out;
+}
+
+// One scan of a whole window of plays serves every board and page; ten minutes old is fresh enough.
+async function standings(period: LeaderPeriod): Promise<Standings> {
+  const cached = await getJson<Standings>(`leaderboards:${period}`);
+  if (cached) return cached;
+  let pending = building.get(period);
+  if (!pending) {
+    pending = buildStandings(period).finally(() => building.delete(period));
+    building.set(period, pending);
+  }
+  return pending;
+}
+
+const rankListeners = (list: Listener[], metric: Metric): ListenerEntry[] =>
+  list.map((l) => ({ ...l, value: l[metric] })).sort((a, b) => b.value - a.value || a.id - b.id);
+
+export async function leaderboard(period: LeaderPeriod): Promise<Leaderboard> {
+  const s = await standings(period);
+  const top = (metric: Metric) => rankListeners(s.listeners, metric).slice(0, LEADERS);
+  return {
+    period,
+    totals: s.totals,
+    seconds: top("seconds"),
+    plays: top("plays"),
+    artists: top("artists"),
+    loves: s.loves.slice(0, LEADERS),
+    devoted: s.fans.slice(0, LEADERS),
+  };
 }
 
 const LISTENER_METRIC: Record<"hours" | "scrobbles" | "artists", Metric> = {
@@ -339,17 +330,13 @@ const LISTENER_METRIC: Record<"hours" | "scrobbles" | "artists", Metric> = {
 };
 
 export async function leaderPage(board: LeaderBoard, period: LeaderPeriod, pg: Paging): Promise<LeaderPage> {
-  const key = `leaderboard:${board}:${period}:${pg.limit}:${pg.offset}`;
-  const cached = await getJson<LeaderPage>(key);
-  if (cached) return cached;
-  const from = since(period);
-  const base = { period, ...pg };
-  let out: LeaderPage;
-  if (board === "fans") out = { ...base, board, ...(await devotedBoard(from, pg.limit, pg.offset)) };
-  else if (board === "loves") out = { ...base, board, ...(await loveBoard(from, pg.limit, pg.offset)) };
-  else out = { ...base, board, ...(await listenerPage(from, LISTENER_METRIC[board], pg.limit, pg.offset)) };
-  await setJson(key, out, 600_000);
-  return out;
+  const s = await standings(period);
+  function page<T>(items: T[]) {
+    return { period, ...pg, total: items.length, items: items.slice(pg.offset, pg.offset + pg.limit) };
+  }
+  if (board === "fans") return { board, ...page(s.fans) };
+  if (board === "loves") return { board, ...page(s.loves) };
+  return { board, ...page(rankListeners(s.listeners, LISTENER_METRIC[board])) };
 }
 
 export const openFollowees = (userId: number): Promise<PublicUser[]> =>

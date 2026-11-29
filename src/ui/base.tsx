@@ -8,6 +8,7 @@ import { imageUrl, periods, useParam, userUrl, type ApiError } from "../lib";
 import { ImageWithFallback } from "./image";
 import { t } from "../i18n";
 import { CosmeticAvatar } from "./cosmetics";
+import type { UserAppearance } from "../../shared/username-fonts";
 
 export function Art({ image, kind = "album" }: { image?: string | null; kind?: "artist" | "album" | "user" }) {
   return (
@@ -242,13 +243,13 @@ export const Avatar = ({
   size = 40,
   plain,
 }: {
-  user: { username: string; image?: string | null };
+  user: UserAppearance & { username: string; image?: string | null };
   size?: number;
   plain?: boolean;
 }) =>
   plain ? (
     <span className="avatar" style={{ width: size, height: size }} aria-hidden>
-      <CosmeticAvatar name={user.username} size={size}>
+      <CosmeticAvatar name={user.username} size={size} appearance={user}>
         <Art image={user.image} kind="user" />
       </CosmeticAvatar>
     </span>
@@ -259,7 +260,7 @@ export const Avatar = ({
       style={{ width: size, height: size }}
       aria-label={user.username}
     >
-      <CosmeticAvatar name={user.username} size={size}>
+      <CosmeticAvatar name={user.username} size={size} appearance={user}>
         <Art image={user.image} kind="user" />
       </CosmeticAvatar>
     </Link>
