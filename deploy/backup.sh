@@ -2,8 +2,9 @@
 # Usage: sh backup.sh [label]. Keeps 48h of hourly dumps, then one a day for 14 days, one a week for 8 weeks,
 # and the last 5 pre-deploy dumps. With BACKUP_S3_* set, one dump a day and every pre-deploy dump are also copied
 # to that S3-compatible bucket, which keeps one a day for 14 days, one a week for 8 weeks and the last 3 pre-deploy dumps.
-# Restore: docker compose stop app, then
+# Restore: docker compose stop deployer app, then
 #   docker compose exec -T postgres pg_restore --clean --if-exists --no-owner -U spin -d sonosphere < /opt/spin-backup/FILE
+# Start them again with docker compose start app deployer once the restore finishes.
 set -e
 export PGUSER=$POSTGRES_USER PGPASSWORD=$POSTGRES_PASSWORD PGDATABASE=$POSTGRES_DB
 OUT=/backups
