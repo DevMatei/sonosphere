@@ -78,6 +78,8 @@ export type Scope = {
   albumId?: number;
   trackId?: number;
   artistIds?: number[];
+  /** With `artistIds` on site-wide charts: albums and tracks tagged with this tag themselves count too. */
+  alsoTagged?: number;
   from?: number;
   to?: number;
   viewerId?: number;
@@ -93,6 +95,14 @@ const playsBy = (ids: number[]) =>
 const tracksBy = (ids: number[]) => or(inArray(tracks.artistId, ids), inArray(tracks.id, creditedOn(ids)))!;
 
 const allTime = (s: Scope) => !s.from && !(s.to && s.to < FOREVER);
+
+const taggedAs = (tagId: number, type: "album" | "track") =>
+  db
+    .select({ id: taggings.itemId })
+    .from(taggings)
+    .where(and(eq(taggings.tagId, tagId), eq(taggings.itemType, type)));
+const directly = (s: Scope, type: "album" | "track") =>
+  s.alsoTagged ? inArray(type === "album" ? albums.id : tracks.id, taggedAs(s.alsoTagged, type)) : undefined;
 
 function within(s: Scope, ...more: SQL[]): SQL | undefined {
   const c: SQL[] = [];
@@ -157,7 +167,12 @@ function tallies(kind: Kind, s: Scope) {
       .as("x");
   }
   if (kind === "albums") {
-    const ofArtists = ids && db.select({ id: albums.id }).from(albums).where(inArray(albums.artistId, ids));
+    const ofArtists =
+      ids &&
+      db
+        .select({ id: albums.id })
+        .from(albums)
+        .where(or(inArray(albums.artistId, ids), directly(s, "album")));
     return db
       .select({
         k: sql<number>`${userAlbums.albumId}`.as("k"),
@@ -169,7 +184,12 @@ function tallies(kind: Kind, s: Scope) {
       .groupBy(userAlbums.albumId)
       .as("x");
   }
-  const ofArtists = ids && db.select({ id: tracks.id }).from(tracks).where(tracksBy(ids));
+  const ofArtists =
+    ids &&
+    db
+      .select({ id: tracks.id })
+      .from(tracks)
+      .where(or(tracksBy(ids), directly(s, "track")));
   return db
     .select({
       k: sql<number>`${userTracks.trackId}`.as("k"),
@@ -187,13 +207,13 @@ type Base = {
   basePlaycount: typeof artists.basePlaycount | typeof albums.basePlaycount | typeof tracks.basePlaycount;
 };
 
-function catalogued(base: Base, byArtists: (ids: number[]) => SQL, x: Tallies, s: Scope) {
+function catalogued(base: Base, byArtists: (ids: number[]) => SQL, x: Tallies, s: Scope, direct?: SQL) {
   const ids = s.artistId ? [s.artistId] : s.artistIds;
   const hasAny = or(isNotNull(x.pc), gt(base.baseListeners, 0), gt(base.basePlaycount, 0));
   return {
     playcount: sql<number>`${base.basePlaycount} + COALESCE(${x.pc}, 0)`.as("playcount"),
     listeners: sql<number>`${base.baseListeners} + COALESCE(${x.ls}, 0)`.as("listeners"),
-    where: and(hasAny, ids && byArtists(ids)),
+    where: and(hasAny, ids && or(byArtists(ids), direct)),
   };
 }
 
@@ -260,7 +280,7 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0): Promise<TopList
 async function topAlbumsRows(s: Scope, limit = 50, offset = 0): Promise<TopList<TopAlbum>> {
   if (wholeSite(s)) {
     const x = tallies("albums", s);
-    const c = catalogued(albums, (ids) => inArray(albums.artistId, ids), x, s);
+    const c = catalogued(albums, (ids) => inArray(albums.artistId, ids), x, s, directly(s, "album"));
     const items = await db
       .select({ ...albumCols, playcount: c.playcount, listeners: c.listeners })
       .from(albums)
@@ -326,7 +346,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
   const loved = lovedBy(s.viewerId);
   if (wholeSite(s)) {
     const x = tallies("tracks", s);
-    const c = catalogued(tracks, tracksBy, x, s);
+    const c = catalogued(tracks, tracksBy, x, s, directly(s, "track"));
     const items = await db
       .select({ ...trackCols, loved, playcount: c.playcount, listeners: c.listeners })
       .from(tracks)

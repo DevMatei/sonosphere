@@ -17,8 +17,8 @@ export async function tagPage(tag: Tag, viewerId: number | undefined): Promise<T
     taggings: await repo.taggingCount(tag.id),
     taggers: await repo.taggerCount(tag.id),
     artists,
-    albums: (await topAlbums({ artistIds, global: true }, 24)).items,
-    tracks: (await topTracks({ artistIds, viewerId, global: true }, 30)).items,
+    albums: (await topAlbums({ artistIds, alsoTagged: tag.id, global: true }, 24)).items,
+    tracks: (await topTracks({ artistIds, alsoTagged: tag.id, viewerId, global: true }, 30)).items,
     related: await repo.relatedTags(tag.id, 12),
   };
 }

@@ -853,13 +853,13 @@ const methods: Record<string, Method> = {
   "tag.gettoptracks": async (c) => {
     const g = await tagOf(c.p);
     const artistIds = await repo.taggedArtistIds(g.id);
-    const r = await top("tracks", { artistIds, global: true }, c.pg.limit, c.pg.offset);
+    const r = await top("tracks", { artistIds, alsoTagged: g.id, global: true }, c.pg.limit, c.pg.offset);
     return { tracks: { track: ranked(r.items.map(trackShape(c)), c.pg), "@attr": { tag: g.name } } };
   },
   "tag.gettopalbums": async (c) => {
     const g = await tagOf(c.p);
     const artistIds = await repo.taggedArtistIds(g.id);
-    const r = await top("albums", { artistIds, global: true }, c.pg.limit, c.pg.offset);
+    const r = await top("albums", { artistIds, alsoTagged: g.id, global: true }, c.pg.limit, c.pg.offset);
     return { albums: { album: ranked(r.items.map(albumShape(c)), c.pg), "@attr": { tag: g.name } } };
   },
   "geo.gettopartists": async (c) => {
