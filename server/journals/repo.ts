@@ -21,9 +21,11 @@ export const journalsOf = (userId: number, limit: number, offset: number): Promi
 
 export const journalsWithCommentCounts = (userId: number, limit: number, offset: number) =>
   db
-    .select({ ...getTableColumns(journals), comments: db.$count(shouts, journalComments(journals.id)) })
+    .select({ ...getTableColumns(journals), comments: count(shouts.id) })
     .from(journals)
+    .leftJoin(shouts, journalComments(journals.id))
     .where(eq(journals.userId, userId))
+    .groupBy(journals.id)
     .orderBy(desc(journals.createdAt), desc(journals.id))
     .limit(limit)
     .offset(offset);
