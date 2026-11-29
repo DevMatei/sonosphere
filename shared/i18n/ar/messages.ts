@@ -169,4 +169,8 @@ export default {
   moreReplies: "المزيد من الردود",
   notifyPageReply: "{actor} رد على منشورك على {page}",
   showOlderConversations: "عرض المحادثات الأقدم",
+  edit: "تحرير",
+  edited: "تم تحريره",
+  editPost: "تعديل منشورك",
+  saveEdit: "حفظ",
 } satisfies Translation<typeof en>;

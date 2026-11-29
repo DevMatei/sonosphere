@@ -150,4 +150,8 @@ export default {
   moreReplies: "さらに返信を表示",
   notifyPageReply: "{actor}さんが{page}へのあなたの投稿に返信しました",
   showOlderConversations: "過去の会話を表示する",
+  edit: "編集",
+  edited: "編集済み",
+  editPost: "投稿を編集する",
+  saveEdit: "保存",
 } satisfies Translation<typeof en>;

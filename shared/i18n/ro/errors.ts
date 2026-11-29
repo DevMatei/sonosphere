@@ -373,4 +373,5 @@ export default {
   wikiChangedWhileEditing:
     "Cineva a salvat o versiune mai recentă în timp ce editați. Verificați-o în istoricul modificărilor, apoi salvați din nou pentru a o înlocui.",
   reportedContentGoneDismiss: "Conținutul semnalat nu mai există, așa că sesizarea poate fi doar respinsă",
+  cantEditPost: "Numai autorul poate edita această postare",
 } satisfies Translation<typeof en>;

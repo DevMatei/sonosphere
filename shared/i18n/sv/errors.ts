@@ -374,4 +374,5 @@ export default {
   wikiChangedWhileEditing:
     "Någon har sparat en nyare version medan du redigerade. Kontrollera den i historiken och spara sedan igen för att ersätta den.",
   reportedContentGoneDismiss: "Det anmälda innehållet finns inte längre, så anmälan kan endast avvisas",
+  cantEditPost: "Endast författaren kan redigera det här inlägget",
 } satisfies Translation<typeof en>;

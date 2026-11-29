@@ -373,4 +373,5 @@ export default {
     "Ada yang menyimpan versi yang lebih baru saat Anda sedang mengedit. Periksa di riwayat, lalu simpan lagi untuk menggantikannya.",
   reportedContentGoneDismiss:
     "Konten yang dilaporkan sudah tidak ada lagi, sehingga laporan tersebut hanya dapat ditutup",
+  cantEditPost: "Hanya penulis yang dapat mengedit postingan ini",
 } satisfies Translation<typeof en>;

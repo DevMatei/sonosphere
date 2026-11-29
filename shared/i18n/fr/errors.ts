@@ -377,4 +377,5 @@ export default {
     "Quelqu'un a enregistré une version plus récente pendant que vous modifiiez le document. Vérifiez-la dans l'historique, puis enregistrez à nouveau pour la remplacer.",
   reportedContentGoneDismiss:
     "Le contenu signalé n'existe plus ; le signalement ne peut donc être que classé sans suite.",
+  cantEditPost: "Seul l'auteur peut modifier ce message",
 } satisfies Translation<typeof en>;

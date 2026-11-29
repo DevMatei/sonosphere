@@ -153,4 +153,8 @@ export default {
   moreReplies: "Daha fazla yanıt",
   notifyPageReply: "{actor}, {page}'deki gönderinize yanıt verdi",
   showOlderConversations: "Daha eski sohbetleri göster",
+  edit: "Düzenle",
+  edited: "düzenlendi",
+  editPost: "Gönderini düzenle",
+  saveEdit: "Kaydet",
 } satisfies Translation<typeof en>;

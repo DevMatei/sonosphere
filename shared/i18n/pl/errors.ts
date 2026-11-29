@@ -372,4 +372,5 @@ export default {
   wikiChangedWhileEditing:
     "Ktoś zapisał nowszą wersję, kiedy wprowadzałeś zmiany. Sprawdź ją w historii, a następnie zapisz ponownie, aby ją zastąpić.",
   reportedContentGoneDismiss: "Zgłoszona treść już nie istnieje, więc zgłoszenie można jedynie odrzucić",
+  cantEditPost: "Tylko autor może edytować ten wpis",
 } satisfies Translation<typeof en>;

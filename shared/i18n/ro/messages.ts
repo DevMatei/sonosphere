@@ -161,4 +161,8 @@ export default {
   moreReplies: "Mai multe răspunsuri",
   notifyPageReply: "{actor} ți-a răspuns la postarea de pe {page}",
   showOlderConversations: "Afișează conversațiile mai vechi",
+  edit: "Editare",
+  edited: "editat",
+  editPost: "Editează postarea ta",
+  saveEdit: "Salvare",
 } satisfies Translation<typeof en>;

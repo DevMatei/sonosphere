@@ -149,4 +149,8 @@ export default {
   moreReplies: "답글 더 보기",
   notifyPageReply: "{actor}가 {page}에 올린 귀하의 게시글에 답글을 달았습니다.",
   showOlderConversations: "이전 대화 보기",
+  edit: "편집",
+  edited: "수정됨",
+  editPost: "게시글 수정하기",
+  saveEdit: "저장",
 } satisfies Translation<typeof en>;

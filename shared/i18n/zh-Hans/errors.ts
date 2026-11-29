@@ -369,4 +369,5 @@ export default {
   wikiBaseVersionRequired: "请说明此次编辑是从哪个维基版本开始的",
   wikiChangedWhileEditing: "在你编辑时，有人保存了一个更新版本。请在历史记录中查看该版本，然后再次保存以覆盖它。",
   reportedContentGoneDismiss: "被举报的内容已不存在，因此只能撤销该举报",
+  cantEditPost: "只有作者才能编辑这篇帖子",
 } satisfies Translation<typeof en>;

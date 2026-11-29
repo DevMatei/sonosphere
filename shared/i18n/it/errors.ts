@@ -375,4 +375,5 @@ export default {
     "Qualcuno ha salvato una versione più recente mentre stavi modificando il documento. Controlla nella cronologia, quindi salva di nuovo per sovrascriverla.",
   reportedContentGoneDismiss:
     "Il contenuto segnalato non esiste più, pertanto la segnalazione può essere solo archiviata",
+  cantEditPost: "Solo l'autore può modificare questo post",
 } satisfies Translation<typeof en>;

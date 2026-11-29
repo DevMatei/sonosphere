@@ -376,4 +376,5 @@ export default {
     "Alguien ha guardado una versión más reciente mientras estabas editando. Compruébalo en el historial y, a continuación, vuelve a guardar para sustituirla.",
   reportedContentGoneDismiss:
     "El contenido denunciado ya no existe, por lo que solo es posible desestimar la denuncia.",
+  cantEditPost: "Solo el autor puede editar esta publicación",
 } satisfies Translation<typeof en>;

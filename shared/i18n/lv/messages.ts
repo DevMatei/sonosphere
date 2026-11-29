@@ -155,4 +155,8 @@ export default {
   moreReplies: "Vairāk atbilžu",
   notifyPageReply: "{actor} atbildēja uz tavu ierakstu par {page}",
   showOlderConversations: "Rādīt vecākas sarunas",
+  edit: "Rediģēt",
+  edited: "rediģēts",
+  editPost: "Rediģējiet savu ierakstu",
+  saveEdit: "Saglabāt",
 } satisfies Translation<typeof en>;

@@ -373,4 +373,5 @@ export default {
   wikiChangedWhileEditing:
     "Siz düzenleme yaparken birisi daha yeni bir sürümü kaydetmiş. Geçmişe bakın, ardından yeniden kaydederek eski sürümü değiştirin.",
   reportedContentGoneDismiss: "Bildirilen içerik artık mevcut olmadığından, bildirim yalnızca reddedilebilir",
+  cantEditPost: "Bu gönderiyi yalnızca yazar düzenleyebilir",
 } satisfies Translation<typeof en>;

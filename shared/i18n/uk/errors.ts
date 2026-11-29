@@ -372,4 +372,5 @@ export default {
   wikiChangedWhileEditing:
     "Поки ви редагували, хтось зберіг новішу версію. Перегляньте її в історії, а потім збережіть ще раз, щоб замінити її.",
   reportedContentGoneDismiss: "Вказаний вміст більше не існує, тому повідомлення можна лише закрити",
+  cantEditPost: "Редагувати цей допис може лише автор",
 } satisfies Translation<typeof en>;

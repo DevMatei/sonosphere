@@ -163,4 +163,8 @@ export default {
   moreReplies: "Więcej odpowiedzi",
   notifyPageReply: "{actor} odpowiedział na Twój post na {page}",
   showOlderConversations: "Pokaż starsze rozmowy",
+  edit: "Edytuj",
+  edited: "edytowano",
+  editPost: "Edytuj swój wpis",
+  saveEdit: "Zapisz",
 } satisfies Translation<typeof en>;

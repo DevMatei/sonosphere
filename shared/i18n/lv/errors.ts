@@ -372,4 +372,5 @@ export default {
   wikiChangedWhileEditing:
     "Kamēr jūs veicāt izmaiņas, kāds saglabāja jaunāku versiju. Pārbaudiet to vēsturē, pēc tam saglabājiet atkārtoti, lai aizstātu iepriekšējo versiju.",
   reportedContentGoneDismiss: "Ziņotais saturs vairs nepastāv, tāpēc ziņojumu var tikai noraidīt",
+  cantEditPost: "Šo ierakstu var rediģēt tikai autors",
 } satisfies Translation<typeof en>;

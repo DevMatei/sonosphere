@@ -376,4 +376,5 @@ export default {
   wikiChangedWhileEditing:
     "編集中に、誰かが新しいバージョンを保存してしまいました。履歴で確認してから、もう一度保存して上書きしてください。",
   reportedContentGoneDismiss: "報告されたコンテンツはすでに存在しないため、この報告は却下するしかありません",
+  cantEditPost: "この投稿を編集できるのは投稿者本人だけです",
 } satisfies Translation<typeof en>;

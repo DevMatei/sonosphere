@@ -141,4 +141,8 @@ export default {
   moreReplies: "更多回复",
   notifyPageReply: "{actor} 回复了您在 {page} 上的帖子",
   showOlderConversations: "显示较早的对话",
+  edit: "编辑",
+  edited: "已编辑",
+  editPost: "编辑您的帖子",
+  saveEdit: "保存",
 } satisfies Translation<typeof en>;

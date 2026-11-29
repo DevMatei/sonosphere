@@ -162,4 +162,8 @@ export default {
   moreReplies: "Більше відповідей",
   notifyPageReply: "{actor} відповів на ваш допис на {page}",
   showOlderConversations: "Показати старіші розмови",
+  edit: "Редагувати",
+  edited: "відредаговано",
+  editPost: "Відредагувати свій допис",
+  saveEdit: "Зберегти",
 } satisfies Translation<typeof en>;

@@ -165,4 +165,8 @@ export default {
   moreReplies: "Ещё ответы",
   notifyPageReply: "{actor} ответил на ваше сообщение на {page}",
   showOlderConversations: "Показать более старые переписки",
+  edit: "Редактировать",
+  edited: "отредактировано",
+  editPost: "Изменить своё сообщение",
+  saveEdit: "Сохранить",
 } satisfies Translation<typeof en>;

@@ -145,4 +145,8 @@ export default {
   moreReplies: "תשובות נוספות",
   notifyPageReply: "{actor} הגיב להודעה שלך ב-{page}",
   showOlderConversations: "הצג שיחות ישנות יותר",
+  edit: "ערוך",
+  edited: "ערוך",
+  editPost: "ערוך את ההודעה שלך",
+  saveEdit: "שמור",
 } satisfies Translation<typeof en>;

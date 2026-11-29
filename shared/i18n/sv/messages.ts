@@ -152,4 +152,8 @@ export default {
   moreReplies: "Fler svar",
   notifyPageReply: "{actor} svarade på ditt inlägg på {page}",
   showOlderConversations: "Visa äldre konversationer",
+  edit: "Redigera",
+  edited: "redigerad",
+  editPost: "Redigera ditt inlägg",
+  saveEdit: "Spara",
 } satisfies Translation<typeof en>;

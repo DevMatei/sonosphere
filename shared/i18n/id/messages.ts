@@ -154,4 +154,8 @@ export default {
   moreReplies: "Balasan lainnya",
   notifyPageReply: "{actor} membalas postingan Anda di {page}",
   showOlderConversations: "Tampilkan percakapan yang lebih lama",
+  edit: "Sunting",
+  edited: "telah diedit",
+  editPost: "Edit postingan Anda",
+  saveEdit: "Simpan",
 } satisfies Translation<typeof en>;
