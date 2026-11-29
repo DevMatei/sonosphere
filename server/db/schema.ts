@@ -152,6 +152,7 @@ export const outbox = pgTable(
     attempts: integer().default(0).notNull(),
     nextAt: integer("next_at").notNull(),
     error: text().default("").notNull(),
+    token: text(),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("outbox_next").on(t.nextAt)]
@@ -165,11 +166,12 @@ export const mailLog = pgTable(
     to: text().notNull(),
     subject: text().notNull(),
     sentAt: integer("sent_at").notNull(),
+    deliveredAt: integer("delivered_at"),
     openedAt: integer("opened_at"),
     clickedAt: integer("clicked_at"),
     opens: integer().default(0).notNull(),
   },
-  (t) => [index("mail_log_sent").on(t.sentAt)]
+  (t) => [index("mail_log_sent").on(t.sentAt), index("mail_log_delivered").on(t.deliveredAt)]
 );
 
 export const oauthAccounts = pgTable(

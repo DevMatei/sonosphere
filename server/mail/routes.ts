@@ -40,7 +40,7 @@ export async function mailStats(from: number) {
   const [r] = await db
     .select({ sent: count(), opened: count(mailLog.openedAt), clicked: count(mailLog.clickedAt) })
     .from(mailLog)
-    .where(gte(mailLog.sentAt, from));
+    .where(gte(mailLog.deliveredAt, from));
   return { sent: r?.sent ?? 0, opened: r?.opened ?? 0, clicked: r?.clicked ?? 0 };
 }
 

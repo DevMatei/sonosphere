@@ -43,7 +43,7 @@ export type Mail = Message & { token: string };
 export async function send({ token, ...m }: Mail): Promise<void> {
   await transact(async (tx) => {
     const at = now();
-    await tx.insert(outbox).values({ ...m, nextAt: at, createdAt: at });
+    await tx.insert(outbox).values({ ...m, token, nextAt: at, createdAt: at });
     await tx.insert(mailLog).values({ token, to: m.to, subject: m.subject, sentAt: at });
   });
   queueMicrotask(() => {
@@ -121,7 +121,10 @@ export async function deliver(): Promise<void> {
         }
         try {
           await sendOne(r);
-          await db.delete(outbox).where(eq(outbox.id, r.id));
+          await transact(async (tx) => {
+            if (r.token) await tx.update(mailLog).set({ deliveredAt: now() }).where(eq(mailLog.token, r.token));
+            await tx.delete(outbox).where(eq(outbox.id, r.id));
+          });
         } catch (e) {
           const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
           const gap = RETRY[r.attempts];
