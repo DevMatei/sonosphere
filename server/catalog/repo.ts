@@ -417,6 +417,15 @@ export async function singleTitles(artistId: number): Promise<string[]> {
   return rows.map((r) => r.title);
 }
 
+export async function releaseDates(albumIds: number[]): Promise<Map<number, string | null>> {
+  if (!albumIds.length) return new Map();
+  const rows = await db
+    .select({ id: albums.id, releaseDate: albums.releaseDate })
+    .from(albums)
+    .where(inArray(albums.id, albumIds));
+  return new Map(rows.map((r) => [r.id, r.releaseDate]));
+}
+
 export async function popularAlbums(artistId: number, singles: boolean, limit: number): Promise<ArtistAlbum[]> {
   const listeners = albumListeners.as("listeners");
   return db

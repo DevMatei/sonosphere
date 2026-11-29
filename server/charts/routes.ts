@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { clockOf, midnight, zoneFrom } from "../time";
 import { need } from "../guards";
 import { bad, fail, HttpError, ipOf, limit, Router, type Body } from "../http";
+import { exclusive } from "../kv";
 import { requestLocale } from "../i18n";
 import { picture } from "../images/routes";
 import { format, type Entry, type Locale } from "../../shared/i18n/core";
@@ -35,21 +36,31 @@ const MAX_GENRES = 10;
 const KINDS = ["albums", "artists"] as const;
 const TITLES: ChartTitles[] = ["titles", "plays", "none"];
 
-let running = 0;
-const waiting: (() => void)[] = [];
-const inFlight = new Set<number>();
+let waiting = 0;
 
+// render slots are shared locks, so every replica together runs at most MAX_RUNNING renders
 async function slot<T>(job: () => Promise<T>): Promise<T> {
-  if (running >= MAX_RUNNING) {
-    if (waiting.length >= MAX_WAITING) throw new HttpError(503, "tooManyRequestsTryAgain", 30);
-    await new Promise<void>((resolve) => waiting.push(resolve));
-  }
-  running++;
+  if (waiting >= MAX_WAITING) throw new HttpError(503, "tooManyRequestsTryAgain", 30);
+  waiting++;
   try {
-    return await job();
+    const until = Date.now() + TIME_LIMIT_MS;
+    while (Date.now() < until) {
+      for (let i = 0; i < MAX_RUNNING; i++) {
+        const done = await exclusive(`chart-slot:${i}`, 60_000, async () => {
+          waiting--;
+          try {
+            return { value: await job() };
+          } finally {
+            waiting++;
+          }
+        });
+        if (done) return done.value;
+      }
+      await Bun.sleep(250);
+    }
+    throw new HttpError(503, "tooManyRequestsTryAgain", 30);
   } finally {
-    running--;
-    waiting.shift()?.();
+    waiting--;
   }
 }
 
@@ -156,14 +167,11 @@ router.post<ChartReply>("/api/charts", async (c) => {
   const user = need(c);
   const req = parse(c.body);
   if (!req.username) bad("userNotFound");
-  if (inFlight.has(user.id)) throw new HttpError(429, "goingABitFast", 5);
-  await limit(`chart:${user.id}`, 12, 600, "goingABitFast");
-  await limit(`chart-ip:${ipOf(c.req)}`, 30, 600, "tooManyRequestsFromHere");
   const locale = requestLocale(c.req);
-
-  inFlight.add(user.id);
-  try {
-    return await slot(async () => {
+  const reply = await exclusive(`chart-user:${user.id}`, 60_000, async () => {
+    await limit(`chart:${user.id}`, 12, 600, "goingABitFast");
+    await limit(`chart-ip:${ipOf(c.req)}`, 30, 600, "tooManyRequestsFromHere");
+    return slot(async (): Promise<ChartReply> => {
       const found = await gather(req, user);
       if (found.status !== "Ok") return found;
       const size = cellSize(req.width, req.height);
@@ -191,9 +199,9 @@ router.post<ChartReply>("/api/charts", async (c) => {
         names: drawn.map((i) => ({ artist: found.items[i]!.artist, album: found.items[i]!.album })),
       };
     });
-  } finally {
-    inFlight.delete(user.id);
-  }
+  });
+  if (!reply) throw new HttpError(429, "goingABitFast", 5);
+  return reply;
 });
 
 router.get("/api/user/year-card", async (c) => {
@@ -203,47 +211,49 @@ router.get("/api/user/year-card", async (c) => {
   const year = Number(c.q.get("year"));
   if (!Number.isInteger(year) || year < 2000 || year > new Date().getUTCFullYear()) bad("invalidNumber");
   const z = zoneFrom(c.q);
-  const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
-  const locale = requestLocale(c.req);
-  const [total, days, artists, tracks, words] = await Promise.all([
-    counts(scope),
-    series(scope, "day", await clockOf(z)),
-    topArtists(scope, 5),
-    topTracks(scope, 5),
-    music(locale),
-  ]);
-  const number = new Intl.NumberFormat(locale);
-  const plays = (count: number) => format(locale, words.chartPlays!, { count });
-  const base64 = async (id: string | null, small: boolean) => {
-    const pic = id ? await picture(id, small).catch(() => null) : null;
-    return pic ? Buffer.from(pic.data).toString("base64") : null;
-  };
-  const job: CardJob = {
-    name: u.username,
-    title: format(locale, words.yearCardTitle!, { year }),
-    plays: number.format(total.playcount),
-    playsLabel: format(locale, words.yearCardScrobbles!, { count: total.playcount }),
-    days: number.format(days.length),
-    daysLabel: format(locale, words.yearCardDays!, { count: days.length }),
-    artistsLabel: format(locale, words.topArtists!),
-    tracksLabel: format(locale, words.topTracks!),
-    artists: await Promise.all(
-      artists.items.map(async (a, i) => ({
-        name: a.name,
-        plays: plays(a.playcount),
-        image: i ? null : await base64(a.image, false),
-      }))
-    ),
-    tracks: await Promise.all(
-      tracks.items.map(async (t) => ({
-        title: t.title,
-        artist: t.artist,
-        plays: plays(t.playcount),
-        image: await base64(t.image, true),
-      }))
-    ),
-  };
-  const { png } = await slot(() => draw<{ png: string }>(CARD_SCRIPT, job));
+  const png = await slot(async () => {
+    const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
+    const locale = requestLocale(c.req);
+    const [total, days, artists, tracks, words] = await Promise.all([
+      counts(scope),
+      series(scope, "day", await clockOf(z)),
+      topArtists(scope, 5),
+      topTracks(scope, 5),
+      music(locale),
+    ]);
+    const number = new Intl.NumberFormat(locale);
+    const plays = (count: number) => format(locale, words.chartPlays!, { count });
+    const base64 = async (id: string | null, small: boolean) => {
+      const pic = id ? await picture(id, small).catch(() => null) : null;
+      return pic ? Buffer.from(pic.data).toString("base64") : null;
+    };
+    const job: CardJob = {
+      name: u.username,
+      title: format(locale, words.yearCardTitle!, { year }),
+      plays: number.format(total.playcount),
+      playsLabel: format(locale, words.yearCardScrobbles!, { count: total.playcount }),
+      days: number.format(days.length),
+      daysLabel: format(locale, words.yearCardDays!, { count: days.length }),
+      artistsLabel: format(locale, words.topArtists!),
+      tracksLabel: format(locale, words.topTracks!),
+      artists: await Promise.all(
+        artists.items.map(async (a, i) => ({
+          name: a.name,
+          plays: plays(a.playcount),
+          image: i ? null : await base64(a.image, false),
+        }))
+      ),
+      tracks: await Promise.all(
+        tracks.items.map(async (t) => ({
+          title: t.title,
+          artist: t.artist,
+          plays: plays(t.playcount),
+          image: await base64(t.image, true),
+        }))
+      ),
+    };
+    return (await draw<{ png: string }>(CARD_SCRIPT, job)).png;
+  });
   return new Response(Buffer.from(png, "base64"), {
     headers: {
       "Content-Type": "image/png",

@@ -1,4 +1,4 @@
-import { findArtist, findItem, singleTitles } from "../catalog/repo";
+import { findArtist, releaseDates, singleTitles } from "../catalog/repo";
 import { requireArtist } from "../catalog/service";
 import type { Viewer } from "../http";
 import { coarse, FOREVER, range } from "../listening/period";
@@ -149,9 +149,9 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     }
     left.genres += page.length;
     if (year || decade) {
-      page = await passing(page, async (item) => {
-        const row = await findItem("album", item.id);
-        const found = /^(\d{4})/.exec(row?.releaseDate ?? "");
+      const dates = await releaseDates(page.map((item) => item.id));
+      page = page.filter((item) => {
+        const found = /^(\d{4})/.exec(dates.get(item.id) ?? "");
         if (!found) return false;
         const when = Number(found[1]);
         return year ? when === year : when >= decade! && when < decade! + 10;
