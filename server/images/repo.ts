@@ -1,11 +1,11 @@
 import { eq, sql } from "drizzle-orm";
 import { type Conn, db, retrySql, transact } from "../db/client";
 import { images, users } from "../db/schema";
-import { fail } from "../http";
 import { store } from "../storage";
-import { caps, spendWrites } from "../storage/budget";
+import { spendWrites } from "../storage/budget";
 import { first, now, rid } from "../util";
 import type { Converted } from "./process";
+import { releaseSiteBytes, reserveSiteBytes } from "./quota";
 import { sweepUnused as sweepUnusedDb } from "./sweep";
 import { uploadWithCleanup } from "./upload";
 
@@ -25,19 +25,6 @@ async function deleteFiles(key: string): Promise<void> {
 }
 
 const totalSize = sql<number>`COALESCE(SUM(${images.size}), 0)::bigint`;
-const SITE_STORAGE_LOCK = 727006;
-
-async function withSiteQuota<T>(size: number, save: (conn: Conn) => Promise<T>): Promise<T> {
-  const max = caps.siteBytes;
-  if (max === null) return save(db);
-  return transact(async (tx) => {
-    // Read the committed total after acquiring the lock, and hold it until the new row commits.
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SITE_STORAGE_LOCK})`);
-    const row = await first(tx.select({ n: totalSize }).from(images));
-    if (Number(row?.n ?? 0) + size > max) fail(503, "pictureUploadsPausedNow");
-    return save(tx);
-  });
-}
 
 async function insertImage(conn: Conn, image: typeof images.$inferInsert): Promise<void> {
   const insert = () => conn.insert(images).values(image);
@@ -50,27 +37,31 @@ export async function saveImage(img: Converted, uploaderId: number | null, at = 
   const id = rid(16);
   const key = `img/${id}`;
   const size = img.large.length + img.small.length;
+  await reserveSiteBytes(db, size);
   let started = false;
   return uploadWithCleanup(
     key,
-    () =>
-      withSiteQuota(size, async (conn) => {
-        started = true;
-        await putFiles(img, key);
-        await insertImage(conn, {
-          id,
-          mime: "image/webp",
-          key,
-          size,
-          width: img.width,
-          height: img.height,
-          uploaderId,
-          createdAt: at,
-        });
-        return id;
-      }),
     async () => {
-      if (started) await deleteFiles(key);
+      started = true;
+      await putFiles(img, key);
+      await insertImage(db, {
+        id,
+        mime: "image/webp",
+        key,
+        size,
+        width: img.width,
+        height: img.height,
+        uploaderId,
+        createdAt: at,
+      });
+      return id;
+    },
+    async () => {
+      try {
+        if (started) await deleteFiles(key);
+      } finally {
+        await releaseSiteBytes(db, size);
+      }
     }
   );
 }
@@ -78,8 +69,8 @@ export async function saveImage(img: Converted, uploaderId: number | null, at = 
 export async function saveGif(data: Uint8Array, uploaderId: number): Promise<string> {
   const id = rid(16);
   const bytes = Buffer.from(data);
-  await withSiteQuota(bytes.length, (conn) =>
-    insertImage(conn, {
+  await transact(async (tx) => {
+    await insertImage(tx, {
       id,
       mime: "image/gif",
       data: bytes,
@@ -88,8 +79,10 @@ export async function saveGif(data: Uint8Array, uploaderId: number): Promise<str
       height: bytes.readUInt16LE(8),
       uploaderId,
       createdAt: now(),
-    })
-  );
+    });
+    // last, so writing the row does not hold the counter lock
+    await reserveSiteBytes(tx, bytes.length);
+  });
   return id;
 }
 

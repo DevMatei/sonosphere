@@ -48,6 +48,11 @@ export const images = pgTable(
   (table) => [index("images_uploader").on(table.uploaderId)]
 );
 
+export const siteStorage = pgTable("site_storage", {
+  id: integer().primaryKey(),
+  used: big("used").notNull().default(0),
+});
+
 export const users = pgTable(
   "users",
   {

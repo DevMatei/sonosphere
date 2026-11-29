@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import {
   artists,
   catalogueMoves,
@@ -260,6 +260,7 @@ suite("catalog, image and search integration", () => {
       for (const key of files(id)) await store.delete(key);
     }
     await db.delete(images).where(inArray(images.id, [image, referenced]));
+    await db.execute(sql`UPDATE site_storage SET used = (SELECT COALESCE(SUM(size), 0) FROM images)`);
   });
 
   test("a failed second variant leaves neither an image row nor the first object", async () => {

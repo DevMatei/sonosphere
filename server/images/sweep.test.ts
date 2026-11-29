@@ -5,7 +5,7 @@ import { sweepUnused } from "./sweep";
 
 type Query = { sql: string; params: unknown[] };
 type Candidate = { id: string; key: string | null };
-type Removed = { key: string | null };
+type Removed = { key: string | null; size: number };
 
 const state = {
   candidates: [] as Candidate[],
@@ -26,7 +26,11 @@ const tx = drizzle(async (query, params) => {
   if (query.startsWith('delete from "images"')) {
     state.events.push("delete-row");
     if (state.deleteError) throw state.deleteError;
-    return { rows: (state.deleteResults.shift() ?? []).map((row) => [row.key]) };
+    return { rows: (state.deleteResults.shift() ?? []).map((row) => [row.key, row.size]) };
+  }
+  if (query.startsWith('update "site_storage"')) {
+    state.events.push("release");
+    return { rows: [] };
   }
   throw new Error(`Unexpected query: ${query}`);
 });
@@ -69,7 +73,7 @@ beforeEach(() => {
 
 test("deletes a conditionally unused row before deleting the returned storage key", async () => {
   state.candidates = [{ id: "image-a", key: "img/stale" }];
-  state.deleteResults = [[{ key: "img/image-a" }]];
+  state.deleteResults = [[{ key: "img/image-a", size: 120 }]];
 
   await run();
 
@@ -79,13 +83,17 @@ test("deletes a conditionally unused row before deleting the returned storage ke
     "delete-row",
     "delete:img/image-a.webp",
     "delete:img/image-a-s.webp",
+    "release",
     "commit",
   ]);
-  expect(state.queries).toHaveLength(2);
+  expect(state.queries).toHaveLength(3);
   const deletion = state.queries[1]!;
   expect(deletion.sql).toContain('delete from "images"');
   expect(deletion.sql).toContain("returning");
   expect(deletion.params).toEqual(["image-a", "https://i.scdn.co/image/%"]);
+  const release = state.queries[2]!;
+  expect(release.sql).toContain('update "site_storage"');
+  expect(release.params).toEqual([120, 1]);
 });
 
 test("the conditional delete rechecks textual references before any storage deletion", async () => {
@@ -116,11 +124,11 @@ test("a failed conditional delete leaves storage untouched", async () => {
 
 test("a removed row without a storage key needs no object deletion", async () => {
   state.candidates = [{ id: "image-a", key: null }];
-  state.deleteResults = [[{ key: null }]];
+  state.deleteResults = [[{ key: null, size: 40 }]];
 
   await run();
 
-  expect(state.events).toEqual(["select", "begin", "delete-row", "commit"]);
+  expect(state.events).toEqual(["select", "begin", "delete-row", "release", "commit"]);
 });
 
 test("a partial storage failure rolls the row deletion back and stops the sweep", async () => {
@@ -128,7 +136,7 @@ test("a partial storage failure rolls the row deletion back and stops the sweep"
     { id: "image-a", key: "img/image-a" },
     { id: "image-b", key: "img/image-b" },
   ];
-  state.deleteResults = [[{ key: "img/image-a" }], [{ key: "img/image-b" }]];
+  state.deleteResults = [[{ key: "img/image-a", size: 120 }], [{ key: "img/image-b", size: 80 }]];
   state.storageError = new Error("storage failed");
   state.storageErrorKey = "img/image-a-s.webp";
 
@@ -143,5 +151,5 @@ test("a partial storage failure rolls the row deletion back and stops the sweep"
     "rollback",
   ]);
   expect(state.queries).toHaveLength(2);
-  expect(state.deleteResults).toEqual([[{ key: "img/image-b" }]]);
+  expect(state.deleteResults).toEqual([[{ key: "img/image-b", size: 80 }]]);
 });
