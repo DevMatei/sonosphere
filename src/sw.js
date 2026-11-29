@@ -1,13 +1,24 @@
 const CACHE = "sonosphere-offline-v1";
 const OFFLINE = "/offline";
+let latestLocaleRequest = 0;
+let offlineWrite = Promise.resolve();
+
+function queueOfflineWrite(write) {
+  const pending = offlineWrite.then(write);
+  offlineWrite = pending.catch(() => {});
+  return pending;
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      const response = await fetch(OFFLINE, { credentials: "omit", cache: "reload" });
-      if (!response.ok) throw new Error("Offline page unavailable");
-      const cache = await caches.open(CACHE);
-      await cache.put(OFFLINE, response);
+      await queueOfflineWrite(async () => {
+        const cache = await caches.open(CACHE);
+        if (await cache.match(OFFLINE)) return;
+        const response = await fetch(OFFLINE, { credentials: "omit", cache: "reload" });
+        if (!response.ok) throw new Error("Offline page unavailable");
+        await cache.put(OFFLINE, response);
+      });
       await self.skipWaiting();
     })()
   );
@@ -17,12 +28,16 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   const lang = event.data && event.data.offlineLocale;
   if (typeof lang !== "string" || !/^[a-zA-Z-]{2,10}$/.test(lang)) return;
+  const request = ++latestLocaleRequest;
   event.waitUntil(
     (async () => {
       const response = await fetch(`${OFFLINE}?lang=${lang}`, { credentials: "omit", cache: "reload" });
       if (!response.ok) return;
-      const cache = await caches.open(CACHE);
-      await cache.put(OFFLINE, response);
+      await queueOfflineWrite(async () => {
+        const cache = await caches.open(CACHE);
+        if (request !== latestLocaleRequest) return;
+        await cache.put(OFFLINE, response);
+      });
     })()
   );
 });
