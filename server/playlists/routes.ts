@@ -38,10 +38,13 @@ router.get<PlaylistPage>("/api/playlist/:id", async (c) => {
 router.post<PlaylistCreated>("/api/playlists", async (c) => {
   const u = confirmed(poster(c));
   const title = clean(c.body.title, 100) || bad("givePlaylistTitle");
+  // created with its first track in one go, so a failed add leaves no empty playlist
+  const first = c.body.trackId === undefined ? null : await trackToAdd({ trackId: c.body.trackId });
   await throttle(`playlist:${u.id}`, 30, 86_400, "tooManyPlaylistsToday");
   const description = String(c.body.description || "")
     .trim()
     .slice(0, 500);
+  if (first) return { id: await repo.createFilledPlaylist(u.id, title, description, [first]) };
   return { id: await repo.createPlaylist(u.id, title, description) };
 });
 

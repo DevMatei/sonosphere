@@ -63,8 +63,7 @@ function AddToPlaylist({ track, onClose }: ModalProps) {
   const create = (e: FormEvent) => {
     e.preventDefault();
     act.run(async () => {
-      const r = await api<PlaylistCreated>("/playlists", { body: { title } });
-      await api<PlaylistOk>(`/playlist/${r.id}/tracks`, { body: { trackId: track.id } });
+      await api<PlaylistCreated>("/playlists", { body: { title, trackId: track.id } });
       setTitle("");
       q.reload();
       return t("music.playlistCreatedAdded");

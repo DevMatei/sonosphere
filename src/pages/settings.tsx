@@ -1084,6 +1084,8 @@ function SpotifySettings() {
       window.dispatchEvent(new Event("spin:playback-source"));
       setSp({}, { replace: true });
       setRedo(false);
+      // shown as disconnected even if the refresh below fails
+      if (q.data?.enabled) q.setData({ ...q.data, link: null });
       q.reload();
     });
 

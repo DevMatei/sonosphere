@@ -67,19 +67,26 @@ async function getToken(owner: string): Promise<string | null> {
   return promise;
 }
 
-let sdk: Promise<Sdk> | null = null;
+let sdk: Promise<Sdk | null> | null = null;
+// a script that fails or never calls back is removed, so the next attempt loads it afresh
 const loadSdk = () =>
-  (sdk ??= new Promise((resolve) => {
+  (sdk ??= new Promise<Sdk | null>((resolve) => {
     if (window.Spotify) return resolve(window.Spotify);
-    window.onSpotifyWebPlaybackSDKReady = () => {
-      if (window.Spotify) resolve(window.Spotify);
-    };
     const s = document.createElement("script");
+    const give = (S: Sdk | null) => {
+      clearTimeout(timer);
+      if (!S) {
+        s.remove();
+        sdk = null;
+      }
+      resolve(S);
+    };
+    const timer = setTimeout(() => give(null), 10_000);
+    window.onSpotifyWebPlaybackSDKReady = () => give(window.Spotify ?? null);
+    s.onerror = () => give(null);
     s.src = "https://sdk.scdn.co/spotify-player.js";
     document.head.appendChild(s);
   }));
-const within = <T>(p: Promise<T>, ms: number) =>
-  Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 
 type Found = { uri: string; id: string; art: string | null };
 export type SpotifyOut = {
@@ -125,7 +132,7 @@ export async function openSpotify(on: {
   failed: () => void;
 }): Promise<SpotifyOut | null> {
   if (!(await getToken(on.owner))) return null;
-  const S = await within(loadSdk(), 10_000);
+  const S = await loadSdk();
   if (!S) return null;
   const getOAuthToken = (cb: (t: string) => void) => {
     getToken(on.owner).then((t) => {
