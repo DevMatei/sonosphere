@@ -350,4 +350,6 @@ export default {
   chartNothingDrawn:
     "Tous les éléments ont été ignorés en raison de l'absence d'illustrations ou de la présence de contenu réservé aux adultes ; le tableau serait donc vide. Essayez de désactiver ces options.",
   showOlderVersions: "Afficher les versions antérieures",
+  noRecommendationsYet:
+    "Je n'ai encore aucune suggestion à faire. Continuez à écouter, de nouvelles sélections apparaîtront ici prochainement.",
 } satisfies Translation<typeof en>;

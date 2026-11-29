@@ -343,4 +343,5 @@ export default {
   chartNothingDrawn:
     "Her bir öğe, görsel eksikliği veya yetişkinlere yönelik içerik nedeniyle atlandığından, liste boş kalır. Bu seçenekleri devre dışı bırakmayı deneyin.",
   showOlderVersions: "Eski sürümleri göster",
+  noRecommendationsYet: "Şu an için önerilecek bir şey yok. Dinlemeye devam edin, yeni öneriler burada yer alacak.",
 } satisfies Translation<typeof en>;

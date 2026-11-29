@@ -418,4 +418,5 @@ export default {
   chartNothingDrawn:
     "تم تخطي جميع العناصر بسبب عدم وجود صور أو وجود محتوى للبالغين، لذا سيظهر الجدول فارغًا. جرب إيقاف تشغيل هذين الخيارين.",
   showOlderVersions: "عرض الإصدارات الأقدم",
+  noRecommendationsYet: "لا يوجد ما أقترحه حتى الآن. استمروا في الاستماع، وستظهر هنا اختيارات جديدة.",
 } satisfies Translation<typeof en>;

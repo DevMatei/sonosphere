@@ -347,4 +347,5 @@ export default {
   chartNothingDrawn:
     "כל פריט הושמט בשל היעדר תמונה או תוכן למבוגרים בלבד, ולכן הטבלה נשארה ריקה. נסה לבטל את האפשרויות הללו.",
   showOlderVersions: "הצג גרסאות ישנות יותר",
+  noRecommendationsYet: "אין לי עדיין מה להציע. המשיכו להאזין, ובקרוב יופיעו כאן המלצות חדשות.",
 } satisfies Translation<typeof en>;

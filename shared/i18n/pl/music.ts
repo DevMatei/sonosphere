@@ -376,4 +376,6 @@ export default {
   chartNothingDrawn:
     "Wszystkie pozycje zostały pominięte z powodu braku grafiki lub treści dla dorosłych, więc lista byłaby pusta. Spróbuj wyłączyć te opcje.",
   showOlderVersions: "Pokaż starsze wersje",
+  noRecommendationsYet:
+    "Na razie nie mam żadnych propozycji. Słuchajcie dalej, a wkrótce pojawią się tu nowe propozycje.",
 } satisfies Translation<typeof en>;

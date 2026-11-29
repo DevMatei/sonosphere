@@ -337,4 +337,6 @@ export default {
   chartNothingDrawn:
     "アートワークがない、または成人向けコンテンツが含まれているという理由で、すべてのアイテムがスキップされたため、チャートは空の状態になっています。それらのオプションをオフにしてみてください。",
   showOlderVersions: "以前のバージョンを表示",
+  noRecommendationsYet:
+    "今のところ特におすすめはありません。引き続きチェックしていてください。新しいおすすめがここに表示されるようになります。",
 } satisfies Translation<typeof en>;

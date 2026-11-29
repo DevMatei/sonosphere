@@ -348,4 +348,5 @@ export default {
   chartNothingDrawn:
     "Todos os itens foram ignorados por falta de ilustração ou por conterem conteúdo adulto, de modo que a tabela ficaria vazia. Tente desativar essas opções.",
   showOlderVersions: "Mostrar versões anteriores",
+  noRecommendationsYet: "Ainda não tenho nada para sugerir. Continue ouvindo, e novas recomendações aparecerão aqui.",
 } satisfies Translation<typeof en>;

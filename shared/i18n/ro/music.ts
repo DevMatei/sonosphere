@@ -361,4 +361,6 @@ export default {
   chartNothingDrawn:
     "Toate articolele au fost omise din cauza lipsei imaginilor sau a conținutului pentru adulți, așa că tabelul ar rămâne gol. Încearcă să dezactivezi aceste opțiuni.",
   showOlderVersions: "Afișează versiunile anterioare",
+  noRecommendationsYet:
+    "Deocamdată nu am nicio recomandare. Continuați să ascultați, iar aici vor apărea noi recomandări.",
 } satisfies Translation<typeof en>;

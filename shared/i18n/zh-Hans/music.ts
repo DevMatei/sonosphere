@@ -334,4 +334,5 @@ export default {
   featuring: "feat.",
   chartNothingDrawn: "由于缺少封面图或包含成人内容，所有项目均被跳过，因此图表会显示为空。请尝试关闭这些选项。",
   showOlderVersions: "显示旧版本",
+  noRecommendationsYet: "目前暂无推荐。请继续收听，新推荐会陆续出现在这里。",
 } satisfies Translation<typeof en>;

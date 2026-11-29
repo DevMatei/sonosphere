@@ -343,4 +343,6 @@ export default {
   chartNothingDrawn:
     "Setiap item dilewati karena tidak ada gambar atau berisi konten dewasa, sehingga daftar tersebut akan kosong. Coba nonaktifkan opsi-opsi tersebut.",
   showOlderVersions: "Tampilkan versi yang lebih lama",
+  noRecommendationsYet:
+    "Belum ada rekomendasi untuk saat ini. Tetap ikuti perkembangannya, dan rekomendasi baru akan muncul di sini.",
 } satisfies Translation<typeof en>;

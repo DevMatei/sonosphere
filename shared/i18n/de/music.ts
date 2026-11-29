@@ -348,4 +348,5 @@ export default {
   chartNothingDrawn:
     "Alle Artikel wurden aufgrund fehlender Bildmaterialien oder nicht jugendfreier Inhalte übersprungen, sodass die Tabelle leer wäre. Versuchen Sie, diese Optionen zu deaktivieren.",
   showOlderVersions: "Ältere Versionen anzeigen",
+  noRecommendationsYet: "Noch keine Empfehlungen. Hört weiter zu, dann tauchen hier bald neue Tipps auf.",
 } satisfies Translation<typeof en>;

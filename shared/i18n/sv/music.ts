@@ -344,4 +344,5 @@ export default {
   chartNothingDrawn:
     "Alla poster har utelämnats på grund av saknad bild eller vuxeninnehåll, vilket gör att listan är tom. Prova att stänga av dessa inställningar.",
   showOlderVersions: "Visa äldre versioner",
+  noRecommendationsYet: "Inga förslag än så länge. Fortsätt lyssna, så kommer nya tips att dyka upp här.",
 } satisfies Translation<typeof en>;
