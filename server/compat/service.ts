@@ -15,6 +15,8 @@ import { like, now, norm, rid } from "../util";
 import { canSeeCharts } from "../users/service";
 import { bump, getJson, setJson } from "../kv";
 import { loginKey, passwordMatches } from "../auth/service";
+import { loginBanned } from "../auth/ips";
+import { tr } from "../i18n";
 import { latestWiki } from "../wiki/repo";
 import { countryName } from "../../shared/countries";
 import * as repo from "./repo";
@@ -335,6 +337,7 @@ const methods: Record<string, Method> = {
       if (u) await bump(misses, 1, 3600_000);
       return fail(4, "Authentication Failed - You do not have permissions to access the service");
     }
+    if (await loginBanned(u, c.ip)) return fail(4, tr("en", "errors.bannedFromService"));
     const { factorOf } = await import("../auth/totp");
     if (await factorOf(u.id)) return fail(4, "Use browser authorization for accounts with two-factor authentication");
     return newSession(c, u.id);
