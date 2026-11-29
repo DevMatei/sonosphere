@@ -146,7 +146,8 @@ describe.skipIf(!database && !valkey)("database load", () => {
       expect(boards.map((board) => board.totals.plays)).toEqual(Array<number>(12).fill(total));
       expect(boards[0]!.plays).toHaveLength(5);
       expect(statements.length).toBeGreaterThan(0);
-      report(`${period} cold fan-in`, start, 2_500, statements, 5);
+      // Overall devotion fetches actual play totals for the ranked listeners in one extra batch.
+      report(`${period} cold fan-in`, start, 2_500, statements, period === "overall" ? 6 : 5);
 
       if (period === "overall") {
         expect(statements.some((q) => /from "scrobbles"/.test(q.text))).toBe(false);
