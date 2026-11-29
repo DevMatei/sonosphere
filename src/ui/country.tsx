@@ -167,13 +167,14 @@ export function PlaceInput({
   required?: boolean;
   maxLength?: number;
 }) {
-  const [found, setFound] = useState<EventPlace[]>([]);
+  const [found, setFound] = useState<{ q: string; items: EventPlace[] }>({ q: "", items: [] });
   useEffect(() => {
     let live = true;
+    const q = value.trim();
     const load = () => {
-      api<EventPlaces>(`/events/places?field=${field}&q=${encodeURIComponent(value.trim())}`).then(
+      api<EventPlaces>(`/events/places?field=${field}&q=${encodeURIComponent(q)}`).then(
         (r) => {
-          if (live) setFound(r.items);
+          if (live) setFound({ q, items: r.items });
         },
         () => {}
       );
@@ -184,11 +185,12 @@ export function PlaceInput({
       clearTimeout(timer);
     };
   }, [field, value]);
+  const items = found.q === value.trim() ? found.items : [];
   const typed = value.trim().toLowerCase();
-  const onlyMatchTyped = found.length === 1 && found[0]!.name.toLowerCase() === typed;
+  const onlyMatchTyped = items.length === 1 && items[0]!.name.toLowerCase() === typed;
   const rows: Row[] = onlyMatchTyped
     ? []
-    : found.map((p) => ({
+    : items.map((p) => ({
         key: p.name,
         label: p.name,
         count: p.count,
