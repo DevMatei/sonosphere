@@ -63,6 +63,11 @@ const cache = new Map<string, Picture>();
 let cached = 0;
 
 function remember(key: string, pic: Picture): Picture {
+  const old = cache.get(key);
+  if (old) {
+    cached -= old.data.length;
+    cache.delete(key);
+  }
   cache.set(key, pic);
   cached += pic.data.length;
   for (const [k, v] of cache) {
