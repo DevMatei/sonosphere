@@ -30,7 +30,7 @@ jobs:
   # so the free plan's 20 concurrent jobs never queue the gate or the build behind them.
   gate:
     needs: changes
-    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') && (github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot') }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -69,7 +69,7 @@ jobs:
 
   build:
     needs: [changes, check]
-    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') && (github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
