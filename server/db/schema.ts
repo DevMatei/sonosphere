@@ -854,18 +854,22 @@ export const notifications = pgTable(
   ]
 );
 
-export const apiApps = pgTable("api_apps", {
-  id: integer().primaryKey().generatedByDefaultAsIdentity(),
-  // Null for built-in scrobbler applications managed by the service.
-  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
-  name: text().notNull(),
-  description: text().default("").notNull(),
-  apiKey: text("api_key").notNull().unique(),
-  secret: text().notNull(),
-  // empty when the app passes cb= each time
-  callbackUrl: text("callback_url").default("").notNull(),
-  createdAt: integer("created_at").notNull(),
-});
+export const apiApps = pgTable(
+  "api_apps",
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    // Null for built-in scrobbler applications managed by the service.
+    userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+    description: text().default("").notNull(),
+    apiKey: text("api_key").notNull().unique(),
+    secret: text().notNull(),
+    // empty when the app passes cb= each time
+    callbackUrl: text("callback_url").default("").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("api_apps_user").on(table.userId)]
+);
 
 export const apiTokens = pgTable("api_tokens", {
   token: text().primaryKey(),
@@ -877,17 +881,21 @@ export const apiTokens = pgTable("api_tokens", {
 });
 
 // `token` and `key` hold digests too
-export const apiSessions = pgTable("api_sessions", {
-  key: text().primaryKey(),
-  appId: integer("app_id")
-    .notNull()
-    .references(() => apiApps.id, { onDelete: "cascade" }),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  createdAt: integer("created_at").notNull(),
-  lastUsedAt: integer("last_used_at").default(0).notNull(),
-});
+export const apiSessions = pgTable(
+  "api_sessions",
+  {
+    key: text().primaryKey(),
+    appId: integer("app_id")
+      .notNull()
+      .references(() => apiApps.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+    lastUsedAt: integer("last_used_at").default(0).notNull(),
+  },
+  (table) => [index("api_sessions_user").on(table.userId)]
+);
 
 // the newest play an importer copied in from another service, for ListenBrainz's latest-import
 export const listenImports = pgTable(
