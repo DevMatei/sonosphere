@@ -154,12 +154,11 @@ router.post<ChartReply>("/api/charts", async (c) => {
   const req = parse(c.body);
   if (!req.username) bad("userNotFound");
   if (inFlight.has(user.id)) throw new HttpError(429, "goingABitFast", 5);
-  await limit(`chart:${user.id}`, 12, 600, "goingABitFast");
-  await limit(`chart-ip:${ipOf(c.req)}`, 30, 600, "tooManyRequestsFromHere");
-  const locale = requestLocale(c.req);
-
   inFlight.add(user.id);
   try {
+    await limit(`chart:${user.id}`, 12, 600, "goingABitFast");
+    await limit(`chart-ip:${ipOf(c.req)}`, 30, 600, "tooManyRequestsFromHere");
+    const locale = requestLocale(c.req);
     return await slot(async () => {
       const found = await gather(req, user);
       if (found.status !== "Ok") return found;
