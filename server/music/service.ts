@@ -47,15 +47,19 @@ export async function disconnect(userId: number): Promise<void> {
 
 export async function auth(userId: number): Promise<MusicAuth> {
   const found = await active(userId);
-  return found.kind === "subsonic" ? subsonic.auth(userId) : jellyfin.auth(userId);
+  return found.kind === "subsonic" ? subsonic.auth(found.link) : jellyfin.auth(found.link);
 }
 
 export async function source(userId: number, artist: string, track: string): Promise<MusicSource> {
   const found = await active(userId);
-  return found.kind === "subsonic" ? subsonic.source(userId, artist, track) : jellyfin.source(userId, artist, track);
+  return found.kind === "subsonic"
+    ? subsonic.source(found.link, artist, track)
+    : jellyfin.source(found.link, artist, track);
 }
 
 export async function streamById(userId: number, id: string, range: string | null): Promise<Response> {
   const found = await active(userId);
-  return found.kind === "subsonic" ? subsonic.streamById(userId, id, range) : jellyfin.streamById(userId, id, range);
+  return found.kind === "subsonic"
+    ? subsonic.streamById(found.link, id, range)
+    : jellyfin.streamById(found.link, id, range);
 }

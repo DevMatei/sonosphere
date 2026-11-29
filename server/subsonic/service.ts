@@ -9,7 +9,7 @@ import { pinnedFetch } from "../music/pinned";
 import { cachedMatches, forgetMatches, rememberMatches } from "../music/matches";
 import { albumWebUrl, pickSongs } from "../../shared/subsonic";
 import type { MusicMatch } from "../../shared/music-match";
-import type { SubsonicAuth, SubsonicConnectBody, SubsonicSource, SubsonicStatus } from "../../shared/subsonic";
+import type { SubsonicAuth, SubsonicConnectBody, SubsonicSource } from "../../shared/subsonic";
 
 const VERSION = "1.16.1";
 const CLIENT = "Sonosphere";
@@ -117,7 +117,7 @@ export async function verify(
   };
 }
 
-export async function connect(userId: number, input: SubsonicConnectBody): Promise<SubsonicStatus> {
+export async function connect(userId: number, input: SubsonicConnectBody): Promise<void> {
   const server = parseServerUrl(input.url);
   if (!server.ok) return bad("invalidMusicServerUrl");
   const username = clean(input.username, 100);
@@ -132,20 +132,6 @@ export async function connect(userId: number, input: SubsonicConnectBody): Promi
     createdAt: now(),
   });
   forgetMatches("subsonic", userId);
-  return status(userId);
-}
-
-export async function status(userId: number): Promise<SubsonicStatus> {
-  const link = await repo.findLink(userId);
-  if (!link) return { connected: false };
-  return {
-    connected: true,
-    url: link.url,
-    username: link.username,
-    name: link.name,
-    version: link.version,
-    openSubsonic: link.openSubsonic,
-  };
 }
 
 export async function disconnect(userId: number): Promise<void> {
@@ -153,9 +139,7 @@ export async function disconnect(userId: number): Promise<void> {
   forgetMatches("subsonic", userId);
 }
 
-export async function auth(userId: number): Promise<SubsonicAuth> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
+export async function auth(link: repo.Link): Promise<SubsonicAuth> {
   const query = authQuery(credentialsOf(link), true);
   return {
     kind: "subsonic",
@@ -178,15 +162,13 @@ async function search(link: repo.Link, artist: string, track: string): Promise<M
     albumCount: "0",
     songCount: "20",
   });
-  if (token !== link.tokenAuth) await repo.setTokenAuth(link.userId, token);
+  if (token !== link.tokenAuth) await repo.setTokenAuth(link, token);
   const songs = pickSongs(asObject(body.searchResult3)?.song, artist, track);
   rememberMatches("subsonic", link.userId, artist, track, songs);
   return songs;
 }
 
-export async function source(userId: number, artist: string, track: string): Promise<SubsonicSource> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
+export async function source(link: repo.Link, artist: string, track: string): Promise<SubsonicSource> {
   const [song] = await search(link, artist, track);
   if (!song) return fail(404, "musicServerNoMatch");
   return {
@@ -277,20 +259,6 @@ async function streamIds(link: repo.Link, ids: string[], range: string | null): 
   return failed ? fail(502, "musicServerRequestFailed") : fail(404, "musicServerNoMatch");
 }
 
-export async function stream(userId: number, artist: string, track: string, range: string | null): Promise<Response> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
-  const songs = await search(link, artist, track);
-  if (!songs.length) return fail(404, "musicServerNoMatch");
-  return streamIds(
-    link,
-    songs.map((song) => song.id),
-    range
-  );
-}
-
-export async function streamById(userId: number, id: string, range: string | null): Promise<Response> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
+export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
   return streamIds(link, [id], range);
 }
