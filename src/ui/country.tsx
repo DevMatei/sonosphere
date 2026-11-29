@@ -215,29 +215,46 @@ export function PlaceInput({
   );
 }
 
+let countryEventCounts: Promise<Map<string, number> | undefined> | undefined;
+
+function loadCountryEventCounts() {
+  countryEventCounts ??= api<EventPlaces>("/events/places?field=country").then(
+    ({ items }) => {
+      const counts = new Map<string, number>();
+      for (const place of items) {
+        const code = countryCode(place.name);
+        if (code) counts.set(code, (counts.get(code) ?? 0) + place.count);
+      }
+      return counts;
+    },
+    () => {
+      countryEventCounts = undefined;
+      return undefined;
+    }
+  );
+  return countryEventCounts;
+}
+
 export function CountryInput({
   value,
   onChange,
-  eventCounts = true,
+  eventCounts = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   eventCounts?: boolean;
 }) {
-  const [counts, setCounts] = useState<Map<string, number>>(new Map());
+  const [loadedCounts, setCounts] = useState<Map<string, number>>();
+  const counts = eventCounts ? loadedCounts : undefined;
   useEffect(() => {
     if (!eventCounts) return;
-    api<EventPlaces>("/events/places?field=country").then(
-      (r) => {
-        const m = new Map<string, number>();
-        for (const p of r.items) {
-          const c = countryCode(p.name);
-          if (c) m.set(c, (m.get(c) ?? 0) + p.count);
-        }
-        setCounts(m);
-      },
-      () => {}
-    );
+    let active = true;
+    void loadCountryEventCounts().then((result) => {
+      if (active) setCounts(result);
+    });
+    return () => {
+      active = false;
+    };
   }, [eventCounts]);
   const lang = locale();
   const localized = useMemo(() => {
@@ -256,7 +273,7 @@ export function CountryInput({
     });
   }, [value, code]);
   const ranked = useMemo(() => {
-    const events = (c: { code: string }) => counts.get(c.code) ?? 0;
+    const events = (c: { code: string }) => counts?.get(c.code) ?? 0;
     return [...localized].sort((a, b) => events(b) - events(a) || a.local.localeCompare(b.local, lang));
   }, [counts, localized, lang]);
   const q = fold(text.trim());
@@ -267,7 +284,7 @@ export function CountryInput({
     Object.entries(COUNTRY_ALIASES).some(([a, k]) => k === c.code && a.startsWith(q));
   const rows: Row[] = ranked
     .filter((c) => !q || picked || matches(c))
-    .map((c) => ({ key: c.code, label: c.local, count: counts.get(c.code) ?? 0, icon: <Flag code={c.code} /> }));
+    .map((c) => ({ key: c.code, label: c.local, count: counts?.get(c.code) ?? 0, icon: <Flag code={c.code} /> }));
   const type = (v: string) => {
     setText(v);
     const c = codeOf(v);

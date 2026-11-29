@@ -218,11 +218,7 @@ function ProfileSettings() {
           <label>
             {t("settings.country")}
             <Suspense fallback={<Input value={f.country} disabled />}>
-              <CountryInput
-                value={f.country}
-                onChange={(v) => setF((p) => ({ ...p, country: v }))}
-                eventCounts={false}
-              />
+              <CountryInput value={f.country} onChange={(v) => setF((p) => ({ ...p, country: v }))} />
             </Suspense>
           </label>
           <div className="field-block">

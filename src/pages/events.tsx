@@ -459,7 +459,7 @@ function EventForm({ event }: { event?: EventData }) {
           </label>
           <label className="grow">
             {t("events.country")}
-            <CountryInput value={f.country} onChange={(v) => setF((p) => ({ ...p, country: v }))} />
+            <CountryInput eventCounts value={f.country} onChange={(v) => setF((p) => ({ ...p, country: v }))} />
           </label>
         </div>
         <label>
