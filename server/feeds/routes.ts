@@ -30,7 +30,7 @@ router.get("/api/feeds/:name/:kind", async (c) => {
     const plays = await recent({ userId: u.id, from: 0, to: FOREVER }, 50);
     for (const play of plays.items) {
       items.push({
-        id: absolute(`${base}/library#scrobble-${play.id}`),
+        id: `sonosphere:scrobble:${play.id}`,
         title: `${play.artist} - ${play.title}`,
         link: absolute(trackUrl(play.artist, play.title)),
         description: play.album || `${play.artist} - ${play.title}`,
