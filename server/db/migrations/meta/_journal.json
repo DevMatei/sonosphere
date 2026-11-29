@@ -512,6 +512,13 @@
       "when": 1795975851492,
       "tag": "0072_fuzzy_true_believers",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795977269874,
+      "tag": "0073_event_attendance_user",
+      "breakpoints": true
     }
   ]
 }

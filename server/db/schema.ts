@@ -774,7 +774,10 @@ export const eventAttendance = pgTable(
     status: text().notNull(),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.eventId, table.userId], name: "event_attendance_event_id_user_id_pk" })]
+  (table) => [
+    primaryKey({ columns: [table.eventId, table.userId], name: "event_attendance_event_id_user_id_pk" }),
+    index("event_attendance_user").on(table.userId),
+  ]
 );
 
 export const playlists = pgTable("playlists", {

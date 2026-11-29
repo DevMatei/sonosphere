@@ -1,0 +1,1 @@
+CREATE INDEX "event_attendance_user" ON "event_attendance" USING btree ("user_id");
