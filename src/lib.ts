@@ -67,6 +67,9 @@ type Entry = {
   data?: unknown;
   error?: ApiError;
   promise?: Promise<void>;
+  controller?: AbortController;
+  /** Bumped when a reply would no longer belong to the entry's current viewer or request. */
+  gen: number;
   dirty?: boolean;
   at: number;
   subs: Set<() => void>;
@@ -93,11 +96,14 @@ function pictures(data: unknown, budget = { left: 24 }) {
 function load(path: string, preloadPictures = false): Entry {
   let entry = cache.get(path);
   if (!entry) {
-    entry = { at: 0, subs: new Set() };
+    entry = { at: 0, gen: 0, subs: new Set() };
     cache.set(path, entry);
   }
   const e = entry;
   if (e.promise) return e;
+  const gen = ++e.gen;
+  const controller = new AbortController();
+  e.controller = controller;
   const onData = (data: unknown) => {
     e.data = data;
     e.error = undefined;
@@ -107,11 +113,20 @@ function load(path: string, preloadPictures = false): Entry {
   const onError = (error: ApiError) => {
     if (e.data === undefined) e.error = error;
   };
-  const p: Promise<void> = api<unknown>(path)
-    .then(onData, onError)
+  const p: Promise<void> = api<unknown>(path, { signal: controller.signal })
+    .then(
+      (data) => {
+        if (e.gen === gen) onData(data);
+      },
+      (error) => {
+        if (e.gen === gen) onError(error);
+      }
+    )
     .then(() => {
+      if (e.gen !== gen) return;
       e.at = Date.now();
-      if (e.promise === p) e.promise = undefined;
+      e.promise = undefined;
+      e.controller = undefined;
       e.subs.forEach((f) => f());
       if (e.dirty) {
         e.dirty = false;
@@ -122,21 +137,28 @@ function load(path: string, preloadPictures = false): Entry {
   return e;
 }
 
+/** Drops the request in flight and makes sure its reply can never land. */
+function stale(e: Entry) {
+  e.gen++;
+  e.controller?.abort();
+  e.controller = undefined;
+  e.promise = undefined;
+  e.at = 0;
+}
+
 export const prefetch = (path: string, options?: { artwork?: boolean }) => {
   const e = cache.get(path);
   if (!e || (!e.promise && Date.now() - e.at > 30000)) load(path, options?.artwork);
 };
 
-/** The viewer changed: refresh what is on screen, forget the rest. */
+/** The viewer changed: drop data from the old viewer at once and refetch what is on screen. */
 export function invalidateAll() {
   for (const [path, e] of cache) {
-    if (e.subs.size) {
-      e.at = 0;
-      e.promise = undefined;
-      load(path);
-    } else {
-      cache.delete(path);
-    }
+    stale(e);
+    e.data = undefined;
+    e.error = undefined;
+    if (e.subs.size) load(path);
+    else cache.delete(path);
   }
 }
 
@@ -144,8 +166,7 @@ export function invalidateAll() {
 export function invalidate(path: string) {
   const e = cache.get(path);
   if (!e) return;
-  e.at = 0;
-  e.promise = undefined;
+  stale(e);
   if (e.subs.size) load(path);
   else cache.delete(path);
 }
@@ -174,7 +195,10 @@ export function useApi<T>(path: string | null) {
   const reload = () => {
     if (!shown) return;
     const e = cache.get(shown);
-    if (e) e.promise = undefined;
+    if (e?.promise) {
+      e.dirty = true;
+      return;
+    }
     load(shown);
   };
   const setData = (data: T) => {
