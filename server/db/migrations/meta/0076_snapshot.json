@@ -1,6 +1,6 @@
 {
-  "id": "da82f4f4-79ab-41f8-bbba-9128c1b1b3ca",
-  "prevId": "3aa7c42d-a7bf-4c23-b70b-a834bd36429f",
+  "id": "3aa7c42d-a7bf-4c23-b70b-a834bd36429f",
+  "prevId": "92ada389-a085-485c-802a-bf9828827b69",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4533,29 +4533,7 @@
           "notNull": true
         }
       },
-      "indexes": {
-        "obsessions_user": {
-          "name": "obsessions_user",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "obsessions_user_id_users_id_fk": {
           "name": "obsessions_user_id_users_id_fk",

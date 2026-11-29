@@ -516,71 +516,78 @@
     {
       "idx": 73,
       "version": "7",
-      "when": 1795977269874,
-      "tag": "0073_event_attendance_user",
+      "when": 1795977337094,
+      "tag": "0073_serialize_tally_credits",
       "breakpoints": true
     },
     {
       "idx": 74,
       "version": "7",
-      "when": 1795977281713,
-      "tag": "0074_spotify_playing_due",
+      "when": 1795977337095,
+      "tag": "0074_event_attendance_user",
       "breakpoints": true
     },
     {
       "idx": 75,
       "version": "7",
-      "when": 1795977283718,
-      "tag": "0075_sessions_user",
+      "when": 1795977337096,
+      "tag": "0075_spotify_playing_due",
       "breakpoints": true
     },
     {
       "idx": 76,
       "version": "7",
-      "when": 1795977285549,
-      "tag": "0076_obsessions_user",
+      "when": 1795977337097,
+      "tag": "0076_sessions_user",
       "breakpoints": true
     },
     {
       "idx": 77,
       "version": "7",
-      "when": 1795977320562,
-      "tag": "0077_loved_tracks_track",
+      "when": 1795977337098,
+      "tag": "0077_obsessions_user",
       "breakpoints": true
     },
     {
       "idx": 78,
       "version": "7",
-      "when": 1795977334775,
-      "tag": "0078_notifications_unread_user",
+      "when": 1795977337099,
+      "tag": "0078_loved_tracks_track",
       "breakpoints": true
     },
     {
       "idx": 79,
       "version": "7",
-      "when": 1795977337009,
-      "tag": "0079_loved_tracks_user_created_track",
+      "when": 1795977337100,
+      "tag": "0079_notifications_unread_user",
       "breakpoints": true
     },
     {
       "idx": 80,
       "version": "7",
-      "when": 1795977385563,
-      "tag": "0080_event_coordinates",
+      "when": 1795977337101,
+      "tag": "0080_loved_tracks_user_created_track",
       "breakpoints": true
     },
     {
       "idx": 81,
       "version": "7",
-      "when": 1795977403636,
-      "tag": "0081_event_artists_artist_event",
+      "when": 1795977385563,
+      "tag": "0081_event_coordinates",
       "breakpoints": true
     },
     {
       "idx": 82,
       "version": "7",
+      "when": 1795977403636,
+      "tag": "0082_event_artists_artist_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
       "when": 1795977958834,
-      "tag": "0082_lock_credited_tallies",
+      "tag": "0083_lock_credited_tallies",
       "breakpoints": true
     }
   ]

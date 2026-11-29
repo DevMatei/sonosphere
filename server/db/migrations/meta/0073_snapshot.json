@@ -1,5 +1,5 @@
 {
-  "id": "44e75071-9ef4-4e39-9294-13fccc200352",
+  "id": "c28a42c8-8868-451b-b031-9399407e1f20",
   "prevId": "10df4126-9a7a-4e48-a76a-6cd6434aeaf2",
   "version": "7",
   "dialect": "postgresql",
@@ -2894,23 +2894,7 @@
           "notNull": true
         }
       },
-      "indexes": {
-        "event_attendance_user": {
-          "name": "event_attendance_user",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "event_attendance_event_id_events_id_fk": {
           "name": "event_attendance_event_id_events_id_fk",

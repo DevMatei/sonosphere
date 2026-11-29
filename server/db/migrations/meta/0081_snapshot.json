@@ -1,6 +1,6 @@
 {
-  "id": "b15abe0d-6114-4b7a-86b7-34e5e0b9817d",
-  "prevId": "58bd6426-d38a-4b72-a90c-16d2e76a2c9a",
+  "id": "58bd6426-d38a-4b72-a90c-16d2e76a2c9a",
+  "prevId": "b20dbfe2-8ad0-4d0e-a44f-4bdfc2609325",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2822,29 +2822,7 @@
           "default": 0
         }
       },
-      "indexes": {
-        "event_artists_artist_event": {
-          "name": "event_artists_artist_event",
-          "columns": [
-            {
-              "expression": "artist_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "event_artists_event_id_events_id_fk": {
           "name": "event_artists_event_id_events_id_fk",

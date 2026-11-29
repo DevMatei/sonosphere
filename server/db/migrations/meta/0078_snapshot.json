@@ -1,6 +1,6 @@
 {
-  "id": "605c071b-3fcc-4ab6-872b-88924a793ed7",
-  "prevId": "a1eabcce-bc76-4f67-a0f1-cae5018f0321",
+  "id": "a1eabcce-bc76-4f67-a0f1-cae5018f0321",
+  "prevId": "da82f4f4-79ab-41f8-bbba-9128c1b1b3ca",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4318,22 +4318,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "notifications_unread_user": {
-          "name": "notifications_unread_user",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"notifications\".\"read\" = false",
           "concurrently": false,
           "method": "btree",
           "with": {}

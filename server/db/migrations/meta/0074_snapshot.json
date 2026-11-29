@@ -1,6 +1,6 @@
 {
-  "id": "92ada389-a085-485c-802a-bf9828827b69",
-  "prevId": "44e75071-9ef4-4e39-9294-13fccc200352",
+  "id": "44e75071-9ef4-4e39-9294-13fccc200352",
+  "prevId": "c28a42c8-8868-451b-b031-9399407e1f20",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6408,22 +6408,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "spotify_links_playing_due": {
-          "name": "spotify_links_playing_due",
-          "columns": [
-            {
-              "expression": "playing_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"spotify_links\".\"broken\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { asc, eq, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
-import { db } from "../db/client";
+import { db, transact } from "../db/client";
 import { mailLog, outbox } from "../db/schema";
 import { bump, exclusive } from "../kv";
 import { now, rid } from "../util";
@@ -41,8 +41,11 @@ type Message = { to: string; subject: string; text: string; html: string };
 export type Mail = Message & { token: string };
 
 export async function send({ token, ...m }: Mail): Promise<void> {
-  await db.insert(outbox).values({ ...m, nextAt: now(), createdAt: now() });
-  await db.insert(mailLog).values({ token, to: m.to, subject: m.subject, sentAt: now() });
+  await transact(async (tx) => {
+    const at = now();
+    await tx.insert(outbox).values({ ...m, nextAt: at, createdAt: at });
+    await tx.insert(mailLog).values({ token, to: m.to, subject: m.subject, sentAt: at });
+  });
   queueMicrotask(() => {
     deliver().catch((e) => {
       console.error("mail:", e);

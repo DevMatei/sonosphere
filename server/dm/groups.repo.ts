@@ -41,6 +41,11 @@ const messageColumns = { ...getTableColumns(dmGroupMessages), name: users.userna
 const membership = (groupId: number, userId: number) =>
   and(eq(dmGroupMembers.groupId, groupId), eq(dmGroupMembers.userId, userId));
 
+export async function lockTx(tx: Tx, groupId: number): Promise<boolean> {
+  const rows = await tx.select({ id: dmGroups.id }).from(dmGroups).where(eq(dmGroups.id, groupId)).for("update");
+  return rows.length > 0;
+}
+
 export async function groupFor(id: number, userId: number): Promise<{ group: Group; member: Member } | null> {
   const row = await first(
     db

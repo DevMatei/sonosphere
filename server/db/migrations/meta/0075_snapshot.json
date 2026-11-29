@@ -1,6 +1,6 @@
 {
-  "id": "3aa7c42d-a7bf-4c23-b70b-a834bd36429f",
-  "prevId": "92ada389-a085-485c-802a-bf9828827b69",
+  "id": "92ada389-a085-485c-802a-bf9828827b69",
+  "prevId": "44e75071-9ef4-4e39-9294-13fccc200352",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5562,23 +5562,7 @@
           "notNull": true
         }
       },
-      "indexes": {
-        "sessions_user": {
-          "name": "sessions_user",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "sessions_user_id_users_id_fk": {
           "name": "sessions_user_id_users_id_fk",

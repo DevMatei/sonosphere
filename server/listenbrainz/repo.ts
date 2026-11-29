@@ -37,16 +37,30 @@ export async function listens(userId: number, min_: number, max_: number, limit:
   if (min_) c.push(gt(scrobbles.playedAt, min_));
   if (max_) c.push(lt(scrobbles.playedAt, max_));
   const forward = !!min_ && !max_;
-  const rows = await db
-    .select({ playedAt: scrobbles.playedAt, ...listenCols })
-    .from(scrobbles)
-    .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .leftJoin(albums, eq(albums.id, scrobbles.albumId))
+  const query = () =>
+    db
+      .select({ id: scrobbles.id, playedAt: scrobbles.playedAt, ...listenCols })
+      .from(scrobbles)
+      .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .leftJoin(albums, eq(albums.id, scrobbles.albumId));
+  const rows = await query()
     .where(and(...c))
-    .orderBy(forward ? asc(scrobbles.playedAt) : desc(scrobbles.playedAt))
+    .orderBy(
+      forward ? asc(scrobbles.playedAt) : desc(scrobbles.playedAt),
+      forward ? asc(scrobbles.id) : desc(scrobbles.id)
+    )
     .limit(limit);
-  return forward ? rows.reverse() : rows;
+  const edge = rows.at(-1);
+  if (edge) {
+    const tied = await query()
+      .where(and(...c, eq(scrobbles.playedAt, edge.playedAt)))
+      .orderBy(asc(scrobbles.id));
+    const unique = new Map([...rows, ...tied].map((row) => [row.id, row]));
+    rows.splice(0, rows.length, ...unique.values());
+  }
+  rows.sort((a, b) => (forward ? a.playedAt - b.playedAt || a.id - b.id : b.playedAt - a.playedAt || b.id - a.id));
+  return rows.map(({ id: _, ...listen }) => listen);
 }
 
 export async function listenSpan(userId: number): Promise<{ oldest: number; latest: number; count: number }> {

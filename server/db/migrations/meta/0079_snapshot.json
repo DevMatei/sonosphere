@@ -1,6 +1,6 @@
 {
-  "id": "b20dbfe2-8ad0-4d0e-a44f-4bdfc2609325",
-  "prevId": "605c071b-3fcc-4ab6-872b-88924a793ed7",
+  "id": "605c071b-3fcc-4ab6-872b-88924a793ed7",
+  "prevId": "a1eabcce-bc76-4f67-a0f1-cae5018f0321",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3985,33 +3985,6 @@
         "loved_tracks_track_idx": {
           "name": "loved_tracks_track_idx",
           "columns": [
-            {
-              "expression": "track_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "loved_tracks_user_created_track": {
-          "name": "loved_tracks_user_created_track",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
             {
               "expression": "track_id",
               "isExpression": false,

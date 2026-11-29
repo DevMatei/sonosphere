@@ -95,12 +95,7 @@ type UserListRow = User & {
 };
 
 export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; total: number }> {
-  const plays = db
-    .select({ userId: scrobbles.userId, c: count().as("c") })
-    .from(scrobbles)
-    .groupBy(scrobbles.userId)
-    .as("s");
-  const played = sql<number>`COALESCE(${plays.c}, 0)`;
+  const played = sql<number>`(SELECT COALESCE(SUM(${userTracks.plays}), 0) FROM ${userTracks} WHERE ${userTracks.userId} = ${users.id})`;
   const p = q.pattern;
   const search =
     p === null
@@ -127,7 +122,6 @@ export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; to
   const rows = await db
     .select({ user: users, scrobbles: played, openReports, lastLogin, probation: probationSql, links })
     .from(users)
-    .leftJoin(plays, eq(plays.userId, users.id))
     .where(where)
     .orderBy(q.ascending ? asc(key) : desc(key), desc(users.id))
     .limit(q.limit)

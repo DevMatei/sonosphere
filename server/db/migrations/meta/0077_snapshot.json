@@ -1,6 +1,6 @@
 {
-  "id": "a1eabcce-bc76-4f67-a0f1-cae5018f0321",
-  "prevId": "da82f4f4-79ab-41f8-bbba-9128c1b1b3ca",
+  "id": "da82f4f4-79ab-41f8-bbba-9128c1b1b3ca",
+  "prevId": "3aa7c42d-a7bf-4c23-b70b-a834bd36429f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3981,23 +3981,7 @@
           "notNull": true
         }
       },
-      "indexes": {
-        "loved_tracks_track_idx": {
-          "name": "loved_tracks_track_idx",
-          "columns": [
-            {
-              "expression": "track_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "loved_tracks_user_id_users_id_fk": {
           "name": "loved_tracks_user_id_users_id_fk",

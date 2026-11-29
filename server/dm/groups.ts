@@ -320,6 +320,7 @@ export async function makeOwner(me: User, groupId: unknown, userId: unknown): Pr
 export async function leave(me: User, groupId: unknown): Promise<DmDone> {
   const { group } = await mine(groupId, me.id);
   const id = await atomically(async (tx) => {
+    if (!(await repo.lockTx(tx, group.id))) return null;
     await repo.removeMemberTx(tx, group.id, me.id);
     const next = await repo.longestMemberTx(tx, group.id);
     if (next === null) {
