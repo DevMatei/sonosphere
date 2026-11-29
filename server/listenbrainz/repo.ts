@@ -196,6 +196,17 @@ export async function setLatestImport(userId: number, service: string, ts: numbe
     .onConflictDoUpdate({ target: [listenImports.userId, listenImports.service], set: { ts } });
 }
 
+/** Moves an import cursor forward; a reply from an older run can never move it back. */
+export async function advanceLatestImport(userId: number, service: string, ts: number): Promise<void> {
+  await db
+    .insert(listenImports)
+    .values({ userId, service, ts })
+    .onConflictDoUpdate({
+      target: [listenImports.userId, listenImports.service],
+      set: { ts: sql`greatest(${listenImports.ts}, ${ts})` },
+    });
+}
+
 export const searchUsers = (term: string): Promise<{ username: string }[]> =>
   db
     .select({ username: users.username })

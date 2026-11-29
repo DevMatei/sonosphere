@@ -367,15 +367,21 @@ export async function importLoved(userId: number, list: unknown[]): Promise<numb
   return repo.loveTracks(userId, entries);
 }
 
-export async function importListenBrainz(userId: number, rows: ImportRow[]): Promise<number> {
+export async function importListenBrainz(
+  userId: number,
+  rows: ImportRow[]
+): Promise<{ accepted: number; latest: number }> {
   const plays = rows.filter((r) => !r.score);
   let accepted = 0;
+  let latest = 0;
   if (plays.length) {
     const results = await scrobbleMany(userId, plays, "import");
     const pairs: { mbid: string; trackId: number }[] = [];
     for (const [i, r] of results.entries()) {
-      const mbid = plays[i]!.recordingMbid;
-      if (r.accepted && mbid) pairs.push({ mbid, trackId: r.trackId });
+      if (!r.accepted) continue;
+      const play = plays[i]!;
+      latest = Math.max(latest, play.timestamp ?? 0);
+      if (play.recordingMbid) pairs.push({ mbid: play.recordingMbid, trackId: r.trackId });
     }
     await saveRecordingMbids(pairs);
     accepted += results.filter((r) => r.accepted).length;
@@ -384,7 +390,7 @@ export async function importListenBrainz(userId: number, rows: ImportRow[]): Pro
   // A -1 score is a dislike; there is nowhere to store it, so it is left out.
   const loves = rows.filter((r) => r.score === 1 && r.recordingMbid);
   if (loves.length) accepted += await importFeedback(userId, loves);
-  return accepted;
+  return { accepted, latest };
 }
 
 async function importFeedback(userId: number, rows: ImportRow[]): Promise<number> {

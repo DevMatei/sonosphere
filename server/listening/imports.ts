@@ -4,7 +4,7 @@ import { importChunks, importJobs } from "../db/schema";
 import { need } from "../guards";
 import { bad, fail, int, missing, Router, throttle } from "../http";
 import { exclusive } from "../kv";
-import { setLatestImport } from "../listenbrainz/repo";
+import { advanceLatestImport } from "../listenbrainz/repo";
 import { lastfmCall } from "../metadata/sources";
 import { clean, now, UUID } from "../util";
 import * as Sentry from "@sentry/bun";
@@ -208,15 +208,14 @@ async function fileStep(j: Job) {
   if (!chunk) return advance(j.id, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" });
   const rows = JSON.parse(chunk.rows) as Row[];
   const slice = rows.slice(offset, offset + SLICE);
-  let accepted: number;
+  let accepted = 0;
+  let latest = 0;
   if (j.kind === "loved") accepted = await importLoved(j.userId, slice);
-  else if (j.kind === "listenbrainz") accepted = await importListenBrainz(j.userId, slice);
+  else if (j.kind === "listenbrainz") ({ accepted, latest } = await importListenBrainz(j.userId, slice));
   else accepted = (await scrobbleMany(j.userId, slice, "import")).filter((r) => r.accepted).length;
+  // Only accepted plays may move the cursor, and never backwards.
+  if (latest) await advanceLatestImport(j.userId, "listenbrainz", latest);
   const end = offset + slice.length >= rows.length;
-  if (end && j.kind === "listenbrainz") {
-    const latest = slice.reduce((m, r) => Math.max(m, r.score ? 0 : (r.timestamp ?? 0)), 0);
-    if (latest) await setLatestImport(j.userId, "listenbrainz", latest);
-  }
   if (end) await db.delete(importChunks).where(thisChunk);
   await advance(j.id, {
     status: "running",
