@@ -16,6 +16,9 @@ export async function edit(
   if (content.length < 10) bad("wikiTextNeedsLeast10");
   if (!Number.isInteger(base) || (base as number) < 0) bad("wikiBaseVersionRequired");
   if (!isStaff(author) && (await repo.wikiLock(type, id))) fail(403, "wikiLockedByModerator");
-  if (!(await repo.addWikiVersion(type, id, content, author.id, base as number))) fail(409, "wikiChangedWhileEditing");
+  const staff = isStaff(author);
+  const result = await repo.addWikiVersion(type, id, content, author.id, base as number, staff);
+  if (result === "locked") fail(403, "wikiLockedByModerator");
+  if (result === "conflict") fail(409, "wikiChangedWhileEditing");
   return repo.latestWiki(type, id);
 }

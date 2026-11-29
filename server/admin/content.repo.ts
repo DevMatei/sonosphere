@@ -165,10 +165,14 @@ export async function topVersion(type: string, id: number): Promise<number> {
 
 export async function lockWiki(type: string, id: number, by: number, reason: string): Promise<void> {
   const lock = { lockedBy: by, reason, createdAt: now() };
-  await db
-    .insert(wikiLocks)
-    .values({ itemType: type, itemId: id, ...lock })
-    .onConflictDoUpdate({ target: [wikiLocks.itemType, wikiLocks.itemId], set: lock });
+  await transact(async (tx) => {
+    // edits hold the same key, so a save either finished before the lock or sees it
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(727003, hashtext(${type} || ':' || ${id}))`);
+    await tx
+      .insert(wikiLocks)
+      .values({ itemType: type, itemId: id, ...lock })
+      .onConflictDoUpdate({ target: [wikiLocks.itemType, wikiLocks.itemId], set: lock });
+  });
 }
 
 export async function unlockWiki(type: string, id: number): Promise<void> {

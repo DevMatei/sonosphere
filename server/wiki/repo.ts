@@ -59,22 +59,34 @@ export async function wikiHistory(type: string, id: number, limit: number, befor
     .limit(limit);
 }
 
+/** `locked` when a moderator locked the page, `conflict` when the base version is stale. */
+export type WikiAddResult = "saved" | "locked" | "conflict";
+
 /** False when `base` is given and a newer version than it was saved meanwhile. */
 export async function addWikiVersion(
   type: string,
   id: number,
   content: string,
   authorId: number,
-  base?: number
-): Promise<boolean> {
+  base?: number,
+  staff = false
+): Promise<WikiAddResult> {
   return transact(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(727003, hashtext(${type} || ':' || ${id}))`);
+    if (!staff) {
+      const [lock] = await tx
+        .select({ type: wikiLocks.itemType })
+        .from(wikiLocks)
+        .where(and(eq(wikiLocks.itemType, type), eq(wikiLocks.itemId, id)))
+        .limit(1);
+      if (lock) return "locked";
+    }
     const [row] = await tx
       .select({ v: sql<number>`COALESCE(MAX(${wikis.version}), 0)` })
       .from(wikis)
       .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id)));
     const top = Number(row?.v ?? 0);
-    if (base !== undefined && base !== top) return false;
+    if (base !== undefined && base !== top) return "conflict";
     const [next] = await tx
       .insert(wikiVersions)
       .values({ itemType: type, itemId: id, version: top + 1 })
@@ -91,6 +103,6 @@ export async function addWikiVersion(
       version: next!.version,
       createdAt: now(),
     });
-    return true;
+    return "saved";
   });
 }
