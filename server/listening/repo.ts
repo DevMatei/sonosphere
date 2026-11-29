@@ -15,7 +15,6 @@ import {
   lte,
   max,
   min,
-  ne,
   notExists,
   or,
   sql,
@@ -1044,6 +1043,10 @@ export async function refileScrobble(id: number, ref: TrackRef): Promise<boolean
 /** An empty album means none. */
 type BulkEdit = { scope: EditScope; artist: string; track: string; album: string };
 
+const EDIT_BATCH = 500;
+
+type EditTarget = { id: number; trackId: number; albumId: number | null; playedAt: number };
+
 /**
  * Applies the same correction to every play of the listener's that shares `src`'s track, album or artist.
  * Returns how many plays were changed. The caller checks that `src` has an album when the scope is "album".
@@ -1056,29 +1059,20 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
 
   return transact(async (tx) => {
     const artistId = await getOrCreateArtistTx(tx, edit.artist);
-    const rows = await tx
-      .select({
-        id: scrobbles.id,
-        trackId: scrobbles.trackId,
-        albumId: scrobbles.albumId,
-        playedAt: scrobbles.playedAt,
-      })
-      .from(scrobbles)
-      .where(and(eq(scrobbles.userId, src.userId), shared));
     let srcAlbum = "";
     if (src.albumId) {
       const [a] = await tx.select({ title: albums.title }).from(albums).where(eq(albums.id, src.albumId));
       srcAlbum = a?.title || "";
     }
     const albumEdited = norm(edit.album) !== norm(srcAlbum);
+    const fixedAlbum = edit.scope === "album" || (edit.scope === "track" && albumEdited);
+    const editedAlbum = fixedAlbum ? (edit.album ? await getOrCreateAlbumTx(tx, artistId, edit.album) : null) : null;
     const movedAlbums = new Map<number, number>();
     const newTracks = new Map<string, number>();
-    const gone = new Set<number>();
+    const trackInfo = new Map<number, { title: string; duration: number }>();
 
     const albumFor = async (old: number | null): Promise<number | null> => {
-      if (edit.scope === "album" || (edit.scope === "track" && albumEdited)) {
-        return edit.album ? await getOrCreateAlbumTx(tx, artistId, edit.album) : null;
-      }
+      if (fixedAlbum) return editedAlbum;
       if (!old) return null;
       let to = movedAlbums.get(old);
       if (to === undefined) {
@@ -1094,36 +1088,82 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
       return to;
     };
 
-    let changed = 0;
-    for (const r of rows) {
-      const albumId = await albumFor(r.albumId);
-      const key = `${r.trackId}:${albumId}`;
-      let trackId = newTracks.get(key);
-      if (trackId === undefined) {
+    const infoFor = async (trackId: number) => {
+      let info = trackInfo.get(trackId);
+      if (!info) {
         const [t] = await tx
           .select({ title: tracks.title, duration: tracks.duration })
           .from(tracks)
-          .where(eq(tracks.id, r.trackId));
-        const title = edit.scope === "track" ? edit.track : (t?.title ?? "");
-        trackId = await getOrCreateTrackTx(tx, artistId, title, t?.duration ?? 0, albumId);
-        newTracks.set(key, trackId);
+          .where(eq(tracks.id, trackId));
+        info = { title: t?.title ?? "", duration: t?.duration ?? 0 };
+        trackInfo.set(trackId, info);
       }
-      if (gone.has(r.id)) continue;
+      return info;
+    };
+
+    let changed = 0;
+    let after = 0;
+    for (;;) {
+      const rows = await tx
+        .select({
+          id: scrobbles.id,
+          trackId: scrobbles.trackId,
+          albumId: scrobbles.albumId,
+          playedAt: scrobbles.playedAt,
+        })
+        .from(scrobbles)
+        .where(and(eq(scrobbles.userId, src.userId), shared, gt(scrobbles.id, after)))
+        .orderBy(asc(scrobbles.id))
+        .limit(EDIT_BATCH);
+      if (!rows.length) break;
+      after = rows.at(-1)!.id;
+
+      const keepers = new Map<string, EditTarget>();
+      for (const r of rows) {
+        const albumId = await albumFor(r.albumId);
+        const key = `${r.trackId}:${albumId}`;
+        let trackId = newTracks.get(key);
+        if (trackId === undefined) {
+          const info = await infoFor(r.trackId);
+          const title = edit.scope === "track" ? edit.track : info.title;
+          trackId = await getOrCreateTrackTx(tx, artistId, title, info.duration, albumId);
+          newTracks.set(key, trackId);
+        }
+        const targetKey = `${trackId}:${r.playedAt}`;
+        if (!keepers.has(targetKey)) keepers.set(targetKey, { id: r.id, trackId, albumId, playedAt: r.playedAt });
+      }
+
+      const targets = [...keepers.values()];
+      const keeperIds = targets.map((t) => t.id);
+      const values = sql.join(
+        targets.map((t) => sql`(${t.id}::int, ${t.trackId}::int, ${t.albumId}::int, ${t.playedAt}::int)`),
+        sql`, `
+      );
+
       // two plays that become the same track at the same second are one play: the duplicate goes
-      const dupes = await tx
-        .delete(scrobbles)
-        .where(
-          and(
-            eq(scrobbles.userId, src.userId),
-            eq(scrobbles.trackId, trackId),
-            eq(scrobbles.playedAt, r.playedAt),
-            ne(scrobbles.id, r.id)
-          )
-        )
-        .returning({ id: scrobbles.id });
-      for (const d of dupes) gone.add(d.id);
-      await tx.update(scrobbles).set({ trackId, artistId, albumId }).where(eq(scrobbles.id, r.id));
-      changed++;
+      await tx.execute(sql`
+        DELETE FROM ${scrobbles} AS d
+        USING (VALUES ${values}) AS e(id, track_id, album_id, played_at)
+        WHERE d.user_id = ${src.userId}
+          AND d.track_id = e.track_id
+          AND d.played_at = e.played_at
+          AND NOT (d.id = ANY(${sql.param(keeperIds)}::int[]))
+      `);
+
+      // Park the keepers so their old keys cannot block another keeper's new track or second.
+      await tx.execute(sql`
+        UPDATE ${scrobbles} SET played_at = -id
+        WHERE id = ANY(${sql.param(keeperIds)}::int[])
+      `);
+
+      const done = await tx.execute<{ id: number }>(sql`
+        UPDATE ${scrobbles} AS s
+        SET track_id = e.track_id, artist_id = ${artistId}, album_id = e.album_id, played_at = e.played_at
+        FROM (VALUES ${values}) AS e(id, track_id, album_id, played_at)
+        WHERE s.id = e.id
+        RETURNING s.id
+      `);
+      changed += done.length;
     }
     return changed;
   });
