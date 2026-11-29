@@ -1,5 +1,5 @@
 // lotus (github.com/katelyynn/lotus, GPL-3.0): downloaded, never bundled
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isObject, now } from "../util";
 
@@ -14,7 +14,7 @@ const FILES = {
 } as const;
 type Source = keyof typeof FILES;
 export const SOURCES = Object.keys(FILES) as Source[];
-/** Unchecked contents of each file, and when they were fetched. */
+/** Unchecked contents of each file, and when the last full refresh started. */
 export type Raw = Record<Source, unknown> & { at: number };
 
 const CACHE = `${process.env.DATA_DIR || "data"}/corrections.json`;
@@ -40,7 +40,13 @@ export function readSaved(): Raw | null {
 
 export function save(raw: Raw): void {
   mkdirSync(dirname(CACHE), { recursive: true });
-  writeFileSync(CACHE, JSON.stringify(raw));
+  const temp = `${CACHE}.${crypto.randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, JSON.stringify(raw));
+    renameSync(temp, CACHE);
+  } finally {
+    rmSync(temp, { force: true });
+  }
 }
 
 async function fetchObject(url: string): Promise<Record<string, unknown>> {
@@ -53,15 +59,25 @@ async function fetchObject(url: string): Promise<Record<string, unknown>> {
   return json;
 }
 
-export async function download(): Promise<Raw> {
+export async function download(previous: Raw | null, onError: (source: Source, error: unknown) => void): Promise<Raw> {
   const at = now();
-  return {
-    at,
-    artist: await fetchObject(FILES.artist),
-    albumTrack: await fetchObject(FILES.albumTrack),
-    combined: await fetchObject(FILES.combined),
-    redirects: await fetchObject(FILES.redirects),
-    mbArtists: await fetchObject(FILES.mbArtists),
-    mbAlbums: await fetchObject(FILES.mbAlbums),
-  };
+  const results = await Promise.allSettled(SOURCES.map((source) => fetchObject(FILES[source])));
+  const raw = { ...previous, at } as Raw;
+  let fetched = false;
+  for (const [index, source] of SOURCES.entries()) {
+    const result = results[index];
+    if (result.status === "fulfilled") {
+      raw[source] = result.value;
+      fetched = true;
+    } else {
+      raw[source] = previous?.[source];
+      raw.at = previous?.at ?? 0;
+      onError(source, result.reason);
+    }
+  }
+  if (!fetched) {
+    if (previous) return previous;
+    throw new Error("No correction sources available");
+  }
+  return raw;
 }
