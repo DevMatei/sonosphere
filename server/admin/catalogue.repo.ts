@@ -642,11 +642,29 @@ export async function merge(
     let detail: MergeDetail = {};
     let changed = [dst];
     if (kind === "artist") {
+      await tx
+        .select({ id: artists.id })
+        .from(artists)
+        .where(inArray(artists.id, [src, dst]))
+        .orderBy(artists.id)
+        .for("update");
       detail = await mergeArtistTx(tx, src, dst);
     } else if (kind === "album") {
+      await tx
+        .select({ id: albums.id })
+        .from(albums)
+        .where(inArray(albums.id, [src, dst]))
+        .orderBy(albums.id)
+        .for("update");
       await mergeAlbumTx(tx, src, dst);
       changed = [];
     } else {
+      await tx
+        .select({ id: tracks.id })
+        .from(tracks)
+        .where(inArray(tracks.id, [src, dst]))
+        .orderBy(tracks.id)
+        .for("update");
       const rows = await tx
         .select({ id: tracks.artistId })
         .from(tracks)
