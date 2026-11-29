@@ -928,6 +928,8 @@ export async function playedTags(
 // triggers normally keep the running totals in step with the scrobble log
 async function rebuildTallies(): Promise<void> {
   await transact(async (tx) => {
+    // Writers touch both tables before their tallies, so this also serialises concurrent rebuilds.
+    await tx.execute(sql`LOCK TABLE ${trackArtists}, ${scrobbles} IN EXCLUSIVE MODE`);
     await tx.delete(userArtists);
     await tx.execute(sql`
       INSERT INTO ${userArtists} (user_id, artist_id, plays)
