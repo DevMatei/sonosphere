@@ -82,7 +82,10 @@ export async function names(input: ScrobbleInput): Promise<TrackNames | null> {
   const billed = await billing(fixed.artist, fixed.track);
   // the id was for the name as sent
   const artistMbid = norm(billed.artist) === norm(sent) ? input.artistMbid : null;
-  return { ...fixed, ...billed, duration: Number(input.duration) || 0, artistMbid };
+  const sentDuration = Number(input.duration);
+  const duration =
+    Number.isFinite(sentDuration) && sentDuration > 0 && sentDuration <= 86_400 ? Math.round(sentDuration) : 0;
+  return { ...fixed, ...billed, duration, artistMbid };
 }
 
 export async function resolve(input: ScrobbleInput): Promise<TrackRef | null> {

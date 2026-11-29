@@ -233,6 +233,7 @@ export async function getOrCreateTrackTx(
   position?: number
 ): Promise<number> {
   const n = norm(title);
+  const seconds = Number.isFinite(duration) && duration > 0 && duration <= 86_400 ? Math.round(duration) : 0;
   const [row] = await tx
     .select({ id: tracks.id, duration: tracks.duration, albumId: tracks.albumId })
     .from(tracks)
@@ -245,7 +246,7 @@ export async function getOrCreateTrackTx(
   } else {
     const [created] = await tx
       .insert(tracks)
-      .values({ artistId, title: clean(title), titleNorm: n, duration: duration | 0, albumId, createdAt: now() })
+      .values({ artistId, title: clean(title), titleNorm: n, duration: seconds, albumId, createdAt: now() })
       .onConflictDoNothing({ target: [tracks.artistId, tracks.titleNorm] })
       .returning({ id: tracks.id });
     if (created) {
@@ -262,10 +263,10 @@ export async function getOrCreateTrackTx(
       currentAlbumId = existing.albumId;
     }
   }
-  if (duration > 0)
+  if (seconds > 0)
     await tx
       .update(tracks)
-      .set({ duration: duration | 0 })
+      .set({ duration: seconds })
       .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
   if (!albumId) return id;
 
