@@ -207,9 +207,10 @@ export function Lyrics({ track }: { track: PTrack }) {
     const el = ref.current;
     if (!el) return;
     const click = (e: Event) => {
-      const ms = (e as CustomEvent<{ timestamp: number }>).detail?.timestamp;
-      if (current) p.seek((ms ?? 0) / 1000);
-      else if (!clock) p.play([track]);
+      const ms = (e as CustomEvent<{ timestamp: number }>).detail?.timestamp ?? 0;
+      if (current) p.seek(ms / 1000);
+      else if (clock) api<{ ok: boolean }>("/spotify/seek", { body: { positionMs: ms } }).catch(() => {});
+      else p.play([track], 0, ms / 1000);
     };
     el.addEventListener("line-click", click);
     return () => el.removeEventListener("line-click", click);

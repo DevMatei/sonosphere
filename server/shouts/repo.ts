@@ -1,9 +1,10 @@
 import { and, asc, count, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, transact } from "../db/client";
 import { blocks, shouts, users } from "../db/schema";
 import { publicCols, publicUser } from "../users/repo";
 import { first, now } from "../util";
 import type { Shout } from "../../shared/shouts";
+import { deleteShoutTx } from "./delete";
 
 export type ShoutRow = typeof shouts.$inferSelect;
 
@@ -94,7 +95,4 @@ export async function addShout(
   return row.id;
 }
 
-export async function deleteShout(id: number): Promise<void> {
-  // Retain ancestry even if another user replies concurrently with deletion.
-  await db.update(shouts).set({ body: "", deleted: true }).where(eq(shouts.id, id));
-}
+export const deleteShout = (id: number): Promise<void> => transact((tx) => deleteShoutTx(tx, id));

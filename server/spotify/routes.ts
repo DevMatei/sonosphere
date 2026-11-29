@@ -1,5 +1,5 @@
 import { need } from "../guards";
-import { fail, limit, Router } from "../http";
+import { bad, fail, int, limit, Router } from "../http";
 import { clean } from "../util";
 import * as spotify from "./service";
 import type { Ok } from "../../shared/auth";
@@ -49,6 +49,16 @@ router.get<SpotifyNow>("/api/spotify/playing", async (c) => {
   const u = need(c);
   await limit(`spotify-playing:${u.id}`, 900, 3600, "tooManyRequestsSpotifyTry");
   return spotify.playingNow(u.id);
+});
+
+router.post<{ ok: boolean }>("/api/spotify/seek", async (c) => {
+  const u = need(c);
+  const positionMs = int(c.body.positionMs);
+  if (positionMs === null || !Number.isSafeInteger(positionMs) || positionMs < 0 || positionMs > 86_400_000) {
+    return bad("invalidNumber");
+  }
+  await limit(`spotify-seek:${u.id}`, 120, 3600, "tooManyRequestsSpotifyTry");
+  return { ok: await spotify.seek(u.id, positionMs) };
 });
 
 router.post<SpotifySynced>("/api/spotify/sync", async (c) => {

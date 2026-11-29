@@ -141,11 +141,13 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
                     </p>
                   )}
                   {me ? (
-                    <div className="mt-5">
-                      <Button kind="btn" onClick={edit}>
-                        {current ? t("music.editWiki") : t("music.writeWiki")}
-                      </Button>
-                    </div>
+                    (!first.locked || me.role !== "user") && (
+                      <div className="mt-5">
+                        <Button kind="btn" onClick={edit}>
+                          {current ? t("music.editWiki") : t("music.writeWiki")}
+                        </Button>
+                      </div>
+                    )
                   ) : (
                     <p>{tx("music.logInToEditWiki", { login: <Link to="/login">{t("music.logIn")}</Link> })}</p>
                   )}

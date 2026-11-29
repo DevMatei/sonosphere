@@ -22,6 +22,7 @@ import {
   type GroupRemoved,
 } from "../dm/groups.repo";
 import { dropJournalTx } from "../journals/repo";
+import { deleteShoutTx } from "../shouts/delete";
 import { parseObject } from "../site/repo";
 import { now } from "../util";
 import type { PageRef } from "../../shared/admin";
@@ -237,7 +238,7 @@ export async function removeContentTx(
   id: number,
   by: number
 ): Promise<Removed | GroupRemoved | null> {
-  if (type === "shout") await tx.update(shouts).set({ body: "", deleted: true }).where(eq(shouts.id, id));
+  if (type === "shout") await deleteShoutTx(tx, id);
   else if (type === "wiki") await tx.delete(wikis).where(eq(wikis.id, id));
   else if (type === "journal") await dropJournalTx(tx, id);
   else if (type === "event") await dropEventTx(tx, id);

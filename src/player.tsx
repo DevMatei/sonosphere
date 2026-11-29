@@ -131,7 +131,7 @@ const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec 
 
 type Player = {
   state: State;
-  play: (q: PTrack[], i?: number) => void;
+  play: (q: PTrack[], i?: number, at?: number) => void;
   playStation: (path: string) => Promise<void>;
   toggle: () => void;
   seek: (sec: number) => void;
@@ -834,9 +834,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
   const value = {
     state,
-    play: (q: PTrack[], i = 0) => {
+    play: (q: PTrack[], i = 0, at = 0) => {
       station.current = null;
-      start(q, i);
+      start(q, i, at);
     },
     playStation: async (path: string) => {
       const r = await api<StationReply>(path);

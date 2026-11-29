@@ -492,6 +492,20 @@ export async function playingNow(userId: number): Promise<SpotifyNow> {
   return { connected: true, playing: now && { ...now, ageMs: Date.now() - now.at } };
 }
 
+export async function seek(userId: number, positionMs: number): Promise<boolean> {
+  const link = await repo.findLink(userId);
+  if (!link || link.broken || !canPlay(link)) return false;
+  try {
+    const res = await request(link, `/me/player/seek?position_ms=${positionMs}`);
+    if (res.status !== 204) return false;
+    positions.delete(userId);
+    return true;
+  } catch (e) {
+    failed(link, e);
+    return false;
+  }
+}
+
 export const disconnect = (userId: number) => repo.dropLink(userId);
 
 export async function playerToken(userId: number): Promise<{ token: string | null; expiresAt: number }> {
