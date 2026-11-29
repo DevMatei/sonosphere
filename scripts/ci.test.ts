@@ -31,17 +31,23 @@ test("publish checks the same revision it builds and waits for CI to pass", asyn
   expect(publish).toMatchObject({
     jobs: {
       check: { uses: "./.github/workflows/ci.yml", with: { ref: revision } },
-      publish: {
-        needs: "check",
+      build: {
         steps: expect.arrayContaining([
           expect.objectContaining({
             uses: expect.stringMatching(/^actions\/checkout@/),
             with: expect.objectContaining({ ref: revision }),
           }),
           expect.objectContaining({
-            run: expect.stringMatching(
-              /sha=\$\(git rev-parse HEAD\)[\s\S]*image=ghcr\.io\/sonosphere-fm\/sonosphere:\$sha[\s\S]*GIT_SHA=\$sha[\s\S]*docker push "\$image"/
-            ),
+            with: expect.objectContaining({ "build-args": "GIT_SHA=${{ steps.meta.outputs.sha }}" }),
+          }),
+        ]),
+      },
+      publish: {
+        needs: ["check", "build"],
+        steps: expect.arrayContaining([
+          expect.objectContaining({
+            env: expect.objectContaining({ SHA: revision }),
+            run: expect.stringContaining('imagetools create -t "$repo:$SHA" "$repo@$DIGEST"'),
           }),
         ]),
       },

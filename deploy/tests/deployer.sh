@@ -17,6 +17,7 @@ case "$*" in
   *ls-remote*sonosphere-fm/sonosphere*) printf 'candidate\trefs/heads/main\n';;
   *ls-remote*) ;;
   *'log -1'*) echo 'candidate: fixture';;
+  *diff*) [ "$scenario" = no_migrations ];;
 esac
 STUB
 cat > "$fixture/bin/sleep" <<'STUB'
@@ -59,7 +60,7 @@ run_poll() {
   test "$status" = "$1"
 }
 
-for scenario in backup_failure preflight_failure unhealthy_replica unwritable_marker wrong_marker same_sha; do
+for scenario in backup_failure preflight_failure unhealthy_replica unwritable_marker wrong_marker same_sha no_migrations migrations; do
   export scenario
   echo "Deploy fixture: $scenario"
   : > "$fixture/calls"
@@ -67,6 +68,7 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
   rm -f "$fixture/source/"{deployed,deploy.deployed,deploy.failed,deploy.retry,deploy.attempts}
   case "$scenario" in
     same_sha) echo candidate > "$fixture/source/deployed";;
+    no_migrations|migrations) echo previous > "$fixture/source/deployed";;
     wrong_marker) echo candidate > "$fixture/source/deploy.deployed";;
     unwritable_marker) mkdir "$fixture/source/deployed";;
   esac
@@ -102,6 +104,15 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       run_poll 0
       test ! -s "$fixture/calls";;
     same_sha) test ! -s "$fixture/calls";;
+    no_migrations)
+      no_call '/deploy/backup.sh deploy'
+      no_call 'run -d --name spin-preflight'
+      test "$(cat "$fixture/live")" = candidate
+      test "$(cat "$fixture/source/deployed")" = candidate;;
+    migrations)
+      assert_call '/deploy/backup.sh deploy'
+      assert_call 'run -d --name spin-preflight'
+      test "$(cat "$fixture/live")" = candidate;;
   esac
   case "$scenario" in
     *_failure|unhealthy_replica)
