@@ -41,8 +41,23 @@ export async function setAlbum(
     .set(set.mbid ? { ...set, releaseType: null } : set)
     .where(eq(albums.id, id));
 }
-export async function setTrack(id: number, set: { duration?: number; albumId?: number; metaAt?: number }) {
+export async function setTrack(id: number, set: { duration?: number; metaAt?: number }) {
   if (Object.keys(set).length) await db.update(tracks).set(set).where(eq(tracks.id, id));
+}
+
+export async function attachTrack(trackId: number, albumId: number): Promise<void> {
+  await transact(async (tx) => {
+    const [album] = await tx
+      .select({ locked: albums.tracklistLocked })
+      .from(albums)
+      .where(eq(albums.id, albumId))
+      .for("update");
+    if (!album || album.locked) return;
+    await tx
+      .update(tracks)
+      .set({ albumId })
+      .where(and(eq(tracks.id, trackId), isNull(tracks.albumId)));
+  });
 }
 
 export const artistRow = (id: number) => first(db.select().from(artists).where(eq(artists.id, id)).limit(1));
@@ -88,6 +103,12 @@ export async function setTrackList(
   list: { title: string; seconds: number }[]
 ): Promise<void> {
   await transactRetry(async (tx) => {
+    const [album] = await tx
+      .select({ locked: albums.tracklistLocked })
+      .from(albums)
+      .where(eq(albums.id, albumId))
+      .for("update");
+    if (!album || album.locked) return;
     const place = (trackId: number, position: number) =>
       tx
         .update(albumTracks)

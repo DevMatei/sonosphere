@@ -605,6 +605,7 @@ export async function setTracklist(
 ): Promise<void> {
   const albumId = album.id;
   await transact(async (tx) => {
+    await tx.select({ id: albums.id }).from(albums).where(eq(albums.id, albumId)).for("update");
     const trackIds: number[] = [];
     for (const e of entries)
       trackIds.push(typeof e === "number" ? e : await getOrCreateTrackTx(tx, album.artistId!, e));

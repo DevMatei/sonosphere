@@ -270,7 +270,7 @@ async function fillTrack(id: number, artist: string): Promise<void> {
     mb?.album || !lf?.album
       ? await fileAlbum(t.artistId, artist, mb?.album ?? null, sp?.album ?? null)
       : await lastfmAlbum(t.artistId, artist, lf.album);
-  if (albumId) await repo.setTrack(id, { albumId });
+  if (albumId) await repo.attachTrack(id, albumId);
 }
 
 /** Files the album Last.fm says a track is on, with its cover when Last.fm has one. */
@@ -455,7 +455,7 @@ export async function trackOrImport(
       return null;
     });
     const t = await repo.trackRow(id);
-    if (albumId && t && !t.albumId) await repo.setTrack(id, { albumId });
+    if (albumId && t && !t.albumId) await repo.attachTrack(id, albumId);
     fillArtistLater(artistId);
     if (norm(artistName) !== norm(artist) || norm(found.title) !== norm(title))
       await alias("track", key, [artistName, found.title]);
@@ -594,7 +594,7 @@ async function lastfmTrack(t: UnplacedTrack & { lfAt: number | null }, artist: s
   const lf = await askLastfm("track", t.id, t.lfAt, () => src.lfTrack(artist, t.title));
   if (!lf) return;
   if (!t.duration && lf.seconds) await repo.setTrack(t.id, { duration: lf.seconds });
-  if (!t.albumId && lf.album) await repo.setTrack(t.id, { albumId: await lastfmAlbum(t.artistId, artist, lf.album) });
+  if (!t.albumId && lf.album) await repo.attachTrack(t.id, await lastfmAlbum(t.artistId, artist, lf.album));
 }
 
 async function spotifyTrack(t: UnplacedTrack & { spAt: number | null }, artist: string) {
@@ -603,7 +603,7 @@ async function spotifyTrack(t: UnplacedTrack & { spAt: number | null }, artist: 
   if (!t.duration && sp.seconds) await repo.setTrack(t.id, { duration: sp.seconds });
   if (t.albumId) return;
   const albumId = await fileAlbum(t.artistId, artist, null, sp.album);
-  if (albumId) await repo.setTrack(t.id, { albumId });
+  if (albumId) await repo.attachTrack(t.id, albumId);
 }
 
 /** Stops as soon as Spotify has no capacity to spare. */
