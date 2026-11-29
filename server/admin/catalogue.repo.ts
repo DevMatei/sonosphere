@@ -19,7 +19,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, transact, type Conn, type Tx } from "../db/client";
+import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import {
   albumFolds,
   albums,
@@ -203,7 +203,9 @@ export function searchCount(kind: Kind, pattern: string): Promise<number> {
   );
 }
 
-export const artistsWithCounts = (): Promise<DuplicateArtist[]> =>
+export const artistNames = () => db.select({ id: artists.id, name: artists.name }).from(artists).orderBy(artists.id);
+
+export const artistsWithCounts = (ids: number[]): Promise<DuplicateArtist[]> =>
   db
     .select({
       id: artists.id,
@@ -213,7 +215,7 @@ export const artistsWithCounts = (): Promise<DuplicateArtist[]> =>
       albums: artistAlbums(),
     })
     .from(artists)
-    .orderBy(artists.id);
+    .where(sql`${artists.id} = ANY(${sql.param(ids)}::int[])`);
 
 // Tags, wiki, shouts and lock.
 async function moveItemRefsTx(tx: Tx, type: Kind, src: number, dst: number): Promise<void> {
@@ -615,7 +617,7 @@ export async function merge(
   actor: Actor,
   entry: (detail: MergeDetail) => AuditEntry
 ): Promise<{ detail: MergeDetail; artists: number[] }> {
-  return transact(async (tx) => {
+  return transactRetry(async (tx) => {
     let detail: MergeDetail = {};
     let changed = [dst];
     if (kind === "artist") {

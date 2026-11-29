@@ -58,22 +58,47 @@ function loose(s: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-router.get<CatalogueDuplicates>("/api/admin/catalogue/duplicates", async (c) => {
-  adminOnly(c);
-  const groups = new Map<string, DuplicateArtist[]>();
-  for (const a of await repo.artistsWithCounts()) {
+async function duplicateGroupIds() {
+  const groups = new Map<string, number[]>();
+  for (const a of await repo.artistNames()) {
     const k = loose(a.name);
     if (!k) continue;
     const group = groups.get(k);
-    if (group) group.push(a);
-    else groups.set(k, [a]);
+    if (group) group.push(a.id);
+    else groups.set(k, [a.id]);
   }
-  const dupes = [...groups.values()]
+  return [...groups.values()]
     .filter((g) => g.length > 1)
-    .map((g) => g.sort((a, b) => b.scrobbles - a.scrobbles || b.tracks - a.tracks))
     .sort((a, b) => b.length - a.length)
     .slice(0, 100);
-  return { groups: dupes };
+}
+
+let duplicateScan: { expires: number; result: Promise<number[][]> } | undefined;
+
+router.get<CatalogueDuplicates>("/api/admin/catalogue/duplicates", async (c) => {
+  adminOnly(c);
+  if (c.q.get("fresh") === "1" && duplicateScan?.expires !== Infinity) duplicateScan = undefined;
+  if (!duplicateScan || duplicateScan.expires <= Date.now()) {
+    const scan = { expires: Infinity, result: duplicateGroupIds() };
+    duplicateScan = scan;
+    void scan.result.then(
+      () => {
+        scan.expires = Date.now() + 60_000;
+      },
+      () => {
+        scan.expires = 0;
+      }
+    );
+  }
+  const dupes = await duplicateScan.result;
+  if (!dupes.length) return { groups: [] };
+  const counts = new Map((await repo.artistsWithCounts(dupes.flat())).map((a) => [a.id, a]));
+  return {
+    groups: dupes
+      .map((ids) => ids.map((id) => counts.get(id)).filter((a): a is DuplicateArtist => a !== undefined))
+      .filter((group) => group.length > 1)
+      .map((group) => group.sort((a, b) => b.scrobbles - a.scrobbles || b.tracks - a.tracks)),
+  };
 });
 
 router.post<CatalogueMerged>("/api/admin/catalogue/merge", async (c) => {
@@ -93,6 +118,7 @@ router.post<CatalogueMerged>("/api/admin/catalogue/merge", async (c) => {
     note: why,
     data: { source: src, ...detail },
   }));
+  if (kind === "artist") duplicateScan = undefined;
   for (const id of artists) await queue("artist", id);
   return { ok: true, ...detail };
 });
