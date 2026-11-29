@@ -1,0 +1,1 @@
+ALTER TABLE "import_jobs" ADD COLUMN "then_loved" boolean DEFAULT false NOT NULL;

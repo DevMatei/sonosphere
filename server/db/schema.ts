@@ -1344,6 +1344,8 @@ export const importJobs = pgTable(
     // Last.fm: "scrobbles" then "loved"; plays after `lastfmTo` are left out so pages don't shift while reading
     phase: text().default("scrobbles").notNull(),
     lastfmTo: integer("lastfm_to"),
+    // a scrobble upload from Last.fm that fetches the profile's loved tracks once its rows are in
+    thenLoved: boolean("then_loved").default(false).notNull(),
     pages: integer().default(0).notNull(),
     cursor: integer().default(0).notNull(),
     total: integer().default(0).notNull(),

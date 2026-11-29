@@ -262,7 +262,7 @@ function useImporter(onStart: () => void) {
     action.run(async () => {
       let begun = false;
       try {
-        const result = await importLastfm(user, "scrobbles", new AbortController().signal, (done, total) => {
+        const result = await importLastfm(user, "both", new AbortController().signal, (done, total) => {
           const next = { label: "Downloading from Last.fm", done, total };
           if (begun || !total) {
             setTransfer(next);

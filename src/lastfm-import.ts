@@ -2,7 +2,7 @@ import { IMPORT_CHUNK, IMPORT_MAX, type ImportState } from "../shared/imports";
 import { api, num } from "./lib";
 import { t } from "./i18n";
 
-type Kind = "scrobbles" | "loved";
+export type LastfmKind = "both" | "scrobbles" | "loved";
 type Row = { artist: string; track: string; album: string; timestamp?: number };
 type Text = string | { "#text"?: string; name?: string };
 type Track = {
@@ -41,17 +41,18 @@ function rowsOf(history: History, to: number) {
 
 export async function importLastfm(
   user: string,
-  kind: Kind,
+  kind: LastfmKind,
   signal: AbortSignal,
   progress: (done: number, total: number) => void
 ): Promise<ImportState> {
   const to = Math.floor(Date.now() / 1000);
-  const method = kind === "scrobbles" ? "user.getrecenttracks" : "user.getlovedtracks";
+  const loved = kind === "loved";
+  const method = loved ? "user.getlovedtracks" : "user.getrecenttracks";
   let key = 0;
-  let limit = kind === "scrobbles" ? RECENT_PAGE_SIZE : DOCUMENTED_PAGE_SIZE;
+  let limit = loved ? DOCUMENTED_PAGE_SIZE : RECENT_PAGE_SIZE;
   const read = async (page: number): Promise<History> => {
     const q = new URLSearchParams({ method, user, format: "json", page: String(page), limit: String(limit) });
-    if (kind === "scrobbles") q.set("to", String(to));
+    if (!loved) q.set("to", String(to));
     q.set("api_key", API_KEYS[key]!);
     const request = new AbortController();
     const abort = () => request.abort();
@@ -88,7 +89,7 @@ export async function importLastfm(
     }
     if (error === 6) throw new Error(t("player.lastfmNoUser"));
     if (error === 17) throw new Error(t("player.lastfmPrivate"));
-    const history = kind === "scrobbles" ? body?.recenttracks : body?.lovedtracks;
+    const history = loved ? body?.lovedtracks : body?.recenttracks;
     if (!response.ok || error || !history) throw new Error(t("player.lastfmFailed"));
     if (Number(history["@attr"]?.page) !== page && Number(history["@attr"]?.total) !== 0)
       throw new Error(t("player.lastfmUnexpected"));
@@ -107,7 +108,9 @@ export async function importLastfm(
   if (total > IMPORT_MAX) throw new Error(t("player.historyTooBig", { max: num(IMPORT_MAX) }));
 
   signal.throwIfAborted();
-  const { job } = await api<ImportState>("/import", { body: { kind, total, lastfmUser: user } });
+  const { job } = await api<ImportState>("/import", {
+    body: { kind: loved ? "loved" : "scrobbles", total, lastfmUser: user, thenLoved: kind === "both" },
+  });
   if (!job) throw new Error(t("player.uploadFailed"));
 
   let done = 0;

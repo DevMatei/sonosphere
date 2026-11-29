@@ -205,7 +205,7 @@ async function fileStep(j: Job) {
   const offset = j.cursor % IMPORT_CHUNK;
   const thisChunk = and(eq(importChunks.jobId, j.id), eq(importChunks.n, n));
   const [chunk] = await db.select().from(importChunks).where(thisChunk);
-  if (!chunk) return advance(j.id, { status: "done" });
+  if (!chunk) return advance(j.id, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" });
   const rows = JSON.parse(chunk.rows) as Row[];
   const slice = rows.slice(offset, offset + SLICE);
   let accepted: number;
@@ -229,7 +229,7 @@ async function fileStep(j: Job) {
 
 async function step(j: Job) {
   try {
-    await (j.kind === "lastfm" ? lastfmStep(j) : fileStep(j));
+    await (j.kind === "lastfm" || j.phase === "loved" ? lastfmStep(j) : fileStep(j));
   } catch (e) {
     // a lasting problem ends it; anything else (Last.fm busy, a name added by another process meanwhile) is tried again
     const lasting = e instanceof LastfmError && e.lasting;
@@ -305,7 +305,8 @@ router.post<ImportState>("/api/import", async (c) => {
   const total = int(c.body.total);
   if (total === null || total < 1) bad("nothingImport");
   if (total! > IMPORT_MAX) bad("importTooBig", { count: IMPORT_MAX });
-  return { job: shown(await startJob(u.id, { kind, status: "uploading", total: total!, lastfmUser })) };
+  const thenLoved = c.body.thenLoved === true && kind === "scrobbles" && lastfmUser !== null;
+  return { job: shown(await startJob(u.id, { kind, status: "uploading", total: total!, lastfmUser, thenLoved })) };
 });
 
 router.post<{ ok: true }>("/api/import/:id/chunk", async (c) => {

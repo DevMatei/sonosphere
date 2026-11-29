@@ -3,7 +3,7 @@ import { IMPORT_CHUNK, type ImportJob, type ImportState } from "../../shared/imp
 import { parseImportFile, SPOTIFY_MIN_SECONDS, type ImportFile } from "../file-import";
 import { Spinner } from "../icons";
 import { Button, Input, Select } from "../kit";
-import { importLastfm } from "../lastfm-import";
+import { importLastfm, type LastfmKind } from "../lastfm-import";
 import { api, dateTime, num, TITLES, useTitle } from "../lib";
 import { t, tx } from "../i18n";
 import { Section, useAction } from "../ui/base";
@@ -111,7 +111,7 @@ export function ImportPage() {
   useTitle(TITLES.import);
   const [job, setJob] = useImportJob();
   const [username, setUsername] = useState("");
-  const [kind, setKind] = useState<"scrobbles" | "loved">("scrobbles");
+  const [kind, setKind] = useState<LastfmKind>("both");
   const [download, setDownload] = useState<{ done: number; total: number } | null>(null);
   const controller = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -224,10 +224,11 @@ export function ImportPage() {
                 label={t("player.whatToImport")}
                 disabled={busy}
                 value={kind}
-                onChange={(value) => setKind(value === "loved" ? "loved" : "scrobbles")}
+                onChange={(value) => setKind(value === "loved" || value === "scrobbles" ? value : "both")}
                 options={[
-                  ["scrobbles", t("player.scrobbles")],
-                  ["loved", t("player.lovedTracks")],
+                  ["both", t("player.scrobblesAndLoved")],
+                  ["scrobbles", t("player.scrobblesOnly")],
+                  ["loved", t("player.lovedOnly")],
                 ]}
               />
               <Button kind="btn" disabled={busy || !username.trim()}>
