@@ -22,3 +22,14 @@ export async function remember(key: string, videoIds: string[]): Promise<void> {
     .values({ key, ...row })
     .onConflictDoUpdate({ target: videoCache.key, set: row });
 }
+
+export async function replace(key: string, videoIds: string[]): Promise<void> {
+  await db
+    .update(videoCache)
+    .set({ videoId: videoIds.join(",") })
+    .where(eq(videoCache.key, key));
+}
+
+export async function forget(key: string): Promise<void> {
+  await db.delete(videoCache).where(eq(videoCache.key, key));
+}

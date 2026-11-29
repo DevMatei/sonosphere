@@ -654,6 +654,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       };
       // removed, private or not embeddable: try the next candidate, then the next source
       const onError = () => {
+        const t = ref.current.queue[ref.current.index];
+        const gone = cands.current[0];
+        if (t && gone) {
+          const body = { artist: t.artist, track: t.title, ids: [gone] };
+          api<Ok>("/video/refused", { body }).catch(() => {});
+        }
         const rest = cands.current.slice(1);
         cands.current = rest;
         if (rest[0]) return setState((s) => ({ ...s, videoId: rest[0]! }));

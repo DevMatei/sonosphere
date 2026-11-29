@@ -3,6 +3,8 @@ import * as repo from "./repo";
 
 const TIMEOUT_MS = 8000;
 const DAY = 86400;
+// found videos can be taken down or swapped for better uploads, so they are looked up again after a while
+const KEEP = 30 * DAY;
 
 // Without YOUTUBE_API_KEY the public results page is scraped instead of using the search API.
 async function findVideos(artist: string, track: string): Promise<string[]> {
@@ -35,12 +37,14 @@ async function findVideos(artist: string, track: string): Promise<string[]> {
   return [...new Set(ids)].slice(0, 6);
 }
 
+const keyOf = (artist: string, track: string) => `${norm(artist)}\u001f${norm(track)}`;
+
 // Several ids, best first, because the player falls through any that refuse to be embedded. Found videos are
-// cached for good, an empty result for a day, and a failed lookup not at all.
+// cached for a month, an empty result for a day, and a failed lookup not at all.
 export async function videosFor(artist: string, track: string, beforeFetch: () => Promise<void>): Promise<string[]> {
-  const key = `${norm(artist)}\u001f${norm(track)}`;
+  const key = keyOf(artist, track);
   const hit = await repo.cached(key);
-  if (hit?.videoId) return hit.videoId.split(",");
+  if (hit?.videoId && now() - hit.fetchedAt < KEEP) return hit.videoId.split(",");
   if (hit && now() - hit.fetchedAt < DAY) return [];
   await beforeFetch();
   let ids: string[];
@@ -51,4 +55,16 @@ export async function videosFor(artist: string, track: string, beforeFetch: () =
   }
   await repo.remember(key, ids);
   return ids;
+}
+
+/** Drops videos a player found removed, private or not embeddable; once none are left the next lookup searches again. */
+export async function refused(artist: string, track: string, ids: string[]): Promise<void> {
+  const key = keyOf(artist, track);
+  const hit = await repo.cached(key);
+  if (!hit?.videoId) return;
+  const known = hit.videoId.split(",");
+  const left = known.filter((id) => !ids.includes(id));
+  if (left.length === known.length) return;
+  if (left.length) await repo.replace(key, left);
+  else await repo.forget(key);
 }

@@ -1,6 +1,7 @@
-import { bad, ipOf, limit, Router } from "../http";
+import { bad, ipOf, limit, Router, throttle } from "../http";
 import { clean } from "../util";
-import { videosFor } from "./service";
+import { refused, videosFor } from "./service";
+import type { Ok } from "../../shared/auth";
 import type { VideoLookup } from "../../shared/video";
 
 export const router = new Router();
@@ -12,4 +13,18 @@ router.get<VideoLookup>("/api/video", async (c) => {
   // only lookups that reach YouTube count, since they spend its quota
   const fetches = c.user ? `video:${c.user.id}` : `video-ip:${ipOf(c.req)}`;
   return { videoIds: await videosFor(artist, track, () => limit(fetches, c.user ? 120 : 30, 3600)) };
+});
+
+const VIDEO_ID = /^[\w-]{11}$/;
+
+// The player reports videos that would not play, so a cached match does not stay broken.
+router.post<Ok>("/api/video/refused", async (c) => {
+  const artist = clean(c.body.artist);
+  const track = clean(c.body.track);
+  const raw: unknown[] = Array.isArray(c.body.ids) ? c.body.ids : [];
+  const ids = raw.filter((id): id is string => typeof id === "string" && VIDEO_ID.test(id)).slice(0, 10);
+  if (!artist || !track || !ids.length) bad("artistAndTrackRequiredLower");
+  await throttle(c.user ? `video-refused:${c.user.id}` : `video-refused-ip:${ipOf(c.req)}`, 60, 3600);
+  await refused(artist, track, ids);
+  return { ok: true };
 });
