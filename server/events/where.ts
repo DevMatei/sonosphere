@@ -12,7 +12,7 @@ export function whereFrom(h: Headers): Place | null {
   } catch {}
   const lat = Number(h.get("cf-iplatitude"));
   const lon = Number(h.get("cf-iplongitude"));
-  const known = h.has("cf-iplatitude") && Number.isFinite(lat) && Number.isFinite(lon);
+  const known = h.has("cf-iplatitude") && h.has("cf-iplongitude") && Number.isFinite(lat) && Number.isFinite(lon);
   // header values are Latin-1 on the wire but Cloudflare sends UTF-8 bytes, so "Zürich" needs decoding
   const raw = h.get("cf-ipcity") || "";
   let city = raw;
