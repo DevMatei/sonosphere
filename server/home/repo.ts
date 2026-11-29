@@ -132,6 +132,7 @@ export async function siteTotals(): Promise<SiteTotals> {
 }
 
 const LEADERS = 5;
+const LEADER_ROWS = 500;
 const ranked = and(openListener(), eq(users.suspended, false));
 // Tracks of unknown length count as three and a half minutes, as in listening reports.
 const length = sql`CASE WHEN ${tracks.duration} > 0 THEN ${tracks.duration} ELSE 210 END`;
@@ -202,19 +203,29 @@ async function listenerStandings(from: number) {
     .from(t)
     .innerJoin(users, eq(users.id, t.userId))
     .as("r");
-  const rows = await db
-    .select({
-      ...publicCols,
-      seconds: r.seconds,
-      plays: r.plays,
-      artists: r.artists,
-      allSeconds: r.allSeconds,
-      allPlays: r.allPlays,
-      listeners: r.listeners,
-    })
-    .from(r)
-    .innerJoin(users, eq(users.id, r.userId))
-    .where(sql`${r.open}`);
+  const rankedRows = (metric: Metric) =>
+    db
+      .select({
+        ...publicCols,
+        seconds: r.seconds,
+        plays: r.plays,
+        artists: r.artists,
+        allSeconds: r.allSeconds,
+        allPlays: r.allPlays,
+        listeners: r.listeners,
+      })
+      .from(r)
+      .innerJoin(users, eq(users.id, r.userId))
+      .where(sql`${r.open}`)
+      .orderBy(desc(r[metric]), r.userId)
+      .limit(LEADER_ROWS);
+  const rows = [
+    ...new Map(
+      (await Promise.all((["seconds", "plays", "artists"] as Metric[]).map(rankedRows)))
+        .flat()
+        .map((row) => [row.id, row])
+    ).values(),
+  ];
   const top = rows[0];
   return {
     totals: { seconds: top?.allSeconds ?? 0, plays: top?.allPlays ?? 0, listeners: top?.listeners ?? 0 },
@@ -232,7 +243,8 @@ async function loveBoard(from: number): Promise<Leader[]> {
     .innerJoin(users, eq(users.id, lovedTracks.userId))
     .where(and(ranked, gte(lovedTracks.createdAt, from)))
     .groupBy(users.id)
-    .orderBy(desc(loves), users.id);
+    .orderBy(desc(loves), users.id)
+    .limit(LEADER_ROWS);
   return rows.map((row) => ({ ...publicUser(row), value: row.value }));
 }
 
@@ -270,7 +282,8 @@ async function devotedBoard(from: number): Promise<FanEntry[]> {
     .from(best)
     .innerJoin(users, eq(users.id, best.userId))
     .innerJoin(artists, eq(artists.id, best.artistId))
-    .orderBy(desc(best.n), best.userId);
+    .orderBy(desc(best.n), best.userId)
+    .limit(LEADER_ROWS);
   return rows.map((row) => {
     const value = Number(row.value);
     return { ...publicUser(row), value, artist: row.artist, share: value / (Number(row.all) || 1) };
