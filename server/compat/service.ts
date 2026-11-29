@@ -55,8 +55,8 @@ function text(v: unknown): string {
 const key = (v: unknown): string => (typeof v === "number" && v ? String(v) : text(v));
 
 function page(p: Params, def = 50, max = 1000): Page {
-  const limit = Math.min(max, Math.max(1, Number(p.limit) || def));
-  const pg = Math.max(1, Number(p.page) || 1);
+  const limit = Math.min(max, Math.max(1, Math.floor(Number(p.limit)) || def));
+  const pg = Math.max(1, Math.floor(Number(p.page)) || 1);
   return { limit, page: pg, offset: (pg - 1) * limit };
 }
 
