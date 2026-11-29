@@ -240,10 +240,21 @@ export async function getOrCreateTrackTx(
     .where(and(eq(tracks.artistId, artistId), eq(tracks.titleNorm, n)));
   let id: number;
   let currentAlbumId: number | null;
+  let albumLocked = false;
+  let closed = false;
   if (row) {
     id = row.id;
     currentAlbumId = row.albumId;
   } else {
+    if (albumId) {
+      const [album] = await tx
+        .select({ locked: albums.tracklistLocked })
+        .from(albums)
+        .where(eq(albums.id, albumId))
+        .for("update");
+      albumLocked = true;
+      closed = !!album?.locked;
+    }
     const [created] = await tx
       .insert(tracks)
       .values({ artistId, title: clean(title), titleNorm: n, duration: seconds, albumId, createdAt: now() })
@@ -263,21 +274,33 @@ export async function getOrCreateTrackTx(
       currentAlbumId = existing.albumId;
     }
   }
-  if (seconds > 0)
-    await tx
-      .update(tracks)
-      .set({ duration: seconds })
-      .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
-  if (!albumId) return id;
+  if (!albumId) {
+    if (seconds > 0)
+      await tx
+        .update(tracks)
+        .set({ duration: seconds })
+        .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
+    return id;
+  }
 
   const [listed] = await tx
     .select({ trackId: albumTracks.trackId })
     .from(albumTracks)
     .where(and(eq(albumTracks.albumId, albumId), eq(albumTracks.trackId, id)));
-  if (!listed) {
-    const [album] = await tx.select({ locked: albums.tracklistLocked }).from(albums).where(eq(albums.id, albumId));
-    if (album?.locked) return id;
+  if (!listed && !albumLocked) {
+    const [album] = await tx
+      .select({ locked: albums.tracklistLocked })
+      .from(albums)
+      .where(eq(albums.id, albumId))
+      .for("update");
+    closed = !!album?.locked;
   }
+  if (seconds > 0)
+    await tx
+      .update(tracks)
+      .set({ duration: seconds })
+      .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
+  if (!listed && closed) return id;
   if (!currentAlbumId)
     await tx
       .update(tracks)
