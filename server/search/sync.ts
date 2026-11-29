@@ -98,12 +98,13 @@ async function sweep() {
       await write(kind, docs, []);
       last = docs.at(-1)!.id;
     }
-    await es(
+    const r = await es<{ timed_out?: boolean; failures?: unknown[] }>(
       "POST",
       `/ours_${kind}/_delete_by_query?conflicts=proceed`,
       { query: { range: { seen: { lt: started } } } },
       600_000
     );
+    if (r.timed_out || r.failures?.length) throw new Error(`search sweep incomplete for ${kind}`);
   }
   await setJson(SWEPT, started, 3 * DAY * 1000);
   console.log(`search index: swept in ${now() - started}s`);
