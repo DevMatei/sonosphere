@@ -109,7 +109,7 @@ async function userOf(name: unknown, fallback?: number): Promise<User> {
 }
 
 // An empty chart for someone who keeps their listening private, or undefined when it may be read.
-const shut = (u: User) => (canSeeCharts(u, null) ? undefined : { items: [], total: 0 });
+const shut = (u: User, me?: number) => (listeningOpen(u, me) ? undefined : { items: [], total: 0 });
 const forUser = (u: User, r: [number, number]) => (u.hideRecent ? coarse(r) : r);
 
 const listeningOpen = (u: User, me: number | undefined) => u.id === me || (!u.banned && canSeeCharts(u, null));
@@ -429,9 +429,10 @@ const methods: Record<string, Method> = {
     };
   },
   "user.getrecenttracks": async (c) => {
-    const u = await userOf(c.p.user);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
     const [from, to] = period(c.p, "overall");
-    if (u.hideRecent || u.privateListening) {
+    if (u.id !== me && (u.hideRecent || u.privateListening)) {
       return { recenttracks: { track: [], "@attr": attr({ user: u.username }, c.pg, 0) } };
     }
     const r = await recent({ userId: u.id, from, to }, c.pg.limit, c.pg.offset);
@@ -443,9 +444,10 @@ const methods: Record<string, Method> = {
     return { recenttracks: { track, "@attr": attr({ user: u.username }, c.pg, r.total) } };
   },
   "user.gettopartists": async (c) => {
-    const u = await userOf(c.p.user);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
     const [from, to] = forUser(u, period(c.p));
-    const r = shut(u) ?? (await top("artists", { userId: u.id, from, to }, c.pg.limit, c.pg.offset));
+    const r = shut(u, me) ?? (await top("artists", { userId: u.id, from, to }, c.pg.limit, c.pg.offset));
     return {
       topartists: {
         artist: ranked(r.items.map(artistShape(c)), c.pg),
@@ -454,9 +456,10 @@ const methods: Record<string, Method> = {
     };
   },
   "user.gettopalbums": async (c) => {
-    const u = await userOf(c.p.user);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
     const [from, to] = forUser(u, period(c.p));
-    const r = shut(u) ?? (await top("albums", { userId: u.id, from, to }, c.pg.limit, c.pg.offset));
+    const r = shut(u, me) ?? (await top("albums", { userId: u.id, from, to }, c.pg.limit, c.pg.offset));
     return {
       topalbums: {
         album: ranked(r.items.map(albumShape(c)), c.pg),
@@ -465,9 +468,10 @@ const methods: Record<string, Method> = {
     };
   },
   "user.gettoptracks": async (c) => {
-    const u = await userOf(c.p.user);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
     const [from, to] = forUser(u, period(c.p));
-    const r = shut(u) ?? (await top("tracks", { userId: u.id, from, to }, c.pg.limit, c.pg.offset));
+    const r = shut(u, me) ?? (await top("tracks", { userId: u.id, from, to }, c.pg.limit, c.pg.offset));
     return {
       toptracks: {
         track: ranked(r.items.map(trackShape(c)), c.pg),
@@ -476,8 +480,9 @@ const methods: Record<string, Method> = {
     };
   },
   "user.getlovedtracks": async (c) => {
-    const u = await userOf(c.p.user);
-    const hidden = !!shut(u);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
+    const hidden = !!shut(u, me);
     const total = hidden ? 0 : await lovedCount(u.id);
     const rows = hidden ? [] : await repo.lovedPage(u.id, c.pg.limit, c.pg.offset);
     const track = rows.map((t) => ({ ...trackShape(c)(t), date: { uts: String(t.at), "#text": shortDate(t.at) } }));
@@ -546,9 +551,10 @@ const methods: Record<string, Method> = {
     return { taggings: { tracks: { track }, "@attr": attributes } };
   },
   "user.getweeklyartistchart": async (c) => {
-    const u = await userOf(c.p.user);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
     const [from, to] = forUser(u, weekRange(c.p));
-    const r = shut(u) ?? (await top("artists", { userId: u.id, from, to }, c.pg.limit, 0));
+    const r = shut(u, me) ?? (await top("artists", { userId: u.id, from, to }, c.pg.limit, 0));
     const artist = r.items.map((a, i) => ({
       "@attr": { rank: String(i + 1) },
       name: a.name,
@@ -559,9 +565,10 @@ const methods: Record<string, Method> = {
     return { weeklyartistchart: { artist, "@attr": { user: u.username, from: String(from), to: String(to) } } };
   },
   "user.getweeklyalbumchart": async (c) => {
-    const u = await userOf(c.p.user);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
     const [from, to] = forUser(u, weekRange(c.p));
-    const r = shut(u) ?? (await top("albums", { userId: u.id, from, to }, c.pg.limit, 0));
+    const r = shut(u, me) ?? (await top("albums", { userId: u.id, from, to }, c.pg.limit, 0));
     const album = r.items.map((a, i) => ({
       artist: { "#text": a.artist, mbid: mbidOfArtist(a.artist) },
       "@attr": { rank: String(i + 1) },
@@ -573,9 +580,10 @@ const methods: Record<string, Method> = {
     return { weeklyalbumchart: { album, "@attr": { user: u.username, from: String(from), to: String(to) } } };
   },
   "user.getweeklytrackchart": async (c) => {
-    const u = await userOf(c.p.user);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
     const [from, to] = forUser(u, weekRange(c.p));
-    const r = shut(u) ?? (await top("tracks", { userId: u.id, from, to }, c.pg.limit, 0));
+    const r = shut(u, me) ?? (await top("tracks", { userId: u.id, from, to }, c.pg.limit, 0));
     const track = r.items.map((t, i) => ({
       artist: { "#text": t.artist, mbid: mbidOfArtist(t.artist) },
       "@attr": { rank: String(i + 1) },
@@ -882,9 +890,10 @@ const methods: Record<string, Method> = {
     return { tracks: { track, "@attr": attr({ country }, c.pg, r.total) } };
   },
   "library.getartists": async (c) => {
-    const u = await userOf(c.p.user);
+    const me = c.p.sk ? await session(c) : undefined;
+    const u = await userOf(c.p.user, me);
     const pg = page(c.p, 50, 2000);
-    const r = shut(u) ?? (await top("artists", { userId: u.id }, pg.limit, pg.offset));
+    const r = shut(u, me) ?? (await top("artists", { userId: u.id }, pg.limit, pg.offset));
     const counts = await repo.userArtistTagCounts(
       u.id,
       r.items.map((a) => a.id)
