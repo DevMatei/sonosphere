@@ -6,17 +6,16 @@ import { spendWrites } from "../storage/budget";
 import { first, now, rid } from "../util";
 import type { Converted } from "./process";
 import { sweepUnused as sweepUnusedDb } from "./sweep";
+import { uploadWithCleanup } from "./upload";
 
 type Variant = "large" | "small";
 export const fileOf = (key: string, v: Variant) => (v === "small" ? `${key}-s.webp` : `${key}.webp`);
 
-async function putFiles(img: Converted, id: string): Promise<string> {
+async function putFiles(img: Converted, key: string): Promise<void> {
   await spendWrites(2);
-  const key = `img/${id}`;
   // sequential, not parallel: two puts to the same object prefix can trigger S3 rate limiting
   await store.put(fileOf(key, "large"), img.large, "image/webp");
   await store.put(fileOf(key, "small"), img.small, "image/webp");
-  return key;
 }
 
 async function deleteFiles(key: string): Promise<void> {
@@ -27,25 +26,27 @@ async function deleteFiles(key: string): Promise<void> {
 // files go up before the row exists, so a row never points at missing files
 export async function saveImage(img: Converted, uploaderId: number | null, at = now()): Promise<string> {
   const id = rid(16);
-  const key = await putFiles(img, id);
-  try {
-    await retrySql(() =>
-      db.insert(images).values({
-        id,
-        mime: "image/webp",
-        key,
-        size: img.large.length + img.small.length,
-        width: img.width,
-        height: img.height,
-        uploaderId,
-        createdAt: at,
-      })
-    );
-    return id;
-  } catch (e) {
-    await deleteFiles(key).catch(() => {});
-    throw e;
-  }
+  const key = `img/${id}`;
+  return uploadWithCleanup(
+    key,
+    async () => {
+      await putFiles(img, key);
+      await retrySql(() =>
+        db.insert(images).values({
+          id,
+          mime: "image/webp",
+          key,
+          size: img.large.length + img.small.length,
+          width: img.width,
+          height: img.height,
+          uploaderId,
+          createdAt: at,
+        })
+      );
+      return id;
+    },
+    deleteFiles
+  );
 }
 
 export async function saveGif(data: Uint8Array, uploaderId: number): Promise<string> {
