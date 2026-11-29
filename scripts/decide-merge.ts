@@ -26,6 +26,15 @@ type Proposal = {
 };
 type Plan = { origin: string; proposals: Proposal[] };
 
+class SonosphereError extends Error {
+  constructor(
+    path: string,
+    readonly status: number
+  ) {
+    super(`Sonosphere ${path}: HTTP ${status}`);
+  }
+}
+
 async function sonosphere<T>(path: string, body?: Record<string, unknown>): Promise<T> {
   const response = await fetch(`${SITE_URL}/api/${path}`, {
     method: body ? "POST" : "GET",
@@ -34,22 +43,36 @@ async function sonosphere<T>(path: string, body?: Record<string, unknown>): Prom
     redirect: "error",
     signal: AbortSignal.timeout(60_000),
   });
-  if (!response.ok) throw new Error(`Sonosphere ${path}: HTTP ${response.status}`);
+  if (!response.ok) throw new SonosphereError(path, response.status);
   return response.json();
 }
 
-async function decideMerge(candidates: DuplicateArtist[]) {
-  const evidence = await Promise.all(
-    candidates.map(async (artist) => {
-      const query = new URLSearchParams({ name: artist.name, limit: "30" });
-      const { items, total } = await sonosphere<ArtistTracks>(`artist/tracks?${query}`);
-      return {
-        ...artist,
-        rankedTrackCount: total,
-        topTracks: items.map(({ title, album, duration }) => ({ title, album, duration })),
-      };
-    })
-  );
+async function artistTracks(query: URLSearchParams): Promise<ArtistTracks> {
+  const path = `artist/tracks?${query}`;
+  for (const delay of [1000, 3000]) {
+    try {
+      return await sonosphere<ArtistTracks>(path);
+    } catch (error) {
+      const temporary = error instanceof SonosphereError && [502, 503, 504].includes(error.status);
+      if (!temporary && !(error instanceof Error && error.name === "TimeoutError")) throw error;
+      await Bun.sleep(delay);
+    }
+  }
+  return sonosphere<ArtistTracks>(path);
+}
+
+async function decideMerge(candidates: DuplicateArtist[], deciding: () => void) {
+  const evidence = [];
+  for (const artist of candidates) {
+    const query = new URLSearchParams({ name: artist.name, limit: "30" });
+    const { items, total } = await artistTracks(query);
+    evidence.push({
+      ...artist,
+      rankedTrackCount: total,
+      topTracks: items.map(({ title, album, duration }) => ({ title, album, duration })),
+    });
+  }
+  deciding();
   const response = await fetch("https://openrouter.ai/api/alpha/decisions", {
     method: "POST",
     signal: AbortSignal.timeout(30_000),
@@ -107,24 +130,66 @@ async function save(plan: Plan) {
 async function createPlan() {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("SONOSPHERE_GROUP_LIMIT must be 1–100.");
   if (await Bun.file(path).exists()) throw new Error(`Plan already exists: ${path}`);
-  const { groups } = await duplicates();
+  console.error("Fetching duplicate artist groups from Sonosphere…");
+  const started = Date.now();
+  const loading = setInterval(() => {
+    const seconds = Math.floor((Date.now() - started) / 1000);
+    console.error(`Still fetching duplicate artist groups (${seconds}s)…`);
+  }, 5000);
+  const { groups } = await duplicates().finally(() => clearInterval(loading));
   const plan: Plan = { origin: SITE_URL, proposals: [] };
   const candidates = groups.slice(0, limit);
   const decisions: Awaited<ReturnType<typeof decideMerge>>[] = [];
   let next = 0;
   let stopped = false;
-  const workers = Array.from({ length: Math.min(20, candidates.length) }, async () => {
+  let completed = 0;
+  let frame = 0;
+  const active = new Map<number, { phase: string; since: number }>();
+  const tty = process.stderr.isTTY;
+  const spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+  function progress() {
+    const wheel = spinner[frame++ % spinner.length];
+    const tracks = [...active.values()].filter(({ phase }) => phase === "Sonosphere tracks").length;
+    const waiting = candidates.length - next;
+    const summary = `${completed}/${candidates.length} done | ${tracks} fetching tracks | ${active.size - tracks} OpenRouter | ${waiting} queued`;
+    if (!tty) {
+      console.error(summary);
+      return;
+    }
+    const requests = [...active].map(([index, { phase, since }]) => {
+      const seconds = Math.floor((Date.now() - since) / 1000);
+      return `${wheel} #${index + 1} ${phase} ${seconds}s ${label(candidates[index]![0]!)}`;
+    });
+    const rows = [summary, ...requests].slice(0, Math.max(1, (process.stderr.rows ?? 24) - 1));
+    const width = Math.max(1, (process.stderr.columns ?? 80) - 2);
+    process.stderr.write(`\r\x1b[J${rows.map((row) => row.slice(0, width)).join("\n")}\r`);
+    if (rows.length > 1) process.stderr.write(`\x1b[${rows.length - 1}A`);
+  }
+  const workers = Array.from({ length: Math.min(3, candidates.length) }, async () => {
     try {
       while (!stopped && next < candidates.length) {
         const index = next++;
-        decisions[index] = await decideMerge(candidates[index]!);
+        active.set(index, { phase: "Sonosphere tracks", since: Date.now() });
+        try {
+          decisions[index] = await decideMerge(candidates[index]!, () => {
+            active.set(index, { phase: "OpenRouter", since: Date.now() });
+          });
+          completed++;
+        } finally {
+          active.delete(index);
+        }
       }
     } catch (error) {
       stopped = true;
       throw error;
     }
   });
+  progress();
+  const ticker = setInterval(progress, tty ? 120 : 5000);
   const results = await Promise.allSettled(workers);
+  clearInterval(ticker);
+  if (tty) process.stderr.write("\r\x1b[J");
+  console.error(`Finished ${completed}/${candidates.length} evaluations.`);
   const failure = results.find((result) => result.status === "rejected");
   if (failure) throw failure.reason;
 
