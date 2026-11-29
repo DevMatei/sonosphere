@@ -346,4 +346,5 @@ export default {
   featuring: "con la participación de",
   chartNothingDrawn:
     "Se han omitido todos los artículos por carecer de ilustraciones o por contener contenido para adultos, por lo que la tabla estaría vacía. Intenta desactivar esas opciones.",
+  showOlderVersions: "Mostrar versiones anteriores",
 } satisfies Translation<typeof en>;

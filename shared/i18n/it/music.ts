@@ -348,4 +348,5 @@ export default {
   featuring: "con la partecipazione di",
   chartNothingDrawn:
     "Tutti gli articoli sono stati esclusi perché privi di immagini o contenenti contenuti per adulti, quindi la tabella risulterebbe vuota. Prova a disattivare quelle opzioni.",
+  showOlderVersions: "Mostra le versioni precedenti",
 } satisfies Translation<typeof en>;

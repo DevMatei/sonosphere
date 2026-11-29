@@ -360,4 +360,5 @@ export default {
   featuring: "cu participarea lui",
   chartNothingDrawn:
     "Toate articolele au fost omise din cauza lipsei imaginilor sau a conținutului pentru adulți, așa că tabelul ar rămâne gol. Încearcă să dezactivezi aceste opțiuni.",
+  showOlderVersions: "Afișează versiunile anterioare",
 } satisfies Translation<typeof en>;

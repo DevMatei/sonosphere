@@ -357,4 +357,5 @@ export default {
   featuring: "kopā ar",
   chartNothingDrawn:
     "Visi ieraksti tika izlaisti, jo trūka attēlu vai tajos bija pieaugušajiem paredzēts saturs, tāpēc tabula paliktu tukša. Pamēģiniet atspējot šīs opcijas.",
+  showOlderVersions: "Rādīt vecākas versijas",
 } satisfies Translation<typeof en>;

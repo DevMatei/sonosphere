@@ -346,4 +346,5 @@ export default {
   featuring: "בהשתתפות:",
   chartNothingDrawn:
     "כל פריט הושמט בשל היעדר תמונה או תוכן למבוגרים בלבד, ולכן הטבלה נשארה ריקה. נסה לבטל את האפשרויות הללו.",
+  showOlderVersions: "הצג גרסאות ישנות יותר",
 } satisfies Translation<typeof en>;

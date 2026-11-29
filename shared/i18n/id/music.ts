@@ -342,4 +342,5 @@ export default {
   featuring: "feat.",
   chartNothingDrawn:
     "Setiap item dilewati karena tidak ada gambar atau berisi konten dewasa, sehingga daftar tersebut akan kosong. Coba nonaktifkan opsi-opsi tersebut.",
+  showOlderVersions: "Tampilkan versi yang lebih lama",
 } satisfies Translation<typeof en>;

@@ -349,4 +349,5 @@ export default {
   featuring: "avec la participation de",
   chartNothingDrawn:
     "Tous les éléments ont été ignorés en raison de l'absence d'illustrations ou de la présence de contenu réservé aux adultes ; le tableau serait donc vide. Essayez de désactiver ces options.",
+  showOlderVersions: "Afficher les versions antérieures",
 } satisfies Translation<typeof en>;

@@ -343,4 +343,5 @@ export default {
   featuring: "med",
   chartNothingDrawn:
     "Alla poster har utelämnats på grund av saknad bild eller vuxeninnehåll, vilket gör att listan är tom. Prova att stänga av dessa inställningar.",
+  showOlderVersions: "Visa äldre versioner",
 } satisfies Translation<typeof en>;

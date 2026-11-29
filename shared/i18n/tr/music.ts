@@ -342,4 +342,5 @@ export default {
   featuring: "feat.",
   chartNothingDrawn:
     "Her bir öğe, görsel eksikliği veya yetişkinlere yönelik içerik nedeniyle atlandığından, liste boş kalır. Bu seçenekleri devre dışı bırakmayı deneyin.",
+  showOlderVersions: "Eski sürümleri göster",
 } satisfies Translation<typeof en>;

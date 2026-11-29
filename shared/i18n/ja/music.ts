@@ -336,4 +336,5 @@ export default {
   featuring: "feat.",
   chartNothingDrawn:
     "アートワークがない、または成人向けコンテンツが含まれているという理由で、すべてのアイテムがスキップされたため、チャートは空の状態になっています。それらのオプションをオフにしてみてください。",
+  showOlderVersions: "以前のバージョンを表示",
 } satisfies Translation<typeof en>;

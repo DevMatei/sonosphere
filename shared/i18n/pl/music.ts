@@ -375,4 +375,5 @@ export default {
   featuring: "gościnnie:",
   chartNothingDrawn:
     "Wszystkie pozycje zostały pominięte z powodu braku grafiki lub treści dla dorosłych, więc lista byłaby pusta. Spróbuj wyłączyć te opcje.",
+  showOlderVersions: "Pokaż starsze wersje",
 } satisfies Translation<typeof en>;

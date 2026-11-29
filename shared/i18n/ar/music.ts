@@ -417,4 +417,5 @@ export default {
   featuring: "بمشاركة",
   chartNothingDrawn:
     "تم تخطي جميع العناصر بسبب عدم وجود صور أو وجود محتوى للبالغين، لذا سيظهر الجدول فارغًا. جرب إيقاف تشغيل هذين الخيارين.",
+  showOlderVersions: "عرض الإصدارات الأقدم",
 } satisfies Translation<typeof en>;
