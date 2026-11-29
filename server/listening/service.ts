@@ -218,15 +218,23 @@ export async function report(userId: number, type: ReportType, offset: number, z
   const cur: repo.Scope = { userId, from: start, to: end, viewerId };
   const prev: repo.Scope = { userId, from: prevStart, to: start };
   const clock = await clockOf(z);
-  const [bucketRows, hourRows, totals, previous] = await Promise.all([
-    repo.series(cur, type === "year" || type === "all" ? "month" : "day", clock),
-    repo.series(cur, "hour", clock),
-    repo.counts(cur),
-    type === "all" ? { playcount: 0, artists: 0, albums: 0, tracks: 0, listeners: 0 } : repo.counts(prev),
-  ]);
+  const [bucketRows, hourRows, fresh, totals, previous, listeningSeconds, topArtists, topAlbums, topTracks, tags] =
+    await Promise.all([
+      repo.series(cur, type === "year" || type === "all" ? "month" : "day", clock),
+      repo.series(cur, "hour", clock),
+      repo.newArtists(userId, start, end),
+      repo.counts(cur),
+      type === "all"
+        ? Promise.resolve({ playcount: 0, artists: 0, albums: 0, tracks: 0, listeners: 0 })
+        : repo.counts(prev),
+      repo.listeningSeconds(userId, start, end),
+      repo.topArtists(cur, 10),
+      repo.topAlbums(cur, 10),
+      repo.topTracks(cur, 10),
+      repo.playedTags(userId, start, end),
+    ]);
   const buckets = new Map(bucketRows.map((r) => [String(r.k), r.c]));
   const hours = new Map(hourRows.map((r) => [Number(r.k), r.c]));
-  const fresh = await repo.newArtists(userId, start, end);
   return {
     type,
     offset: type === "all" ? 0 : offset,
@@ -234,14 +242,14 @@ export async function report(userId: number, type: ReportType, offset: number, z
     end,
     totals,
     previous,
-    listeningSeconds: await repo.listeningSeconds(userId, start, end),
+    listeningSeconds,
     buckets: keys.map((k, i) => ({ key: k, label: labels[i], count: buckets.get(k) || 0 })),
     clock: Array.from({ length: 24 }, (_, h) => ({ hour: h, count: hours.get(h) || 0 })),
-    topArtists: (await repo.topArtists(cur, 10)).items,
-    topAlbums: (await repo.topAlbums(cur, 10)).items,
-    topTracks: (await repo.topTracks(cur, 10)).items,
+    topArtists: topArtists.items,
+    topAlbums: topAlbums.items,
+    topTracks: topTracks.items,
     newArtists: { count: fresh.length, items: fresh.slice(0, 6) },
-    tags: await repo.playedTags(userId, start, end),
+    tags,
   };
 }
 
