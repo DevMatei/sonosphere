@@ -1,7 +1,7 @@
 // Spotify doesn't publish its limits and changes them without notice, so they are learned from every connected app at
 // once: a 429 lowers the shared ceiling for that window to below where the app was refused, and apps working up against
 // a ceiling for a while without one raise it again.
-import { bump, getJson, setJson } from "../kv";
+import { bump, exclusive, getJson, setJson } from "../kv";
 import { now } from "../util";
 
 export type Group = "player" | "catalogue";
@@ -49,32 +49,36 @@ export async function allowed(clientId: string, group: Group): Promise<boolean> 
 /** Counts a request Spotify answered, and tries a ceiling higher once it has held for a while. */
 export async function spent(clientId: string, group: Group): Promise<void> {
   const used = { burst: await count(clientId, group, "burst", 1), day: await count(clientId, group, "day", 1) };
-  const m = await model();
-  let changed = false;
-  for (const w of WINDOWS) {
-    const c = m[group][w];
-    if (c.limit === null || used[w] < cap(c) || now() - Math.max(c.strikeAt, c.raisedAt) < PROVEN[w]) continue;
-    c.limit = Math.ceil(c.limit * RAISE);
-    c.raisedAt = now();
-    changed = true;
-    console.warn(`spotify: ${group} ${w} ceiling held, trying ${c.limit}`);
-  }
-  if (changed) await setJson(MODEL, m, KEEP);
+  await exclusive("spotify-quota", 5_000, async () => {
+    const m = await model();
+    let changed = false;
+    for (const w of WINDOWS) {
+      const c = m[group][w];
+      if (c.limit === null || used[w] < cap(c) || now() - Math.max(c.strikeAt, c.raisedAt) < PROVEN[w]) continue;
+      c.limit = Math.ceil(c.limit * RAISE);
+      c.raisedAt = now();
+      changed = true;
+      console.warn(`spotify: ${group} ${w} ceiling held, trying ${c.limit}`);
+    }
+    if (changed) await setJson(MODEL, m, KEEP);
+  });
 }
 
 /** Learns from a 429: the ceiling for the window it hit drops below where this app was refused. */
 export async function refused(clientId: string, group: Group, retryAfter: number, reason: string): Promise<void> {
   const w: Window = reason === "QUOTA_EXCEEDED" || retryAfter > QUOTA_WAIT ? "day" : "burst";
   const reached = await count(clientId, group, w, 1);
-  const m = await model();
-  const c = m[group][w];
-  const below = Math.max(FLOOR[w], Math.floor(reached * BELOW));
-  if (c.limit === null || below < c.limit) {
-    c.limit = below;
-    console.warn(`spotify: ${group} ${w} ceiling now ${below} (refused at ${reached})`);
-  }
-  c.strikeAt = now();
-  await setJson(MODEL, m, KEEP);
+  await exclusive("spotify-quota", 5_000, async () => {
+    const m = await model();
+    const c = m[group][w];
+    const below = Math.max(FLOOR[w], Math.floor(reached * BELOW));
+    if (c.limit === null || below < c.limit) {
+      c.limit = below;
+      console.warn(`spotify: ${group} ${w} ceiling now ${below} (refused at ${reached})`);
+    }
+    c.strikeAt = now();
+    await setJson(MODEL, m, KEEP);
+  });
 }
 
 /** How much longer than usual to wait between polls, so this app's day lasts until its allowance renews. */
