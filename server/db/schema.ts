@@ -204,6 +204,18 @@ export const invites = pgTable(
   (table) => [index("invites_inviter").on(table.inviterId)]
 );
 
+export const inviteTokens = pgTable(
+  "invite_tokens",
+  {
+    hash: text().primaryKey(),
+    inviterId: integer("inviter_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [index("invite_tokens_expiry").on(table.expiresAt)]
+);
+
 // tokens are stored as SHA-256 digests, so a copy of the database cannot be used to sign in
 export const sessions = pgTable("sessions", {
   token: text().primaryKey(),

@@ -1,9 +1,9 @@
-import { and, count, desc, eq, isNotNull, min, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNotNull, lt, min, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db } from "../db/client";
-import { invites, userArtists, users } from "../db/schema";
+import { db, transact } from "../db/client";
+import { inviteTokens, invites, userArtists, users } from "../db/schema";
 import { first, now } from "../util";
-import { findById, publicCols, publicUser } from "../users/repo";
+import { publicCols, publicUser } from "../users/repo";
 import type { InviteLeader } from "../../shared/invites";
 
 const invitee = alias(users, "invitee");
@@ -25,10 +25,22 @@ const tallies = () =>
     .groupBy(invites.inviterId)
     .as("t");
 
-export async function credit(userId: number, inviterId: number) {
-  const inviter = await findById(inviterId);
-  if (!inviter || inviter.banned || inviter.id === userId) return;
-  await db.insert(invites).values({ userId, inviterId, createdAt: now() }).onConflictDoNothing();
+export async function saveToken(hash: string, inviterId: number, expiresAt: number): Promise<void> {
+  await db.delete(inviteTokens).where(lt(inviteTokens.expiresAt, now()));
+  await db.insert(inviteTokens).values({ hash, inviterId, expiresAt });
+}
+
+export async function consumeToken(hash: string, inviterId: number, userId: number, at: number): Promise<void> {
+  await transact(async (tx) => {
+    const [token] = await tx
+      .delete(inviteTokens)
+      .where(and(eq(inviteTokens.hash, hash), eq(inviteTokens.inviterId, inviterId), gt(inviteTokens.expiresAt, at)))
+      .returning({ inviterId: inviteTokens.inviterId });
+    if (!token || inviterId === userId) return;
+    const [inviter] = await tx.select({ banned: users.banned }).from(users).where(eq(users.id, inviterId));
+    if (!inviter || inviter.banned) return;
+    await tx.insert(invites).values({ userId, inviterId, createdAt: at }).onConflictDoNothing();
+  });
 }
 
 export async function inviteCount(inviterId: number): Promise<number> {
