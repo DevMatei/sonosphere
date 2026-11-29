@@ -15,7 +15,6 @@ import {
   lte,
   max,
   min,
-  ne,
   notExists,
   or,
   sql,
@@ -1052,6 +1051,46 @@ export async function refileScrobble(id: number, ref: TrackRef): Promise<boolean
 /** An empty album means none. */
 type BulkEdit = { scope: EditScope; artist: string; track: string; album: string };
 
+const REFILE_BATCH_SIZE = 1000;
+
+type RefileTarget = { id: number; trackId: number; albumId: number | null; playedAt: number };
+
+async function applyRefileBatch(tx: Conn, userId: number, artistId: number, targets: RefileTarget[]): Promise<number> {
+  const values = sql.join(
+    targets.map((r) => sql`(${r.id}::int, ${r.trackId}::int, ${r.albumId}::int, ${r.playedAt}::int)`),
+    sql`, `
+  );
+  const winners = sql`(VALUES ${values}) AS winner(id, track_id, album_id, played_at)`;
+  // A corrected play from an earlier batch wins over a later play at the same second.
+  const accepted = sql`SELECT winner.* FROM ${winners} JOIN refile_winners USING (track_id, played_at, id)`;
+  await tx.execute(sql`
+    INSERT INTO refile_winners (id, track_id, played_at)
+    SELECT id, track_id, played_at FROM ${winners}
+    ON CONFLICT (track_id, played_at) DO NOTHING
+  `);
+  await tx.execute(sql`
+    WITH discarded AS (
+      SELECT play.id FROM (${accepted}) AS winner
+      JOIN ${scrobbles} AS play USING (track_id, played_at)
+      WHERE play.user_id = ${userId} AND play.id <> winner.id
+      UNION ALL
+      SELECT winner.id FROM ${winners}
+      JOIN refile_winners AS saved USING (track_id, played_at)
+      WHERE saved.id <> winner.id
+    )
+    DELETE FROM ${scrobbles} AS play USING discarded
+    WHERE play.id = discarded.id AND play.user_id = ${userId}
+  `);
+  const updated = await tx.execute<{ id: number }>(sql`
+    UPDATE ${scrobbles} AS play
+    SET track_id = winner.track_id, artist_id = ${artistId}, album_id = winner.album_id
+    FROM (${accepted}) AS winner
+    WHERE play.user_id = ${userId} AND play.id = winner.id
+    RETURNING play.id
+  `);
+  return updated.length;
+}
+
 /**
  * Applies the same correction to every play of the listener's that shares `src`'s track, album or artist.
  * Returns how many plays were changed. The caller checks that `src` has an album when the scope is "album".
@@ -1062,76 +1101,73 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
   else if (edit.scope === "album") shared = eq(scrobbles.albumId, src.albumId ?? 0);
   else shared = eq(scrobbles.artistId, src.artistId);
 
-  return transact(async (tx) => {
+  return transactRetry(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+    await tx.execute(sql`
+      CREATE TEMP TABLE refile_winners (
+        id int NOT NULL, track_id int NOT NULL, played_at int NOT NULL,
+        PRIMARY KEY (track_id, played_at)
+      ) ON COMMIT DROP
+    `);
     const artistId = await getOrCreateArtistTx(tx, edit.artist);
-    const rows = await tx
-      .select({
-        id: scrobbles.id,
-        trackId: scrobbles.trackId,
-        albumId: scrobbles.albumId,
-        playedAt: scrobbles.playedAt,
-      })
-      .from(scrobbles)
-      .where(and(eq(scrobbles.userId, src.userId), shared));
     let srcAlbum = "";
     if (src.albumId) {
       const [a] = await tx.select({ title: albums.title }).from(albums).where(eq(albums.id, src.albumId));
       srcAlbum = a?.title || "";
     }
     const albumEdited = norm(edit.album) !== norm(srcAlbum);
-    const movedAlbums = new Map<number, number>();
-    const newTracks = new Map<string, number>();
-    const gone = new Set<number>();
-
-    const albumFor = async (old: number | null): Promise<number | null> => {
-      if (edit.scope === "album" || (edit.scope === "track" && albumEdited)) {
-        return edit.album ? await getOrCreateAlbumTx(tx, artistId, edit.album) : null;
-      }
-      if (!old) return null;
-      let to = movedAlbums.get(old);
-      if (to === undefined) {
-        // an album filed under the old artist moves with the rename; anything else (a compilation, say) stays put
-        const [a] = await tx
-          .select({ artistId: albums.artistId, title: albums.title })
-          .from(albums)
-          .where(eq(albums.id, old));
-        const moves = a && a.artistId === src.artistId && artistId !== src.artistId;
-        to = moves ? await getOrCreateAlbumTx(tx, artistId, a.title) : old;
-        movedAlbums.set(old, to);
-      }
-      return to;
-    };
+    const replaceAlbum = edit.scope === "album" || (edit.scope === "track" && albumEdited);
+    const replacement = replaceAlbum && edit.album ? await getOrCreateAlbumTx(tx, artistId, edit.album) : null;
 
     let changed = 0;
-    for (const r of rows) {
-      const albumId = await albumFor(r.albumId);
-      const key = `${r.trackId}:${albumId}`;
-      let trackId = newTracks.get(key);
-      if (trackId === undefined) {
-        const [t] = await tx
-          .select({ title: tracks.title, duration: tracks.duration })
-          .from(tracks)
-          .where(eq(tracks.id, r.trackId));
-        const title = edit.scope === "track" ? edit.track : (t?.title ?? "");
-        trackId = await getOrCreateTrackTx(tx, artistId, title, t?.duration ?? 0, albumId);
-        newTracks.set(key, trackId);
+    let after: number | undefined;
+    while (true) {
+      const rows = await tx
+        .select({
+          id: scrobbles.id,
+          trackId: scrobbles.trackId,
+          albumId: scrobbles.albumId,
+          playedAt: scrobbles.playedAt,
+          title: tracks.title,
+          duration: tracks.duration,
+          albumArtistId: albums.artistId,
+          albumTitle: albums.title,
+        })
+        .from(scrobbles)
+        .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
+        .leftJoin(albums, eq(albums.id, scrobbles.albumId))
+        .where(and(eq(scrobbles.userId, src.userId), shared, after === undefined ? undefined : gt(scrobbles.id, after)))
+        .orderBy(asc(scrobbles.id))
+        .limit(REFILE_BATCH_SIZE)
+        .for("update", { of: scrobbles });
+      const last = rows.at(-1);
+      if (!last) break;
+      after = last.id;
+
+      const movedAlbums = new Map<number, number>();
+      const newTracks = new Map<string, number>();
+      const winners = new Map<string, RefileTarget>();
+      const losers: number[] = [];
+      for (const r of rows) {
+        let albumId = replaceAlbum ? replacement : r.albumId;
+        if (!replaceAlbum && r.albumId !== null && r.albumArtistId === src.artistId && artistId !== src.artistId) {
+          albumId = movedAlbums.get(r.albumId) ?? (await getOrCreateAlbumTx(tx, artistId, r.albumTitle ?? ""));
+          movedAlbums.set(r.albumId, albumId);
+        }
+        const key = `${r.trackId}:${albumId}`;
+        let trackId = newTracks.get(key);
+        if (trackId === undefined) {
+          const title = edit.scope === "track" ? edit.track : r.title;
+          trackId = await getOrCreateTrackTx(tx, artistId, title, r.duration, albumId);
+          newTracks.set(key, trackId);
+        }
+        const play = `${trackId}:${r.playedAt}`;
+        if (winners.has(play)) losers.push(r.id);
+        else winners.set(play, { id: r.id, trackId, albumId, playedAt: r.playedAt });
       }
-      if (gone.has(r.id)) continue;
-      // two plays that become the same track at the same second are one play: the duplicate goes
-      const dupes = await tx
-        .delete(scrobbles)
-        .where(
-          and(
-            eq(scrobbles.userId, src.userId),
-            eq(scrobbles.trackId, trackId),
-            eq(scrobbles.playedAt, r.playedAt),
-            ne(scrobbles.id, r.id)
-          )
-        )
-        .returning({ id: scrobbles.id });
-      for (const d of dupes) gone.add(d.id);
-      await tx.update(scrobbles).set({ trackId, artistId, albumId }).where(eq(scrobbles.id, r.id));
-      changed++;
+      if (losers.length) await tx.delete(scrobbles).where(inArray(scrobbles.id, losers));
+      changed += await applyRefileBatch(tx, src.userId, artistId, [...winners.values()]);
+      if (rows.length < REFILE_BATCH_SIZE) break;
     }
     return changed;
   });
