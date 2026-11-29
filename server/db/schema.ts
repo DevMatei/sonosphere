@@ -279,13 +279,20 @@ export const artists = pgTable(
     wdAt: integer("wd_at"),
   },
   (t) => [
-    index("artists_mbid").on(t.mbid),
+    uniqueIndex("artists_mbid_unique").on(t.mbid).where(sql`${t.mbid} IS NOT NULL`),
     index("artists_spotify_due")
       .on(t.id)
       .where(sql`${t.imageId} IS NULL AND ${t.spAt} IS NULL AND ${t.metaAt} IS NOT NULL
         AND (${t.mbid} IS NULL OR ${t.wdAt} IS NOT NULL)`),
   ]
 );
+
+export const artistMbidConflicts = pgTable("artist_mbid_conflicts", {
+  artistId: integer("artist_id")
+    .primaryKey()
+    .references(() => artists.id, { onDelete: "cascade" }),
+  mbid: text().notNull(),
+});
 
 // artist pictures from a copy of Spotify's catalogue, loaded by hand and left out of backups
 export const spotifyArtistPics = pgTable(

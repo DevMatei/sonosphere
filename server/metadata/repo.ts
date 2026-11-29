@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or,
 import { db, transact, transactRetry } from "../db/client";
 import { albums, albumTracks, artists, scrobbles, spotifyArtistPics, tracks } from "../db/schema";
 import { getOrCreateAlbumTx, getOrCreateArtistTx, getOrCreateTrackTx } from "../catalog/repo";
+import { updateArtistMbid } from "../catalog/artist-mbid";
 import { offer } from "../images/gallery";
 import { first, norm, now } from "../util";
 
@@ -19,7 +20,7 @@ export async function claim(kind: Kind, id: number, staleBefore: number): Promis
   return rows.length > 0;
 }
 
-export const addArtist = (name: string) => transact((tx) => getOrCreateArtistTx(tx, name));
+export const addArtist = (name: string, mbid?: string) => transact((tx) => getOrCreateArtistTx(tx, name, mbid));
 export const addAlbum = (artistId: number, title: string, date: string | null) =>
   transact((tx) => getOrCreateAlbumTx(tx, artistId, title, date));
 export const addTrack = (artistId: number, title: string, seconds: number) =>
@@ -27,9 +28,11 @@ export const addTrack = (artistId: number, title: string, seconds: number) =>
 
 export async function setArtist(
   id: number,
-  set: { mbid?: string; spotifyId?: string; metaAt?: number; wdAt?: number }
-) {
+  { mbid, ...set }: { mbid?: string; spotifyId?: string; metaAt?: number; wdAt?: number }
+): Promise<boolean> {
+  if (mbid && (await transact((tx) => updateArtistMbid(tx, id, { mbid, ...set })))) return true;
   if (Object.keys(set).length) await db.update(artists).set(set).where(eq(artists.id, id));
+  return !mbid;
 }
 export async function setAlbum(
   id: number,

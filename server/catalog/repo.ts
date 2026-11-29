@@ -36,6 +36,7 @@ import {
   users,
 } from "../db/schema";
 import { artistComment, creditsAny, mbdbOn } from "../metadata/mbdb";
+import { artistIdByMbid, updateArtistMbid } from "./artist-mbid";
 import { openListener, publicCols } from "../users/repo";
 import { clean, first, norm, now } from "../util";
 import type {
@@ -152,28 +153,25 @@ const taken = async (tx: Tx, name: string) =>
   ));
 
 /**
- * A MusicBrainz id picks among artists of one name: the one under the bare name when it has that id or none yet,
- * otherwise another, named with MusicBrainz's comment in brackets ("ACE (Japanese heavy metal band)").
+ * A known MusicBrainz id identifies the artist across spellings. For a new id that collides with a confirmed
+ * artist of the same name, use MusicBrainz's comment in brackets ("ACE (Japanese heavy metal band)").
  */
 export async function getOrCreateArtistTx(tx: Tx, name: string, mbid?: string | null): Promise<number> {
   const n = norm(name);
   const [main] = await tx.select({ id: artists.id, mbid: artists.mbid }).from(artists).where(eq(artists.nameNorm, n));
   if (main && (!mbid || main.mbid === mbid)) return main.id;
   if (mbid) {
-    const others = await tx
-      .select({ id: artists.id, nameNorm: artists.nameNorm, disambig: artists.disambig })
-      .from(artists)
-      .where(and(eq(artists.mbid, mbid), ne(artists.disambig, "")));
-    const known = others.find((a) => a.nameNorm === norm(labelled(n, a.disambig)));
-    if (known) return known.id;
+    const known = await artistIdByMbid(tx, mbid);
+    if (known !== undefined) return known;
   }
-  if (main) {
+  if (main && mbid) {
     const confirmed = main.mbid ? await heard(tx, main.id, main.mbid) : false;
     if (confirmed === null) return main.id;
     // an id found by looking the name up can be another artist of it; one sent with a listen is what was heard
     if (!confirmed) {
-      await tx.update(artists).set({ mbid, metaAt: null }).where(eq(artists.id, main.id));
-      return main.id;
+      const expected = main.mbid === null ? isNull(artists.mbid) : eq(artists.mbid, main.mbid);
+      if (await updateArtistMbid(tx, main.id, { mbid, metaAt: null }, expected)) return main.id;
+      return getOrCreateArtistTx(tx, name, mbid);
     }
   }
   let shown = clean(name);
@@ -186,11 +184,13 @@ export async function getOrCreateArtistTx(tx: Tx, name: string, mbid?: string | 
   const [created] = await tx
     .insert(artists)
     .values({ name: shown, nameNorm: norm(shown), disambig, mbid: mbid || null, createdAt: now() })
-    .onConflictDoNothing({ target: artists.nameNorm })
+    .onConflictDoNothing()
     .returning({ id: artists.id });
   if (created) return created.id;
 
-  // a concurrent caller created it first; take that row
+  if (mbid) return getOrCreateArtistTx(tx, name, mbid);
+
+  // A concurrent caller created it first; take that row.
   const [existing] = await tx
     .select({ id: artists.id })
     .from(artists)
