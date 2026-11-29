@@ -362,9 +362,12 @@ export async function setBanned(
 
 // Returns how many sessions (site and API) were ended.
 export async function revokeSessions(id: number): Promise<number> {
-  const site = await db.delete(sessions).where(eq(sessions.userId, id)).returning({ token: sessions.token });
-  const api = await db.delete(apiSessions).where(eq(apiSessions.userId, id)).returning({ key: apiSessions.key });
-  return site.length + api.length;
+  return transact(async (tx) => {
+    const site = await tx.delete(sessions).where(eq(sessions.userId, id)).returning({ token: sessions.token });
+    const api = await tx.delete(apiSessions).where(eq(apiSessions.userId, id)).returning({ key: apiSessions.key });
+    await tx.delete(apiTokens).where(eq(apiTokens.userId, id));
+    return site.length + api.length;
+  });
 }
 
 export async function deleteAccount(actor: Actor, t: User, entry: AuditEntry): Promise<void> {
