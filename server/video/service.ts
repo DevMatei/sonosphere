@@ -53,8 +53,9 @@ export async function videosFor(artist: string, track: string, beforeFetch: () =
   } catch {
     return [];
   }
-  await repo.remember(key, ids);
-  return ids;
+  if (await repo.remember(key, ids, hit ?? null)) return ids;
+  const current = await repo.cached(key);
+  return current?.videoId ? current.videoId.split(",") : [];
 }
 
 /** Drops videos a player found removed, private or not embeddable; once none are left the next lookup searches again. */
@@ -65,6 +66,6 @@ export async function refused(artist: string, track: string, ids: string[]): Pro
   const known = hit.videoId.split(",");
   const left = known.filter((id) => !ids.includes(id));
   if (left.length === known.length) return;
-  if (left.length) await repo.replace(key, left);
-  else await repo.forget(key);
+  if (left.length) await repo.replace(key, left, hit);
+  else await repo.forget(key, hit);
 }
