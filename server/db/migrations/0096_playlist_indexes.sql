@@ -1,0 +1,2 @@
+CREATE INDEX IF NOT EXISTS "playlist_tracks_order" ON "playlist_tracks" USING btree ("playlist_id","position");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "playlists_user" ON "playlists" USING btree ("user_id","created_at");

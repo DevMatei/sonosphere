@@ -13,7 +13,12 @@ const PLAYLIST_MAX = 1000;
 export type Playlist = typeof playlists.$inferSelect;
 type PlaylistWithOwner = Playlist & { owner: string; banned: boolean };
 
-export function playlistsOf(userId: number): Promise<PlaylistCard[]> {
+export async function playlistCount(userId: number): Promise<number> {
+  const [r] = await db.select({ n: count() }).from(playlists).where(eq(playlists.userId, userId));
+  return r?.n ?? 0;
+}
+
+export function playlistsOf(userId: number, limit: number, offset: number): Promise<PlaylistCard[]> {
   const p = alias(playlists, "p");
   const size = db.select({ c: count() }).from(playlistTracks).where(eq(playlistTracks.playlistId, p.id));
   const cover = db
@@ -36,7 +41,9 @@ export function playlistsOf(userId: number): Promise<PlaylistCard[]> {
     })
     .from(p)
     .where(eq(p.userId, userId))
-    .orderBy(desc(p.createdAt));
+    .orderBy(desc(p.createdAt), desc(p.id))
+    .limit(limit)
+    .offset(offset);
 }
 
 export const findPlaylist = (id: number): Promise<PlaylistWithOwner | null> =>

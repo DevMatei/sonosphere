@@ -13,6 +13,7 @@ type Doc = { id: number; name: string; artist: string | null; pop: number };
 const QUEUE = "search:dirty";
 const QUEUE_CAP = 200_000;
 const SWEPT = "search:swept";
+const SWEEP_HELD = "search:sweep-held";
 const RETRY = "search:retry";
 const DAY = 86_400;
 
@@ -32,6 +33,12 @@ const KINDS = Object.keys(SELECT) as Kind[];
 const byIds = (kind: Kind, ids: number[]) => pg.unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id = ANY($1::int[])`, [ids]);
 const after = (kind: Kind, id: number, n: number) =>
   pg.unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id > $1 ORDER BY x.id LIMIT $2`, [id, n]);
+const byArtists = (kind: Kind, artistIds: number[], id: number, n: number) =>
+  pg.unsafe<Doc[]>(`${SELECT[kind]} WHERE x.artist_id = ANY($1::int[]) AND x.id > $2 ORDER BY x.id LIMIT $3`, [
+    artistIds,
+    id,
+    n,
+  ]);
 
 let templated = false;
 
@@ -59,6 +66,18 @@ async function write(kind: Kind, docs: Doc[], gone: number[]) {
   if (r.errors) throw new Error(`search index: ${JSON.stringify(r.items).slice(0, 300)}`);
 }
 
+async function rewriteChildren(artistIds: number[]) {
+  for (const kind of ["albums", "tracks"] as const) {
+    let last = 0;
+    for (;;) {
+      const docs = await byArtists(kind, artistIds, last, 5000);
+      if (!docs.length) break;
+      await write(kind, docs, []);
+      last = docs.at(-1)!.id;
+    }
+  }
+}
+
 async function flush() {
   for (;;) {
     const taken = await setTake(QUEUE, 2000);
@@ -74,12 +93,8 @@ async function flush() {
           docs,
           ids.filter((id) => !found.has(id))
         );
-        if (kind === "artists") {
-          for (const child of ["albums", "tracks"] as const) {
-            const children = await pg.unsafe<Doc[]>(`${SELECT[child]} WHERE x.artist_id = ANY($1::int[])`, [ids]);
-            await write(child, children, []);
-          }
-        }
+        // albums and tracks carry their artist's name, and renaming the artist fires no trigger of theirs
+        if (kind === "artists" && docs.length) await rewriteChildren(docs.map((d) => d.id));
       }
     } catch (e) {
       await setAdd(QUEUE, taken, QUEUE_CAP);
@@ -104,7 +119,10 @@ async function sweep() {
       { query: { range: { seen: { lt: started } } } },
       600_000
     );
-    if (r.timed_out || r.failures?.length) throw new Error(`search sweep incomplete for ${kind}`);
+    if (r.timed_out || r.failures?.length) {
+      await setJson(SWEEP_HELD, true, 2 * 3600_000);
+      throw new Error(`search index: sweep of ${kind} incomplete ${JSON.stringify(r.failures ?? []).slice(0, 300)}`);
+    }
   }
   await setJson(SWEPT, started, 3 * DAY * 1000);
   console.log(`search index: swept in ${now() - started}s`);
@@ -112,6 +130,7 @@ async function sweep() {
 
 async function sweepIfDue() {
   const at = await getJson<number>(SWEPT);
+  if (await getJson<boolean>(SWEEP_HELD)) return;
   if (!at || at < now() - DAY) await sync("search-sweep", 10 * 60_000, sweep);
 }
 
