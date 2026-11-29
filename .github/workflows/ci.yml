@@ -61,9 +61,18 @@ jobs:
         timeout-minutes: 4
         env:
           CHROME_BIN: /usr/bin/google-chrome
+          FRONTEND_REGRESSION_ARTIFACTS: frontend-regression-results
         run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" bun scripts/frontend-regressions.ts
-      - run: bun run test:ci
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: frontend-regression-results
+          path: frontend-regression-results/
+          if-no-files-found: ignore
+      - run: bun run test:ci --reporter=junit --reporter-outfile=junit.xml
         timeout-minutes: 4
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
       - name: Deployment regressions
         timeout-minutes: 3
@@ -110,10 +119,12 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun --no-env-file test server/db/postgres.test.ts
+      - run: bun --no-env-file test --reporter=junit --reporter-outfile=junit.xml server/db/postgres.test.ts
         timeout-minutes: 4
         env:
           SONOSPHERE_TEST_POSTGRES: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   background-jobs:
     runs-on: ubuntu-latest
@@ -152,12 +163,14 @@ jobs:
 
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun --no-env-file test server/background-jobs.integration.test.ts
+      - run: bun --no-env-file test --reporter=junit --reporter-outfile=junit.xml server/background-jobs.integration.test.ts
         timeout-minutes: 3
         env:
           SONOSPHERE_BACKGROUND_TEST: "1"
           BACKGROUND_TEST_DATABASE_URL: postgres://sonosphere_test:fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_background_test
           BACKGROUND_TEST_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   social-regressions:
     runs-on: ubuntu-latest
@@ -185,10 +198,12 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun --no-env-file test server/social.integration.test.ts
+      - run: bun --no-env-file test --reporter=junit --reporter-outfile=junit.xml server/social.integration.test.ts
         timeout-minutes: 4
         env:
           SONOSPHERE_SOCIAL_TEST_URL: postgres://sonosphere:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_social_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   catalog-regressions:
     runs-on: ubuntu-latest
@@ -215,10 +230,12 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun --no-env-file test server/catalog/catalog.integration.test.ts
+      - run: bun --no-env-file test --reporter=junit --reporter-outfile=junit.xml server/catalog/catalog.integration.test.ts
         timeout-minutes: 3
         env:
           CATALOG_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/son283_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   database-load:
     runs-on: ubuntu-latest
@@ -256,11 +273,13 @@ jobs:
 
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun test server/db/load.test.ts
+      - run: bun test --reporter=junit --reporter-outfile=junit.xml server/db/load.test.ts
         timeout-minutes: 5
         env:
           SONOSPHERE_PERF_DATABASE_URL: postgres://postgres:perf@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_perf
           SONOSPHERE_PERF_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   listening-regressions:
     runs-on: ubuntu-latest
@@ -289,10 +308,12 @@ jobs:
 
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun test server/listening/regressions.test.ts
+      - run: bun test --reporter=junit --reporter-outfile=junit.xml server/listening/regressions.test.ts
         timeout-minutes: 4
         env:
           LISTENING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_listening_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   auth-regression:
     runs-on: ubuntu-latest
@@ -320,10 +341,12 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun --no-env-file test --isolate server/auth/routes.integration.test.ts server/auth/valkey.integration.test.ts
+      - run: bun --no-env-file test --isolate --reporter=junit --reporter-outfile=junit.xml server/auth/routes.integration.test.ts server/auth/valkey.integration.test.ts
         timeout-minutes: 4
         env:
           AUTH_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_auth_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   browser:
     runs-on: ubuntu-24.04
@@ -359,8 +382,10 @@ jobs:
         timeout-minutes: 3
       - run: bun --bun e2e/node_modules/.bin/playwright install --with-deps chromium
         timeout-minutes: 5
-      - run: bun --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts
+      - run: bun --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts --reporter=line,junit
         timeout-minutes: 8
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit.xml
 
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -368,3 +393,6 @@ jobs:
           name: browser-test-results
           path: e2e/test-results/
           if-no-files-found: ignore
+
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}

@@ -1,0 +1,12 @@
+name: Publish test report
+description: Attach JUnit results and summarize the slowest tests
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@v4
+      with:
+        name: test-report-${{ github.job }}
+        path: junit.xml
+        if-no-files-found: ignore
+    - shell: bash
+      run: python3 scripts/test-summary.py junit.xml >> "$GITHUB_STEP_SUMMARY"

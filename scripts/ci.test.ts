@@ -17,8 +17,8 @@ test("CI runs isolated tests on the Bun version used by every Docker stage", asy
     jobs: {
       check: {
         steps: expect.arrayContaining([
-          { uses: "oven-sh/setup-bun@v2", with: { "bun-version": bunVersion } },
-          { run: "bun run test:ci" },
+          expect.objectContaining({ uses: "oven-sh/setup-bun@v2", with: { "bun-version": bunVersion } }),
+          expect.objectContaining({ run: "bun run test:ci --reporter=junit --reporter-outfile=junit.xml" }),
         ]),
       },
     },
