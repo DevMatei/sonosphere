@@ -8,6 +8,7 @@ on:
   workflow_call:
     inputs:
       ref:
+        description: Full commit SHA to test
         required: true
         type: string
 
@@ -28,6 +29,16 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
 
+      - name: Verify the requested revision was checked out
+        if: inputs.ref != ''
+        env:
+          EXPECTED_SHA: ${{ inputs.ref }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ]; then
+            echo "Reusable CI requires the full SHA of the commit it checks out."
+            exit 1
+          fi
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -36,7 +47,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run check
       - run: bun run build
-      - run: bun test
+      - run: bun run test:ci
 
       - name: Migrations match the schema
         run: |
