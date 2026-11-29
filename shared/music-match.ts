@@ -22,13 +22,12 @@ export function pickMatches(
 ): MusicMatch[] {
   const wantArtist = loose(artist);
   const wantTitle = loose(track);
-  const found = candidates
-    .map((song, index) => ({
-      ...song,
-      index,
-      score: score(wantArtist, loose(song.artist)) + score(wantTitle, loose(song.title)),
-    }))
-    .filter((song) => song.score >= 2);
+  const found = candidates.flatMap((song, index) => {
+    const byArtist = score(wantArtist, loose(song.artist));
+    const byTitle = score(wantTitle, loose(song.title));
+    // both must match: an exact title alone can be another artist's song of the same name
+    return byArtist && byTitle ? [{ ...song, index, score: byArtist + byTitle }] : [];
+  });
   found.sort((a, b) => b.score - a.score || a.index - b.index);
   const picked: MusicMatch[] = [];
   const seen = new Set<string>();
