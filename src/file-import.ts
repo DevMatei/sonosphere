@@ -199,7 +199,9 @@ export async function parseImportFile(file: File): Promise<ImportFile> {
     return checkedImport({ kind: "scrobbles", spotify: true, rows });
   }
 
-  const kind = /loved/i.test(name) || /"lovedtracks"/.test(body.slice(0, 2000)) ? "loved" : "scrobbles";
+  const lovedWrapper = isObj(json) && json.tracks == null && json.scrobbles == null && Array.isArray(json.loved);
+  const isLoved = lovedWrapper || /loved/i.test(name) || /"lovedtracks"/.test(body.slice(0, 2000));
+  const kind = isLoved ? "loved" : "scrobbles";
   const raw = json === undefined ? csvRows(body) : flatten(json).filter(isObj);
   const rows = raw
     .filter((r) => get(r["@attr"], "nowplaying") !== "true")

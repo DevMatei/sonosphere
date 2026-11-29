@@ -60,6 +60,16 @@ function zip(entries: [name: string, text: string, declaredSize?: number][]) {
   return new File([...localFiles, central, end], "export.zip");
 }
 
+test("imports a top-level loved list from a neutral filename", async () => {
+  const file = new File([JSON.stringify({ loved: [row] })], "export.json");
+  expect(await parseImportFile(file)).toEqual({ kind: "loved", rows: [row] });
+});
+
+test("keeps scrobble wrapper precedence when a loved list is also present", async () => {
+  const file = new File([JSON.stringify({ scrobbles: [row], loved: [standardRow] })], "export.json");
+  expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", rows: [row] });
+});
+
 test("recognizes renamed Spotify history and keeps only valid music plays of at least 30 seconds", async () => {
   const history = [
     null,
