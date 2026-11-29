@@ -103,9 +103,14 @@ function useSpotifyClock(track: PTrack, on: boolean): Clock | null {
       clearTimeout(timer);
       if (document.hidden) return;
       const sent = performance.now();
-      const r = await api<SpotifyNow>("/spotify/playing").catch(() => null);
+      const r = await api<SpotifyNow>("/spotify/playing").catch(() => undefined);
       if (mine !== run) return;
-      if (!r?.connected) return setClock(null);
+      // a failed request says nothing about the account: keep the clock running and ask again later
+      if (r === undefined) {
+        timer = setTimeout(ask, POLL_MS);
+        return;
+      }
+      if (!r.connected) return setClock(null);
       const p = r.playing;
       const at = performance.now();
       const half = (at - sent) / 2;
