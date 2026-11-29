@@ -51,6 +51,7 @@ import {
 } from "../catalog/repo";
 import { first, norm, now } from "../util";
 import { FOREVER } from "./period";
+import { SCROBBLE_CHANGE_LOCK } from "./change-lock";
 import { listeningChanged } from "../realtime";
 import type {
   Counts,
@@ -788,6 +789,7 @@ export async function recordScrobbles(
   source: string
 ): Promise<(Scrobbled | null)[]> {
   return transactRetry(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
     const refs: TrackRef[] = [];
     const resolved = new Map<string, TrackRef>();
     const cache = { artists: new Map<string, number>(), albums: new Map<string, number>() };

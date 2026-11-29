@@ -23,6 +23,7 @@ import {
 import type { TopTrack } from "../../shared/listening";
 import { now } from "../util";
 import { flag } from "../db/dialect";
+import { SCROBBLE_CHANGE_LOCK } from "../listening/change-lock";
 
 type Kind = "artist" | "user";
 // log-scaled so one obsessive listener does not outweigh many casual ones
@@ -40,6 +41,7 @@ const idList = (ids: number[]) =>
 /** Queues every artist and user scrobbled since the last call. Returns how many scrobbles were new. */
 export async function queueChanged(): Promise<number> {
   return transact(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SCROBBLE_CHANGE_LOCK})`);
     const mark = (await tx.select({ value: meta.value }).from(meta).where(eq(meta.key, WATERMARK)))[0];
     const last = (await tx.select({ id: maxScrobbleId }).from(scrobbles))[0]?.id ?? 0;
     const at = now();
