@@ -547,7 +547,11 @@ export async function playingNow(userId: number): Promise<SpotifyNow> {
   let cached = positions.get(userId, generation);
   if (cached) {
     const last = await cached.promise;
-    if ((last?.at ?? 0) < Date.now() - POSITION_FRESH) cached = undefined;
+    if ((last?.at ?? 0) < Date.now() - POSITION_FRESH) {
+      // Another caller may have replaced the expired entry while we awaited it.
+      const fresh = positions.get(userId, generation);
+      cached = fresh && fresh !== cached ? fresh : undefined;
+    }
   }
   if (!cached) cached = positions.set(userId, generation, fetchPlaying(link));
   const result = await cached.promise;
