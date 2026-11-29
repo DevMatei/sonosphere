@@ -1,7 +1,7 @@
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Lyrics } from "../../ui/lyrics";
-import { Credits } from "../../ui/credits";
-import { Fragment, useState, type FormEvent, Suspense } from "react";
+import { Credits, GuestCredits } from "../../ui/credits";
+import { useState, type FormEvent, Suspense } from "react";
 import { t } from "../../i18n";
 import { Button, Input, Modal } from "../../kit";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -170,13 +170,7 @@ export function TrackPage({ tab }: { tab: "overview" | "wiki" }) {
             over={
               <>
                 <Link to={artistUrl(item.artist)}>{item.artist}</Link>
-                {item.guests.length > 0 && ` ${t("music.featuring")} `}
-                {item.guests.map((g, i) => (
-                  <Fragment key={g}>
-                    {i > 0 && ", "}
-                    <Link to={artistUrl(g)}>{g}</Link>
-                  </Fragment>
-                ))}
+                <GuestCredits guests={item.guests} />
               </>
             }
             tabs={

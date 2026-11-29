@@ -5,20 +5,45 @@ import { spotifyAuth, spotifyLinks, users } from "../db/schema";
 export type Link = typeof spotifyLinks.$inferSelect;
 type NewLink = typeof spotifyLinks.$inferInsert;
 type PendingAuth = typeof spotifyAuth.$inferSelect;
+type LinkIdentity = Pick<Link, "userId" | "spotifyId" | "createdAt">;
+type LinkPatch = Partial<Omit<NewLink, "userId" | "spotifyId" | "createdAt">>;
 
 export async function findLink(userId: number): Promise<Link | null> {
   const [link] = await db.select().from(spotifyLinks).where(eq(spotifyLinks.userId, userId));
   return link ?? null;
 }
 
+export const sameLink = (a: LinkIdentity, b: LinkIdentity | null) =>
+  !!b && a.userId === b.userId && a.spotifyId === b.spotifyId && a.createdAt === b.createdAt;
+
 /** Linking again (same or another Spotify account) replaces the old link and starts importing afresh. */
-export async function saveLink(row: NewLink): Promise<void> {
+export async function saveLink(row: NewLink): Promise<Link> {
   const { userId: _, ...rest } = row;
-  await db.insert(spotifyLinks).values(row).onConflictDoUpdate({ target: spotifyLinks.userId, set: rest });
+  const { createdAt, ...set } = rest;
+  const [link] = await db
+    .insert(spotifyLinks)
+    .values(row)
+    .onConflictDoUpdate({
+      target: spotifyLinks.userId,
+      set: { ...set, createdAt: sql`greatest(${createdAt}, ${spotifyLinks.createdAt} + 1)` },
+    })
+    .returning();
+  return link!;
 }
 
-export async function updateLink(userId: number, set: Partial<Omit<NewLink, "userId">>): Promise<void> {
-  await db.update(spotifyLinks).set(set).where(eq(spotifyLinks.userId, userId));
+export async function updateLink(link: LinkIdentity, set: LinkPatch): Promise<boolean> {
+  const rows = await db
+    .update(spotifyLinks)
+    .set(set)
+    .where(
+      and(
+        eq(spotifyLinks.userId, link.userId),
+        eq(spotifyLinks.spotifyId, link.spotifyId),
+        eq(spotifyLinks.createdAt, link.createdAt)
+      )
+    )
+    .returning({ userId: spotifyLinks.userId });
+  return rows.length > 0;
 }
 
 export async function dropLink(userId: number): Promise<boolean> {

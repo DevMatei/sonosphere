@@ -1,4 +1,5 @@
 import { Ico } from "../icons";
+import { clearSentDraft } from "../composer";
 import { useState, type FormEvent } from "react";
 import { Button, Modal, Select, Textarea } from "../kit";
 import { Link } from "react-router-dom";
@@ -120,9 +121,10 @@ export function Shoutbox({
   const wall = word === "post";
   const post = (e: FormEvent) => {
     e.preventDefault();
+    const draft = text;
     act.run(async () => {
-      await api<ShoutPosted>("/shouts", { body: { type, id, body: text } });
-      setText("");
+      await api<ShoutPosted>("/shouts", { body: { type, id, body: draft } });
+      setText((current) => clearSentDraft(current, draft));
       setPage(1);
       q.reload();
     });

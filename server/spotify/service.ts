@@ -8,7 +8,16 @@ import * as repo from "./repo";
 import { clearNowPlaying } from "../listening/repo";
 import { seal, unseal } from "../seal";
 import { allowed, groupOf, pace, refused, spent, type Group } from "./quota";
-import type { SpotifyLink, SpotifyNow, SpotifyPlaying, SpotifyStatus } from "../../shared/spotify";
+import {
+  invalidatePlayback,
+  isPlaybackCurrent,
+  mirroredKey,
+  PlaybackCache,
+  playbackGeneration,
+  type Fetched,
+} from "./playback";
+import { spotifyFetch, type SpotifyMethod } from "./request";
+import type { SpotifyLink, SpotifyNow, SpotifyStatus } from "../../shared/spotify";
 
 const ACCOUNTS = "https://accounts.spotify.com";
 const API = "https://api.spotify.com/v1";
@@ -32,6 +41,7 @@ export const validClientId = (id: string) => /^[0-9a-f]{32}$/i.test(id);
 /** Spotify said no for good (access revoked, app deleted): the link is marked broken and polling stops. */
 class Revoked extends Error {}
 class Slowed extends Error {}
+class Stale extends Error {}
 
 // rate limits apply per Spotify app and endpoint group, so each is paused separately
 const pauseKey = (clientId: string, group: Group) => `spotify-pause:${group}:${clientId}`;
@@ -40,6 +50,24 @@ const strikeKey = (clientId: string) => `spotify-strikes:${clientId}`;
 const activeKey = (userId: number) => `spotify-active:${userId}`;
 
 const MAX_REST = 3600;
+const LINK_LOCK_TTL = 30_000;
+const LINK_LOCK_WAIT = 15_000;
+
+/** Relinking waits for an import's write, while an import that loses the race discards its fetched plays. */
+async function withLinkLock<T>(userId: number, job: () => Promise<T>, wait = false): Promise<T | null> {
+  const until = Date.now() + (wait ? LINK_LOCK_WAIT : 0);
+  for (;;) {
+    const result = await exclusive(`spotify-link:${userId}`, LINK_LOCK_TTL, async () => ({ value: await job() }));
+    if (result) return result.value;
+    if (Date.now() >= until) return null;
+    await Bun.sleep(50);
+  }
+}
+
+async function verifiedLink(link: repo.Link): Promise<repo.Link | null> {
+  const current = await repo.findLink(link.userId);
+  return repo.sameLink(link, current) ? current : null;
+}
 
 /**
  * Rests the app for at least 30s, 1m, 2m ... for repeat 429s within the hour, and as long as Retry-After asks up to an
@@ -168,29 +196,36 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
     if (res.status === 403) return "forbidden";
     const me = asObject(await res.json().catch(() => null));
     if (!res.ok || !me || !str(me.id)) return "failed";
-    await repo.saveLink({
-      userId: pending.userId,
-      clientId: pending.clientId,
-      spotifyId: str(me.id),
-      displayName: str(me.display_name) || str(me.id),
-      accessToken: seal(t.access),
-      refreshToken: seal(t.refresh),
-      expiresAt: now() + t.expiresIn,
-      cursor: 0,
-      recentAt: 0,
-      playingAt: 0,
-      importedAt: null,
-      imported: 0,
-      broken: null,
-      scopes: t.scope,
-      createdAt: now(),
+    const link = await withLinkLock(
+      pending.userId,
+      async () => {
+        const saved = await repo.saveLink({
+          userId: pending.userId,
+          clientId: pending.clientId,
+          spotifyId: str(me.id),
+          displayName: str(me.display_name) || str(me.id),
+          accessToken: seal(t.access),
+          refreshToken: seal(t.refresh),
+          expiresAt: now() + t.expiresIn,
+          cursor: 0,
+          recentAt: 0,
+          playingAt: 0,
+          importedAt: null,
+          imported: 0,
+          broken: null,
+          scopes: t.scope,
+          createdAt: now(),
+        });
+        await invalidateCurrentPlayback(pending.userId);
+        return saved;
+      },
+      true
+    );
+    if (!link) return "failed";
+    importRecent(link).catch((e) => {
+      console.error("Spotify import:", e);
+      Sentry.captureException(e);
     });
-    const link = await repo.findLink(pending.userId);
-    if (link)
-      importRecent(link).catch((e) => {
-        console.error("Spotify import:", e);
-        Sentry.captureException(e);
-      });
     return "connected";
   } catch (e) {
     console.error("Spotify sign-in:", e);
@@ -208,6 +243,7 @@ async function accessToken(link: repo.Link, force = false): Promise<string> {
     const token = await exclusive(`spotify-refresh:${link.userId}`, 20_000, async () => {
       const stored = await repo.findLink(link.userId);
       if (!stored) throw new Revoked("Connect Spotify again to resume importing.");
+      if (!repo.sameLink(link, stored)) throw new Stale();
       const fresher = stored.expiresAt > link.expiresAt;
       Object.assign(link, stored);
       const cur = unseal(link.accessToken);
@@ -219,12 +255,13 @@ async function accessToken(link: repo.Link, force = false): Promise<string> {
       link.expiresAt = now() + t.expiresIn;
       if (t.refresh) link.refreshToken = seal(t.refresh);
       if (t.scope) link.scopes = t.scope;
-      await repo.updateLink(link.userId, {
+      const updated = await repo.updateLink(link, {
         accessToken: link.accessToken,
         refreshToken: link.refreshToken,
         expiresAt: link.expiresAt,
         scopes: link.scopes,
       });
+      if (!updated) throw new Stale();
       return t.access;
     });
     if (token !== null) return token;
@@ -239,12 +276,10 @@ const authorized = async (link: repo.Link, force = false) => ({
 });
 
 /** Holds back while the app is resting or near a learned ceiling, and learns from every answer. */
-async function request(link: repo.Link, path: string): Promise<Response> {
+async function request(link: repo.Link, path: string, method: SpotifyMethod = "GET"): Promise<Response> {
   const group = groupOf(path);
   if ((await restingUntil(link.clientId, group)) !== null || !(await allowed(link.clientId, group))) throw new Slowed();
-  let res = await fetch(API + path, await authorized(link));
-  // the token went stale early: refresh once
-  if (res.status === 401) res = await fetch(API + path, await authorized(link, true));
+  let res = await spotifyFetch(`${API}${path}`, method, (force) => authorized(link, force));
   if (res.status !== 429) {
     await spent(link.clientId, group);
     return res;
@@ -288,10 +323,11 @@ function trackInput(track: unknown): ScrobbleInput | null {
 }
 
 /** Returns how many plays were added. */
-async function importRecent(link: repo.Link): Promise<number> {
-  // claimed first, so a slow or failing account does not block the queue
-  await repo.updateLink(link.userId, { recentAt: await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER) });
+async function importRecent(link: repo.Link, wait = false): Promise<number> {
   try {
+    // claimed first, so a slow or failing account does not block the queue
+    const recentAt = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
+    if (!(await repo.updateLink(link, { recentAt }))) return 0;
     const plays: { at: number; input: ScrobbleInput }[] = [];
     // A page holds the newest 50 plays, so walk back with `before` until the gap since the cursor is covered.
     let page: string | null = link.cursor ? `&after=${link.cursor}` : "";
@@ -313,53 +349,73 @@ async function importRecent(link: repo.Link): Promise<number> {
     }
     if (!plays.length) return 0;
     plays.sort((a, b) => a.at - b.at);
-    const results = await scrobbleMany(
+    const cursor = plays[plays.length - 1]!.at;
+    const added = await withLinkLock(
       link.userId,
-      plays.map((p) => p.input),
-      "spotify"
+      async () => {
+        const current = await verifiedLink(link);
+        if (!current || current.broken || current.cursor !== link.cursor || current.imported !== link.imported)
+          return 0;
+        const results = await scrobbleMany(
+          link.userId,
+          plays.map((p) => p.input),
+          "spotify"
+        );
+        const count = results.filter((r) => r.accepted).length;
+        const imported = current.imported + count;
+        const updated = await repo.updateLink(link, { cursor, imported, importedAt: now() });
+        if (!updated) return 0;
+        link.cursor = cursor;
+        link.imported = imported;
+        if (count) await markActive(link.userId);
+        return count;
+      },
+      wait
     );
-    const added = results.filter((r) => r.accepted).length;
-    if (added) await markActive(link.userId);
-    link.cursor = plays[plays.length - 1]!.at;
-    await repo.updateLink(link.userId, { cursor: link.cursor, imported: link.imported + added, importedAt: now() });
-    link.imported += added;
-    return added;
+    return added ?? 0;
   } catch (e) {
     return failed(link, e);
   }
 }
 
 async function mirrorPlaying(link: repo.Link) {
-  await repo.updateLink(link.userId, {
-    playingAt: await nextPoll(link, PLAYING_EVERY, IDLE_PLAYING_EVERY, IDLE_AFTER),
-  });
   try {
+    const playingAt = await nextPoll(link, PLAYING_EVERY, IDLE_PLAYING_EVERY, IDLE_AFTER);
+    if (!(await repo.updateLink(link, { playingAt }))) return;
     const reply = await spotifyGet(link, "/me/player/currently-playing");
-    const mirrored = `spotify-playing:${link.userId}`;
-    if (!reply || reply.is_playing !== true || reply.currently_playing_type !== "track") {
-      // only what Spotify put there: another scrobbler's now playing stays
-      const trackId = await takeJson<number>(mirrored);
-      if (trackId) await clearNowPlaying(link.userId, trackId);
-      return;
-    }
-    await markActive(link.userId);
-    // Playback brings the next history sync forward after a quiet spell.
-    const recentDue = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
-    if (recentDue < link.recentAt) await repo.updateLink(link.userId, { recentAt: recentDue });
-    const input = trackInput(reply.item);
-    const ref = input && (await setNowPlaying(link.userId, input));
-    if (ref) await setJson(mirrored, ref.trackId, 3600_000);
+    await withLinkLock(link.userId, async () => {
+      const current = await verifiedLink(link);
+      if (!current || current.broken) return;
+      const mirrored = mirroredKey(link.userId);
+      if (!reply || reply.is_playing !== true || reply.currently_playing_type !== "track") {
+        // only what Spotify put there: another scrobbler's now playing stays
+        const trackId = await takeJson<number>(mirrored);
+        if (trackId) await clearNowPlaying(link.userId, trackId);
+        return;
+      }
+      await markActive(link.userId);
+      // Playback brings the next history sync forward after a quiet spell.
+      const recentDue = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
+      if (recentDue < current.recentAt) await repo.updateLink(link, { recentAt: recentDue });
+      const input = trackInput(reply.item);
+      const ref = input && (await setNowPlaying(link.userId, input));
+      if (ref) await setJson(mirrored, ref.trackId, 3600_000);
+    });
   } catch (e) {
-    failed(link, e);
+    await failed(link, e);
   }
 }
 
-function failed(link: repo.Link, e: unknown): number {
+async function failed(link: repo.Link, e: unknown): Promise<number> {
+  if (e instanceof Stale) return 0;
   if (e instanceof Revoked) {
-    repo.updateLink(link.userId, { broken: e.message }).catch((err) => {
+    try {
+      const current = await verifiedLink(link);
+      if (current) await repo.updateLink(link, { broken: e.message });
+    } catch (err) {
       console.error(err);
       Sentry.captureException(err);
-    });
+    }
     return 0;
   }
   // a slow Spotify is retried on the next poll, like a 5xx
@@ -414,7 +470,7 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
       if (!res.ok) throw new Error(`Spotify ${path.split("?")[0]} answered ${res.status}`);
       return asObject(await res.json().catch(() => null));
     } catch (e) {
-      if (e instanceof Slowed || e instanceof Revoked) continue;
+      if (e instanceof Slowed || e instanceof Revoked || e instanceof Stale) continue;
       throw e;
     }
   }
@@ -445,14 +501,13 @@ export async function status(userId: number, req: Request): Promise<SpotifyStatu
 export async function syncNow(userId: number): Promise<{ imported: number; link: SpotifyLink } | null> {
   const link = await repo.findLink(userId);
   if (!link) return null;
-  const imported = link.broken ? 0 : await importRecent(link);
+  const imported = link.broken ? 0 : await importRecent(link, true);
   return { imported, link: await view((await repo.findLink(userId)) ?? link) };
 }
 
-type Fetched = Omit<SpotifyPlaying, "ageMs"> & { at: number };
-
 const POSITION_FRESH = 1500;
-const positions = new Map<number, Promise<Fetched | null>>();
+const positions = new PlaybackCache();
+const invalidateCurrentPlayback = (userId: number) => invalidatePlayback(userId, positions, takeJson, clearNowPlaying);
 
 async function fetchPlaying(link: repo.Link): Promise<Fetched | null> {
   try {
@@ -461,6 +516,8 @@ async function fetchPlaying(link: repo.Link): Promise<Fetched | null> {
     const spreadMs = (Date.now() - sent) / 2;
     const input = reply?.currently_playing_type === "track" ? trackInput(reply.item) : null;
     if (!reply || !input) return null;
+    const current = await verifiedLink(link);
+    if (!isPlaybackCurrent(link, current)) return null;
     return {
       track: str(input.track),
       artist: str(input.artist),
@@ -471,7 +528,7 @@ async function fetchPlaying(link: repo.Link): Promise<Fetched | null> {
       at: sent + spreadMs,
     };
   } catch (e) {
-    failed(link, e);
+    await failed(link, e);
     return null;
   }
 }
@@ -480,33 +537,51 @@ async function fetchPlaying(link: repo.Link): Promise<Fetched | null> {
 // for a moment. Spotify reads the position somewhere during the request, so it is dated to the middle of it.
 export async function playingNow(userId: number): Promise<SpotifyNow> {
   const link = await repo.findLink(userId);
-  if (!link || link.broken) return { connected: false, playing: null };
-  let got = positions.get(userId);
-  const last = got && (await got);
-  if (!got || (last?.at ?? 0) < Date.now() - POSITION_FRESH) {
-    got = fetchPlaying(link);
-    positions.set(userId, got);
+  if (!link || link.broken) {
+    positions.delete(userId);
+    return { connected: false, playing: null };
   }
-  const now = await got;
-  if (!now) positions.delete(userId);
-  return { connected: true, playing: now && { ...now, ageMs: Date.now() - now.at } };
+  const generation = playbackGeneration(link);
+  let cached = positions.get(userId, generation);
+  if (cached) {
+    const last = await cached.promise;
+    if ((last?.at ?? 0) < Date.now() - POSITION_FRESH) cached = undefined;
+  }
+  if (!cached) cached = positions.set(userId, generation, fetchPlaying(link));
+  const result = await cached.promise;
+  const current = await repo.findLink(userId);
+  if (!isPlaybackCurrent(link, current)) {
+    if (positions.isCurrent(userId, cached)) positions.delete(userId);
+    return { connected: !!current && !current.broken, playing: null };
+  }
+  if (!result && positions.isCurrent(userId, cached)) positions.delete(userId);
+  return { connected: true, playing: result && { ...result, ageMs: Date.now() - result.at } };
 }
 
 export async function seek(userId: number, positionMs: number): Promise<boolean> {
   const link = await repo.findLink(userId);
   if (!link || link.broken || !canPlay(link)) return false;
   try {
-    const res = await request(link, `/me/player/seek?position_ms=${positionMs}`);
+    const res = await request(link, `/me/player/seek?position_ms=${positionMs}`, "PUT");
     if (res.status !== 204) return false;
     positions.delete(userId);
     return true;
   } catch (e) {
-    failed(link, e);
+    await failed(link, e);
     return false;
   }
 }
 
-export const disconnect = (userId: number) => repo.dropLink(userId);
+export const disconnect = async (userId: number) =>
+  (await withLinkLock(
+    userId,
+    async () => {
+      const dropped = await repo.dropLink(userId);
+      await invalidateCurrentPlayback(userId);
+      return dropped;
+    },
+    true
+  )) ?? false;
 
 export async function playerToken(userId: number): Promise<{ token: string | null; expiresAt: number }> {
   const link = await repo.findLink(userId);
@@ -515,7 +590,7 @@ export async function playerToken(userId: number): Promise<{ token: string | nul
     const token = await accessToken(link);
     return { token, expiresAt: link.expiresAt };
   } catch (e) {
-    failed(link, e);
+    await failed(link, e);
     return { token: null, expiresAt: 0 };
   }
 }

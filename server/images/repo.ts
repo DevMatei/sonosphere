@@ -1,10 +1,11 @@
-import { and, eq, lt, notExists, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db, retrySql } from "../db/client";
-import { albums, artists, catalogueImages, changelogPosts, images, users } from "../db/schema";
+import { images, users } from "../db/schema";
 import { store } from "../storage";
 import { spendWrites } from "../storage/budget";
 import { first, now, rid } from "../util";
 import type { Converted } from "./process";
+import { sweepUnused as sweepUnusedDb } from "./sweep";
 
 type Variant = "large" | "small";
 export const fileOf = (key: string, v: Variant) => (v === "small" ? `${key}-s.webp` : `${key}.webp`);
@@ -111,31 +112,6 @@ export async function saveRemoteImage(url: string, width: number | null, height:
   return id;
 }
 
-const unused = and(
-  notExists(db.select({ x: sql`1` }).from(users).where(sql`${users.about} LIKE '%/api/image/' || ${images.id} || '%'`)),
-  notExists(
-    db
-      .select({ x: sql`1` })
-      .from(changelogPosts)
-      .where(sql`${changelogPosts.body} LIKE '%/api/image/' || ${images.id} || '%'`)
-  ),
-  notExists(db.select({ x: sql`1` }).from(users).where(eq(users.imageId, images.id))),
-  notExists(db.select({ x: sql`1` }).from(users).where(eq(users.bannerId, images.id))),
-  notExists(db.select({ x: sql`1` }).from(artists).where(eq(artists.imageId, images.id))),
-  notExists(db.select({ x: sql`1` }).from(albums).where(eq(albums.imageId, images.id))),
-  notExists(db.select({ x: sql`1` }).from(catalogueImages).where(eq(catalogueImages.imageId, images.id)))
-);
-
-// pictures younger than an hour are left alone: one just uploaded is not attached yet
 export async function sweepUnused(): Promise<void> {
-  const rows = await db
-    .select({ id: images.id, key: images.key })
-    .from(images)
-    .where(and(unused, lt(images.createdAt, now() - 3600)))
-    .orderBy(images.id)
-    .limit(200);
-  for (const r of rows) {
-    if (r.key) await deleteFiles(r.key);
-    await db.delete(images).where(and(eq(images.id, r.id), unused));
-  }
+  await sweepUnusedDb(db, deleteFiles);
 }

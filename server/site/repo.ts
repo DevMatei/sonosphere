@@ -1,6 +1,6 @@
-import { and, count, desc, eq, inArray, ne, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, transact, type Conn } from "../db/client";
+import { db, transact, type Conn, type Tx } from "../db/client";
 import { auditLog, meta, siteSettings, usernameHistory, users } from "../db/schema";
 import { first } from "../util";
 import type { Role } from "../../shared/site";
@@ -12,21 +12,37 @@ export async function metaValue(key: string): Promise<string | null> {
 }
 
 // users.is_admin is the "is staff" flag; users.role says which kind.
-export async function setRole(userId: number, role: Role): Promise<void> {
-  await db
+export async function setRole(userId: number, role: Role, conn: Conn = db): Promise<void> {
+  await conn
     .update(users)
     .set({ isAdmin: role !== "user", role })
     .where(eq(users.id, userId));
 }
 
-export async function adminCount(): Promise<number> {
+export async function adminCount(conn: Conn = db): Promise<number> {
   const row = await first(
-    db
+    conn
       .select({ c: count() })
       .from(users)
       .where(and(eq(users.isAdmin, true), ne(users.role, "moderator"), eq(users.banned, false)))
   );
   return row?.c ?? 0;
+}
+
+// Role changes share one lock so the last-admin check and audited update cannot race.
+export async function changeRole(
+  userId: number,
+  from: Role,
+  to: Role,
+  writeAudit: (tx: Tx) => Promise<void>
+): Promise<boolean> {
+  return transact(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(727004)`);
+    if (from === "admin" && to !== "admin" && (await adminCount(tx)) <= 1) return false;
+    await setRole(userId, to, tx);
+    await writeAudit(tx);
+    return true;
+  });
 }
 
 const ADMIN_CLAIMS = "config_admins";

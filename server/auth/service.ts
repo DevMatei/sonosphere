@@ -6,6 +6,7 @@ import { setting } from "../site/settings";
 import { findById, type User } from "../users/repo";
 import { norm, rid } from "../util";
 import { pendingEmail } from "./email";
+import { passwordMatches } from "./password";
 import * as repo from "./repo";
 import type { OAuthLink } from "./oauth/repo";
 import { clearActAsCookie, sessionCookie } from "./session";
@@ -61,12 +62,7 @@ export const hashPassword = (password: string): Promise<string> =>
 // per account and address, so a stranger elsewhere can't lock the owner out
 export const loginKey = (ip: string, ident: string, account: User | null) =>
   `login-id:${account ? account.id : `as:${norm(ident)}`}:${ip}`;
-export const passwordMatches = async (u: User, password: string): Promise<boolean> =>
-  !!u.passwordHash && !!password && Bun.password.verify(password, u.passwordHash);
-
-// Accounts without a password (signed up through another site) confirm by typing their username.
-export const confirmedBy = (u: User, input: string): Promise<boolean> =>
-  u.passwordHash ? passwordMatches(u, input) : Promise.resolve(norm(input) === u.usernameNorm);
+export { confirmedBy, passwordMatches } from "./password";
 export const validEmail = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
 
 export async function startSession(headers: Headers, userId: number, req?: Request): Promise<void> {

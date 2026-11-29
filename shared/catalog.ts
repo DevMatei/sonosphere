@@ -133,7 +133,7 @@ export type TrackPage = {
   title: string;
   artist: string;
   /** The other artists credited on it. */
-  guests: string[];
+  guests?: string[];
   duration: number;
   album: string | null;
   image: string | null;

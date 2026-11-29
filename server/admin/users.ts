@@ -1,8 +1,9 @@
 import { bad, fail, missing, oneOf, Router } from "../http";
 import { ipsOf } from "../auth/ips";
 import { adminOnly, staff } from "../guards";
-import { adminCount, configAdminIds, isAdmin, isStaff, roleOf, setRole } from "../site/roles";
-import { audit } from "../site/audit";
+import { configAdminIds, isAdmin, isStaff, roleOf } from "../site/roles";
+import { audit, auditTx } from "../site/audit";
+import { changeRole } from "../site/repo";
 import { like, norm, now } from "../util";
 import { disconnect } from "../realtime";
 import { canAct, note, paging } from "./common";
@@ -235,9 +236,10 @@ router.post<RoleResult>("/api/admin/users/:name/role", async (c) => {
   if (t.banned) bad("liftBanBeforeGivingAccount");
   const was = roleOf(t);
   if (was === role) return { role };
-  if (was === "admin" && (await adminCount()) <= 1) bad("thatsLastAdminPromoteSomeone");
-  await setRole(t.id, role);
-  await audit(me, userAction("user.role", t, note(c), { from: was, to: role }));
+  const changed = await changeRole(t.id, was, role, (tx) =>
+    auditTx(tx, me, userAction("user.role", t, note(c), { from: was, to: role }))
+  );
+  if (!changed) bad("thatsLastAdminPromoteSomeone");
   return { role };
 });
 

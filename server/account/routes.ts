@@ -1,4 +1,4 @@
-import { passwordChanged, passwordSet, startEmailChange } from "../auth/email";
+import { passwordChanged, startEmailChange } from "../auth/email";
 import { emailTaken } from "../auth/repo";
 import { confirmedBy, endSession, hashPassword, me, MIN_PASSWORD, passwordMatches, validEmail } from "../auth/service";
 import { POLICIES } from "../dm/service";
@@ -158,19 +158,21 @@ router.post<MeResponse>("/api/me/stop-impersonating", async (c) => {
 
 router.post<Ok>("/api/me/password", async (c) => {
   const u = owner(c);
+  if (!u.passwordHash) fail(403, "passwordRequiredForSecurityChange");
   const next = String(c.body.next || "");
-  // an account made through another site sets its first password without one
-  if (u.passwordHash && !(await passwordMatches(u, String(c.body.current || "")))) bad("currentPasswordIncorrect");
+  if (!(await passwordMatches(u, String(c.body.current || "")))) bad("currentPasswordIncorrect");
   if (next.length < MIN_PASSWORD) bad("passwordsNeedLeast8Characters");
   await repo.setPasswordHash(u.id, await hashPassword(next), u.passwordHash, tokenOf(c.req));
-  await (u.passwordHash ? passwordChanged(u) : passwordSet(u));
+  await passwordChanged(u);
   return { ok: true };
 });
 
 router.post<Ok>("/api/me/delete", async (c) => {
   const u = owner(c);
-  if (!(await confirmedBy(u, String(c.body.password || ""))))
-    bad(u.passwordHash ? "passwordIncorrect" : "notYourUsername");
+  if (!(await confirmedBy(u, String(c.body.password || "")))) {
+    if (!u.passwordHash) fail(403, "passwordRequiredForSecurityChange");
+    bad("passwordIncorrect");
+  }
   await repo.deleteAccount(u.id);
   // the sessions went with the account; this only clears the cookie
   await endSession(c.headers);
@@ -180,8 +182,10 @@ router.post<Ok>("/api/me/delete", async (c) => {
 router.post<ScrobblesCleared>("/api/me/clear-scrobbles", async (c) => {
   const u = need(c);
   const actor = c.actor && isAdmin(c.actor) && c.actor.id !== u.id ? c.actor : null;
-  if (!actor && !(await confirmedBy(u, String(c.body.password || ""))))
-    bad(u.passwordHash ? "passwordIncorrect" : "notYourUsername");
+  if (!actor && !(await confirmedBy(u, String(c.body.password || "")))) {
+    if (!u.passwordHash) fail(403, "passwordRequiredForSecurityChange");
+    bad("passwordIncorrect");
+  }
   const deleted = await deleteAllScrobbles(
     u.id,
     actor

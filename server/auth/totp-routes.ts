@@ -22,7 +22,10 @@ router.get<TotpStatus>("/api/me/totp", async (c) => {
 router.post<TotpSetup>("/api/me/totp/setup", async (c) => {
   const u = owner(c);
   await limit(`totp-manage:${u.id}`, 10, 300);
-  if (!(await confirmedBy(u, typeof c.body.password === "string" ? c.body.password : ""))) bad("passwordIncorrect");
+  if (!(await confirmedBy(u, typeof c.body.password === "string" ? c.body.password : ""))) {
+    if (!u.passwordHash) fail(403, "passwordRequiredForSecurityChange");
+    bad("passwordIncorrect");
+  }
   if (await factorOf(u.id)) bad("twoFactorAlreadyEnabled");
   const secret = newTotpSecret();
   const ticket = setupTicket(u.id, tokenOf(c.req), u.passwordHash, secret);
@@ -32,6 +35,7 @@ router.post<TotpSetup>("/api/me/totp/setup", async (c) => {
 router.post<TotpRecovery>("/api/me/totp/enable", async (c) => {
   const u = owner(c);
   await limit(`totp-manage:${u.id}`, 10, 300);
+  if (!u.passwordHash) fail(403, "passwordRequiredForSecurityChange");
   const secret = setupSecret(c.body.ticket, u.id, tokenOf(c.req), u.passwordHash);
   const step = secret ? totpStep(secret, c.body.code) : null;
   if (!secret || step === null) return bad("invalidTwoFactorCode");

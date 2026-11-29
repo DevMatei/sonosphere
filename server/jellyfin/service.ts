@@ -6,6 +6,7 @@ import { parseServerUrl } from "../music/url";
 import { requireReachable } from "../music/reach";
 import { cachedMatches, forgetMatches, rememberMatches } from "../music/matches";
 import { jellyfinAlbumUrl, pickJellyfin } from "../../shared/jellyfin";
+import { fetchStream } from "./stream";
 import type { JellyfinAuth, JellyfinSource } from "../../shared/jellyfin";
 import type { MusicMatch } from "../../shared/music-match";
 
@@ -175,11 +176,7 @@ export async function streamById(userId: number, id: string, range: string | nul
   const play = async (token: string) => {
     const query = new URLSearchParams({ static: "true", api_key: token });
     try {
-      return await fetch(`${link.url}/Audio/${encodeURIComponent(id)}/stream?${query}`, {
-        headers: range ? { Range: range } : {},
-        redirect: "error",
-        signal: AbortSignal.timeout(15_000),
-      });
+      return await fetchStream(`${link.url}/Audio/${encodeURIComponent(id)}/stream?${query}`, range);
     } catch {
       return fail(502, "musicServerUnreachable");
     }

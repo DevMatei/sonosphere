@@ -1079,7 +1079,8 @@ function SpotifySettings() {
 
   const disconnect = () =>
     act.run(async () => {
-      await api<Ok>("/spotify", { method: "DELETE" });
+      const r = await api<{ ok: boolean }>("/spotify", { method: "DELETE" });
+      if (!r.ok) throw new Error(t("settings.tryAgain"));
       window.dispatchEvent(new Event("spin:playback-source"));
       setSp({}, { replace: true });
       setRedo(false);

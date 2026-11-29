@@ -23,7 +23,7 @@ export function setupTicket(userId: number, session: string, passwordHash: strin
 }
 
 export function setupSecret(ticket: unknown, userId: number, session: string, passwordHash: string): string | null {
-  if (typeof ticket !== "string" || ticket.length > 4096 || !session) return null;
+  if (typeof ticket !== "string" || ticket.length > 4096 || !session || !passwordHash) return null;
   const plain = unseal(ticket);
   if (!plain) return null;
   try {

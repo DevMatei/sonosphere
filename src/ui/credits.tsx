@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { artistUrl, qs, useApi } from "../lib";
 import { t } from "../i18n";
@@ -19,6 +20,21 @@ function byPerson(items: ArtistCredit[]) {
     add(p.notes, from === to ? from : [from, to].filter(Boolean).join("–"));
   }
   return [...people.values()];
+}
+
+export function GuestCredits({ guests }: { guests?: string[] }) {
+  if (!guests?.length) return null;
+  return (
+    <>
+      {` ${t("music.featuring")} `}
+      {guests.map((guest, i) => (
+        <Fragment key={guest}>
+          {i > 0 && ", "}
+          <Link to={artistUrl(guest)}>{guest}</Link>
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
 export function Credits({

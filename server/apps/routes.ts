@@ -1,5 +1,5 @@
 import { checkTurnstile } from "../auth/turnstile";
-import { confirmed, need, owner } from "../guards";
+import { confirmed, owner } from "../guards";
 import { bad, ipOf, missing, Router, throttle } from "../http";
 import { clean, now, rid } from "../util";
 import * as repo from "./repo";
@@ -21,13 +21,30 @@ function callbackUrl(raw: unknown): string {
   } catch {
     return bad("callbackUrlIsntValidUrl");
   }
-  if (["javascript:", "data:", "vbscript:", "file:", "blob:", "about:"].includes(u.protocol))
+  if (["javascript:", "data:", "vbscript:", "file:", "blob:", "about:", "intent:"].includes(u.protocol))
     bad("kindCallbackUrlIsntAllowed");
+  if (u.protocol !== "http:" && u.protocol !== "https:" && (!u.host || u.username || u.password))
+    bad("callbackUrlIsntValidUrl");
   return u.href;
 }
 
+function callbackMatches(callback: string, registered: string): boolean {
+  let got: URL;
+  let want: URL;
+  try {
+    got = new URL(callback);
+    want = new URL(registered);
+  } catch {
+    return false;
+  }
+  if (got.protocol !== want.protocol) return false;
+  if (got.protocol === "http:" || got.protocol === "https:") return got.origin === want.origin;
+  if (!got.host || !want.host || got.username || got.password || want.username || want.password) return false;
+  return got.host === want.host && got.pathname === want.pathname;
+}
+
 router.get<Apps>("/api/apps", async (c) => {
-  const u = need(c);
+  const u = owner(c);
   return { items: await repo.appsOf(u.id), sessions: await repo.sessionsOf(u.id) };
 });
 
@@ -55,13 +72,13 @@ router.patch<AppOk>("/api/apps/:id", async (c) => {
 
 router.delete<AppOk>("/api/apps/:id", async (c) => {
   const id = Number(c.params[0]);
-  await repo.deleteApp(id, need(c).id);
+  await repo.deleteApp(id, owner(c).id);
   return { ok: true };
 });
 
 router.post<AppOk>("/api/apps/revoke", async (c) => {
   const key = String(c.body.key);
-  await repo.revokeSession(key, need(c).id);
+  await repo.revokeSession(key, owner(c).id);
   return { ok: true };
 });
 
@@ -76,11 +93,10 @@ router.post<AppAuthorized>("/api/apps/authorize", async (c) => {
   const apiKey = String(c.body.api_key ?? "");
   const app = (await repo.appByKey(apiKey)) ?? missing("applicationNotFound");
   const cb = callbackUrl(c.body.cb);
+  const registered = callbackUrl(app.callbackUrl);
   // so a crafted link can't send the token to a site the app didn't register
-  if (cb && app.callbackUrl && new URL(cb).origin !== new URL(app.callbackUrl).origin) {
-    bad("unregisteredRedirect");
-  }
-  const back = cb || app.callbackUrl;
+  if (cb && registered && !callbackMatches(cb, registered)) bad("unregisteredRedirect");
+  const back = cb || registered;
   let token = typeof c.body.token === "string" ? c.body.token : "";
   if (token) {
     if (!(await repo.tokenIssued(token, apiKey, now() - TOKEN_LIFE))) missing("tokenNotFound");
@@ -91,8 +107,9 @@ router.post<AppAuthorized>("/api/apps/authorize", async (c) => {
     await repo.createApprovedToken(token, (await repo.appIdByKey(apiKey))!, u.id);
   }
   if (!back) return { token, redirect: null };
-  const sep = back.includes("?") ? "&" : "?";
-  return { token, redirect: `${back}${sep}token=${encodeURIComponent(token)}` };
+  const redirect = new URL(back);
+  redirect.searchParams.set("token", token);
+  return { token, redirect: redirect.href };
 });
 
 // for ListenBrainz-compatible players (served at /1/); shown once, and listed with the connected applications

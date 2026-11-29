@@ -385,10 +385,29 @@ const legalLinks =
 const legalLink = "text-white hover:underline";
 
 function ScrollTop() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
+    if (!hash) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    let id = hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch {}
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scroll = () => {
+      const target = document.getElementById(id);
+      if (target) {
+        target.scrollIntoView();
+        return;
+      }
+      if (++tries < 20) timer = setTimeout(scroll, 50);
+    };
+    scroll();
+    return () => clearTimeout(timer);
+  }, [pathname, hash]);
   return null;
 }
 
@@ -749,6 +768,7 @@ function LookAhead() {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
       const a = inApp(e);
       if (!a || (e.target as Element).closest("button, input, select, textarea, [role=menu]")) return;
+      if (a.pathname === location.pathname && a.search === location.search) return;
       const to = a.pathname + a.search + a.hash;
       if (to !== location.pathname + location.search + location.hash) {
         nav(to);
@@ -885,7 +905,7 @@ function App() {
             <PersonalShellTheme />
             <Favicon />
             <PageMetadata />
-            <PlayerProvider>
+            <PlayerProvider key={me?.id ?? "guest"}>
               <ScrollTop />
               <LookAhead />
               <Header />

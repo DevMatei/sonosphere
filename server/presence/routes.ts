@@ -26,6 +26,7 @@ router.get("/api/discord/presence/start", async (c) => {
 
 /** Discord sends the browser here after the listener approves (or declines). */
 router.get("/api/discord/presence/callback", async (c) => {
+  if (c.user) owner(c);
   const outcome = await presence.finishConnect(c.user?.id ?? null, c.q);
   return redirect(`/settings/applications?presence=${outcome}`);
 });

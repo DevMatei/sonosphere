@@ -1,8 +1,7 @@
-import { need } from "../guards";
+import { need, owner } from "../guards";
 import { bad, fail, int, limit, Router } from "../http";
 import { clean } from "../util";
 import * as spotify from "./service";
-import type { Ok } from "../../shared/auth";
 import type {
   SpotifyConnect,
   SpotifyNow,
@@ -19,7 +18,7 @@ const redirect = (location: string) =>
 router.get<SpotifyStatus>("/api/spotify", (c) => spotify.status(need(c).id, c.req));
 
 router.post<SpotifyConnect>("/api/spotify/connect", async (c) => {
-  const u = need(c);
+  const u = owner(c);
   const redirectUri = spotify.redirectFor(c.req) ?? fail(404, "spotifyDisabled");
   const clientId = clean(c.body.clientId, 64);
   if (!spotify.validClientId(clientId)) {
@@ -32,6 +31,7 @@ router.post<SpotifyConnect>("/api/spotify/connect", async (c) => {
 
 /** Spotify sends the browser here after the listener approves (or declines). */
 router.get("/api/spotify/callback", async (c) => {
+  if (c.user) owner(c);
   const hop = await spotify.callbackHop(c.user?.id ?? null, c.q);
   if (hop) return redirect(hop);
   const outcome = await spotify.finishConnect(c.user?.id ?? null, c.q);
@@ -40,7 +40,7 @@ router.get("/api/spotify/callback", async (c) => {
 
 /** For the in-browser player. Spotify tokens last an hour, so this is asked for rarely. */
 router.get<SpotifyPlayerToken>("/api/spotify/token", async (c) => {
-  const u = need(c);
+  const u = owner(c);
   await limit(`spotify-token:${u.id}`, 30, 3600, "tooManyRequestsSpotifyTry");
   return spotify.playerToken(u.id);
 });
@@ -67,7 +67,4 @@ router.post<SpotifySynced>("/api/spotify/sync", async (c) => {
   return (await spotify.syncNow(u.id)) ?? fail(404, "spotifyNotConnected");
 });
 
-router.delete<Ok>("/api/spotify", async (c) => {
-  await spotify.disconnect(need(c).id);
-  return { ok: true };
-});
+router.delete<{ ok: boolean }>("/api/spotify", async (c) => ({ ok: await spotify.disconnect(owner(c).id) }));

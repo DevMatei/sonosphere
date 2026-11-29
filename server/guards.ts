@@ -10,7 +10,7 @@ export const poster = (c: Ctx): Viewer => {
   return u.suspended ? fail(403, "accountSuspendedFromPosting") : u;
 };
 
-// an admin acting as someone can't change how that account signs in or mint credentials for it
+// an admin acting as someone can't read or change credentials, linked services, or sessions
 export const owner = (c: Ctx): Viewer => {
   const u = need(c);
   return impersonating(u, c.actor) ? fail(403, "notWhileImpersonating") : u;

@@ -183,7 +183,7 @@ export async function resetPassword(token: unknown, passwordHash: string): Promi
     if (!user.emailVerifiedAt) await tx.delete(oauthAccounts).where(eq(oauthAccounts.userId, user.id));
     return user;
   });
-  await send(mail.passwordChangedMail(userLocale(u), u.email, u.username));
+  await (u.passwordHash ? passwordChanged(u) : passwordSet(u));
   return (await findById(u.id))!;
 }
 

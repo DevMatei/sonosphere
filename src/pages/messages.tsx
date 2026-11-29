@@ -11,6 +11,7 @@ import {
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Ico } from "../icons";
+import { clearSentDraft } from "../composer";
 import { locale, t, tx } from "../i18n";
 import { Button, Input, useConfirm } from "../kit";
 import { useTurnstile } from "./auth";
@@ -305,22 +306,26 @@ function Composer({
 }) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
   const busy = useRef(false);
   const typed = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
 
   const send = async () => {
-    const body = text.trim();
+    const draft = text;
+    const body = draft.trim();
     if (!body || busy.current) return;
     busy.current = true;
+    setSending(true);
     try {
       await onSend(body);
-      setText("");
+      setText((current) => clearSentDraft(current, draft));
       setError("");
     } catch (e) {
       setError(errorText(e));
     } finally {
       busy.current = false;
+      setSending(false);
       box.current?.focus();
     }
   };
@@ -356,7 +361,7 @@ function Composer({
   }, [text]);
 
   return (
-    <form className="dm-composer" onSubmit={submit}>
+    <form className="dm-composer" onSubmit={submit} aria-busy={sending}>
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -376,7 +381,13 @@ function Composer({
           onKeyDown={key}
           onChange={(e) => change(e.target.value)}
         />
-        <Button kind="btn" type="submit" aria-label={t("messages.send")} disabled={!text.trim()}>
+        <Button
+          kind="btn"
+          type="submit"
+          aria-label={t("messages.send")}
+          loading={sending}
+          disabled={!text.trim() || sending}
+        >
           <Ico.Send />
         </Button>
       </div>

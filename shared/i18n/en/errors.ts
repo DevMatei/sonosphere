@@ -25,6 +25,8 @@ export default {
   userNotFound: "User not found",
   needLogin: "You need to log in to do that",
   currentPasswordIncorrect: "Current password is incorrect",
+  passwordRequiredForSecurityChange:
+    "For security, use Forgot Password to confirm your email and set a password before making this change.",
   passwordsNeedLeast8Characters: "Passwords need at least 8 characters",
   tooManyDataDownloads: "You have downloaded your data a few times already. Try again in an hour.",
   usernameChangeNoLongerUndone: "This username change can no longer be undone",
@@ -314,7 +316,6 @@ export default {
   wikiChangedWhileEditing:
     "Someone saved a newer version while you were editing. Check it in the history, then save again to replace it.",
   passwordIncorrect: "Password is incorrect",
-  notYourUsername: "That isn't your username",
   artistNameClash: "There's already an artist called “{name}”. Merge the two instead (#{id}).",
   albumNameClash: "There's already an album by {artist} called “{name}”. Merge the two instead (#{id}).",
   trackNameClash: "There's already a track by {artist} called “{name}”. Merge the two instead (#{id}).",

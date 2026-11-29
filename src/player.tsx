@@ -72,7 +72,7 @@ const empty: State = {
   station: null,
 };
 
-const SAVE_KEY = "spin:player";
+export const playerStorageKey = (userId: number | null) => `spin:player:${userId ?? "guest"}`;
 type Saved = {
   queue: PTrack[];
   index: number;
@@ -87,9 +87,9 @@ type Saved = {
 /** Spotify's cover from before the reload, shown while the status is "saved". */
 let savedArt: string | null = null;
 
-function loadSaved(): State {
+function loadSaved(userId: number | null): State {
   try {
-    const v = JSON.parse(localStorage.getItem(SAVE_KEY) || "null") as Saved | null;
+    const v = JSON.parse(localStorage.getItem(playerStorageKey(userId)) || "null") as Saved | null;
     if (!v || !Array.isArray(v.queue) || !v.queue[v.index]) return empty;
     savedArt = typeof v.art === "string" && /^[0-9a-f]{32}$/.test(v.art) ? v.art : null;
     return {
@@ -116,9 +116,10 @@ function loadSaved(): State {
   }
 }
 
-function save(s: State) {
+function save(s: State, userId: number | null) {
   try {
-    if (s.index < 0 || !s.queue[s.index]) return localStorage.removeItem(SAVE_KEY);
+    const key = playerStorageKey(userId);
+    if (s.index < 0 || !s.queue[s.index]) return localStorage.removeItem(key);
     const from = Math.max(0, s.index - 20);
     const v: Saved = {
       queue: s.queue.slice(from, s.index + 80),
@@ -131,7 +132,7 @@ function save(s: State) {
       videoId: s.videoId,
       music: s.music,
     };
-    localStorage.setItem(SAVE_KEY, JSON.stringify(v));
+    localStorage.setItem(key, JSON.stringify(v));
   } catch {}
 }
 
@@ -219,7 +220,7 @@ const trackKey = (t: PTrack) => `${t.artist}\n${t.title}`.toLowerCase();
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth();
-  const [state, setState] = useState<State>(loadSaved);
+  const [state, setState] = useState<State>(() => loadSaved(me?.id ?? null));
   const ref = useRef(state);
   ref.current = state;
   const meRef = useRef(me);
@@ -252,6 +253,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const from = useRef(0);
   // tries the current track's next source when the one playing it fails
   const fallBack = useRef(() => {});
+
+  useEffect(
+    () => () => {
+      run.current.token++;
+      fallBack.current = () => {};
+      sp.current.out?.close();
+      sp.current.out = null;
+      audio.current?.pause();
+      try {
+        yt.current?.destroy?.();
+      } catch {}
+      yt.current = null;
+    },
+    []
+  );
 
   // Connected on the first play, and given up on for the session if the link can't play.
   const sp = useRef<SpotifyLink>({
@@ -763,8 +779,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   // saved on every change of track, and every few seconds of progress
   useEffect(() => {
-    save(ref.current);
-  }, [state.queue, state.index, state.station, state.videoId, state.music, Math.floor(state.position / 5)]);
+    save(ref.current, me?.id ?? null);
+  }, [me?.id, state.queue, state.index, state.station, state.videoId, state.music, Math.floor(state.position / 5)]);
 
   const seek = (sec: number) => {
     const s = ref.current;
