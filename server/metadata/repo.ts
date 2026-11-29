@@ -330,23 +330,33 @@ export const untypedAlbums = (limit: number) =>
 export const setReleaseType = (id: number, releaseType: string) =>
   db.update(albums).set({ releaseType }).where(eq(albums.id, id));
 
-/** Singles whose every listed track is also on one of the artist's albums or EPs, with the earliest such album. */
-export async function singlesOnAlbums(limit: number): Promise<{ single: number; album: number }[]> {
-  const rows = await db.execute<{ single: number; album: number }>(sql`
-    SELECT * FROM (
-      SELECT s.id AS single, (
-        SELECT d.id FROM albums d
-        WHERE d.artist_id = s.artist_id AND d.release_type IN ('album', 'ep')
-          AND NOT EXISTS (
-            SELECT 1 FROM album_tracks st WHERE st.album_id = s.id
-              AND NOT EXISTS (SELECT 1 FROM album_tracks dt WHERE dt.album_id = d.id AND dt.track_id = st.track_id))
-        ORDER BY d.release_type = 'ep', d.release_date NULLS LAST, d.id
-        LIMIT 1) AS album
-      FROM albums s
-      WHERE s.release_type = 'single' AND EXISTS (SELECT 1 FROM album_tracks st WHERE st.album_id = s.id)
-    ) x
-    WHERE album IS NOT NULL
-    ORDER BY single
-    LIMIT ${limit}`);
+export async function singlesOnAlbums(
+  after: number,
+  limit: number
+): Promise<{ single: number; album: number | null }[]> {
+  const rows = await db.execute<{ single: number; album: number | null }>(sql`
+    WITH singles AS MATERIALIZED (
+      SELECT id, artist_id FROM albums
+      WHERE release_type = 'single' AND id > ${after}
+      ORDER BY id
+      LIMIT ${limit}
+    )
+    SELECT s.id AS single, destination.id AS album
+    FROM singles s
+    LEFT JOIN LATERAL (
+      WITH single_tracks AS MATERIALIZED (
+        SELECT track_id FROM album_tracks WHERE album_id = s.id
+      )
+      SELECT d.id
+      FROM single_tracks st
+      JOIN album_tracks dt ON dt.track_id = st.track_id
+      JOIN albums d ON d.id = dt.album_id
+      WHERE d.artist_id = s.artist_id AND d.release_type IN ('album', 'ep')
+      GROUP BY d.id
+      HAVING count(*) = (SELECT count(*) FROM single_tracks)
+      ORDER BY d.release_type = 'ep', d.release_date NULLS LAST, d.id
+      LIMIT 1
+    ) destination ON true
+    ORDER BY s.id`);
   return [...rows];
 }

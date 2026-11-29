@@ -1,10 +1,13 @@
 import { catRow, describe, merge, type Actor } from "../admin/catalogue.repo";
-import { exclusive } from "../kv";
+import { exclusive, getJson, setJson } from "../kv";
 import * as repo from "./repo";
 import * as src from "./sources";
 import { AUTOMATIC_ACTOR } from "../../shared/admin";
 
 const AUTOMATIC: Actor = { id: null, username: AUTOMATIC_ACTOR };
+const SINGLES_AFTER = "metadata-singles-after";
+const CURSOR_TTL = 86_400_000;
+const SINGLE_BATCH = 20;
 
 async function typeAlbums() {
   const rows = await repo.untypedAlbums(src.mbLocal() ? 500 : 5);
@@ -15,7 +18,10 @@ async function typeAlbums() {
 
 // a single that came out again on an album is that album's track, so its scrobbles and page go there
 async function foldSingles() {
-  for (const { single, album } of await repo.singlesOnAlbums(20)) {
+  const after = (await getJson<number>(SINGLES_AFTER)) ?? 0;
+  const rows = await repo.singlesOnAlbums(after, SINGLE_BATCH);
+  for (const { single, album } of rows) {
+    if (album === null) continue;
     const s = await catRow("album", single);
     const d = await catRow("album", album);
     if (!s || !d) continue;
@@ -28,6 +34,9 @@ async function foldSingles() {
       data: { source: single },
     }));
   }
+  // Revisit older singles after reaching the end, since destinations can gain tracks later.
+  const next = rows.length === SINGLE_BATCH ? rows[rows.length - 1].single : 0;
+  await setJson(SINGLES_AFTER, next, CURSOR_TTL);
 }
 
 export async function singlesBackfill() {
