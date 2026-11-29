@@ -285,7 +285,7 @@ export async function stats(userId: number, offset: number, z: Zone, viewerId = 
     activeDays: all.length,
     longestStreak: longest,
     currentStreak: latest && daysBetween(latest, today) <= 1 ? last : 0,
-    topShare: plays ? top.reduce((sum, a) => sum + a.playcount, 0) / plays : 0,
+    topShare: plays ? Math.min(1, top.reduce((sum, a) => sum + a.playcount, 0) / plays) : 0,
   };
 }
 
