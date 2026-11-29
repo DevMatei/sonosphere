@@ -5,7 +5,7 @@ import { subsonicLinks } from "../db/schema";
 export type Link = typeof subsonicLinks.$inferSelect;
 export type LinkFields = Pick<
   Link,
-  "url" | "username" | "password" | "name" | "version" | "openSubsonic" | "createdAt"
+  "url" | "username" | "password" | "name" | "version" | "openSubsonic" | "tokenAuth" | "createdAt"
 >;
 
 export const findLink = async (userId: number): Promise<Link | null> =>
@@ -16,6 +16,10 @@ export async function saveLink(userId: number, fields: LinkFields): Promise<void
     .insert(subsonicLinks)
     .values({ userId, ...fields })
     .onConflictDoUpdate({ target: subsonicLinks.userId, set: fields });
+}
+
+export async function setTokenAuth(userId: number, tokenAuth: boolean): Promise<void> {
+  await db.update(subsonicLinks).set({ tokenAuth }).where(eq(subsonicLinks.userId, userId));
 }
 
 export async function removeLink(userId: number): Promise<void> {

@@ -165,8 +165,22 @@ type TmEvent = {
   _embedded?: { venues?: TmVenue[]; attractions?: { name: string }[] };
 };
 
-/** Null if Ticketmaster couldn't be asked. `complete` is false when its 1,000-event paging limit cut the list short. */
-async function ticketmaster(name: string): Promise<{ events: Found[]; complete: boolean } | null> {
+/** How long, in seconds, all Ticketmaster requests should wait after this reply, or 0 to only back off this artist. */
+function tmPause(res: Response | null): number {
+  if (!res || res.status >= 500) return 300;
+  if (res.status === 401 || res.status === 403) return 6 * 3600;
+  if (res.status === 429) {
+    const after = Number(res.headers.get("retry-after"));
+    return Number.isFinite(after) && after > 0 ? Math.min(after, 3600) : 60;
+  }
+  return 0;
+}
+
+type TmFailure = { failed: true; pause: number };
+
+/** `complete` is false when its 1,000-event paging limit cut the list short. */
+async function ticketmaster(name: string): Promise<{ events: Found[]; complete: boolean } | TmFailure> {
+  const failed = (pause = 0): TmFailure => ({ failed: true, pause });
   const key = looseKey(name);
   const size = 100;
   const maxPages = 10;
@@ -187,18 +201,18 @@ async function ticketmaster(name: string): Promise<{ events: Found[]; complete: 
     });
     const url = `https://app.ticketmaster.com/discovery/v2/events.json?${q}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-    if (!res?.ok) return null;
+    if (!res?.ok) return failed(tmPause(res));
     const body = (await res.json().catch(() => null)) as {
       _embedded?: { events?: TmEvent[] };
       page?: { totalPages?: number };
     } | null;
     // An unreadable or empty-bodied reply must not pass for a real "no events" answer.
-    if (!body || !body.page || !Number.isFinite(body.page.totalPages)) return null;
+    if (!body || !body.page || !Number.isFinite(body.page.totalPages)) return failed();
     const events = body._embedded?.events;
-    if (events !== undefined && !Array.isArray(events)) return null;
-    if (!events?.length && body.page!.totalPages! > 0) return null;
+    if (events !== undefined && !Array.isArray(events)) return failed();
+    if (!events?.length && body.page!.totalPages! > 0) return failed();
     for (const e of events ?? []) {
-      if (!e?.id || !e.name) return null;
+      if (!e?.id || !e.name) return failed();
       const found = tmFound(e, key);
       if (found) out.push(found);
     }
@@ -238,13 +252,16 @@ function tmFound(e: TmEvent, key: string): Found | null {
   };
 }
 
-/** Asks about the most played artist not asked about in three days. */
+/** Asks about the most played artist not asked about in three days, skipping ones whose last ask failed recently. */
 async function ticketmasterTick() {
+  if (await getJson<number>("tm-paused")) return;
   const asked = (await getJson<Record<string, number>>("tm-asked")) ?? {};
+  const failing = (await getJson<Record<string, { until: number; n: number }>>("tm-failing")) ?? {};
   const t = now();
-  const fresh = Object.keys(asked)
-    .filter((k) => asked[k]! > t - 3 * 86400)
-    .map(Number);
+  const fresh = [
+    ...Object.keys(asked).filter((k) => asked[k]! > t - 3 * 86400),
+    ...Object.keys(failing).filter((k) => failing[k]!.until > t),
+  ].map(Number);
   const plays = sql<number>`sum(${userArtists.plays})`;
   const [next] = await db
     .select({ id: artists.id, name: artists.name })
@@ -256,8 +273,22 @@ async function ticketmasterTick() {
     .limit(1);
   if (!next) return;
   const found = await ticketmaster(next.name);
-  // rate limited or down: try the same artist next time
-  if (!found) return;
+  if ("failed" in found) {
+    if (found.pause) {
+      await setJson("tm-paused", t, found.pause * 1000);
+      if (found.pause >= 3600) console.error(`events: ticketmaster refused, pausing ${found.pause}s`);
+      return;
+    }
+    const n = (failing[next.id]?.n ?? 0) + 1;
+    const live = Object.fromEntries(Object.entries(failing).filter(([, f]) => f.until > t));
+    const until = t + Math.min(3600 * 2 ** (n - 1), 3 * 86400);
+    await setJson("tm-failing", { ...live, [next.id]: { until, n } }, 4 * 86400_000);
+    return;
+  }
+  if (failing[next.id]) {
+    const { [next.id]: _, ...rest } = failing;
+    await setJson("tm-failing", rest, 4 * 86400_000);
+  }
   const kept = Object.fromEntries(Object.entries(asked).filter(([, at]) => at > t - 3 * 86400));
   await setJson("tm-asked", { ...kept, [next.id]: t }, 4 * 86400_000);
   const added: number[] = [];

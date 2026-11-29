@@ -1399,6 +1399,7 @@ export const subsonicLinks = pgTable("subsonic_links", {
   name: text().default("").notNull(),
   version: text().default("").notNull(),
   openSubsonic: boolean("open_subsonic").default(false).notNull(),
+  tokenAuth: boolean("token_auth").default(true).notNull(),
   createdAt: integer("created_at").notNull(),
 });
 
