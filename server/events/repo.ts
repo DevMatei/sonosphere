@@ -79,14 +79,6 @@ const headCount = (status: Attendance) =>
     .from(eventAttendance)
     .where(and(eq(eventAttendance.eventId, events.id), eq(eventAttendance.status, status)));
 
-const lineup = (eventId: number): Promise<EventArtist[]> =>
-  db
-    .select({ name: artists.name, image: artists.imageId })
-    .from(eventArtists)
-    .innerJoin(artists, eq(artists.id, eventArtists.artistId))
-    .where(eq(eventArtists.eventId, eventId))
-    .orderBy(asc(eventArtists.position));
-
 export async function listEvents(
   f: Filter,
   viewerId: number | undefined,
@@ -122,7 +114,23 @@ export async function listEvents(
     .orderBy(order === "asc" ? asc(events.startsAt) : desc(events.startsAt))
     .limit(limit)
     .offset(offset);
-  return Promise.all(rows.map(async (e) => ({ ...e, artists: await lineup(e.id) })));
+  if (!rows.length) return [];
+
+  const eventIds = rows.map((event) => event.id);
+  const lineup = await db
+    .select({ eventId: eventArtists.eventId, name: artists.name, image: artists.imageId })
+    .from(eventArtists)
+    .innerJoin(artists, eq(artists.id, eventArtists.artistId))
+    .where(inArray(eventArtists.eventId, eventIds))
+    .orderBy(asc(eventArtists.eventId), asc(eventArtists.position));
+
+  const artistsByEvent = new Map<number, EventArtist[]>();
+  for (const { eventId, ...artist } of lineup) {
+    const eventLineup = artistsByEvent.get(eventId);
+    if (eventLineup) eventLineup.push(artist);
+    else artistsByEvent.set(eventId, [artist]);
+  }
+  return rows.map((event) => ({ ...event, artists: artistsByEvent.get(event.id) ?? [] }));
 }
 
 export const countEvents = async (f: Filter): Promise<number> => {
