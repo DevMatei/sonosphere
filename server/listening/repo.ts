@@ -22,7 +22,7 @@ import {
 } from "drizzle-orm";
 import { playImage, trackImage } from "../catalog/art";
 import { alias, unionAll } from "drizzle-orm/pg-core";
-import { db, transact, transactRetry, type Conn } from "../db/client";
+import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import { flag, timeBucket, type Bucket } from "../db/dialect";
 import { getJson, setJson } from "../kv";
 import {
@@ -899,32 +899,48 @@ export async function firstPlayedAt(userId: number): Promise<number | null> {
   return row?.playedAt ?? null;
 }
 
+function scrobbleKey(play: NewScrobble): string {
+  return JSON.stringify([
+    norm(play.artist),
+    norm(play.track),
+    play.album ? norm(play.album) : null,
+    play.duration ?? 0,
+    play.artistMbid ?? null,
+  ]);
+}
+
+async function resolvePlays(tx: Tx, plays: NewScrobble[]): Promise<TrackRef[]> {
+  const refs: TrackRef[] = [];
+  const resolved = new Map<string, TrackRef>();
+  const loose = new Map<number, Set<string>>();
+  const cache = { artists: new Map<string, number>(), albums: new Map<string, number>() };
+  for (const play of plays) {
+    const key = scrobbleKey(play);
+    let ref = resolved.get(key);
+    if (!ref) {
+      ref = await resolveTrackTx(tx, play, cache);
+      resolved.set(key, ref);
+      if (play.album) {
+        // An explicit album can fill this track's missing one, so its album-less refs must resolve again.
+        for (const stale of loose.get(ref.trackId) ?? []) resolved.delete(stale);
+        loose.delete(ref.trackId);
+      } else {
+        const keys = loose.get(ref.trackId) ?? new Set<string>();
+        keys.add(key);
+        loose.set(ref.trackId, keys);
+      }
+    }
+    refs.push(ref);
+  }
+  return refs;
+}
+
 /** One entry per play, in order: where it was filed, or null when that play was already recorded. */
 export async function recordScrobbles(userId: number, plays: NewScrobble[], source: string): Promise<Filed[]> {
+  if (!plays.length) return [];
   return transactRetry(async (tx) => {
+    const refs = await resolvePlays(tx, plays);
     await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
-    const refs: TrackRef[] = [];
-    const resolved = new Map<string, TrackRef>();
-    const loose = new Map<number, Set<string>>();
-    const cache = { artists: new Map<string, number>(), albums: new Map<string, number>() };
-    for (const play of plays) {
-      const key = JSON.stringify([play.artist, play.track, play.album, play.duration ?? 0, play.artistMbid]);
-      let ref = resolved.get(key);
-      if (!ref) {
-        ref = await resolveTrackTx(tx, play, cache);
-        resolved.set(key, ref);
-        if (play.album) {
-          // An explicit album can fill this track's missing one, so its album-less refs must resolve again.
-          for (const stale of loose.get(ref.trackId) ?? []) resolved.delete(stale);
-          loose.delete(ref.trackId);
-        } else {
-          const keys = loose.get(ref.trackId) ?? new Set<string>();
-          keys.add(key);
-          loose.set(ref.trackId, keys);
-        }
-      }
-      refs.push(ref);
-    }
     const out: Filed[] = [];
     // Bound parameters and lock duration per statement while keeping the whole input transaction atomic.
     for (let offset = 0; offset < plays.length; offset += 500) {
