@@ -771,13 +771,22 @@ export async function milestonePlays(userId: number, ns: number[], viewerId = 0)
 export async function firstPlays(userId: number, viewerId = 0, limit = 10): Promise<FirstPlay[]> {
   const top = await db
     .select({
+      // tallies count credited artists too, so their first play may be on a track that is not primarily theirs
       scrobbleId: sql<number>`(
-        SELECT s.id FROM ${scrobbles} s
-        WHERE s.user_id = ${userId}
-          AND (s.artist_id = "user_artists"."artist_id"
-            OR EXISTS (SELECT 1 FROM ${trackArtists} c
-              WHERE c.track_id = s.track_id AND c.artist_id = "user_artists"."artist_id"))
-        ORDER BY s.played_at, s.id
+        SELECT f.id FROM (
+          (SELECT s.id, s.played_at FROM ${scrobbles} s
+            WHERE s.user_id = ${userId} AND s.artist_id = "user_artists"."artist_id"
+            ORDER BY s.played_at, s.id LIMIT 1)
+          UNION ALL
+          (SELECT s.id, s.played_at FROM ${trackArtists} c
+            CROSS JOIN LATERAL (
+              SELECT s.id, s.played_at FROM ${scrobbles} s
+              WHERE s.user_id = ${userId} AND s.track_id = c.track_id
+              ORDER BY s.played_at LIMIT 1
+            ) s
+            WHERE c.artist_id = "user_artists"."artist_id")
+        ) f
+        ORDER BY f.played_at, f.id
         LIMIT 1
       )`,
       plays: userArtists.plays,

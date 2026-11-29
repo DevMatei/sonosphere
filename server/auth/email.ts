@@ -201,18 +201,24 @@ const unconfirmed = () =>
 
 const warningsBy = (at: number, deadline: number) => WARN_DAYS.filter((d) => at >= deadline - d * DAY).length;
 
+// a warning is owed when one of the thresholds has passed since the last one sent
+const owed = (at: number) =>
+  or(
+    ...WARN_DAYS.map((d) => {
+      const threshold = sql`${users.registeredAt} + ${(UNVERIFIED_DAYS - d) * DAY}`;
+      return and(
+        sql`${threshold} <= ${at}`,
+        or(isNull(users.purgeWarnedAt), sql`${users.purgeWarnedAt} < ${threshold}`)
+      );
+    })
+  );
+
 export async function warnUnverified(): Promise<void> {
   const due = await db
     .select()
     .from(users)
-    .where(
-      and(
-        unconfirmed(),
-        lt(users.registeredAt, now() - (UNVERIFIED_DAYS - WARN_DAYS[0]!) * DAY),
-        or(isNull(users.purgeWarnedAt), lt(users.purgeWarnedAt, sql`${users.registeredAt} + ${FINAL_WARNING}`))
-      )
-    )
-    .orderBy(sql`${users.purgeWarnedAt} ASC NULLS FIRST`, asc(users.registeredAt))
+    .where(and(unconfirmed(), lte(users.registeredAt, now() - (UNVERIFIED_DAYS - WARN_DAYS[0]!) * DAY), owed(now())))
+    .orderBy(asc(users.registeredAt), asc(users.id))
     .limit(200);
   for (const u of due) {
     const deadline = u.registeredAt + UNVERIFIED_DAYS * DAY;
