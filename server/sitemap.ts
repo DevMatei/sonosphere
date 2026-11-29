@@ -5,12 +5,8 @@ import { albums, artists, events, journals, playlists, tags, tracks, users } fro
 import { absolute, escape, landing } from "./seo";
 
 const size = 5000;
-const publicUser = and(
-  eq(users.hideRecent, false),
-  eq(users.privateListening, false),
-  eq(users.suspended, false),
-  eq(users.banned, false)
-);
+const visible = and(eq(users.suspended, false), eq(users.banned, false));
+const publicUser = and(eq(users.hideRecent, false), eq(users.privateListening, false), visible);
 const sources = {
   artists: {
     table: artists,
@@ -92,7 +88,7 @@ const sources = {
         .select({ id: journals.id, name: users.username })
         .from(journals)
         .innerJoin(users, eq(journals.userId, users.id))
-        .where(and(where, publicUser))
+        .where(and(where, visible))
         .orderBy(asc(journals.id))
         .then((rows) => rows.map((row) => `${userUrl(row.name)}/journal/${row.id}`)),
   },

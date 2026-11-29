@@ -22,8 +22,15 @@ export async function getOrCreateTagTx(tx: Tx, name: string): Promise<number> {
   const n = norm(name);
   const [row] = await tx.select({ id: tags.id }).from(tags).where(eq(tags.nameNorm, n));
   if (row) return row.id;
-  const [created] = await tx.insert(tags).values({ name: n, nameNorm: n }).returning({ id: tags.id });
-  return created.id;
+  const [created] = await tx
+    .insert(tags)
+    .values({ name: n, nameNorm: n })
+    .onConflictDoNothing({ target: tags.nameNorm })
+    .returning({ id: tags.id });
+  if (created) return created.id;
+  // another request created it first
+  const [raced] = await tx.select({ id: tags.id }).from(tags).where(eq(tags.nameNorm, n));
+  return raced!.id;
 }
 
 export async function myTags(userId: number | undefined, type: string, id: number): Promise<string[]> {

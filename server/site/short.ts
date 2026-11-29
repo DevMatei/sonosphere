@@ -50,7 +50,12 @@ router.get("/api/short/u/:code", async (c) => {
   const id = /^[0-9a-z]{1,6}$/.test(code) ? parseInt(code, 36) : 0;
   const u =
     id && id <= 2 ** 31 - 1
-      ? await first(db.select({ username: users.username }).from(users).where(eq(users.id, id)))
+      ? await first(
+          db
+            .select({ username: users.username })
+            .from(users)
+            .where(and(eq(users.id, id), eq(users.banned, false)))
+        )
       : null;
   return go(u ? userUrl(u.username) : `/u/${code}`);
 });

@@ -27,10 +27,11 @@ function offsetMs(at: number, zone: string): number {
 /** Unix seconds for a wall-clock "YYYY-MM-DD" and "HH:MM" in `zone` (UTC when null); null if unparseable. */
 export function wallTime(date: string, time: string, zone: string | null): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const hm = /^(\d{1,2}):(\d{2})/.exec(time);
-  if (!m || !hm) return null;
+  const hm = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(time);
+  if (!m || !hm || +hm[1]! > 23 || +hm[2]! > 59) return null;
   const naive = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +hm[1]!, +hm[2]!);
-  if (!Number.isFinite(naive)) return null;
+  // Date.UTC rolls February 31 over into March
+  if (!Number.isFinite(naive) || new Date(naive).toISOString().slice(0, 10) !== date) return null;
   if (!zone) return naive / 1000;
   // the offset at the guess can differ from the offset at the answer across a DST change
   let at = naive - offsetMs(naive, zone);

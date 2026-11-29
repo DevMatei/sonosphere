@@ -5,7 +5,7 @@ import { bad, fail, missing, oneOf, paging, Router } from "../http";
 import { coarse, range } from "../listening/period";
 import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
-import { notify } from "../notifications/repo";
+import { notifiedSince, notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
 import { artistLibrary, people, profile } from "./profile";
 import * as repo from "./repo";
@@ -23,11 +23,14 @@ import type {
   UserTop,
 } from "../../shared/users";
 import { limit } from "../trust/service";
+import { now } from "../util";
 import { wantCovers } from "../metadata/wanted";
 
 export const router = new Router();
 
 const PRIVATE = "userKeepsTheirListeningPrivate";
+// unfollowing and following again within this window doesn't notify twice
+const REFOLLOW_QUIET = 30 * 86400;
 const KINDS = ["artists", "albums", "tracks"] as const;
 
 router.get<Profile>("/api/user", async (c) => {
@@ -139,6 +142,7 @@ router.post<FollowResult>("/api/follow", async (c) => {
   if (follow) confirmed(u);
   if (follow && (await repo.blockedEither(u.id, t.id))) fail(403, "cantFollowUser");
   if (!follow) await repo.unfollow(u.id, t.id);
-  else if (await repo.follow(u.id, t.id)) await notify(t.id, "follow", u.id);
+  else if ((await repo.follow(u.id, t.id)) && !(await notifiedSince(t.id, "follow", u.id, now() - REFOLLOW_QUIET)))
+    await notify(t.id, "follow", u.id);
   return { isFollowing: follow };
 });
