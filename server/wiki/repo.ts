@@ -1,6 +1,6 @@
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { db, transact } from "../db/client";
-import { users, wikiLocks, wikis } from "../db/schema";
+import { users, wikiLocks, wikis, wikiVersions } from "../db/schema";
 import { first, now } from "../util";
 import type { WikiRevision, WikiVersion } from "../../shared/wiki";
 
@@ -75,9 +75,22 @@ export async function addWikiVersion(
       .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id)));
     const top = Number(row?.v ?? 0);
     if (base !== undefined && base !== top) return false;
-    await tx
-      .insert(wikis)
-      .values({ itemType: type, itemId: id, content, authorId, version: top + 1, createdAt: now() });
+    const [next] = await tx
+      .insert(wikiVersions)
+      .values({ itemType: type, itemId: id, version: top + 1 })
+      .onConflictDoUpdate({
+        target: [wikiVersions.itemType, wikiVersions.itemId],
+        set: { version: sql`GREATEST(${wikiVersions.version}, ${top}) + 1` },
+      })
+      .returning({ version: wikiVersions.version });
+    await tx.insert(wikis).values({
+      itemType: type,
+      itemId: id,
+      content,
+      authorId,
+      version: next!.version,
+      createdAt: now(),
+    });
     return true;
   });
 }

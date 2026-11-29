@@ -577,6 +577,17 @@ export const wikis = pgTable(
   ]
 );
 
+// The next version number for each wiki, so deleting a revision never allows its number to be reused.
+export const wikiVersions = pgTable(
+  "wiki_versions",
+  {
+    itemType: text("item_type").notNull(),
+    itemId: integer("item_id").notNull(),
+    version: integer().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.itemType, table.itemId] })]
+);
+
 export const cosmetics = pgTable("cosmetics", {
   id: text().primaryKey(),
   name: text().notNull(),
