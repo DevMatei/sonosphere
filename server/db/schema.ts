@@ -278,7 +278,13 @@ export const artists = pgTable(
     // Wikidata is asked again after a month: photos get added there
     wdAt: integer("wd_at"),
   },
-  (t) => [index("artists_mbid").on(t.mbid)]
+  (t) => [
+    index("artists_mbid").on(t.mbid),
+    index("artists_spotify_due")
+      .on(t.id)
+      .where(sql`${t.imageId} IS NULL AND ${t.spAt} IS NULL AND ${t.metaAt} IS NOT NULL
+        AND (${t.mbid} IS NULL OR ${t.wdAt} IS NOT NULL)`),
+  ]
 );
 
 // artist pictures from a copy of Spotify's catalogue, loaded by hand and left out of backups
@@ -320,7 +326,17 @@ export const albums = pgTable(
     spAt: integer("sp_at"),
     lfAt: integer("lf_at"),
   },
-  (table) => [unique().on(table.artistId, table.titleNorm)]
+  (t) => [
+    unique().on(t.artistId, t.titleNorm),
+    index("albums_spotify_due")
+      .on(t.id)
+      .where(sql`${t.imageId} IS NULL AND ${t.spAt} IS NULL
+        AND (${t.coverAt} IS NOT NULL OR (${t.mbid} IS NULL AND ${t.metaAt} IS NOT NULL))`),
+    index("albums_lastfm_due")
+      .on(t.id)
+      .where(sql`${t.imageId} IS NULL AND ${t.lfAt} IS NULL
+        AND (${t.coverAt} IS NOT NULL OR (${t.mbid} IS NULL AND ${t.metaAt} IS NOT NULL))`),
+  ]
 );
 
 // Community-supplied pictures for an artist or album. `artists.image_id` / `albums.image_id` cache the winner.
@@ -411,7 +427,16 @@ export const tracks = pgTable(
     spAt: integer("sp_at"),
     lfAt: integer("lf_at"),
   },
-  (table) => [unique().on(table.artistId, table.titleNorm), index("tracks_album").on(table.albumId)]
+  (t) => [
+    unique().on(t.artistId, t.titleNorm),
+    index("tracks_album").on(t.albumId),
+    index("tracks_spotify_due")
+      .on(t.id)
+      .where(sql`${t.spAt} IS NULL AND ${t.metaAt} IS NOT NULL AND (${t.albumId} IS NULL OR ${t.duration} = 0)`),
+    index("tracks_lastfm_due")
+      .on(t.id)
+      .where(sql`${t.lfAt} IS NULL AND ${t.metaAt} IS NOT NULL AND (${t.albumId} IS NULL OR ${t.duration} = 0)`),
+  ]
 );
 
 // MusicBrainz recording ids that ListenBrainz clients sent with a play of the track

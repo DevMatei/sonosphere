@@ -267,11 +267,14 @@ export const spotifyDueAlbums = (limit: number) =>
     )
     .orderBy(asc(albums.id))
     .limit(limit);
+// Keep zero literal so generic query plans can use the partial due indexes.
+const incompleteTrack = or(isNull(tracks.albumId), sql`${tracks.duration} = 0`);
+
 export const spotifyDueTracks = (limit: number) =>
   db
     .select({ id: tracks.id, artistId: tracks.artistId })
     .from(tracks)
-    .where(and(isNull(tracks.spAt), isNotNull(tracks.metaAt), or(isNull(tracks.albumId), eq(tracks.duration, 0))))
+    .where(and(isNull(tracks.spAt), isNotNull(tracks.metaAt), incompleteTrack))
     .orderBy(asc(tracks.id))
     .limit(limit);
 
@@ -298,7 +301,7 @@ export const lastfmDueTracks = (limit: number) =>
   db
     .select({ id: tracks.id, artistId: tracks.artistId })
     .from(tracks)
-    .where(and(isNull(tracks.lfAt), isNotNull(tracks.metaAt), or(isNull(tracks.albumId), eq(tracks.duration, 0))))
+    .where(and(isNull(tracks.lfAt), isNotNull(tracks.metaAt), incompleteTrack))
     .orderBy(asc(tracks.id))
     .limit(limit);
 
