@@ -92,7 +92,7 @@ export default {
   helpSpotifyOpen: "{applications}을(를) 여세요.",
   helpSpotifyFollow: "안내된 Spotify 단계를 따라 계정을 연결하세요.",
   helpSpotifyPlay: "음악을 재생하세요. 새 곡은 1분 정도 안에 표시되며, 기기에서 아무것도 켜 둘 필요가 없어요.",
-  helpPanoServer: "Pano에서 Last.fm 호환(GNU FM) 사용자 지정 서버 옵션을 선택하세요.",
+  helpPanoServer: "Pano에서 “Last.fm-like instance” 옵션을 선택하세요.",
   helpPanoFields: "세 가지 항목을 입력하세요.",
   helpPanoApiUrl: "API URL:",
   helpPanoUsername: "{label} Sonosphere 사용자 이름",

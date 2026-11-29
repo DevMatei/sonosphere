@@ -89,7 +89,7 @@ export default {
   helpSpotifyOpen: "افتح {applications}.",
   helpSpotifyFollow: "اتبع خطوات Spotify هناك لربط حسابك.",
   helpSpotifyPlay: "شغّل الموسيقى. تظهر الأغاني الجديدة خلال دقيقة تقريبًا، ولا حاجة لإبقاء أي شيء مفتوحًا على جهازك.",
-  helpPanoServer: "في Pano، اختر خيار الخادم المخصص المتوافق مع Last.fm (GNU FM).",
+  helpPanoServer: "في Pano، اختر خيار “Last.fm-like instance”.",
   helpPanoFields: "املأ الحقول الثلاثة:",
   helpPanoApiUrl: "عنوان API:",
   helpPanoUsername: "{label} اسم المستخدم على Sonosphere",

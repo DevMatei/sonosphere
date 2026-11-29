@@ -96,7 +96,7 @@ export default {
   helpSpotifyFollow: "Izpildi tur norādītos Spotify soļus, lai savienotu savu kontu.",
   helpSpotifyPlay:
     "Klausies mūziku. Jaunas dziesmas parādās aptuveni minūtes laikā, un ierīcē nekam nav jābūt atvērtam.",
-  helpPanoServer: "Pano izvēlies pielāgota ar Last.fm saderīga (GNU FM) servera opciju.",
+  helpPanoServer: "Pano izvēlies opciju “Last.fm-like instance”.",
   helpPanoFields: "Aizpildi trīs laukus:",
   helpPanoApiUrl: "API URL:",
   helpPanoUsername: "{label} tavs Sonosphere lietotājvārds",

@@ -95,7 +95,7 @@ export default {
   helpSpotifyFollow: "Ikuti langkah Spotify di sana untuk menghubungkan akunmu.",
   helpSpotifyPlay:
     "Putar musik. Lagu baru muncul dalam sekitar satu menit, dan tidak ada yang perlu tetap terbuka di perangkatmu.",
-  helpPanoServer: "Di Pano, pilih opsi server Last.fm-compatible (GNU FM) kustom.",
+  helpPanoServer: "Di Pano, pilih opsi “Last.fm-like instance”.",
   helpPanoFields: "Isi tiga kolom:",
   helpPanoApiUrl: "URL API:",
   helpPanoUsername: "{label} nama pengguna Sonospheremu",

@@ -94,7 +94,7 @@ export default {
   helpSpotifyOpen: "Öppna {applications}.",
   helpSpotifyFollow: "Följ stegen för Spotify där för att koppla ditt konto.",
   helpSpotifyPlay: "Spela musik. Nya låtar dyker upp inom ungefär en minut, och inget behöver vara öppet på din enhet.",
-  helpPanoServer: "I Pano, välj alternativet för egen Last.fm-kompatibel (GNU FM) server.",
+  helpPanoServer: "I Pano, välj alternativet ”Last.fm-like instance”.",
   helpPanoFields: "Fyll i de tre fälten:",
   helpPanoApiUrl: "API-URL:",
   helpPanoUsername: "{label} ditt användarnamn på Sonosphere",

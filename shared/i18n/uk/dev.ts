@@ -96,7 +96,7 @@ export default {
   helpSpotifyFollow: "Виконай там кроки для Spotify, щоб підключити свій обліковий запис.",
   helpSpotifyPlay:
     "Слухай музику. Нові пісні з’являються приблизно за хвилину, і на пристрої нічого не потрібно тримати відкритим.",
-  helpPanoServer: "У Pano вибери опцію власного сервера, сумісного з Last.fm (GNU FM).",
+  helpPanoServer: "У Pano вибери опцію «Last.fm-like instance».",
   helpPanoFields: "Заповни три поля:",
   helpPanoApiUrl: "API URL:",
   helpPanoUsername: "{label} твоє ім’я користувача Sonosphere",

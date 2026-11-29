@@ -97,7 +97,7 @@ export default {
   helpSpotifyFollow: "Folge dort den Spotify-Schritten, um dein Konto zu verbinden.",
   helpSpotifyPlay:
     "Hör Musik. Neue Songs erscheinen innerhalb etwa einer Minute, und auf deinem Gerät muss nichts geöffnet bleiben.",
-  helpPanoServer: "Wähle in Pano die Option für einen eigenen Last.fm-kompatiblen Server (GNU FM).",
+  helpPanoServer: "Wähle in Pano die Option „Last.fm-like instance“.",
   helpPanoFields: "Fülle die drei Felder aus:",
   helpPanoApiUrl: "API-URL:",
   helpPanoUsername: "{label} dein Sonosphere-Nutzername",

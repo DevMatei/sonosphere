@@ -89,7 +89,7 @@ export default {
   helpSpotifyOpen: "פותחים את {applications}.",
   helpSpotifyFollow: "עוקבים שם אחרי השלבים של Spotify כדי לחבר את החשבון.",
   helpSpotifyPlay: "מנגנים מוזיקה. שירים חדשים מופיעים תוך כדקה, ואין צורך להשאיר שום דבר פתוח במכשיר.",
-  helpPanoServer: "ב־Pano, בוחרים באפשרות של שרת מותאם תואם Last.fm (GNU FM).",
+  helpPanoServer: "ב־Pano, בוחרים באפשרות “Last.fm-like instance”.",
   helpPanoFields: "ממלאים את שלושת השדות:",
   helpPanoApiUrl: "כתובת API:",
   helpPanoUsername: "{label} שם המשתמש שלך ב־Sonosphere",

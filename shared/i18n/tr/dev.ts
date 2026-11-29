@@ -95,7 +95,7 @@ export default {
   helpSpotifyFollow: "Hesabını bağlamak için oradaki Spotify adımlarını izle.",
   helpSpotifyPlay:
     "Müzik çal. Yeni şarkılar yaklaşık bir dakika içinde görünür; cihazında hiçbir şeyin açık kalması gerekmez.",
-  helpPanoServer: "Pano'da özel Last.fm uyumlu (GNU FM) sunucu seçeneğini seç.",
+  helpPanoServer: "Pano’da “Last.fm-like instance” seçeneğini seç.",
   helpPanoFields: "Üç alanı doldur:",
   helpPanoApiUrl: "API URL'si:",
   helpPanoUsername: "{label} Sonosphere kullanıcı adın",

@@ -88,7 +88,7 @@ export default {
   helpSpotifyOpen: "打开{applications}。",
   helpSpotifyFollow: "按照那里的 Spotify 步骤关联你的账号。",
   helpSpotifyPlay: "播放音乐。新歌会在大约一分钟内出现，你的设备上不需要保持任何东西打开。",
-  helpPanoServer: "在 Pano 中，选择自定义的兼容 Last.fm（GNU FM）服务器选项。",
+  helpPanoServer: "在 Pano 中，选择“Last.fm-like instance”选项。",
   helpPanoFields: "填写这三个字段：",
   helpPanoApiUrl: "API URL：",
   helpPanoUsername: "{label}你的 Sonosphere 用户名",
