@@ -245,7 +245,7 @@ export function TrackPage({ tab }: { tab: "overview" | "wiki" }) {
           <div className="wrap page mpage">
             <Pane>
               {tab === "wiki" ? (
-                <WikiPage type="track" id={item.id} title={item.title} />
+                <WikiPage key={item.id} type="track" id={item.id} title={item.title} />
               ) : (
                 <div className="cols">
                   <div className="main">

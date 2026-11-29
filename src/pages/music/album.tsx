@@ -101,7 +101,7 @@ export function AlbumPage({ tab }: { tab: "overview" | "wiki" | "images" }) {
           <div className="wrap page mpage">
             <Pane>
               {tab === "wiki" ? (
-                <WikiPage type="album" id={a.id} title={a.title} />
+                <WikiPage key={a.id} type="album" id={a.id} title={a.title} />
               ) : tab === "images" ? (
                 <ImageGallery type="album" id={a.id} name={a.title} base={base} onChanged={q.reload} />
               ) : (

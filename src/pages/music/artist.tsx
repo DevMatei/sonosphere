@@ -244,7 +244,7 @@ export function ArtistPage({ tab }: { tab: ArtistTab }) {
                 {tab === "images" && (
                   <ImageGallery type="artist" id={a.id} name={a.name} base={base} onChanged={q.reload} />
                 )}
-                {tab === "wiki" && <WikiPage type="artist" id={a.id} title={a.name} />}
+                {tab === "wiki" && <WikiPage key={a.id} type="artist" id={a.id} title={a.name} />}
                 {tab === "listeners" && <ArtistListeners name={a.name} />}
                 {tab === "shoutbox" && <Shoutbox type="artist" id={a.id} />}
               </Pane>

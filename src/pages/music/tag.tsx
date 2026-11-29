@@ -47,7 +47,7 @@ export function TagPage({ tab }: { tab: "overview" | "wiki" }) {
           <div className="wrap page">
             <Pane>
               {tab === "wiki" ? (
-                <WikiPage type="tag" id={tag.id} title={tag.name} />
+                <WikiPage key={tag.id} type="tag" id={tag.id} title={tag.name} />
               ) : (
                 <div className="cols">
                   <div className="main">
