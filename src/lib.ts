@@ -1,6 +1,6 @@
 import { fullTitle, titles } from "../shared/titles";
 import { createContext, useContext, useDeferredValue, useEffect, useReducer, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import type { DmClientMessage, DmEvent } from "../shared/dm";
 import type { Me } from "../shared/auth";
 import type { ListenMessage, ListeningEvent } from "../shared/live";
@@ -372,13 +372,11 @@ export function useParam(name: string, def = ""): [string, (v: string) => void] 
   return [sp.get(name) || def, set];
 }
 
-export let titledPath = "";
 export function useTitle(title: string | null | undefined) {
+  const { pathname } = useLocation();
   useEffect(() => {
-    if (!title) return;
-    document.title = fullTitle(title);
-    titledPath = window.location.pathname;
-  }, [title]);
+    if (title) document.title = fullTitle(title);
+  }, [pathname, title]);
 }
 
 // One WebSocket per tab while signed in or viewing listening data.

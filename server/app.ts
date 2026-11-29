@@ -106,15 +106,6 @@ export async function appRoutes() {
     return new Response(page, { headers, status });
   };
 
-  const metadata = async (req: Request) => {
-    const target = new URL(req.url).searchParams.get("path") || "/";
-    const url = new URL(req.url);
-    const path = target.startsWith("/") ? new URL(url.origin + target) : new URL(url.origin);
-    return new Response(seoHead(await pageSeo(path)), {
-      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
-    });
-  };
-
   const asset = async (req: Request) => {
     const path = new URL(req.url).pathname;
     const found = assets.get(path);
@@ -141,5 +132,5 @@ export async function appRoutes() {
     })
   );
 
-  return { ...crawlerRoutes, ...icons, "/page-metadata": metadata, "/assets/*": asset, "/*": shell };
+  return { ...crawlerRoutes, ...icons, "/assets/*": asset, "/*": shell };
 }

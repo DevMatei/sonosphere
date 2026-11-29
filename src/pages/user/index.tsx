@@ -165,7 +165,7 @@ export function UserPage({ tab }: { tab: Tab }) {
   const base = userUrl(name);
   const q = useApi<Profile>(`/user${qs({ name, ...clock() })}`);
   const { me } = useAuth();
-  useTitle(pageTitle(name, tab));
+  useTitle(q.error?.status === 404 ? TITLES.notFound : pageTitle(q.data?.username ?? name, tab));
   const location = useLocation();
   const redirect = q.data
     ? usernameRedirect(

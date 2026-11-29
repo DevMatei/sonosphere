@@ -221,7 +221,7 @@ export function EventPage() {
   const { me } = useAuth();
   const nav = useNavigate();
   const c = useConfirm();
-  useTitle(q.data?.title);
+  useTitle(q.error?.status === 404 ? TITLES.notFound : q.data?.title);
 
   const attending = useAction();
   const attend = (status: Attendance | null) => {

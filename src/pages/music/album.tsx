@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Credits } from "../../ui/credits";
 import { Link, useParams } from "react-router-dom";
 import { t } from "../../i18n";
-import { albumUrl, artistUrl, dec, dur, qs, releaseTitle, useApi, useAuth, useTitle } from "../../lib";
+import { albumUrl, artistUrl, dec, dur, qs, releaseTitle, TITLES, useApi, useAuth, useTitle } from "../../lib";
 import { Async, Section, Tabs, Pane } from "../../ui/base";
 import { Grid, TrackList } from "../../ui/lists";
 import { MoreMenu } from "../../ui/more-menu";
@@ -52,7 +52,11 @@ export function AlbumPage({ tab }: { tab: "overview" | "wiki" | "images" }) {
   const q = useApi<AlbumData>(`/album${qs({ artist, album })}`);
   const { me } = useAuth();
   const [adminEdit, setAdminEdit] = useState<AdminEdit | null>(null);
-  useTitle(releaseTitle(album, artist, tab === "wiki"));
+  useTitle(
+    q.error?.status === 404
+      ? TITLES.notFound
+      : releaseTitle(q.data?.title ?? album, q.data?.artist ?? artist, tab === "wiki")
+  );
   return (
     <Async q={q}>
       {(a) => (

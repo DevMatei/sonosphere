@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { t, tx } from "../i18n";
 import { Button, Input, Textarea, useConfirm } from "../kit";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, dur, useApi, userUrl, useTitle } from "../lib";
+import { api, dur, TITLES, useApi, userUrl, useTitle } from "../lib";
 import { Art, Async, Empty, useAction } from "../ui/base";
 import { TrackList } from "../ui/lists";
 import { ReportButton } from "../ui/shoutbox";
@@ -24,7 +24,7 @@ function PlaylistView({ id }: { id: string }) {
   const act = useAction();
   const reorder = useAction();
   const c = useConfirm();
-  useTitle(q.data?.title);
+  useTitle(q.error?.status === 404 ? TITLES.notFound : q.data?.title);
 
   const askDelete = (p: PlaylistData) =>
     c.ask({

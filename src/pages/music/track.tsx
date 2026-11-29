@@ -13,6 +13,7 @@ import {
   dur,
   qs,
   releaseTitle,
+  TITLES,
   trackUrl,
   useApi,
   useAuth,
@@ -147,7 +148,11 @@ export function TrackPage({ tab }: { tab: "overview" | "wiki" }) {
   const [modal, setModal] = useState<"playlist" | "obsession" | null>(null);
   const [adminEdit, setAdminEdit] = useState<AdminEdit | null>(null);
   const act = useAction();
-  useTitle(releaseTitle(track, artist, tab === "wiki"));
+  useTitle(
+    q.error?.status === 404
+      ? TITLES.notFound
+      : releaseTitle(q.data?.title ?? track, q.data?.artist ?? artist, tab === "wiki")
+  );
 
   const scrobbleNow = (item: TrackData) =>
     act.run(async () => {
