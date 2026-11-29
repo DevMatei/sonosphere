@@ -56,6 +56,7 @@ function endpoint(
 export const listenType = { ...text, enum: ["single", "import", "playing_now"] };
 export const importService = { ...text, pattern: "^[a-z0-9_-]{1,20}$", default: "lastfm" };
 export const feedbackScore = { ...integer, enum: [-1, 0, 1] };
+export const feedbackWriteScore = { ...integer, enum: [0, 1] };
 export const pagingLimits = {
   listens: { defaultCount: 25, maxCount: 1000 },
   feedback: { defaultCount: 100, maxCount: 100 },
@@ -263,7 +264,7 @@ export const listenBrainzEndpoints = {
   unfollow: endpoint("POST", "/user/:name/unfollow", docs.lbUnfollow, ok, { security: listenBrainzAuth }),
   setFeedback: endpoint("POST", "/feedback/recording-feedback", docs.lbSetFeedback, ok, {
     requestBody: jsonBody({
-      ...object({ ...recordingIds, score: feedbackScore }, ["score"]),
+      ...object({ ...recordingIds, score: feedbackWriteScore }, ["score"]),
       anyOf: [{ required: ["recording_msid"] }, { required: ["recording_mbid"] }],
     }),
     security: listenBrainzAuth,

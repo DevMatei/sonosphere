@@ -22,6 +22,7 @@ import { mbdbOn, recordingOf } from "../metadata/mbdb";
 import * as repo from "./repo";
 import { submissionStore } from "./store";
 import { SubmissionError, submitLocally } from "./submissions";
+import { writableFeedbackScore } from "./feedback";
 import type { TopAlbum, TopArtist, TopList, TopTrack } from "../../shared/listening";
 import type { ApiEndpoint } from "../openapi";
 import {
@@ -317,7 +318,8 @@ on(endpoints.setFeedback, async (c) => {
   const u = await authed(c);
   const b = await body(c.req);
   const s = Number(b.score);
-  if (!feedbackScore.enum.includes(s)) bad("invalidScore");
+  if (s === -1) bad("dislikeFeedbackUnsupported");
+  if (!writableFeedbackScore(s)) bad("invalidScore");
   if (!b.recording_msid && !b.recording_mbid) bad("missingRecordingId");
   const trackId = (await trackOf(b.recording_msid, b.recording_mbid)) ?? bad("unknownRecording");
   await setLoved(u.id, trackId, s === 1);

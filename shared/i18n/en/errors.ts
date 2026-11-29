@@ -235,6 +235,7 @@ export default {
   whoopsCannotFollowYourself: "Whoops, cannot follow yourself.",
   cantFollowUser: "You can't follow this user",
   invalidScore: "Score can have a value of 1, 0 or -1.",
+  dislikeFeedbackUnsupported: "Dislike feedback is not supported yet.",
   missingRecordingId: "JSON document must contain either recording_msid or recording_mbid.",
   unknownRecording: "Unknown recording.",
   tooManyRecordingsAskAbout: "Too many recordings: ask about at most 100.",
