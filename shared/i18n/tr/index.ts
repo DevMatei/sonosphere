@@ -22,4 +22,5 @@ export default {
   music,
   dev,
   playlists,
+  onboarding: {},
 } satisfies Catalog<typeof en>;

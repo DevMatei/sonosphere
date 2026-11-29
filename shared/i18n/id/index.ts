@@ -12,6 +12,16 @@ import music from "./music";
 import dev from "./dev";
 import playlists from "./playlists";
 
-export default { common, settings, auth, messages, events, player, user, music, dev, playlists } satisfies Catalog<
-  typeof en
->;
+export default {
+  common,
+  settings,
+  auth,
+  messages,
+  events,
+  player,
+  user,
+  music,
+  dev,
+  playlists,
+  onboarding: {},
+} satisfies Catalog<typeof en>;

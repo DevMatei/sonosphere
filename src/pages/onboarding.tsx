@@ -11,7 +11,7 @@ import {
 import { Link } from "react-router-dom";
 import { IMPORT_CHUNK, type ImportJob, type ImportState } from "../../shared/imports";
 import { parseImportFile, type ImportFile } from "../file-import";
-import { t } from "../i18n";
+import { t, tx } from "../i18n";
 import { Arrow, Ico } from "../icons";
 import { Button, Input } from "../kit";
 import { importLastfm } from "../lastfm-import";
@@ -182,7 +182,7 @@ function ScrobbleDemo() {
       <div className="ob-track">
         {now.image && <img src={imageUrl(now.image, "small")} alt="" />}
         <div className="ob-track-text">
-          <span className="ob-eyebrow">Now playing</span>
+          <span className="ob-eyebrow">{t("onboarding.nowPlaying")}</span>
           <b>{now.title}</b>
           <span className="ob-artist">{now.artist}</span>
           <div className="ob-bar">
@@ -192,9 +192,9 @@ function ScrobbleDemo() {
       </div>
       <div className="ob-count">
         <b key={plays} className="ob-tick">
-          {plays.toLocaleString()}
+          {num(plays)}
         </b>
-        <span className="ob-eyebrow">{plays === 1 ? "scrobble" : "scrobbles"}</span>
+        <span className="ob-eyebrow">{t("onboarding.scrobbleLabel", { count: plays })}</span>
       </div>
     </div>
   );
@@ -263,7 +263,7 @@ function useImporter(onStart: () => void) {
       let begun = false;
       try {
         const result = await importLastfm(user, "both", new AbortController().signal, (done, total) => {
-          const next = { label: "Downloading from Last.fm", done, total };
+          const next = { label: t("onboarding.downloadingLastfm"), done, total };
           if (begun || !total) {
             setTransfer(next);
             return;
@@ -280,7 +280,7 @@ function useImporter(onStart: () => void) {
   const fromFile = (file: File) =>
     action.run(async () => {
       const parsed = await parseImportFile(file);
-      begin({ label: "Uploading", done: 0, total: parsed.rows.length });
+      begin({ label: t("onboarding.uploading"), done: 0, total: parsed.rows.length });
       try {
         await upload(parsed);
       } finally {
@@ -293,7 +293,7 @@ function useImporter(onStart: () => void) {
     for (let n = 0; n * IMPORT_CHUNK < rows.length; n++) {
       const end = (n + 1) * IMPORT_CHUNK;
       await api(`/import/${created!.id}/chunk`, { body: { n, rows: rows.slice(n * IMPORT_CHUNK, end) } });
-      setTransfer({ label: "Uploading", done: Math.min(end, rows.length), total: rows.length });
+      setTransfer({ label: t("onboarding.uploading"), done: Math.min(end, rows.length), total: rows.length });
     }
     const result = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
     setJob(result.job);
@@ -314,17 +314,17 @@ function ImportStatus({
   if (error) {
     return (
       <div className="ob-status" role="alert">
-        <span className="ob-eyebrow">Import stopped</span>
+        <span className="ob-eyebrow">{t("onboarding.importStopped")}</span>
         <p>{error}</p>
       </div>
     );
   }
-  let label = "Import finished";
+  let label = t("onboarding.importFinished");
   let done = job?.accepted ?? 0;
   let total = 0;
   if (transfer) ({ label, done, total } = transfer);
   else if (job && active(job)) {
-    label = job.status === "queued" ? "Waiting to import" : "Importing";
+    label = job.status === "queued" ? t("onboarding.importQueued") : t("onboarding.importing");
     done = job.done;
     total = job.total;
   } else if (job?.status !== "done") return null;
@@ -334,12 +334,12 @@ function ImportStatus({
       <span className="ob-eyebrow">{label}</span>
       <b>
         {num(done)}
-        {total > 0 && <span> of {num(total)}</span>}
+        {total > 0 && <span> {t("onboarding.ofTotal", { total: num(total) })}</span>}
       </b>
       <div className="ob-bar">
         <div className="ob-bar-fill" style={{ width: `${pct}%` }} />
       </div>
-      {transfer && <p>Keep this tab open until the upload finishes.</p>}
+      {transfer && <p>{t("onboarding.keepOpen")}</p>}
     </div>
   );
 }
@@ -363,25 +363,25 @@ function ImportForm({
   };
   return (
     <form className="ob-import" onSubmit={submit}>
-      <span className="ob-eyebrow">From Last.fm</span>
+      <span className="ob-eyebrow">{t("onboarding.fromLastfm")}</span>
       <div className="ob-import-row">
         <Input
           value={user}
           onChange={(e) => setUser(e.target.value)}
-          placeholder="Last.fm username"
+          placeholder={t("onboarding.lastfmUsername")}
           autoComplete="off"
           maxLength={31}
           disabled={busy}
         />
         <Button kind="btn" disabled={busy || !user.trim()} loading={loading}>
-          Import
+          {t("onboarding.importAction")}
         </Button>
       </div>
-      <span className="ob-eyebrow">Or from a file</span>
+      <span className="ob-eyebrow">{t("onboarding.orFromFile")}</span>
       <div className="ob-import-row">
         <p>{t("player.importFileFormats")}</p>
         <Button kind="btn ghost" type="button" disabled={busy} onClick={() => file.current?.click()}>
-          Choose file
+          {t("onboarding.chooseFile")}
         </Button>
         <input
           ref={file}
@@ -435,15 +435,15 @@ export function Onboarding() {
       <>
         <Rise i={0}>
           <h1 className="ob-title">
-            Welcome to Sonosphere, <span className="ob-name">{me?.username}</span>
+            {tx("onboarding.welcomeTitle", { name: <span className="ob-name">{me?.username}</span> })}
           </h1>
         </Rise>
         <Rise i={1}>
-          <p className="ob-lede">Every song you play, mapped into a universe of your own. Let's get you set up.</p>
+          <p className="ob-lede">{t("onboarding.welcomeBody")}</p>
         </Rise>
         <Rise i={2} className="ob-actions">
           <Button kind="btn inverse ob-go" type="button" onClick={() => go("origin")}>
-            Get started <Arrow />
+            {t("onboarding.getStarted")} <Arrow />
           </Button>
         </Rise>
       </>
@@ -452,7 +452,7 @@ export function Onboarding() {
     content = (
       <>
         <Rise i={0}>
-          <h2 className="ob-title">Have you scrobbled before?</h2>
+          <h2 className="ob-title">{t("onboarding.playedBefore")}</h2>
         </Rise>
         <div className="ob-choices">
           <Rise i={1}>
@@ -462,8 +462,8 @@ export function Onboarding() {
                   <Ico.Library />
                 </span>
               }
-              title="Yes, I have a history"
-              sub="Bring years of listening with you."
+              title={t("onboarding.historyTitle")}
+              sub={t("onboarding.historyBody")}
               onClick={() => choose("import")}
             />
           </Rise>
@@ -474,8 +474,8 @@ export function Onboarding() {
                   <Ico.Star />
                 </span>
               }
-              title="No, I'm new to this"
-              sub="Start fresh. We'll show you how it works."
+              title={t("onboarding.newTitle")}
+              sub={t("onboarding.newBody")}
               onClick={() => choose("new")}
             />
           </Rise>
@@ -486,12 +486,10 @@ export function Onboarding() {
     content = (
       <>
         <Rise i={0}>
-          <h2 className="ob-title">Bring your whole history</h2>
+          <h2 className="ob-title">{t("onboarding.importTitle")}</h2>
         </Rise>
         <Rise i={1}>
-          <p className="ob-lede">
-            Every scrobble, loved track and chart comes with you, so your recommendations are smart from day one.
-          </p>
+          <p className="ob-lede">{t("onboarding.importBody")}</p>
         </Rise>
         <Rise i={2}>
           <ImportForm
@@ -504,7 +502,7 @@ export function Onboarding() {
         </Rise>
         <Rise i={3} className="ob-actions">
           <Button kind="btn outline-invert" type="button" onClick={() => go("connect")}>
-            Later
+            {t("onboarding.later")}
           </Button>
         </Rise>
       </>
@@ -513,12 +511,10 @@ export function Onboarding() {
     content = (
       <>
         <Rise i={0}>
-          <h2 className="ob-title">Every play leaves a trace</h2>
+          <h2 className="ob-title">{t("onboarding.scrobbleTitle")}</h2>
         </Rise>
         <Rise i={1}>
-          <p className="ob-lede">
-            That trace is a scrobble. They add up into your charts, your stats and recommendations that get you.
-          </p>
+          <p className="ob-lede">{t("onboarding.scrobbleBody")}</p>
         </Rise>
         <Rise i={2}>
           <Suspense fallback={null}>
@@ -527,7 +523,7 @@ export function Onboarding() {
         </Rise>
         <Rise i={3} className="ob-actions">
           <Button kind="btn inverse ob-go" type="button" onClick={() => go("connect")}>
-            Next <Arrow />
+            {t("onboarding.next")} <Arrow />
           </Button>
         </Rise>
       </>
@@ -536,7 +532,7 @@ export function Onboarding() {
     content = (
       <>
         <Rise i={0}>
-          <h2 className="ob-title">Connect where you listen</h2>
+          <h2 className="ob-title">{t("onboarding.connectTitle")}</h2>
         </Rise>
         <div className="ob-tiles">
           <Rise i={1}>
@@ -547,7 +543,7 @@ export function Onboarding() {
                 </span>
               }
               title="Spotify"
-              sub="One click. Scrobbles in the background."
+              sub={t("onboarding.spotifyBody")}
               to="/settings/applications"
             />
           </Rise>
@@ -558,15 +554,15 @@ export function Onboarding() {
                   <Ico.Scrobble />
                 </span>
               }
-              title="Any scrobbler"
-              sub="Apple Music, YouTube Music, local files and any app you already use."
+              title={t("onboarding.anyScrobblerTitle")}
+              sub={t("onboarding.anyScrobblerBody")}
               to="/settings/applications"
             />
           </Rise>
         </div>
         <Rise i={3} className="ob-actions">
           <Button kind="btn inverse ob-go" type="button" onClick={() => go("done")}>
-            Finish <Arrow />
+            {t("onboarding.finish")} <Arrow />
           </Button>
         </Rise>
       </>
@@ -575,21 +571,17 @@ export function Onboarding() {
     content = (
       <>
         <Rise i={0}>
-          <h2 className="ob-title">You're in orbit</h2>
+          <h2 className="ob-title">{t("onboarding.doneTitle")}</h2>
         </Rise>
         <Rise i={1}>
-          <p className="ob-lede">
-            {importer.started
-              ? "Your history keeps importing in the background and lands on your profile as it goes."
-              : "Play something. Your profile fills in from the very first song."}
-          </p>
+          <p className="ob-lede">{importer.started ? t("onboarding.doneImporting") : t("onboarding.doneFresh")}</p>
         </Rise>
         <Rise i={2} className="ob-actions">
           <Button kind="btn inverse ob-go" href={me ? userUrl(me.username) : "/"}>
-            Go to my profile <Arrow />
+            {t("onboarding.goProfile")} <Arrow />
           </Button>
           <Button kind="btn outline-invert" href="/charts">
-            Explore charts
+            {t("onboarding.exploreCharts")}
           </Button>
         </Rise>
       </>
@@ -603,7 +595,7 @@ export function Onboarding() {
       <div className={`ob-stage${leaving ? " leaving" : ""}`} key={step}>
         <div className="ob-content">{content}</div>
       </div>
-      <nav className="ob-progress" aria-label="Setup progress">
+      <nav className="ob-progress" aria-label={t("onboarding.progress")}>
         {order.map((s, i) => (
           <span key={s} className={i === at ? "on" : i < at ? "past" : ""} />
         ))}
@@ -613,7 +605,7 @@ export function Onboarding() {
       )}
       {step !== "done" && (
         <Link className="ob-skip" to="/">
-          Skip setup
+          {t("onboarding.skip")}
         </Link>
       )}
     </div>
