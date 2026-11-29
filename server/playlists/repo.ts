@@ -129,6 +129,28 @@ export async function appendTrack(playlistId: number, trackId: number): Promise<
   });
 }
 
+/** Puts an entry at `to` (1-based, clamped) and renumbers the rest in their order. */
+export async function moveEntry(playlistId: number, entryId: number, to: number): Promise<boolean> {
+  return transact(async (tx) => {
+    await tx.select({ id: playlists.id }).from(playlists).where(eq(playlists.id, playlistId)).for("update");
+    const rows = await tx
+      .select({ id: playlistTracks.id })
+      .from(playlistTracks)
+      .where(eq(playlistTracks.playlistId, playlistId))
+      .orderBy(playlistTracks.position, playlistTracks.id);
+    const order = rows.map((r) => r.id);
+    const from = order.indexOf(entryId);
+    if (from < 0) return false;
+    order.splice(from, 1);
+    order.splice(Math.max(0, Math.min(order.length, to - 1)), 0, entryId);
+    await tx.execute(sql`
+      UPDATE ${playlistTracks} SET position = o.pos
+      FROM unnest(${sql.param(order)}::int[]) WITH ORDINALITY AS o(id, pos)
+      WHERE ${playlistTracks.id} = o.id AND ${playlistTracks.playlistId} = ${playlistId}`);
+    return true;
+  });
+}
+
 export async function removeEntry(playlistId: number, entryId: number): Promise<void> {
   await db.delete(playlistTracks).where(and(eq(playlistTracks.id, entryId), eq(playlistTracks.playlistId, playlistId)));
 }

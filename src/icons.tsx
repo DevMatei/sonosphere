@@ -78,6 +78,8 @@ export const Ico = {
   Prev: mk(SkipBack, true),
   Next: mk(SkipForward, true),
   Up: mk(TrendUp),
+  MoveUp: mk(ArrowUp),
+  MoveDown: mk(ArrowDown),
   Down: mk(TrendDown),
   User: mk(User, true),
   Library: mk(Books, true),

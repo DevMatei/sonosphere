@@ -1,3 +1,4 @@
+import { Ico } from "../icons";
 import { useState, type FormEvent } from "react";
 import { t, tx } from "../i18n";
 import { Button, Input, Textarea, useConfirm } from "../kit";
@@ -50,6 +51,8 @@ export function PlaylistPage() {
 
   const removeEntry = (entryId: number) =>
     api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}`, { method: "DELETE" }).then(q.reload);
+  const moveEntry = (entryId: number, to: number) =>
+    api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } }).then(q.reload);
 
   return (
     <Async q={q}>
@@ -137,9 +140,27 @@ export function PlaylistPage() {
                     p.mine
                       ? (r) =>
                           r._np ? null : (
-                            <Button kind="link small" onClick={() => removeEntry(r.entryId)}>
-                              {t("music.remove")}
-                            </Button>
+                            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                              <Button
+                                kind="link small"
+                                aria-label={t("music.moveUp", { track: r.title })}
+                                disabled={r.position === 1}
+                                onClick={() => moveEntry(r.entryId, r.position - 1)}
+                              >
+                                <Ico.MoveUp />
+                              </Button>
+                              <Button
+                                kind="link small"
+                                aria-label={t("music.moveDown", { track: r.title })}
+                                disabled={r.position === p.tracks.length}
+                                onClick={() => moveEntry(r.entryId, r.position + 1)}
+                              >
+                                <Ico.MoveDown />
+                              </Button>
+                              <Button kind="link small" onClick={() => removeEntry(r.entryId)}>
+                                {t("music.remove")}
+                              </Button>
+                            </span>
                           )
                       : undefined
                   }

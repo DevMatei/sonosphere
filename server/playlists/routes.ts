@@ -79,6 +79,14 @@ router.post<PlaylistOk>("/api/playlist/:id/tracks", async (c) => {
   return { ok: true };
 });
 
+router.post<PlaylistOk>("/api/playlist/:id/tracks/:entry/move", async (c) => {
+  const p = await requireOwn(Number(c.params[0]), confirmed(poster(c)).id);
+  const to = Number(c.body.to);
+  if (!Number.isSafeInteger(to) || to < 1) bad("invalidNumber");
+  if (!(await repo.moveEntry(p.id, Number(c.params[1]), to))) missing("itemNotFound");
+  return { ok: true };
+});
+
 router.delete<PlaylistOk>("/api/playlist/:id/tracks/:entry", async (c) => {
   const p = await requireOwn(Number(c.params[0]), need(c).id);
   await repo.removeEntry(p.id, Number(c.params[1]));

@@ -281,6 +281,8 @@ export default {
   save: "Save",
   cancel: "Cancel",
   remove: "Remove",
+  moveUp: "Move {track} up",
+  moveDown: "Move {track} down",
   playlistEmpty: "This playlist is empty.",
   playlistEmptyMine: "This playlist is empty. Add tracks below, or use “+ Playlist” on any track page.",
   track: "Track",
