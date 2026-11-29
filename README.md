@@ -19,7 +19,7 @@
 
 Sonosphere doesn't require you to migrate to a new music player. Connect Spotify, log plays from your Discord status, scrobble manually, or point your existing scrobbler at us.
 
-We feature full support and compatibility with the Last.fm 2.0 and ListenBrainz protocols, so most existing apps and libraries will work with just a change of server URL.
+We speak the Last.fm 2.0 and ListenBrainz protocols for scrobbling, now playing and loved tracks, along with many of their read methods, so most existing scrobblers work with just a change of server URL. Not every Last.fm method is implemented: unsupported ones return error 3, and a few behave differently. The [API docs](https://sonosphere.fm/developers) list what's covered.
 
 If you're not ready to fully make the switch to Sonosphere, we've got you covered. Our relay allows you to scrobble to both Sonosphere and your existing service at the same time.
 
