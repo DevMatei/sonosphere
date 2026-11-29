@@ -21,7 +21,6 @@ import SA from "country-flag-icons/react/3x2/SA";
 import CN from "country-flag-icons/react/3x2/CN";
 import { Globe } from "@phosphor-icons/react";
 import { api, useAuth } from "../lib";
-import { Select } from "../kit";
 import { chosenLocale, locale, switchLocale, t } from "../i18n";
 import { isLocale, LOCALE_NAMES, LOCALES, type Locale } from "../../shared/i18n/core";
 import { useAction } from "./base";
@@ -60,7 +59,7 @@ const trigger =
   "inline-flex items-center gap-1.5 h-8 px-1 bg-transparent text-[#f6f2e9] border-none rounded-none " +
   "hover:text-site-sun disabled:cursor-progress disabled:opacity-60";
 
-function useLanguage() {
+export function LanguageMenu() {
   const { me } = useAuth();
   const act = useAction();
   const value = (me ? me.locale : chosenLocale()) || AUTO;
@@ -74,34 +73,6 @@ function useLanguage() {
       if (me) await api<ProfileSaved>("/me", { method: "PATCH", body: { locale: next } });
       switchLocale(next);
     });
-  return { act, value, options, change };
-}
-
-export function LanguagePicker() {
-  const { act, value, options, change } = useLanguage();
-  return (
-    <div className="language-picker">
-      <span className="language-picker-label">{t("common.language")}</span>
-      <Select
-        label={t("common.language")}
-        value={value}
-        onChange={change}
-        options={options}
-        disabled={act.busy}
-        render={(v, label) => (
-          <span className="inline-flex items-center gap-2">
-            <LanguageIcon value={v} />
-            {label}
-          </span>
-        )}
-      />
-      {act.note}
-    </div>
-  );
-}
-
-export function LanguageMenu() {
-  const { act, value, options, change } = useLanguage();
   return (
     <span className="footer-theme inline-flex items-center gap-2.5">
       <DropdownMenu

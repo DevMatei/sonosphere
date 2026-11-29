@@ -1,4 +1,3 @@
-import { LanguagePicker } from "../ui/language-picker";
 import { lazy, Suspense, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { Button, Input, Select, useConfirm } from "../kit";
 import { Markdown, MdEditor } from "../md";
@@ -386,7 +385,6 @@ function AppearanceSettings() {
         <span>{t("settings.useProfileTheme")}</span>
       </button>
       {profileTheme.act.note}
-      <LanguagePicker />
     </Section>
   );
 }
