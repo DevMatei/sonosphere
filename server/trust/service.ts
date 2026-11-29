@@ -50,7 +50,8 @@ export const total = (points: Point[]) => points.reduce((sum, p) => sum + p.poin
 
 export async function onProbation(u: User): Promise<boolean> {
   if (isStaff(u)) return false;
-  return !(await repo.trustOf(u.id))?.clearedAt;
+  const row = await repo.trustOf(u.id);
+  return !!row?.held || !row?.clearedAt;
 }
 
 // The same throttle as everyone else's, with a smaller allowance while on probation.
@@ -87,6 +88,6 @@ export async function reviewProbation(): Promise<void> {
   const t = now();
   for (const u of await repo.probationDue(t - PROBATION.MIN_AGE, 200)) {
     const sum = total(score(u, await repo.signals(u)));
-    await repo.saveTrust(u.id, { score: sum, checkedAt: t, ...(sum >= PROBATION.NEEDED ? { clearedAt: t } : {}) });
+    await repo.reviewTrust(u.id, sum, t, sum >= PROBATION.NEEDED);
   }
 }

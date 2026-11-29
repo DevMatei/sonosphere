@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, lte, or, sql, type SQL } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, transact } from "../db/client";
 import {
   blocks,
   dmFlags,
@@ -88,5 +88,27 @@ export async function saveTrust(userId: number, row: Partial<Omit<Trust, "userId
     .onConflictDoUpdate({ target: userTrust.userId, set: row });
 }
 
+/** Records an automatic review without clearing an account staff has held. */
+export async function reviewTrust(userId: number, score: number, at: number, clear: boolean): Promise<void> {
+  await transact(async (tx) => {
+    await tx.insert(userTrust).values({ userId, score, checkedAt: at }).onConflictDoNothing();
+    const [row] = await tx
+      .select({ held: userTrust.held, clearedAt: userTrust.clearedAt })
+      .from(userTrust)
+      .where(eq(userTrust.userId, userId))
+      .for("update");
+    if (!row) return;
+    await tx
+      .update(userTrust)
+      .set({
+        score,
+        checkedAt: at,
+        ...(clear && !row.held && row.clearedAt === null ? { clearedAt: at } : {}),
+      })
+      .where(eq(userTrust.userId, userId));
+  });
+}
+
 export const probationSql = sql<boolean>`NOT ${users.isAdmin} AND NOT EXISTS (
-  SELECT 1 FROM ${userTrust} WHERE ${userTrust.userId} = ${users.id} AND ${userTrust.clearedAt} IS NOT NULL)`;
+  SELECT 1 FROM ${userTrust} WHERE ${userTrust.userId} = ${users.id}
+    AND (${userTrust.held} OR ${userTrust.clearedAt} IS NOT NULL))`;
