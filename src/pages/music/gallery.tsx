@@ -1,4 +1,5 @@
-import { createPortal } from "react-dom";
+import { useEffect } from "react";
+import { createPortal, preload } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { t } from "../../i18n";
 import { api, date, imageUrl, qs, useApi, useAuth, userUrl } from "../../lib";
@@ -8,7 +9,7 @@ import { Shoutbox } from "../../ui/shoutbox";
 import { useConfirm } from "../../kit";
 import { Ico } from "../../icons";
 import { UploadImage } from "./shared";
-import type { GalleryImage, GalleryList, GalleryVote } from "../../../shared/images";
+import { IMAGE_EDGES, type GalleryImage, type GalleryList, type GalleryVote } from "../../../shared/images";
 
 type Kind = "artist" | "album";
 type Props = { type: Kind; id: number; name: string; base: string; onChanged: () => void };
@@ -195,6 +196,27 @@ function GalleryItem({
   );
 }
 
+function photoSource({ image, width, height, resized }: GalleryImage) {
+  const src = imageUrl(image);
+  if (!resized || !width || !height) return { src };
+  const small = imageUrl(image, "small");
+  const edge = Math.max(width, height);
+  if (edge <= IMAGE_EDGES.small) return { src: small };
+
+  const smallWidth = Math.max(1, Math.round((width * IMAGE_EDGES.small) / edge));
+  if (smallWidth === width) return { src };
+
+  // Match the width of the contained photo inside the .photo-full stage.
+  const ratio = width / height;
+  const mobile = `min(calc(100vw - 40px), ${60 * ratio}vh, ${480 * ratio}px)`;
+  const desktop = `min(calc(100vw - 40px), 1140px, ${70 * ratio}vh, ${640 * ratio}px)`;
+  return {
+    src,
+    srcSet: `${small} ${smallWidth}w, ${src} ${width}w`,
+    sizes: `(max-width: 560px) ${mobile}, ${desktop}`,
+  };
+}
+
 function GalleryPhoto({
   item,
   items,
@@ -222,6 +244,12 @@ function GalleryPhoto({
   const prev = at > 0 ? items[at - 1] : null;
   const next = at >= 0 && at < items.length - 1 ? items[at + 1] : null;
 
+  useEffect(() => {
+    if (!next) return;
+    const { src, srcSet, sizes } = photoSource(next);
+    preload(src, { as: "image", imageSrcSet: srcSet, imageSizes: sizes, fetchPriority: "low" });
+  }, [next]);
+
   return (
     <section className="section gallery-photo">
       <header className="section-head gallery-head">
@@ -240,7 +268,14 @@ function GalleryPhoto({
             <Ico.ChevLeft />
           </Link>
         )}
-        <ImageWithFallback className="photo-full" src={imageUrl(item.image)} alt={name} loading="eager" />
+        <ImageWithFallback
+          className="photo-full"
+          {...photoSource(item)}
+          width={item.width ?? undefined}
+          height={item.height ?? undefined}
+          alt={name}
+          loading="eager"
+        />
         {next && (
           <Link className="photo-nav photo-next" to={`${base}/+images/${next.image}`} aria-label={t("music.next")}>
             <Ico.Chevron />

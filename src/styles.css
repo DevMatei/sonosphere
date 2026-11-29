@@ -782,19 +782,13 @@
     overflow: hidden;
     width: 100%;
   }
-  .art svg,
-  .art img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
   .image-frame {
     display: block;
     position: relative;
     overflow: hidden;
   }
-  .image-frame > img {
+  .image-frame > img,
+  .image-frame.art > svg {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -866,6 +860,8 @@
   }
   .c-art .art {
     width: 38px;
+    height: 38px;
+    content-visibility: auto;
   }
   .c-name a,
   .c-name span {

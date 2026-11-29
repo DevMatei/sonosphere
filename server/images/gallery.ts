@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, transact, type Conn, type Tx } from "../db/client";
-import { albums, artists, catalogueImages, catalogueImageVotes, users } from "../db/schema";
+import { albums, artists, catalogueImages, catalogueImageVotes, images, users } from "../db/schema";
 import { HttpError, bad, fail, missing, type Viewer } from "../http";
 import { auditTx } from "../site/audit";
 import { isStaff } from "../site/roles";
@@ -68,11 +68,15 @@ export async function list(
     .select({
       id: catalogueImages.id,
       image: catalogueImages.imageId,
+      width: images.width,
+      height: images.height,
+      resized: sql<boolean>`${images.key} IS NOT NULL`,
       uploaderId: catalogueImages.uploaderId,
       uploader: users.username,
       createdAt: catalogueImages.createdAt,
     })
     .from(catalogueImages)
+    .innerJoin(images, eq(images.id, catalogueImages.imageId))
     .leftJoin(users, eq(users.id, catalogueImages.uploaderId))
     .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, itemId)))
     .orderBy(catalogueImages.createdAt, catalogueImages.id);
@@ -107,6 +111,9 @@ export async function list(
     return {
       id: e.id,
       image: e.image,
+      width: e.width,
+      height: e.height,
+      resized: e.resized,
       score: t?.score ?? 0,
       up: t?.up ?? 0,
       down: t?.down ?? 0,

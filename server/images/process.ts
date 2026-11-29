@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { fail } from "../http";
 import type { ErrorKey } from "../i18n";
-import { SIZES } from "./convert";
+import { IMAGE_EDGES } from "../../shared/images";
 
 export type Converted = { width: number; height: number; large: Uint8Array; small: Uint8Array };
 type ChildResult = { error?: string; width: number; height: number; large: string; small: string };
@@ -63,7 +63,7 @@ async function runChild(input: Uint8Array): Promise<ChildResult> {
 }
 
 const isWebp = (base64: string) => sniff(Buffer.from(base64.slice(0, 24), "base64")) === "webp";
-const isEdge = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) <= SIZES.large;
+const isEdge = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) <= IMAGE_EDGES.large;
 
 export async function convert(input: Uint8Array): Promise<Converted> {
   if (!sniff(input)) fail(400, "uploadPngJpegWebpGif");
