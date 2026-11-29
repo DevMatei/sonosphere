@@ -19,24 +19,27 @@ const actAsOf = (req: Request) => Number(cookieOf(req, "act_as")) || null;
 
 export async function sessionUser(token: string, req?: Request) {
   if (!token) return null;
+  const tokenDigest = digest(token);
   const [row] = await db
-    .select({ user: users })
+    .select({ user: users, lastSeenAt: sessions.lastSeenAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(
-      and(eq(sessions.token, digest(token)), eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE))
-    )
+    .where(and(eq(sessions.token, tokenDigest), eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE)))
     .limit(1);
-  if (row && req)
+  if (!row) return null;
+
+  const seenAt = now();
+  const refreshBefore = seenAt - 300;
+  if (req && row.lastSeenAt < refreshBefore)
     await db
       .update(sessions)
       .set({
-        lastSeenAt: now(),
+        lastSeenAt: seenAt,
         ip: ipOf(req).slice(0, 64),
         userAgent: req.headers.get("user-agent")?.slice(0, 512) ?? "",
       })
-      .where(and(eq(sessions.token, digest(token)), lt(sessions.lastSeenAt, now() - 300)));
-  return row?.user ?? null;
+      .where(and(eq(sessions.token, tokenDigest), lt(sessions.lastSeenAt, refreshBefore)));
+  return row.user;
 }
 
 // local development runs over plain http, where a Secure cookie would never be sent back
