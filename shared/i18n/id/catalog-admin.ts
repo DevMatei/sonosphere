@@ -1,5 +1,5 @@
 import type en from "../en/catalog-admin";
-import type { Catalog } from "../core";
+import type { Catalog } from "#locale-types";
 
 import admin from "./admin";
 

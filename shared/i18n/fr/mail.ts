@@ -1,5 +1,5 @@
 import type en from "../en/mail";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   pasteLink: "Ou colle ceci dans ton navigateur :",

@@ -1,5 +1,5 @@
 import type en from "../en/auth";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   oauthOff: "تسجيل الدخول عبر هذا الموقع غير متاح حاليًا.",

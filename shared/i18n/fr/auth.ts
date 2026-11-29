@@ -1,5 +1,5 @@
 import type en from "../en/auth";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   oauthOff: "La connexion avec ce site n'est pas disponible pour le moment.",

@@ -1,5 +1,5 @@
 import type en from "../en/dev";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   applications: "应用",

@@ -31,7 +31,18 @@ jobs:
           fetch-depth: 50
           persist-credentials: false
 
+      # Auto-translate commits translations for new English copy and publishes once it's done, so don't deploy twice.
+      - name: Leave English copy changes to auto-translate
+        id: copy
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || exit 0
+          git diff --quiet "$BEFORE" "$GITHUB_SHA" -- shared/i18n/en || echo "translating=1" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
+        if: steps.copy.outputs.translating != '1'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}

@@ -1,5 +1,5 @@
 import type en from "../en/mail";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   pasteLink: "또는 이 주소를 브라우저에 붙여 넣으세요:",

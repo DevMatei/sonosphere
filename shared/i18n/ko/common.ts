@@ -1,5 +1,5 @@
 import type en from "../en/common";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   language: "언어",

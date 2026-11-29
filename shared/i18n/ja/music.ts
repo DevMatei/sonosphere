@@ -1,5 +1,5 @@
 import type en from "../en/music";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   albums: "アルバム",

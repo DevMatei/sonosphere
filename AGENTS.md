@@ -8,6 +8,7 @@ Use Bun only, never npm/Node.
 
 - `bun run dev`: dev server on :3000 (runs migrations, imports dev data, starts workers)
 - `bun run typecheck`, `bun run build`, `bunx biome format --write <files>`
+- `bun run typecheck:locales` also checks locales match English; only the Auto-translate workflow needs it.
 - `bun run db:generate`: migration from `server/db/schema.ts` changes
 - The pre-commit hook (`.githooks`, installed by `bun install`) runs Biome on staged files and the typecheck. CI also checks migrations match the schema and audits dependencies.
 

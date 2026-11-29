@@ -1,5 +1,5 @@
 import type en from "../en/events";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   nearUnknown: "Nie udało się ustalić Twojej lokalizacji na podstawie połączenia.",

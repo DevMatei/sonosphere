@@ -1,5 +1,5 @@
 import type en from "../en/auth";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   oauthOff: "지금은 해당 사이트로 로그인할 수 없어요.",

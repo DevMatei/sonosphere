@@ -1,5 +1,5 @@
 import type en from "../en/settings";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   title: "Paramètres",

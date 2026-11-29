@@ -1,5 +1,5 @@
 import type en from "../en/errors";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   somethingWentWrong: "Bir şeyler ters gitti",

@@ -1,5 +1,5 @@
 import type en from "../en/server";
-import type { Catalog } from "../core";
+import type { Catalog } from "#locale-types";
 
 import errors from "./errors";
 import mail from "./mail";

@@ -1,5 +1,5 @@
 import type en from "../en/mail";
-import type { Translation } from "../core";
+import type { Translation } from "#locale-types";
 
 export default {
   pasteLink: "或者把这个链接粘贴到浏览器中：",

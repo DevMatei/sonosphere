@@ -1,5 +1,5 @@
 import type en from "../en/index";
-import type { Catalog } from "../core";
+import type { Catalog } from "#locale-types";
 
 import common from "./common";
 import settings from "./settings";

@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate",
     "build": "bun scripts/build.ts",
     "typecheck": "tsc --noEmit -p .",
+    "typecheck:locales": "tsc --noEmit -p tsconfig.locales.json",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "check": "biome check .",

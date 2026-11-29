@@ -39,7 +39,7 @@ jobs:
       - run: git diff --name-only -z -- shared/i18n | xargs -0 -r ./node_modules/.bin/biome format --write
 
       # Guard: translated files must still satisfy Translation<typeof en>.
-      - run: bun run typecheck
+      - run: bun run typecheck:locales
 
       # Publish additions and removals together.
       - run: |
