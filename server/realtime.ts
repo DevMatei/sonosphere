@@ -2,7 +2,7 @@ import type { Server, ServerWebSocket } from "bun";
 import { sessionUser, viewerOf } from "./auth/session";
 import { crossSite, ipOf, tokenOf } from "./http";
 import { hits, publish, subscribe } from "./kv";
-import { findById, findByName } from "./users/repo";
+import { findById, findByName, type User } from "./users/repo";
 import { canSee } from "./users/service";
 import type { ListeningEvent } from "../shared/live";
 import * as Sentry from "@sentry/bun";
@@ -163,14 +163,10 @@ subscribe("live", (raw) => {
   }
   if ("listening" in m) {
     for (const fn of listeningSubscribers) fn(m.listening);
-    for (const set of sockets.values())
-      for (const ws of set) {
-        if (ws.data.listening.has(m.listening))
-          deliverListening(ws, m.listening, m.change).catch((e) => {
-            console.error("live listening:", e);
-            Sentry.captureException(e);
-          });
-      }
+    fanoutListening(m.listening, m.change).catch((e) => {
+      console.error("live listening:", e);
+      Sentry.captureException(e);
+    });
     return;
   }
   const set = sockets.get(m.u);
@@ -197,20 +193,30 @@ export function push(userId: number, event: object) {
   send({ u: userId, e: event });
 }
 
-async function deliverListening(ws: Sock, userId: number, change: ListeningEvent["change"]) {
-  const [target, viewer] = await Promise.all([findById(userId), ws.data.userId ? findById(ws.data.userId) : null]);
+function sendListening(ws: Sock, target: User, change: ListeningEvent["change"]) {
   if (
-    !target ||
     target.banned ||
-    (ws.data.userId && viewer?.id !== ws.data.userId) ||
-    !canSee(target, viewer) ||
-    !ws.data.listening.has(userId)
+    !ws.data.listening.has(target.id) ||
+    !canSee(target, ws.data.userId ? { id: ws.data.userId } : null)
   )
     return;
-  const event: ListeningEvent = { t: "listening", userId, name: target.username, change };
+  const event: ListeningEvent = { t: "listening", userId: target.id, name: target.username, change };
   try {
     ws.send(JSON.stringify(event));
   } catch {}
+}
+
+async function deliverListening(ws: Sock, userId: number, change: ListeningEvent["change"]) {
+  const target = await findById(userId);
+  if (target) sendListening(ws, target, change);
+}
+
+async function fanoutListening(userId: number, change: ListeningEvent["change"]) {
+  const target = await findById(userId);
+  if (!target) return;
+  for (const set of sockets.values()) {
+    for (const ws of set) sendListening(ws, target, change);
+  }
 }
 
 export function listeningChanged(userId: number, change: ListeningEvent["change"]) {
