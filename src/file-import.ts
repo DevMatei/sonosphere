@@ -171,11 +171,14 @@ function checkedImport(result: ImportFile): ImportFile {
 async function parseZip(file: File): Promise<ImportFile> {
   const entries = await openImportZip(file);
   const extended = entries.filter((entry) => spotifyFormat(entry.name) === "extended");
-  // Account Data can cover the same plays at lower timestamp precision.
-  const history = extended.length ? extended : entries.filter((entry) => spotifyFormat(entry.name) === "standard");
-  if (history.length) {
+  const standard = entries.filter((entry) => spotifyFormat(entry.name) === "standard");
+  if (extended.length || standard.length) {
     const rows: ImportRow[] = [];
-    for (const entry of history) addSpotifyRows(parseJson(await entry.text()), rows);
+    for (const entry of extended) addSpotifyRows(parseJson(await entry.text()), rows);
+    // Account Data can cover the same plays at lower timestamp precision.
+    if (!rows.length) {
+      for (const entry of standard) addSpotifyRows(parseJson(await entry.text()), rows);
+    }
     return checkedImport({ kind: "scrobbles", spotify: true, rows });
   }
 

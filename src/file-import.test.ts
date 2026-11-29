@@ -111,6 +111,15 @@ test("reads Spotify Account Data ZIPs and ignores podcast exports", async () => 
   expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", spotify: true, rows: [standardRow] });
 });
 
+test("falls back to standard Spotify history when extended history has no eligible plays", async () => {
+  const file = zip([
+    ["Streaming_History_Audio_0.json", "[]"],
+    ["Streaming_History_Audio_1.json", JSON.stringify([{ ...extended, ms_played: 29_999 }])],
+    ["StreamingHistory_music_0.json", JSON.stringify([standard])],
+  ]);
+  expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", spotify: true, rows: [standardRow] });
+});
+
 test("rejects malformed and oversized Spotify history without returning a partial import", async () => {
   const name = "Streaming_History_Audio_0.json";
   const good = JSON.stringify([extended]);
