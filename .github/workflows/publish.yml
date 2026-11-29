@@ -15,10 +15,6 @@ permissions:
   contents: read
   packages: write
 
-concurrency:
-  group: publish
-  cancel-in-progress: false
-
 jobs:
   check:
     if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
@@ -28,10 +24,12 @@ jobs:
     with:
       ref: ${{ inputs.ref || github.sha }}
 
-  publish:
-    needs: check
+  build:
+    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,22 +40,51 @@ jobs:
       - name: Verify the image revision belongs to main
         run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
-      - name: Build and push
+      - name: Prepare the build
+        id: meta
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: |
-          sha=$(git rev-parse HEAD)
-          image=ghcr.io/sonosphere-fm/sonosphere:$sha
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          if docker manifest inspect "$image" > /dev/null 2>&1; then
-            echo "$image is already published"
-            exit 0
-          fi
           git log -30 --first-parent --diff-merges=first-parent --numstat \
             --format='%x00%H%x00%cI%x00%an%x00%s%x00' HEAD -- > server/changelog/history.gitlog
-          docker build --build-arg "GIT_SHA=$sha" \
-            --label "org.opencontainers.image.source=https://github.com/sonosphere-fm/sonosphere" \
-            --label "org.opencontainers.image.revision=$sha" \
-            -t "$image" .
-          docker push "$image"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-args: GIT_SHA=${{ steps.meta.outputs.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/sonosphere-fm/sonosphere
+            org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}
+          outputs: type=image,name=ghcr.io/sonosphere-fm/sonosphere,push-by-digest=true,push=true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - name: Tag the checked image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ inputs.ref || github.sha }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          repo=ghcr.io/sonosphere-fm/sonosphere
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          if docker manifest inspect "$repo:$SHA" > /dev/null 2>&1; then
+            echo "$repo:$SHA is already published"
+            exit 0
+          fi
+          docker buildx imagetools create -t "$repo:$SHA" "$repo@$DIGEST"

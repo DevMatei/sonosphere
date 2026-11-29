@@ -130,18 +130,29 @@ purge_cloudflare() {
     --data '{"purge_everything":true}' | jq -e '.success == true' > /dev/null
 }
 
+# Without a provable migration-free diff from the live commit, take the backup and run preflight.
+migrates() {
+  live=$(cat $A/deployed 2>/dev/null)
+  [ -z "$live" ] || ! git -C $SRC diff --quiet "$live" "$1" -- server/db/migrations
+}
+
 ship() {
   set -e
-  backup_stamp=$(date -u +%Y%m%d-%H%M%S)
-  backup_db "$backup_stamp" > /tmp/backup.log 2>&1 &
-  backup=$!
-  timed "App image pull" pull "$1" || { wait $backup; return 1; }
-  if ! wait $backup; then
+  if ! migrates "$1"; then
+    echo "no migrations since the live commit, skipping backup and preflight"
+    timed "App image pull" pull "$1" || return $?
+  else
+    backup_stamp=$(date -u +%Y%m%d-%H%M%S)
+    backup_db "$backup_stamp" > /tmp/backup.log 2>&1 &
+    backup=$!
+    timed "App image pull" pull "$1" || { wait $backup; return 1; }
+    if ! wait $backup; then
+      cat /tmp/backup.log
+      return 1
+    fi
     cat /tmp/backup.log
-    return 1
+    timed "Preflight" preflight "$1" "/opt/spin-backup/spin-$backup_stamp-deploy.dump" || return $?
   fi
-  cat /tmp/backup.log
-  timed "Preflight" preflight "$1" "/opt/spin-backup/spin-$backup_stamp-deploy.dump" || return $?
   previous=$(docker image inspect -f '{{.Id}}' sonosphere:live 2>/dev/null || true)
   docker tag "sonosphere:$1" sonosphere:live || return $?
   if ! timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup; then
