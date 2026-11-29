@@ -295,3 +295,43 @@ jobs:
       - run: bun --no-env-file test --isolate server/auth/routes.integration.test.ts server/auth/valkey.integration.test.ts
         env:
           AUTH_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_auth_test
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: sonosphere_e2e
+          POSTGRES_USER: sonosphere_e2e
+          POSTGRES_PASSWORD: sonosphere_e2e
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U sonosphere_e2e -d sonosphere_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun install --cwd e2e
+      - run: bun --bun e2e/node_modules/.bin/playwright install --with-deps chromium
+      - run: bun --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results
+          path: e2e/test-results/
+          if-no-files-found: ignore
