@@ -192,12 +192,17 @@ async function ticketmaster(name: string): Promise<{ events: Found[]; complete: 
       _embedded?: { events?: TmEvent[] };
       page?: { totalPages?: number };
     } | null;
-    if (!body) return null;
-    for (const e of body._embedded?.events ?? []) {
+    // An unreadable or empty-bodied reply must not pass for a real "no events" answer.
+    if (!body || !body.page || !Number.isFinite(body.page.totalPages)) return null;
+    const events = body._embedded?.events;
+    if (events !== undefined && !Array.isArray(events)) return null;
+    if (!events?.length && body.page!.totalPages! > 0) return null;
+    for (const e of events ?? []) {
+      if (!e?.id || !e.name) return null;
       const found = tmFound(e, key);
       if (found) out.push(found);
     }
-    const total = body.page?.totalPages ?? 1;
+    const total = body.page.totalPages!;
     if (page + 1 >= total) return { events: out, complete: true };
     if (page + 1 >= maxPages) return { events: out, complete: false };
   }
@@ -276,9 +281,17 @@ async function ticketmasterTick() {
       .groupBy(eventArtists.eventId);
     const shared = new Set(counts.filter((c) => c.n > 1).map((c) => c.eventId));
     const ids = new Set(found.events.map((f) => f.sourceId));
-    // Shared bills may drop this artist from their line-up; that isn't proof the event itself is gone.
-    const gone = theirs.filter((r) => !ids.has(r.sid ?? "") && !shared.has(r.id)).map((r) => r.id);
-    if (gone.length) await db.delete(events).where(inArray(events.id, gone));
+    const gone = theirs.filter((r) => !ids.has(r.sid ?? ""));
+    const sharedGone = gone.filter((r) => shared.has(r.id)).map((r) => r.id);
+    const soloGone = gone.filter((r) => !shared.has(r.id)).map((r) => r.id);
+    await transact(async (tx) => {
+      // A shared bill may have simply dropped this artist; keep the event and its attendance.
+      if (sharedGone.length)
+        await tx
+          .delete(eventArtists)
+          .where(and(inArray(eventArtists.eventId, sharedGone), eq(eventArtists.artistId, next.id)));
+      if (soloGone.length) await tx.delete(events).where(inArray(events.id, soloGone));
+    });
   }
   want("artist", [...new Set(added)]);
 }
