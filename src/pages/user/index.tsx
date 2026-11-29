@@ -1,6 +1,6 @@
 import { Arrow, Ico } from "../../icons";
 import { FeedLinks } from "../../ui/feed-links";
-import { useState } from "react";
+import { lazy, useState } from "react";
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Button } from "../../kit";
 import { Markdown } from "../../md";
@@ -39,7 +39,6 @@ import { UserLabels } from "../../ui/user-labels";
 import { Username } from "../../ui/username";
 import { CosmeticAvatar } from "../../ui/cosmetics";
 import { ProfileCosmetics } from "../../ui/profile-cosmetics";
-import CosmeticsSettings from "../../ui/cosmetics-settings";
 import { ProfileShellTheme, profileAccentStyle } from "../../ui/profile-accent";
 import type { BlockResult } from "../../../shared/blocks";
 import type { UserEvents as UserEventList } from "../../../shared/events";
@@ -47,10 +46,20 @@ import { reportType, type TopAlbum, type TopArtist, type TopTrack } from "../../
 import type { SuspendResult } from "../../../shared/reports";
 import type { Profile, UserRecent, UserTop } from "../../../shared/users";
 import type { TasteLabel } from "../../../shared/recommend";
-import { Journal, JournalPost, JournalEditor } from "./journal";
-import { Library, LibraryArtist } from "./library";
-import { Report } from "./report";
-import { People, Neighbours, Loved, Obsessions, Playlists, UserTags } from "./social";
+
+const Journal = lazy(() => import("./journal").then((m) => ({ default: m.Journal })));
+const JournalPost = lazy(() => import("./journal").then((m) => ({ default: m.JournalPost })));
+const JournalEditor = lazy(() => import("./journal").then((m) => ({ default: m.JournalEditor })));
+const Library = lazy(() => import("./library").then((m) => ({ default: m.Library })));
+const LibraryArtist = lazy(() => import("./library").then((m) => ({ default: m.LibraryArtist })));
+const Report = lazy(() => import("./report").then((m) => ({ default: m.Report })));
+const People = lazy(() => import("./social").then((m) => ({ default: m.People })));
+const Neighbours = lazy(() => import("./social").then((m) => ({ default: m.Neighbours })));
+const Loved = lazy(() => import("./social").then((m) => ({ default: m.Loved })));
+const Obsessions = lazy(() => import("./social").then((m) => ({ default: m.Obsessions })));
+const Playlists = lazy(() => import("./social").then((m) => ({ default: m.Playlists })));
+const UserTags = lazy(() => import("./social").then((m) => ({ default: m.UserTags })));
+const CosmeticsSettings = lazy(() => import("../../ui/cosmetics-settings"));
 
 type Tab =
   | "overview"
