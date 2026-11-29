@@ -228,6 +228,7 @@ export function Reports() {
                         <span className={TYPE_LABEL}>{typeLabel(r.type)}</span>
                         <b>{r.where}</b>
                         {!r.exists && <span className="muted">· {t("admin.noLongerExists")}</span>}
+                        {r.editedSince && <span className="muted">· {t("admin.editedSinceReported")}</span>}
                         {r.removed && <span className="muted">· {t("admin.removedFromConversation")}</span>}
                         {r.others > 0 && r.status === "open" && (
                           <span className={PILL}>{t("admin.moreReports", { count: r.others })}</span>

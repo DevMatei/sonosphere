@@ -187,6 +187,8 @@ export type StaffReport = {
   createdAt: number;
   resolvedAt: number | null;
   exists: boolean;
+  /** the live content no longer matches the snapshot shown as `text` */
+  editedSince: boolean;
   author: string | null;
   authorSuspended: boolean;
   authorBanned: boolean;

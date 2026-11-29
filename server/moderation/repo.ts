@@ -106,7 +106,8 @@ export async function reportTargetTx(conn: Conn, type: string, id: number): Prom
   };
   if (type === "shout") {
     const [s] = await conn.select().from(shouts).where(eq(shouts.id, id));
-    if (!s) return null;
+    // a deleted shout keeps its row with an emptied body
+    if (!s || s.deleted) return null;
     const page = await pageOfTx(conn, s.targetType, s.targetId);
     let box = "";
     if (s.targetType === "user") box = "/shoutbox";

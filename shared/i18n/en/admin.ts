@@ -540,6 +540,7 @@ export default {
   suspendedParen: "(suspended)",
   selectReport: "Select report {id}",
   noLongerExists: "no longer exists",
+  editedSinceReported: "edited since it was reported",
   removedFromConversation: "removed from the conversation",
   moreReports: { one: "+{count} more report", other: "+{count} more reports" },
   emptyParen: "(empty)",
