@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, ne } from "drizzle-orm";
+import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { sessions } from "../db/schema";
 import { owner } from "../guards";
@@ -12,19 +12,23 @@ import type { Ok } from "../../shared/auth";
 export const router = new Router({ jsonOnly: true });
 router.get<ActiveSessions>("/api/me/sessions", async (c) => {
   const u = owner(c);
+  const current = digest(tokenOf(c.req));
   const rows = await db
-    .select()
+    .select({
+      id: sessions.id,
+      userAgent: sessions.userAgent,
+      ip: sessions.ip,
+      createdAt: sessions.createdAt,
+      lastSeenAt: sessions.lastSeenAt,
+      current: sql<boolean>`${sessions.token} = ${current}`,
+    })
     .from(sessions)
     .where(and(eq(sessions.userId, u.id), gt(sessions.createdAt, now() - SESSION_LIFE)))
-    .orderBy(desc(sessions.lastSeenAt));
+    .orderBy(desc(sessions.lastSeenAt), desc(sessions.createdAt), desc(sessions.id));
   return {
     items: rows.map((s) => ({
-      id: s.id,
-      userAgent: s.userAgent,
-      ip: s.ip,
-      createdAt: s.createdAt,
+      ...s,
       lastSeenAt: s.lastSeenAt || s.createdAt,
-      current: s.token === digest(tokenOf(c.req)),
     })),
   };
 });
