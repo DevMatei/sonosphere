@@ -38,6 +38,7 @@ import { syncAdmins } from "./site/roles";
 import { pg, preflight } from "./db/client";
 import { readiness, serveReadinessSocket } from "./readiness";
 import { docsRoutes } from "./developer-docs";
+import { edgeCachePublic } from "./edge-cache";
 import { apiReferenceRoutes } from "./api-reference";
 import { OPENAPI_PATH } from "../shared/docs";
 import { openApiHandler } from "./openapi";
@@ -192,3 +193,8 @@ process.once("SIGTERM", () => {
 });
 
 console.log(`Sonosphere is running at ${server.url}`);
+console.log(
+  edgeCachePublic()
+    ? "Cloudflare anonymous edge caching is enabled"
+    : "Cloudflare anonymous edge caching is disabled (CLOUDFLARE_CACHE_PUBLIC is not 1)"
+);
