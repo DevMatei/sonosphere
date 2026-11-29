@@ -709,7 +709,10 @@ export async function firstPlays(userId: number, viewerId = 0, limit = 10): Prom
     .select({
       scrobbleId: sql<number>`(
         SELECT s.id FROM ${scrobbles} s
-        WHERE s.user_id = ${userId} AND s.artist_id = "user_artists"."artist_id"
+        WHERE s.user_id = ${userId}
+          AND (s.artist_id = "user_artists"."artist_id"
+            OR EXISTS (SELECT 1 FROM ${trackArtists} c
+              WHERE c.track_id = s.track_id AND c.artist_id = "user_artists"."artist_id"))
         ORDER BY s.played_at, s.id
         LIMIT 1
       )`,
