@@ -47,7 +47,7 @@ export async function post(
     if (it.type === "user")
       await notify(parent.authorId, "shout", author.id, {
         body: body.slice(0, 140),
-        wallUsername: it.row.username,
+        ownerId: it.row.id,
         reply: true,
       });
     if (it.type === "journal")
@@ -55,7 +55,7 @@ export async function post(
         body: body.slice(0, 140),
         journalId: it.row.id,
         title: it.row.title,
-        journalUsername: (await findItem("user", it.row.userId))?.username,
+        ownerId: it.row.userId,
         reply: true,
       });
     if (it.type !== "user" && it.type !== "journal") {

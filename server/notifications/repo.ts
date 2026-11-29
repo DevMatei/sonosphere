@@ -1,4 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
 import { blocks, notifications, users } from "../db/schema";
 import { first, now } from "../util";
@@ -43,7 +44,12 @@ type NotificationRow = Omit<UserAppearance, "usernameFont"> & { usernameFont: st
   createdAt: number;
   username: string | null;
   image: string | null;
+  owner: string | null;
 };
+
+// Replies name the wall's or journal's owner by id, so links follow renames instead of an alias that can lapse.
+const owners = alias(users, "owners");
+const ownerJoin = sql`(${notifications.data}::jsonb->>'ownerId')::int`;
 
 const rows = () =>
   db
@@ -56,9 +62,11 @@ const rows = () =>
       username: users.username,
       ...appearanceCols,
       image: users.imageId,
+      owner: owners.username,
     })
     .from(notifications)
     .leftJoin(users, eq(users.id, notifications.actorId))
+    .leftJoin(owners, eq(owners.id, ownerJoin))
     .$dynamic();
 
 export const latestFor = (userId: number, limit = 100): Promise<NotificationRow[]> =>
@@ -72,7 +80,7 @@ function details(json: string): Record<string, unknown> {
 export const shape = (n: NotificationRow): Notification => ({
   id: n.id,
   type: n.type,
-  data: details(n.data),
+  data: n.owner ? { ...details(n.data), owner: n.owner } : details(n.data),
   read: n.read,
   createdAt: n.createdAt,
   actor: { ...userAppearance(n), username: n.username, image: n.image },

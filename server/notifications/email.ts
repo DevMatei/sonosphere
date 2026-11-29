@@ -18,11 +18,18 @@ const muted = (u: User) => new Set(u.emailMuted.split(",").filter(Boolean));
 const reachable = (u: User) => !!u.emailVerifiedAt && !u.banned && !u.email.endsWith(".invalid");
 const wantsNow = (u: User, kind: EmailKind) => reachable(u) && u.emailNotify === "instant" && !muted(u).has(kind);
 
+/** The current name of the wall's or journal's owner a reply was posted under, if it names one. */
+async function ownerOf(data: Record<string, unknown>): Promise<string | null> {
+  const id = Number(data.ownerId);
+  return Number.isSafeInteger(id) && id > 0 ? ((await findById(id))?.username ?? null) : null;
+}
+
 function describe(
   to: User,
   type: string,
   actor: string | null,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  owner: string | null
 ): (NoticeLine & { button: string }) | null {
   const locale = userLocale(to);
   const quote = str(data.body) || undefined;
@@ -50,12 +57,12 @@ function describe(
         ? said("mail.wallReply", "mail.wallReplyBySomeone")
         : said("mail.wallPost", "mail.wallPostBySomeone"),
       quote,
-      url: `${userPage(str(data.wallUsername) || to.username)}/wall`,
+      url: `${userPage(owner || str(data.wallUsername) || to.username)}/wall`,
       button: tr(locale, "mail.seeWall"),
     };
   }
   if (type === "comment") {
-    const url = `${userPage(str(data.journalUsername) || to.username)}/journal/${Number(data.journalId)}`;
+    const url = `${userPage(owner || str(data.journalUsername) || to.username)}/journal/${Number(data.journalId)}`;
     const line = title
       ? said("mail.commented", "mail.commentedBySomeone")
       : said("mail.commentedOnJournal", "mail.commentedOnJournalBySomeone");
@@ -74,7 +81,7 @@ export async function mailNotice(
     const to = await findById(userId);
     if (!to || !wantsNow(to, type as EmailKind)) return;
     const actor = await findById(actorId);
-    const n = describe(to, type, actor?.username ?? null, data);
+    const n = describe(to, type, actor?.username ?? null, data, await ownerOf(data));
     // at most 10 an hour; anything past that still shows in the inbox
     if (n && (await attempt(`mail-notice:${userId}`, 10, 3600_000)))
       await send(noticeMail(userLocale(to), to.email, n));
@@ -188,9 +195,13 @@ async function sendDigest(u: User, since: number, until: number) {
   // only the newest rows are read, but the rest still count towards "more"
   const [all] = await db.select({ n: count() }).from(notifications).where(unread);
   const unlisted = Math.max(0, (all?.n ?? 0) - rows.length);
-  const lines = rows
-    .map((r) => describe(u, r.type, r.actor, JSON.parse(r.data) as Record<string, unknown>))
-    .filter((x) => x !== null);
+  const described = await Promise.all(
+    rows.map(async (r) => {
+      const data = JSON.parse(r.data) as Record<string, unknown>;
+      return describe(u, r.type, r.actor, data, await ownerOf(data));
+    })
+  );
+  const lines = described.filter((x) => x !== null);
   if (!off.includes("message")) {
     const direct = await unreadSince(u.id, since);
     const group = await groupUnreadSince(u.id, since);

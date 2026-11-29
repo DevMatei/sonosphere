@@ -32,7 +32,9 @@ export function NoticeText({ n, me }: { n: Notification; me: string }) {
         {tx(n.data.reply ? "messages.notifyCommentReply" : "messages.notifyComment", {
           actor,
           title: (
-            <Link to={`${userUrl(text(n.data.journalUsername) || me)}/journal/${String(n.data.journalId)}`}>
+            <Link
+              to={`${userUrl(text(n.data.owner) || text(n.data.journalUsername) || me)}/journal/${String(n.data.journalId)}`}
+            >
               {text(n.data.title)}
             </Link>
           ),
@@ -59,7 +61,7 @@ export function NoticeText({ n, me }: { n: Notification; me: string }) {
       {tx(n.data.reply ? "messages.notifyWallReply" : "messages.notifyWall", {
         actor,
         wall: (
-          <Link to={`${userUrl(text(n.data.wallUsername) || me)}/wall`}>
+          <Link to={`${userUrl(text(n.data.owner) || text(n.data.wallUsername) || me)}/wall`}>
             {n.data.reply ? t("messages.aWall") : t("messages.yourWall")}
           </Link>
         ),
