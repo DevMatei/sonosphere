@@ -1004,4 +1004,5 @@ export default {
   againstName: "przeciw {name}",
   openLower: "otwarte",
   outcomeBy: "{outcome} przez {name}",
+  editedSinceReported: "zostało zmienione po zgłoszeniu",
 } satisfies Translation<typeof en>;

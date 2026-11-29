@@ -808,4 +808,5 @@ export default {
   againstName: "hedef: {name}",
   openLower: "açık",
   outcomeBy: "{outcome}, {name} tarafından",
+  editedSinceReported: "bildirildiği için düzenlendi",
 } satisfies Translation<typeof en>;

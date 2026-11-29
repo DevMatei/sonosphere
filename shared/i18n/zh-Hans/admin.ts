@@ -758,4 +758,5 @@ export default {
   againstName: "针对 {name}",
   openLower: "待处理",
   outcomeBy: "{outcome}（{name}）",
+  editedSinceReported: "自报告以来已进行编辑",
 } satisfies Translation<typeof en>;

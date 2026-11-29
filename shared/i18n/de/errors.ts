@@ -382,4 +382,6 @@ export default {
   wikiBaseVersionRequired: "Gib an, von welcher Wiki-Version die Bearbeitung ausgegangen ist",
   wikiChangedWhileEditing:
     "Jemand hat während Ihrer Bearbeitung eine neuere Version gespeichert. Sehen Sie sich diese im Verlauf an und speichern Sie die Datei anschließend erneut, um die ältere Version zu ersetzen.",
+  reportedContentGoneDismiss:
+    "Der gemeldete Inhalt ist nicht mehr vorhanden, daher kann die Meldung nur zurückgewiesen werden.",
 } satisfies Translation<typeof en>;

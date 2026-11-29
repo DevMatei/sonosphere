@@ -772,4 +772,5 @@ export default {
   againstName: "{name} 님 대상",
   openLower: "처리 대기",
   outcomeBy: "{name} 님이 {outcome}",
+  editedSinceReported: "제보가 접수된 후 수정됨",
 } satisfies Translation<typeof en>;

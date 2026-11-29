@@ -811,4 +811,5 @@ export default {
   againstName: "נגד {name}",
   openLower: "פתוח",
   outcomeBy: "{outcome} על ידי {name}",
+  editedSinceReported: "ערוך מאז שדווח על כך",
 } satisfies Translation<typeof en>;

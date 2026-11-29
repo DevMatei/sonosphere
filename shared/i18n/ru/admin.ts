@@ -1003,4 +1003,5 @@ export default {
   againstName: "на {name}",
   openLower: "открыта",
   outcomeBy: "{outcome} ({name})",
+  editedSinceReported: "отредактировано после поступления сообщения",
 } satisfies Translation<typeof en>;

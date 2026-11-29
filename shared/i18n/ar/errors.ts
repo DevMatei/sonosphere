@@ -370,4 +370,5 @@ export default {
   wikiBaseVersionRequired: "حدد إصدار الويكي الذي بدأ منه التعديل",
   wikiChangedWhileEditing:
     "قام شخص ما بحفظ نسخة أحدث أثناء قيامك بالتحرير. تحقق من ذلك في سجل التغييرات، ثم احفظ الملف مرة أخرى لاستبدال تلك النسخة.",
+  reportedContentGoneDismiss: "المحتوى الذي تم الإبلاغ عنه لم يعد موجودًا، لذا لا يمكن سوى رفض البلاغ",
 } satisfies Translation<typeof en>;

@@ -373,4 +373,6 @@ export default {
   wikiBaseVersionRequired: "Indica da quale versione del wiki è partita la modifica",
   wikiChangedWhileEditing:
     "Qualcuno ha salvato una versione più recente mentre stavi modificando il documento. Controlla nella cronologia, quindi salva di nuovo per sovrascriverla.",
+  reportedContentGoneDismiss:
+    "Il contenuto segnalato non esiste più, pertanto la segnalazione può essere solo archiviata",
 } satisfies Translation<typeof en>;

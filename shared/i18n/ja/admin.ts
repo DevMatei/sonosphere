@@ -784,4 +784,5 @@ export default {
   againstName: "{name} への",
   openLower: "未対応",
   outcomeBy: "{name} による{outcome}",
+  editedSinceReported: "報告があったため編集しました",
 } satisfies Translation<typeof en>;

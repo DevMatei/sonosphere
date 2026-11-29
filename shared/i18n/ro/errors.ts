@@ -372,4 +372,5 @@ export default {
   wikiBaseVersionRequired: "Precizează de la ce versiune a wiki-ului a pornit modificarea",
   wikiChangedWhileEditing:
     "Cineva a salvat o versiune mai recentă în timp ce editați. Verificați-o în istoricul modificărilor, apoi salvați din nou pentru a o înlocui.",
+  reportedContentGoneDismiss: "Conținutul semnalat nu mai există, așa că sesizarea poate fi doar respinsă",
 } satisfies Translation<typeof en>;

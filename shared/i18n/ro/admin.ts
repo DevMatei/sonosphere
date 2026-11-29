@@ -882,4 +882,5 @@ export default {
   againstName: "împotriva lui {name}",
   openLower: "deschis",
   outcomeBy: "{outcome} de {name}",
+  editedSinceReported: "a fost modificat după ce a fost semnalat",
 } satisfies Translation<typeof en>;

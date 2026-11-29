@@ -371,4 +371,5 @@ export default {
   wikiBaseVersionRequired: "Norādiet, no kuras vikiversijas tika uzsākta rediģēšana",
   wikiChangedWhileEditing:
     "Kamēr jūs veicāt izmaiņas, kāds saglabāja jaunāku versiju. Pārbaudiet to vēsturē, pēc tam saglabājiet atkārtoti, lai aizstātu iepriekšējo versiju.",
+  reportedContentGoneDismiss: "Ziņotais saturs vairs nepastāv, tāpēc ziņojumu var tikai noraidīt",
 } satisfies Translation<typeof en>;

@@ -371,4 +371,5 @@ export default {
   wikiBaseVersionRequired: "Podaj, od której wersji wiki pochodzi ta edycja",
   wikiChangedWhileEditing:
     "Ktoś zapisał nowszą wersję, kiedy wprowadzałeś zmiany. Sprawdź ją w historii, a następnie zapisz ponownie, aby ją zastąpić.",
+  reportedContentGoneDismiss: "Zgłoszona treść już nie istnieje, więc zgłoszenie można jedynie odrzucić",
 } satisfies Translation<typeof en>;

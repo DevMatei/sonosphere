@@ -375,4 +375,5 @@ export default {
   wikiBaseVersionRequired: "編集がどのWikiバージョンから始まったかを指定してください",
   wikiChangedWhileEditing:
     "編集中に、誰かが新しいバージョンを保存してしまいました。履歴で確認してから、もう一度保存して上書きしてください。",
+  reportedContentGoneDismiss: "報告されたコンテンツはすでに存在しないため、この報告は却下するしかありません",
 } satisfies Translation<typeof en>;

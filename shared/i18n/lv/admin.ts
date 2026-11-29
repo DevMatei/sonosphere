@@ -888,4 +888,5 @@ export default {
   againstName: "pret {name}",
   openLower: "atvērts",
   outcomeBy: "{outcome}, {name}",
+  editedSinceReported: "tika rediģēts pēc tam, kad tika ziņots",
 } satisfies Translation<typeof en>;

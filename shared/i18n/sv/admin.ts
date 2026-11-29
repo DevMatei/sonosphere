@@ -810,4 +810,5 @@ export default {
   againstName: "mot {name}",
   openLower: "öppen",
   outcomeBy: "{outcome} av {name}",
+  editedSinceReported: "redigerat sedan det rapporterades",
 } satisfies Translation<typeof en>;

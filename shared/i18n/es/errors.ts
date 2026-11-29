@@ -374,4 +374,6 @@ export default {
   wikiBaseVersionRequired: "Indica desde qué versión de la wiki se inició la edición",
   wikiChangedWhileEditing:
     "Alguien ha guardado una versión más reciente mientras estabas editando. Compruébalo en el historial y, a continuación, vuelve a guardar para sustituirla.",
+  reportedContentGoneDismiss:
+    "El contenido denunciado ya no existe, por lo que solo es posible desestimar la denuncia.",
 } satisfies Translation<typeof en>;

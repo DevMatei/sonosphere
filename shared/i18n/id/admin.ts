@@ -799,4 +799,5 @@ export default {
   againstName: "terhadap {name}",
   openLower: "terbuka",
   outcomeBy: "{outcome} oleh {name}",
+  editedSinceReported: "telah diedit sejak dilaporkan",
 } satisfies Translation<typeof en>;

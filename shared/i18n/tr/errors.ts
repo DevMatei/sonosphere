@@ -372,4 +372,5 @@ export default {
   wikiBaseVersionRequired: "Düzenlemenin hangi wiki sürümünden başladığını belirtin",
   wikiChangedWhileEditing:
     "Siz düzenleme yaparken birisi daha yeni bir sürümü kaydetmiş. Geçmişe bakın, ardından yeniden kaydederek eski sürümü değiştirin.",
+  reportedContentGoneDismiss: "Bildirilen içerik artık mevcut olmadığından, bildirim yalnızca reddedilebilir",
 } satisfies Translation<typeof en>;

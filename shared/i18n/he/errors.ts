@@ -370,4 +370,5 @@ export default {
   wikiBaseVersionRequired: "ציין מאיזו גרסת הוויקי התחיל העריכה",
   wikiChangedWhileEditing:
     "מישהו שמר גרסה חדשה יותר בזמן שערכת את הקובץ. בדוק זאת בהיסטוריית השינויים, ואז שמור שוב כדי להחליף אותה.",
+  reportedContentGoneDismiss: "התוכן שדווח עליו כבר אינו קיים, ולכן ניתן רק לבטל את הדיווח",
 } satisfies Translation<typeof en>;

@@ -371,4 +371,5 @@ export default {
   wikiBaseVersionRequired: "Вкажіть, з якої версії вікі було розпочато редагування",
   wikiChangedWhileEditing:
     "Поки ви редагували, хтось зберіг новішу версію. Перегляньте її в історії, а потім збережіть ще раз, щоб замінити її.",
+  reportedContentGoneDismiss: "Вказаний вміст більше не існує, тому повідомлення можна лише закрити",
 } satisfies Translation<typeof en>;

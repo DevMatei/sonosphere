@@ -967,4 +967,5 @@ export default {
   againstName: "на {name}",
   openLower: "відкрита",
   outcomeBy: "{outcome}, {name}",
+  editedSinceReported: "відредаговано після надходження повідомлення",
 } satisfies Translation<typeof en>;

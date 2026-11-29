@@ -371,4 +371,5 @@ export default {
   wikiBaseVersionRequired: "Indique a versão do wiki a partir da qual a edição foi iniciada",
   wikiChangedWhileEditing:
     "Alguém salvou uma versão mais recente enquanto você estava editando. Verifique no histórico e, em seguida, salve novamente para substituí-la.",
+  reportedContentGoneDismiss: "O conteúdo denunciado não existe mais; portanto, a denúncia só pode ser arquivada",
 } satisfies Translation<typeof en>;

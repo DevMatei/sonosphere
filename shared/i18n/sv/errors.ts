@@ -373,4 +373,5 @@ export default {
   wikiBaseVersionRequired: "Ange vilken wiki-version redigeringen utgick från",
   wikiChangedWhileEditing:
     "Någon har sparat en nyare version medan du redigerade. Kontrollera den i historiken och spara sedan igen för att ersätta den.",
+  reportedContentGoneDismiss: "Det anmälda innehållet finns inte längre, så anmälan kan endast avvisas",
 } satisfies Translation<typeof en>;

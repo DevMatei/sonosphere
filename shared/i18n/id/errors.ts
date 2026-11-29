@@ -371,4 +371,6 @@ export default {
   wikiBaseVersionRequired: "Sebutkan versi wiki mana yang menjadi titik awal pengeditan tersebut",
   wikiChangedWhileEditing:
     "Ada yang menyimpan versi yang lebih baru saat Anda sedang mengedit. Periksa di riwayat, lalu simpan lagi untuk menggantikannya.",
+  reportedContentGoneDismiss:
+    "Konten yang dilaporkan sudah tidak ada lagi, sehingga laporan tersebut hanya dapat ditutup",
 } satisfies Translation<typeof en>;

@@ -1077,4 +1077,5 @@ export default {
   againstName: "ضد {name}",
   openLower: "مفتوح",
   outcomeBy: "{outcome} بواسطة {name}",
+  editedSinceReported: "تم تعديله منذ الإبلاغ عنه",
 } satisfies Translation<typeof en>;

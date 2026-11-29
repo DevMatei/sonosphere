@@ -803,4 +803,5 @@ export default {
   againstName: "contra {name}",
   openLower: "aberta",
   outcomeBy: "{outcome} por {name}",
+  editedSinceReported: "editado desde que foi relatado",
 } satisfies Translation<typeof en>;

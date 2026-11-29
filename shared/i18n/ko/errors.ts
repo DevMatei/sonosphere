@@ -370,4 +370,5 @@ export default {
   wikiBaseVersionRequired: "편집이 시작된 위키 버전을 알려주세요",
   wikiChangedWhileEditing:
     "편집하는 동안 다른 사용자가 더 최신 버전을 저장했습니다. 기록에서 해당 버전을 확인한 다음, 다시 저장하여 기존 파일을 덮어쓰세요.",
+  reportedContentGoneDismiss: "신고된 콘텐츠가 더 이상 존재하지 않으므로, 해당 신고는 취하할 수밖에 없습니다.",
 } satisfies Translation<typeof en>;
