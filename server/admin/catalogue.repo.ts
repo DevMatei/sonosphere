@@ -32,6 +32,7 @@ import {
   nowPlaying,
   obsessions,
   playlistTracks,
+  recDislikes,
   recordingMbids,
   scrobbles,
   shouts,
@@ -717,6 +718,9 @@ function orphan(kind: Kind, imported: boolean): SQL | undefined {
       unused(tracks.id, playlistTracks.trackId),
       unused(tracks.id, obsessions.trackId),
       unused(tracks.id, nowPlaying.trackId),
+      unused(tracks.id, albumTracks.trackId),
+      unused(tracks.id, trackArtists.trackId),
+      unused(tracks.id, recordingMbids.trackId),
       unreferenced("track", tracks.id),
       fresh
     );
@@ -736,6 +740,9 @@ function orphan(kind: Kind, imported: boolean): SQL | undefined {
     unused(artists.id, albums.artistId),
     unused(artists.id, scrobbles.artistId),
     unused(artists.id, eventArtists.artistId),
+    unused(artists.id, trackArtists.artistId),
+    unused(artists.id, albumFolds.artistId),
+    unused(artists.id, recDislikes.artistId),
     unreferenced("artist", artists.id),
     fresh
   );
@@ -803,7 +810,8 @@ export async function deleteOrphans(
       .select({ id: table.id })
       .from(table)
       .where(and(inArray(table.id, ids), orphan(kind, true)))
-      .orderBy(table.id);
+      .orderBy(table.id)
+      .for("update");
     const still = rows.map((r) => r.id);
     const names: string[] = [];
     for (const id of still) {
