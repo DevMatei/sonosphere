@@ -145,4 +145,7 @@ export default {
     "Ziehe, um die Reihenfolge festzulegen. Lässt sich ein Titel nicht abspielen, wird der nächste versucht.",
   moveSource: "{name} verschieben",
   sourcePlaying: "Läuft gerade",
+  scrobblesAndLoved: "Scrobbles und Lieblingssongs",
+  scrobblesOnly: "Nur Scrobbles",
+  lovedOnly: "Nur Lieblingssongs",
 } satisfies Translation<typeof en>;

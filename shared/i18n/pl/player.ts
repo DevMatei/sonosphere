@@ -176,4 +176,7 @@ export default {
     "Przeciągnij, aby ustawić kolejność. Jeśli utworu nie da się odtworzyć w jednym, próbowane jest następne.",
   moveSource: "Przenieś {name}",
   sourcePlaying: "Teraz odtwarzane",
+  scrobblesAndLoved: "Scrobble i ulubione utwory",
+  scrobblesOnly: "Tylko scrobble",
+  lovedOnly: "Tylko ulubione utwory",
 } satisfies Translation<typeof en>;

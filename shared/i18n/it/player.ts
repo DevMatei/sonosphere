@@ -142,4 +142,7 @@ export default {
   sourceOrderHint: "Trascina per scegliere l'ordine. Se un brano non si può riprodurre su uno, si prova il successivo.",
   moveSource: "Sposta {name}",
   sourcePlaying: "In riproduzione",
+  scrobblesAndLoved: "Scrobble e brani preferiti",
+  scrobblesOnly: "Solo scrobble",
+  lovedOnly: "Solo brani preferiti",
 } satisfies Translation<typeof en>;

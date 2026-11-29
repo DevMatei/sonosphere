@@ -143,4 +143,7 @@ export default {
   sourceOrderHint: "Sırayı belirlemek için sürükle. Bir parça birinde çalınamazsa sıradaki denenir.",
   moveSource: "{name} öğesini taşı",
   sourcePlaying: "Şimdi çalıyor",
+  scrobblesAndLoved: "Scrobble'lar ve beğenilen şarkılar",
+  scrobblesOnly: "Yalnızca scrobble'lar",
+  lovedOnly: "Sadece beğenilen şarkılar",
 } satisfies Translation<typeof en>;

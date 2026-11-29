@@ -174,4 +174,7 @@ export default {
   sourceOrderHint: "Перетащи, чтобы задать порядок. Если трек не играет в одном источнике, пробуется следующий.",
   moveSource: "Переместить {name}",
   sourcePlaying: "Сейчас играет",
+  scrobblesAndLoved: "Скроббы и избранные треки",
+  scrobblesOnly: "Только скроббы",
+  lovedOnly: "Только любимые треки",
 } satisfies Translation<typeof en>;

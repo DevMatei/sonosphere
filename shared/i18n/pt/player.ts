@@ -141,4 +141,7 @@ export default {
   sourceOrderHint: "Arraste para definir a ordem. Se uma faixa não tocar em um, o próximo é tentado.",
   moveSource: "Mover {name}",
   sourcePlaying: "Tocando agora",
+  scrobblesAndLoved: "Faixas marcadas e favoritas",
+  scrobblesOnly: "Apenas scrobbles",
+  lovedOnly: "Apenas faixas favoritas",
 } satisfies Translation<typeof en>;

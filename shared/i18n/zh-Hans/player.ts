@@ -135,4 +135,7 @@ export default {
   sourceOrderHint: "拖动来设定顺序。如果某个来源无法播放曲目，会尝试下一个。",
   moveSource: "移动{name}",
   sourcePlaying: "正在播放",
+  scrobblesAndLoved: "播放记录和收藏曲目",
+  scrobblesOnly: "仅限“scrobble”",
+  lovedOnly: "仅收藏的歌曲",
 } satisfies Translation<typeof en>;

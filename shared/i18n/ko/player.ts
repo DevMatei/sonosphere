@@ -138,4 +138,7 @@ export default {
   sourceOrderHint: "드래그해서 순서를 정하세요. 한 곳에서 재생할 수 없으면 다음 소스를 시도해요.",
   moveSource: "{name} 이동",
   sourcePlaying: "재생 중",
+  scrobblesAndLoved: "스크로블 및 즐겨찾기 곡",
+  scrobblesOnly: "스크로블만",
+  lovedOnly: "‘좋아하는 곡’만",
 } satisfies Translation<typeof en>;

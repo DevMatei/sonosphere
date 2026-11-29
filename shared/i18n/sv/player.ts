@@ -139,4 +139,7 @@ export default {
   sourceOrderHint: "Dra för att välja ordning. Om ett spår inte kan spelas på en, provas nästa.",
   moveSource: "Flytta {name}",
   sourcePlaying: "Spelas nu",
+  scrobblesAndLoved: "Scrobbles och favoritlåtar",
+  scrobblesOnly: "Endast scrobbles",
+  lovedOnly: "Endast favoritspår",
 } satisfies Translation<typeof en>;

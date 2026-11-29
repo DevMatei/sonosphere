@@ -159,4 +159,7 @@ export default {
   sourceOrderHint: "Velc, lai noteiktu secību. Ja dziesmu nevar atskaņot vienā, tiek mēģināts nākamais.",
   moveSource: "Pārvietot {name}",
   sourcePlaying: "Atskaņo tagad",
+  scrobblesAndLoved: "Scrobbles un iecienītās dziesmas",
+  scrobblesOnly: "Tikai skrobēti ieraksti",
+  lovedOnly: "Tikai iecienītās dziesmas",
 } satisfies Translation<typeof en>;

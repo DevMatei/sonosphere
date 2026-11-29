@@ -142,4 +142,7 @@ export default {
     "Seret untuk mengatur urutan. Jika lagu tidak bisa diputar di satu sumber, sumber berikutnya dicoba.",
   moveSource: "Pindahkan {name}",
   sourcePlaying: "Sedang diputar",
+  scrobblesAndLoved: "Scrobbles dan lagu favorit",
+  scrobblesOnly: "Hanya scrobble",
+  lovedOnly: "Hanya lagu-lagu favorit",
 } satisfies Translation<typeof en>;

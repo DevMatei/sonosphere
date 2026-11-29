@@ -153,4 +153,7 @@ export default {
   sourceOrderHint: "גוררים כדי לקבוע את הסדר. אם רצועה לא מתנגנת באחד, מנסים את הבא.",
   moveSource: "הזזת {name}",
   sourcePlaying: "מתנגן עכשיו",
+  scrobblesAndLoved: "שירים שנוגנו ושירים אהובים",
+  scrobblesOnly: "רק סקרובלים",
+  lovedOnly: "רק שירים אהובים",
 } satisfies Translation<typeof en>;

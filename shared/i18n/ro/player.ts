@@ -160,4 +160,7 @@ export default {
   sourceOrderHint: "Trage pentru a stabili ordinea. Dacă o piesă nu poate fi redată pe una, se încearcă următoarea.",
   moveSource: "Mută {name}",
   sourcePlaying: "Se redă acum",
+  scrobblesAndLoved: "Scrobble-uri și melodii preferate",
+  scrobblesOnly: "Doar scrobble-uri",
+  lovedOnly: "Doar melodiile preferate",
 } satisfies Translation<typeof en>;

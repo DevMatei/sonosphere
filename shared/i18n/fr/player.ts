@@ -143,4 +143,7 @@ export default {
     "Fais glisser pour choisir l'ordre. Si un titre ne peut pas être lu sur l'un, le suivant est essayé.",
   moveSource: "Déplacer {name}",
   sourcePlaying: "En cours de lecture",
+  scrobblesAndLoved: "Scrobbles et morceaux préférés",
+  scrobblesOnly: "Uniquement les scrobbles",
+  lovedOnly: "Uniquement les morceaux préférés",
 } satisfies Translation<typeof en>;

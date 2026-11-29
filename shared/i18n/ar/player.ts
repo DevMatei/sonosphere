@@ -186,4 +186,7 @@ export default {
   sourceOrderHint: "اسحب لترتيب المصادر. إذا تعذّر تشغيل مقطع على أحدها، يُجرَّب التالي.",
   moveSource: "نقل {name}",
   sourcePlaying: "قيد التشغيل الآن",
+  scrobblesAndLoved: 'الأغاني التي تمت إضافتها إلى قائمة "Scrobbles" والأغاني المفضلة',
+  scrobblesOnly: "السكروبيلات فقط",
+  lovedOnly: "الأغاني المفضلة فقط",
 } satisfies Translation<typeof en>;

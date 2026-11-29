@@ -142,4 +142,7 @@ export default {
   sourceOrderHint: "Arrastra para ordenarlos. Si una pista no se puede reproducir en uno, se prueba el siguiente.",
   moveSource: "Mover {name}",
   sourcePlaying: "Sonando ahora",
+  scrobblesAndLoved: "Scrobbles y canciones favoritas",
+  scrobblesOnly: "Solo scrobbles",
+  lovedOnly: "Solo canciones favoritas",
 } satisfies Translation<typeof en>;

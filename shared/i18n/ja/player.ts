@@ -139,4 +139,7 @@ export default {
   sourceOrderHint: "ドラッグして順番を決めます。再生できない場合は次のソースを試します。",
   moveSource: "{name}を移動",
   sourcePlaying: "再生中",
+  scrobblesAndLoved: "スクロブルと「お気に入り」に登録した曲",
+  scrobblesOnly: "スクロブルのみ",
+  lovedOnly: "お気に入りの曲のみ",
 } satisfies Translation<typeof en>;
