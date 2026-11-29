@@ -1,11 +1,7 @@
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
-import { applyMigrations } from "./migrate";
-
-if (process.env.MIGRATIONS === "check") {
-  throw new Error("Migration preflight requires the deployer that restores a disposable database.");
-}
+import { applyMigrations, checkMigrations } from "./migrate";
 
 export const databaseUrl = process.env.DATABASE_URL || "postgres://localhost/sonosphere";
 
@@ -18,8 +14,10 @@ export const pg = (g.__spinPg ??= postgres(databaseUrl, {
   onnotice: () => {},
   types: { asNumber },
 }));
-export const preflight = process.env.PREFLIGHT === "1";
-await applyMigrations(databaseUrl);
+const legacyPreflight = process.env.MIGRATIONS === "check";
+export const preflight = legacyPreflight || process.env.PREFLIGHT === "1";
+if (legacyPreflight) await checkMigrations(databaseUrl);
+else await applyMigrations(databaseUrl);
 
 export const db = drizzle(pg, { schema });
 type Db = typeof db;
