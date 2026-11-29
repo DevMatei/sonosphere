@@ -88,12 +88,18 @@ async function refreshArtist(id: number) {
   await repo.saveSimilar(id, scored.slice(0, KEEP));
 }
 
-async function refreshUser(id: number) {
+async function refreshUser(id: number, expired: () => boolean): Promise<boolean> {
   const mine = await repo.topWeights(id, SEED_ARTISTS);
+  if (expired()) return false;
+  const listeners = await repo.topListeners(
+    mine.map((a) => a.artist),
+    SEED_LISTENERS
+  );
   // rough pass: who else listens most to what this user listens to most
   const rough = new Map<number, number>();
   for (const a of mine) {
-    for (const l of await repo.topListeners(a.artist, SEED_LISTENERS)) {
+    if (expired()) return false;
+    for (const l of listeners.get(a.artist) ?? []) {
       if (l.user !== id) rough.set(l.user, (rough.get(l.user) ?? 0) + a.w * l.w);
     }
   }
@@ -101,9 +107,10 @@ async function refreshUser(id: number) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, SHORTLIST)
     .map((e) => e[0]);
+  if (expired()) return false;
   if (!shortlist.length) {
     await repo.saveNeighbours(id, []);
-    return;
+    return true;
   }
   const [dots, norms] = await Promise.all([
     repo.userOverlap(id, shortlist, DEPTH),
@@ -119,13 +126,16 @@ async function refreshUser(id: number) {
     if (score > MIN_NEIGHBOUR) scored.push({ id: u, score });
   }
   scored.sort((a, b) => b.score - a.score || a.id - b.id);
+  if (expired()) return false;
   await repo.saveNeighbours(id, scored.slice(0, NEIGHBOURS));
+  return true;
 }
 
-/** Works through the queue for at most `budgetMs`. Returns true when there is more left to do. */
+/** Processes due work with a soft time budget. Returns true when there may be more left to do. */
 export async function refreshTaste(budgetMs = 200): Promise<boolean> {
   await repo.queueChanged();
-  const started = Date.now();
+  const deadline = performance.now() + budgetMs;
+  const expired = () => performance.now() >= deadline;
   for (;;) {
     const batch = await repo.due(50);
     if (!batch.length) return false;
@@ -139,10 +149,11 @@ export async function refreshTaste(budgetMs = 200): Promise<boolean> {
       batch.filter((b) => b.kind === "user").map((b) => b.id)
     );
     for (const item of batch) {
+      if (expired()) return true;
       if (item.kind === "artist") await refreshArtist(item.id);
-      else await refreshUser(item.id);
+      else if (!(await refreshUser(item.id, expired))) return true;
       await repo.done(item.kind, item.id);
-      if (Date.now() - started > budgetMs) return true;
+      if (expired()) return true;
     }
   }
 }

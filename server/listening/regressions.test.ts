@@ -1,0 +1,267 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { IMPORT_CHUNK, type ImportState } from "../../shared/imports";
+import { parseImportFile } from "../../src/file-import";
+import { importChunks, importJobs, sessions, userAlbums, userArtists, users, userTracks } from "../db/schema";
+import { digest, now } from "../util";
+
+const testUrl = process.env.LISTENING_TEST_DATABASE_URL;
+const AT = 1_704_110_400;
+const runId = randomBytes(6).toString("hex");
+const song = { artist: `Étude ${runId}`, album: 'Live, "Encore"', track: 'Part "One", reprise' };
+
+let db: typeof import("../db/client").db;
+let pg: typeof import("../db/client").pg;
+let repo: typeof import("./repo");
+let service: typeof import("./service");
+let runImportRound: typeof import("./imports").runImportRound;
+let router: InstanceType<typeof import("../http").Router>;
+
+async function listener(label: string) {
+  const username = `test-${label}-${runId}`;
+  const [user] = await db
+    .insert(users)
+    .values({
+      username,
+      usernameNorm: username,
+      email: `${username}@example.test`,
+      passwordHash: "unused",
+      registeredAt: AT,
+    })
+    .returning({ id: users.id });
+  const token = randomBytes(32).toString("hex");
+  await db.insert(sessions).values({ token: digest(token), userId: user!.id, createdAt: now(), lastSeenAt: now() });
+  return {
+    id: user!.id,
+    request(path: string, method = "GET", body?: unknown) {
+      return router.handle(
+        new Request(`http://localhost${path}`, {
+          method,
+          headers:
+            body === undefined
+              ? { cookie: `sid=${token}` }
+              : {
+                  cookie: `sid=${token}`,
+                  "content-type": "application/json",
+                },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        })
+      );
+    },
+  };
+}
+
+async function json<T>(response: Response, status = 200): Promise<T> {
+  const body = await response.json();
+  expect(response.status, JSON.stringify(body)).toBe(status);
+  return body as T;
+}
+
+async function tallies(userId: number) {
+  const [artist, album, track] = await Promise.all([
+    db
+      .select({ id: userArtists.artistId, plays: userArtists.plays })
+      .from(userArtists)
+      .where(eq(userArtists.userId, userId)),
+    db
+      .select({ id: userAlbums.albumId, plays: userAlbums.plays })
+      .from(userAlbums)
+      .where(eq(userAlbums.userId, userId)),
+    db
+      .select({ id: userTracks.trackId, plays: userTracks.plays })
+      .from(userTracks)
+      .where(eq(userTracks.userId, userId)),
+  ]);
+  return { artist, album, track };
+}
+
+describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () => {
+  beforeAll(async () => {
+    const url = new URL(testUrl!);
+    if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.pathname !== "/sonosphere_listening_test") {
+      throw new Error("Use a disposable local PostgreSQL database named sonosphere_listening_test");
+    }
+    process.env.DATABASE_URL = url.href;
+    process.env.MBDB_URL = "";
+    process.env.VALKEY_URL = "";
+    const client = await import("../db/client");
+    expect(client.databaseUrl).toBe(url.href);
+    ({ db, pg } = client);
+    const { Router } = await import("../http");
+    const imports = await import("./imports");
+    const listening = await import("./routes");
+    const account = await import("../account/routes");
+    repo = await import("./repo");
+    service = await import("./service");
+    runImportRound = imports.runImportRound;
+    router = new Router();
+    router.include(imports.router, listening.router, account.router);
+  }, 30_000);
+
+  afterAll(async () => {
+    await pg?.end();
+  });
+
+  test("validates and deduplicates ingested plays per user, track and second", async () => {
+    const user = await listener("ingest");
+    const other = await listener("ingest-other");
+    const play = { ...song, timestamp: AT };
+    const tracks = [
+      { ...play, artist: "" },
+      { ...play, timestamp: service.OLDEST - 1 },
+      { ...play, timestamp: now() + 7200 },
+      play,
+      { ...play, timestamp: AT + 0.9 },
+      { ...play, timestamp: AT + 1 },
+      { ...play, track: "Another track" },
+    ];
+    const response = await json(await user.request("/api/scrobble", "POST", { tracks }));
+    expect(response).toMatchObject({ accepted: 3, ignored: 4 });
+    const independently = await Promise.all([user, other].map((u) => u.request("/api/scrobble", "POST", play)));
+    expect(await json(independently[0]!)).toMatchObject({ accepted: 0, ignored: 1 });
+    expect(await json(independently[1]!)).toMatchObject({ accepted: 1, ignored: 0 });
+    expect((await tallies(user.id)).track.map((row) => row.plays).sort()).toEqual([1, 2]);
+  });
+
+  test("keeps all listens at a cursor's boundary second in either direction", async () => {
+    const { listens } = await import("../listenbrainz/repo");
+    const user = await listener("listen-pages");
+    const middle = [song.track, "Second track", "Third track"];
+    const rows = [
+      { ...song, track: "Oldest", timestamp: AT - 1 },
+      ...middle.map((track) => ({ ...song, track, timestamp: AT })),
+      { ...song, track: "Newest", timestamp: AT + 1 },
+    ];
+    expect((await service.scrobbleMany(user.id, rows, "import")).every((r) => r.accepted)).toBe(true);
+
+    const newerFirst = await listens(user.id, 0, 0, 2);
+    expect(newerFirst.map((r) => r.title)).toEqual(["Newest", ...middle.toReversed()]);
+    expect((await listens(user.id, 0, newerFirst.at(-1)!.playedAt, 2)).map((r) => r.title)).toEqual(["Oldest"]);
+
+    const olderFirst = await listens(user.id, AT - 2, 0, 2);
+    expect(olderFirst.map((r) => r.title)).toEqual(["Oldest", ...middle]);
+    expect((await listens(user.id, olderFirst.at(-1)!.playedAt, 0, 2)).map((r) => r.title)).toEqual(["Newest"]);
+  });
+
+  test("resumes a large upload across chunks and safely replays already committed plays", async () => {
+    const user = await listener("import");
+    const first = Array.from({ length: IMPORT_CHUNK }, (_, i) => ({ ...song, timestamp: AT + i }));
+    const last = { ...song, timestamp: AT + IMPORT_CHUNK };
+    const { job } = await json<ImportState>(await user.request("/api/import", "POST", { total: first.length + 2 }));
+    const path = `/api/import/${job!.id}`;
+    await json(await user.request(`${path}/chunk`, "POST", { n: 0, rows: first }));
+    await json(await user.request(`${path}/chunk`, "POST", { n: 0, rows: first }));
+    await json(await user.request(`${path}/start`, "POST", {}), 400);
+    await json(await user.request(`${path}/chunk`, "POST", { n: 1, rows: [{}, last] }));
+    for (let i = 0; i < 2; i++) {
+      expect(await json(await user.request(`${path}/start`, "POST", {}))).toMatchObject({ job: { status: "queued" } });
+    }
+
+    // Model a restart after a write committed but before the worker saved its cursor.
+    const replay = first.slice(0, 1000);
+    expect((await service.scrobbleMany(user.id, replay, "import")).filter((r) => r.accepted)).toHaveLength(
+      replay.length
+    );
+    for (let i = 0; i < 5; i++) {
+      await runImportRound();
+      const [saved] = await db.select().from(importJobs).where(eq(importJobs.id, job!.id));
+      if (saved?.status === "done") break;
+    }
+    expect(await json(await user.request("/api/import"))).toMatchObject({
+      job: { status: "done", done: first.length + 2, accepted: first.length + 1 - replay.length },
+    });
+    expect(await db.select().from(importChunks).where(eq(importChunks.jobId, job!.id))).toEqual([]);
+    expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: first.length + 1 });
+    expect((await tallies(user.id)).track.map((r) => r.plays)).toEqual([first.length + 1]);
+  }, 65_000);
+
+  test("rolls back a failed second correction batch, then resolves collisions and updates tallies", async () => {
+    const user = await listener("correction");
+    const replacement = { artist: `${song.artist} corrected`, album: "New album", track: "New title" };
+    const inputs = Array.from({ length: 1001 }, (_, i) => ({ ...song, timestamp: AT + i }));
+    const [first] = await service.scrobbleMany(user.id, inputs, "import");
+    const [collision] = await service.scrobbleMany(user.id, [{ ...replacement, timestamp: AT }], "import");
+    if (!first?.accepted || !collision?.accepted || collision.albumId === null) {
+      throw new Error("Correction fixture was not filed");
+    }
+    const before = await tallies(user.id);
+    const patch = { ...replacement, scope: "track" };
+
+    const constraint = `correction_${runId}`;
+    const src = await repo.findScrobble(user.id, first.id);
+    if (!src) throw new Error("Source play was not filed");
+    await pg.unsafe(`ALTER TABLE scrobbles ADD CONSTRAINT ${constraint} CHECK (
+      NOT (user_id = ${user.id} AND played_at = ${AT + 1000} AND track_id = ${collision.trackId})
+    )`);
+    try {
+      await expect(service.editScrobbles(src, "track", replacement)).rejects.toMatchObject({
+        cause: { code: "23514", constraint_name: constraint },
+      });
+    } finally {
+      await pg`ALTER TABLE scrobbles DROP CONSTRAINT ${pg(constraint)}`;
+    }
+    expect(await repo.findScrobble(user.id, first.id)).toMatchObject({
+      trackId: first.trackId,
+      albumId: first.albumId,
+    });
+    expect(await repo.findScrobble(user.id, collision.id)).not.toBeNull();
+    expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: 1002 });
+    expect(await tallies(user.id)).toEqual(before);
+
+    expect(await json(await user.request(`/api/scrobble/${first.id}`, "PATCH", patch))).toMatchObject({
+      changed: 1001,
+    });
+    expect(await repo.findScrobble(user.id, collision.id)).toBeNull();
+    expect(await tallies(user.id)).toEqual({
+      artist: [{ id: collision.artistId, plays: 1001 }],
+      album: [{ id: collision.albumId, plays: 1001 }],
+      track: [{ id: collision.trackId, plays: 1001 }],
+    });
+    await json(await user.request(`/api/scrobble/${first.id}`, "DELETE"));
+    expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: 1000 });
+    expect((await tallies(user.id)).track).toEqual([{ id: collision.trackId, plays: 1000 }]);
+  }, 30_000);
+
+  test("streams CSV and JSON through a shared-second page boundary and reimports both formats", async () => {
+    const user = await listener("export");
+    const rows = Array.from({ length: 4999 }, (_, i) => ({ ...song, timestamp: AT + i + 1 }));
+    rows.push({ ...song, timestamp: AT });
+    rows.push({ ...song, album: "", track: "Track without an album", timestamp: AT });
+    rows.push({ ...song, timestamp: AT - 1 });
+    const filed = await service.scrobbleMany(user.id, rows, "import");
+    expect(filed.every((r) => r.accepted)).toBe(true);
+    const expected = rows.toReversed();
+    expected.sort((a, b) => b.timestamp - a.timestamp);
+    const sizes = [];
+    for await (const page of repo.exportScrobbles(user.id)) sizes.push(page.length);
+    expect(sizes).toEqual([5000, 2]);
+
+    for (const format of ["csv", "json"]) {
+      const response = await user.request(`/api/me/export?format=${format}`);
+      expect(response.status).toBe(200);
+      const parsed = await parseImportFile(new File([await response.text()], `scrobbles.${format}`));
+      expect(parsed).toEqual({ kind: "scrobbles", rows: expected });
+      const target = await listener(`roundtrip-${format}`);
+      const accepted = await service.scrobbleMany(target.id, parsed.rows, "import");
+      expect(accepted.every((r) => r.accepted)).toBe(true);
+      const actual = [];
+      for await (const page of repo.exportScrobbles(target.id)) actual.push(...page);
+      const normalized = actual.map((r) => ({ ...r, album: r.album ?? "" }));
+      const byTimeAndTrack = (a: (typeof rows)[number], b: (typeof rows)[number]) =>
+        b.timestamp - a.timestamp || a.track.localeCompare(b.track);
+      expect(normalized.sort(byTimeAndTrack)).toEqual(expected.toSorted(byTimeAndTrack));
+    }
+
+    await service.importLoved(user.id, [{ ...song, timestamp: AT }]);
+    const loved = await user.request("/api/me/export?what=loved");
+    expect(loved.status).toBe(200);
+    const parsed = await parseImportFile(new File([await loved.text()], "export-loved.json"));
+    expect(parsed).toMatchObject({ kind: "loved", rows: [{ artist: song.artist, track: song.track, timestamp: AT }] });
+    const target = await listener("loved");
+    expect(await service.importLoved(target.id, parsed.rows)).toBe(1);
+    expect(await service.importLoved(target.id, parsed.rows)).toBe(0);
+    const copy = await target.request("/api/me/export?what=loved");
+    expect(await json(copy)).toEqual(parsed.rows.map((row) => ({ ...row, album: row.album || null })));
+  }, 90_000);
+});

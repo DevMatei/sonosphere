@@ -7,3 +7,4 @@ server/changelog/history.json
 .DS_Store
 server/changelog/history.gitlog
 artist-merge-plan.json
+e2e/test-results/

@@ -1,4 +1,6 @@
 export default {
+  databaseRestartUnavailable: "Database restart is unavailable on this instance.",
+  databaseRestartPending: "A database restart is already queued or in progress.",
   somethingWentWrong: "Something went wrong",
   authTemporarilyUnavailable: "Authentication is temporarily unavailable. Try again in a moment.",
   notFound: "Not found",

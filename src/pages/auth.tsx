@@ -185,6 +185,7 @@ export function AuthPage({ mode }: { mode: "login" | "join" }) {
         <label>
           {login ? t("auth.usernameOrEmail") : t("auth.username")}
           <Input
+            aria-label={login ? t("auth.usernameOrEmail") : t("auth.username")}
             value={f.username}
             onChange={set("username")}
             autoComplete="username"
@@ -196,12 +197,20 @@ export function AuthPage({ mode }: { mode: "login" | "join" }) {
         {!login && (
           <label>
             {t("auth.email")}
-            <Input type="email" value={f.email} onChange={set("email")} autoComplete="email" required />
+            <Input
+              aria-label={t("auth.email")}
+              type="email"
+              value={f.email}
+              onChange={set("email")}
+              autoComplete="email"
+              required
+            />
           </label>
         )}
         <label>
           {t("auth.password")}
           <Input
+            aria-label={t("auth.password")}
             type="password"
             value={f.password}
             onChange={set("password")}

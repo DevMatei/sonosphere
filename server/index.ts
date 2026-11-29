@@ -13,6 +13,7 @@ import { sendDigests } from "./notifications/email";
 import { reviewProbation } from "./trust/service";
 import { dropOldIps } from "./auth/ips";
 import { deliver } from "./mail";
+import { drainServer, startBackgroundJobs, stopBackgroundJobs } from "./background-jobs";
 import { dropOldMailLog } from "./mail/routes";
 import { syncCorrections } from "./corrections/service";
 import { exclusive, releaseAll } from "./kv";
@@ -153,81 +154,41 @@ const server = Bun.serve<SocketData>({
 const readinessServer = serveReadinessSocket(process.env.READINESS_SOCKET, checkReadiness);
 
 if (!preflight) {
-  // intervals live on globalThis so hot reload replaces them instead of stacking
-  const g = globalThis as {
-    __spinHousekeeping?: ReturnType<typeof setInterval>;
-    __spinFirstTidy?: ReturnType<typeof setTimeout>;
-  };
-  clearInterval(g.__spinHousekeeping);
-  clearTimeout(g.__spinFirstTidy);
-  const tidy = () => {
-    syncCorrections().catch((e) => {
-      console.error(e);
-      Sentry.captureException(e);
-    });
-    const jobs = () =>
-      Promise.all([
-        dropStaleTokens(),
-        sweepUnused(),
-        dropExpiredEmailTokens(),
-        dropOldMailLog(),
-        purgeUnverified(),
-        warnUnverified(),
-        sendDigests(),
-        reviewProbation(),
-        dropOldIps(),
-        syncRoles(),
-        syncInviteCosmetics(),
-      ]);
-    exclusive("tidy", 5 * 60_000, jobs).catch((e) => {
-      console.error(e);
-      Sentry.captureException(e);
-    });
-  };
-  g.__spinHousekeeping = setInterval(tidy, 10 * 60 * 1000);
-  // deploys can come more often than the interval, so each boot also runs it once
-  g.__spinFirstTidy = setTimeout(tidy, 60_000);
-
-  const playing = globalThis as { __spinPlayingExpiry?: ReturnType<typeof setInterval> };
-  clearInterval(playing.__spinPlayingExpiry);
-  playing.__spinPlayingExpiry = setInterval(() => {
-    exclusive("nowplaying-expiry", 30_000, dropExpiredNowPlaying).catch((e) => {
-      console.error("now playing expiry:", e);
-      Sentry.captureException(e);
-    });
-  }, 30_000);
-
-  const m = globalThis as { __spinMail?: ReturnType<typeof setInterval> };
-  clearInterval(m.__spinMail);
-  m.__spinMail = setInterval(() => {
-    deliver().catch((e) => {
-      console.error("mail:", e);
-      Sentry.captureException(e);
-    });
-  }, 30_000);
-  syncCorrections().catch((e) => {
-    console.error(e);
-    Sentry.captureException(e);
+  startBackgroundJobs({
+    tidy: () =>
+      exclusive("tidy", 5 * 60_000, () =>
+        Promise.all([
+          dropStaleTokens(),
+          sweepUnused(),
+          dropExpiredEmailTokens(),
+          dropOldMailLog(),
+          purgeUnverified(),
+          warnUnverified(),
+          sendDigests(),
+          reviewProbation(),
+          dropOldIps(),
+          syncRoles(),
+          syncInviteCosmetics(),
+        ])
+      ),
+    corrections: syncCorrections,
+    expirePlaying: () => exclusive("nowplaying-expiry", 30_000, dropExpiredNowPlaying),
+    deliver,
+    report: (error) => {
+      console.error(error);
+      Sentry.captureException(error);
+    },
   });
 }
 
-// free job locks first (at most 2s) so another process can pick the jobs up at once
 process.once("SIGTERM", () => {
+  stopBackgroundJobs();
   readinessServer?.stop(true);
-  const forced = setTimeout(() => process.exit(0), 10_000);
-  const freed = Promise.race([releaseAll().catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
-  const drained = setTimeout(() => server.stop(true), 2000);
-  server
-    .stop()
-    .then(() => freed)
-    .then(
-      () => {
-        clearTimeout(forced);
-        clearTimeout(drained);
-        process.exit(0);
-      },
-      () => process.exit(0)
-    );
+  void drainServer(
+    (force) => server.stop(force),
+    releaseAll,
+    () => process.exit(0)
+  );
 });
 
 console.log(`Sonosphere is running at ${server.url}`);

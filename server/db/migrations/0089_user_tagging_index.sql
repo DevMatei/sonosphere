@@ -1,0 +1,1 @@
+CREATE INDEX "taggings_user_tag" ON "taggings" USING btree ("user_id","tag_id");

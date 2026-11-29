@@ -1,4 +1,5 @@
-import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { artistIdByMbid, updateArtistMbid } from "../catalog/artist-mbid";
 import { getOrCreateArtistTx } from "../catalog/repo";
 import { db, transact, type Tx } from "../db/client";
 import { artists, eventArtists, events, userArtists } from "../db/schema";
@@ -40,17 +41,12 @@ function countryName(code: string | null | undefined) {
 
 /** By MusicBrainz id first, else by name (added if new, with the id noted). */
 async function actTx(tx: Tx, a: Act): Promise<number> {
-  if (a.mbid) {
-    const [hit] = await tx.select({ id: artists.id }).from(artists).where(eq(artists.mbid, a.mbid)).limit(1);
-    if (hit) return hit.id;
-  }
+  if (!a.mbid) return getOrCreateArtistTx(tx, a.name);
+  const known = await artistIdByMbid(tx, a.mbid);
+  if (known !== undefined) return known;
   const id = await getOrCreateArtistTx(tx, a.name);
-  if (a.mbid)
-    await tx
-      .update(artists)
-      .set({ mbid: a.mbid })
-      .where(and(eq(artists.id, id), isNull(artists.mbid)));
-  return id;
+  if (await updateArtistMbid(tx, id, { mbid: a.mbid })) return id;
+  return (await artistIdByMbid(tx, a.mbid)) ?? id;
 }
 
 /** Returns the artists on the bill. */

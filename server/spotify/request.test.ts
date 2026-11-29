@@ -54,3 +54,18 @@ test("a token refresh retries with the same PUT method", async () => {
   expect(methods).toEqual(["PUT", "PUT"]);
   expect(forced).toEqual([false, true]);
 });
+
+test("Spotify returns a second 401 without retrying again", async () => {
+  const tokens: (string | null)[] = [];
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    tokens.push(new Headers(init?.headers).get("Authorization"));
+    return Response.json({ error: { status: 401, message: "Invalid access token" } }, { status: 401 });
+  }) as typeof fetch;
+
+  const { spotifyFetch } = await import("./request");
+  const response = await spotifyFetch("https://api.spotify.com/v1/me/player", "GET", async (force) => ({
+    headers: { Authorization: `Bearer ${force ? "fresh" : "expired"}` },
+  }));
+  expect(response.status).toBe(401);
+  expect(tokens).toEqual(["Bearer expired", "Bearer fresh"]);
+});

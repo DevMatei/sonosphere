@@ -77,12 +77,14 @@ export async function firstCredits(recordings: string[]): Promise<Map<string, Cr
 /** Whether MusicBrainz credits any of these recordings to the artist first. */
 export async function creditsAny(recordings: string[], artistMbid: string): Promise<boolean> {
   if (!recordings.length) return false;
-  const [r] = await db()`
-    SELECT 1 FROM recording r
-    JOIN artist_credit_name acn ON acn.artist_credit = r.artist_credit AND acn.position = 0
-    JOIN artist a ON a.id = acn.artist
-    WHERE r.gid = ANY(${recordings}::uuid[]) AND a.gid = ${artistMbid}::uuid LIMIT 1`;
-  return !!r;
+  const [r] = await db()<{ credited: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM recording r
+      JOIN artist_credit_name acn ON acn.artist_credit = r.artist_credit AND acn.position = 0
+      JOIN artist a ON a.id = acn.artist
+      WHERE r.gid = ANY(${recordings}::uuid[]) AND a.gid = ${artistMbid}::uuid
+    ) AS credited`;
+  return r!.credited;
 }
 
 /** What MusicBrainz tells this artist apart from others of the name by, empty when it has none. */

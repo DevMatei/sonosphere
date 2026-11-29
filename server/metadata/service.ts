@@ -176,8 +176,10 @@ async function fillArtist(id: number): Promise<void> {
   try {
     const a = await repo.artistRow(id);
     if (!a) return;
-    const mbid = await artistMbid(a);
-    if (mbid && mbid !== a.mbid) await repo.setArtist(id, { mbid });
+    let mbid = await artistMbid(a);
+    if (mbid && mbid !== a.mbid && !(await repo.setArtist(id, { mbid }))) {
+      mbid = (await repo.artistRow(id))?.mbid ?? null;
+    }
     if (!a.imageId) await artistPhoto(a, mbid);
     // their covers come from the background loop
     if (mbid) await repo.addDiscography(id, await src.mbDiscography(mbid));
@@ -411,13 +413,14 @@ export async function artistOrImport(
     const sp = !mb ? await src.spArtist(name) : null;
     const canonical = mb?.name || sp?.name;
     if (!canonical) return null;
-    const id = await repo.addArtist(canonical);
-    await repo.setArtist(id, { ...(mb ? { mbid: mb.mbid } : {}), ...(sp ? { spotifyId: sp.id } : {}), metaAt: now() });
+    const id = await repo.addArtist(canonical, mb?.mbid);
+    await repo.setArtist(id, { ...(sp ? { spotifyId: sp.id } : {}), metaAt: now() });
     if (sp?.picture) await offer("artist", id, await showPicture(sp.picture));
     // the photo and albums before the page shows, so it isn't empty; covers follow in the background
     await fillArtist(id).catch(quiet(`artist ${id}`));
-    if (norm(canonical) !== key) await alias("artist", key, [canonical]);
-    return repo.artistRow(id);
+    const artist = await repo.artistRow(id);
+    if (artist && artist.nameNorm !== key) await alias("artist", key, [artist.name]);
+    return artist;
   });
 }
 

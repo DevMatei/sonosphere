@@ -603,6 +603,62 @@
       "when": 1795987479101,
       "tag": "0085_dry_devos",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1795987479102,
+      "tag": "0086_query_statistics",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1795987479103,
+      "tag": "0087_api_dashboard_user_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1795987479104,
+      "tag": "0088_api_credential_cleanup_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1795987479105,
+      "tag": "0089_user_tagging_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1795987479106,
+      "tag": "0090_metadata_due_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1795987482563,
+      "tag": "0091_event_place_trigrams",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1795987536940,
+      "tag": "0092_unique_artist_mbids",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1795987990975,
+      "tag": "0093_search_trigram_indexes",
+      "breakpoints": true
     }
   ]
 }

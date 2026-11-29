@@ -296,6 +296,10 @@ export async function exclusive<T>(name: string, ttlMs: number, job: () => Promi
   if (closing) return null;
   const lock = await claim(name, ttlMs);
   if (!lock) return null;
+  if (closing) {
+    await lock.release();
+    return null;
+  }
   held.add(lock.release);
   const renewing = setInterval(lock.renew, ttlMs / 3);
   try {

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or,
 import { db, transact, transactRetry } from "../db/client";
 import { albums, albumTracks, artists, scrobbles, spotifyArtistPics, tracks } from "../db/schema";
 import { getOrCreateAlbumTx, getOrCreateArtistTx, getOrCreateTrackTx } from "../catalog/repo";
+import { updateArtistMbid } from "../catalog/artist-mbid";
 import { offer } from "../images/gallery";
 import { first, norm, now } from "../util";
 
@@ -24,7 +25,7 @@ export async function unclaim(kind: Kind, id: number): Promise<void> {
   await db.update(t).set({ metaAt: null }).where(eq(t.id, id));
 }
 
-export const addArtist = (name: string) => transact((tx) => getOrCreateArtistTx(tx, name));
+export const addArtist = (name: string, mbid?: string) => transact((tx) => getOrCreateArtistTx(tx, name, mbid));
 export const addAlbum = (artistId: number, title: string, date: string | null) =>
   transact((tx) => getOrCreateAlbumTx(tx, artistId, title, date));
 export const addTrack = (artistId: number, title: string, seconds: number) =>
@@ -32,9 +33,11 @@ export const addTrack = (artistId: number, title: string, seconds: number) =>
 
 export async function setArtist(
   id: number,
-  set: { mbid?: string; spotifyId?: string; metaAt?: number; wdAt?: number }
-) {
+  { mbid, ...set }: { mbid?: string; spotifyId?: string; metaAt?: number; wdAt?: number }
+): Promise<boolean> {
+  if (mbid && (await transact((tx) => updateArtistMbid(tx, id, { mbid, ...set })))) return true;
   if (Object.keys(set).length) await db.update(artists).set(set).where(eq(artists.id, id));
+  return !mbid;
 }
 export async function setAlbum(
   id: number,
@@ -272,11 +275,14 @@ export const spotifyDueAlbums = (limit: number) =>
     )
     .orderBy(asc(albums.id))
     .limit(limit);
+// Keep zero literal so generic query plans can use the partial due indexes.
+const incompleteTrack = or(isNull(tracks.albumId), sql`${tracks.duration} = 0`);
+
 export const spotifyDueTracks = (limit: number) =>
   db
     .select({ id: tracks.id, artistId: tracks.artistId })
     .from(tracks)
-    .where(and(isNull(tracks.spAt), isNotNull(tracks.metaAt), or(isNull(tracks.albumId), eq(tracks.duration, 0))))
+    .where(and(isNull(tracks.spAt), isNotNull(tracks.metaAt), incompleteTrack))
     .orderBy(asc(tracks.id))
     .limit(limit);
 
@@ -303,7 +309,7 @@ export const lastfmDueTracks = (limit: number) =>
   db
     .select({ id: tracks.id, artistId: tracks.artistId })
     .from(tracks)
-    .where(and(isNull(tracks.lfAt), isNotNull(tracks.metaAt), or(isNull(tracks.albumId), eq(tracks.duration, 0))))
+    .where(and(isNull(tracks.lfAt), isNotNull(tracks.metaAt), incompleteTrack))
     .orderBy(asc(tracks.id))
     .limit(limit);
 
@@ -335,23 +341,33 @@ export const untypedAlbums = (limit: number) =>
 export const setReleaseType = (id: number, releaseType: string) =>
   db.update(albums).set({ releaseType }).where(eq(albums.id, id));
 
-/** Singles whose every listed track is also on one of the artist's albums or EPs, with the earliest such album. */
-export async function singlesOnAlbums(limit: number): Promise<{ single: number; album: number }[]> {
-  const rows = await db.execute<{ single: number; album: number }>(sql`
-    SELECT * FROM (
-      SELECT s.id AS single, (
-        SELECT d.id FROM albums d
-        WHERE d.artist_id = s.artist_id AND d.release_type IN ('album', 'ep')
-          AND NOT EXISTS (
-            SELECT 1 FROM album_tracks st WHERE st.album_id = s.id
-              AND NOT EXISTS (SELECT 1 FROM album_tracks dt WHERE dt.album_id = d.id AND dt.track_id = st.track_id))
-        ORDER BY d.release_type = 'ep', d.release_date NULLS LAST, d.id
-        LIMIT 1) AS album
-      FROM albums s
-      WHERE s.release_type = 'single' AND EXISTS (SELECT 1 FROM album_tracks st WHERE st.album_id = s.id)
-    ) x
-    WHERE album IS NOT NULL
-    ORDER BY single
-    LIMIT ${limit}`);
+export async function singlesOnAlbums(
+  after: number,
+  limit: number
+): Promise<{ single: number; album: number | null }[]> {
+  const rows = await db.execute<{ single: number; album: number | null }>(sql`
+    WITH singles AS MATERIALIZED (
+      SELECT id, artist_id FROM albums
+      WHERE release_type = 'single' AND id > ${after}
+      ORDER BY id
+      LIMIT ${limit}
+    )
+    SELECT s.id AS single, destination.id AS album
+    FROM singles s
+    LEFT JOIN LATERAL (
+      WITH single_tracks AS MATERIALIZED (
+        SELECT track_id FROM album_tracks WHERE album_id = s.id
+      )
+      SELECT d.id
+      FROM single_tracks st
+      JOIN album_tracks dt ON dt.track_id = st.track_id
+      JOIN albums d ON d.id = dt.album_id
+      WHERE d.artist_id = s.artist_id AND d.release_type IN ('album', 'ep')
+      GROUP BY d.id
+      HAVING count(*) = (SELECT count(*) FROM single_tracks)
+      ORDER BY d.release_type = 'ep', d.release_date NULLS LAST, d.id
+      LIMIT 1
+    ) destination ON true
+    ORDER BY s.id`);
   return [...rows];
 }

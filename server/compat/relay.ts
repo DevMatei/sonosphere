@@ -13,7 +13,8 @@ import { submissionStore } from "../listenbrainz/store";
 import { parseSubmissionJson, SubmissionError, type Submission } from "../listenbrainz/submissions";
 import { findById } from "../users/repo";
 import { sessionUser } from "./repo";
-import { failed, paramsOf, throttled } from "./routes";
+import { throttled } from "./routes";
+import { failed, paramsOf } from "./wire";
 import { scrobbleInputs, type Params } from "./service";
 
 const LASTFM = "https://ws.audioscrobbler.com/2.0/";

@@ -252,7 +252,7 @@ async function step(j: Job) {
   }
 }
 
-async function tick() {
+export async function runImportRound() {
   const abandoned = and(eq(importJobs.status, "uploading"), lt(importJobs.updatedAt, now() - 86_400));
   const stale = await db.select({ id: importJobs.id }).from(importJobs).where(abandoned);
   if (stale.length) {
@@ -285,7 +285,7 @@ export function startImports() {
   clearInterval(g.__spinImports);
   // a round can take a while; the lock keeps rounds from overlapping, across processes too
   g.__spinImports = setInterval(() => {
-    exclusive("imports", 5 * 60_000, tick).catch((e) => {
+    exclusive("imports", 5 * 60_000, runImportRound).catch((e) => {
       console.error("imports:", e);
       Sentry.captureException(e);
     });

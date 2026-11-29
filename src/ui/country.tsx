@@ -11,7 +11,7 @@ import {
 import { TextInput } from "@astryxdesign/core/TextInput";
 import * as Flags from "country-flag-icons/react/3x2";
 import { api, num } from "../lib";
-import type { EventPlace, EventPlaces } from "../../shared/events";
+import { canSuggestEventPlace, type EventPlace, type EventPlaces } from "../../shared/events";
 import { COUNTRIES, COUNTRY_ALIASES, countryCode, countryName, countryNameOf } from "../../shared/countries";
 import { locale, t } from "../i18n";
 
@@ -169,8 +169,9 @@ export function PlaceInput({
 }) {
   const [found, setFound] = useState<{ q: string; items: EventPlace[] }>({ q: "", items: [] });
   useEffect(() => {
-    let live = true;
     const q = value.trim();
+    if (!canSuggestEventPlace(q)) return;
+    let live = true;
     const load = () => {
       api<EventPlaces>(`/events/places?field=${field}&q=${encodeURIComponent(q)}`).then(
         (r) => {

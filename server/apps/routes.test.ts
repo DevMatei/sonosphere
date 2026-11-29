@@ -17,6 +17,7 @@ const state = {
   user: member as Viewer | null,
   actor: member as Viewer | null,
   app: null as AppInfo | null,
+  approved: false,
   calls: [] as string[],
 };
 
@@ -62,9 +63,9 @@ mock.module("./repo", () => ({
     state.calls.push(`lookup:${apiKey}`);
     return state.app;
   },
-  tokenIssued: async () => true,
-  approveToken: async (token: string, userId: number) => {
-    state.calls.push(`approve:${token}:${userId}`);
+  approveToken: async (token: string, apiKey: string, userId: number) => {
+    state.calls.push(`approve:${token}:${apiKey}:${userId}`);
+    return state.approved;
   },
   appIdByKey: async () => 3,
   createApprovedToken: async (token: string, appId: number, userId: number) => {
@@ -92,6 +93,7 @@ beforeEach(() => {
   state.user = member;
   state.actor = admin;
   state.app = null;
+  state.approved = false;
   state.calls = [];
 });
 
@@ -235,6 +237,16 @@ test("a valid registered callback is used when cb is omitted", async () => {
   const result = (await response.json()) as { token: string; redirect: string };
   const target = new URL(result.redirect);
   expect(target.searchParams.get("token")).toBe(result.token);
+});
+
+test.each([true, false])("desktop authorization follows the repository approval result (%s)", async (approved) => {
+  state.actor = member;
+  state.app = { name: "App", description: "", owner: "member", callbackUrl: "" };
+  state.approved = approved;
+  const response = await request("/api/apps/authorize", "POST", { api_key: "app-key", token: "desktop-token" });
+  expect(response.status).toBe(approved ? 200 : 404);
+  if (approved) expect(await response.json()).toEqual({ token: "desktop-token", redirect: null });
+  expect(state.calls).toEqual(["lookup:app-key", "approve:desktop-token:app-key:7"]);
 });
 
 test("a malformed stored fallback is rejected before approving a token", async () => {

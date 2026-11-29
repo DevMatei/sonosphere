@@ -5,6 +5,37 @@ export type PageRef = { label: string; link: string };
 export type Paged = { limit: number; page: number; offset: number };
 export type Ok = { ok: true };
 
+export type DatabaseActivity = {
+  queryId: string | null;
+  fingerprint: string | null;
+  pid: number;
+  backendType: string;
+  state: string;
+  waitType: string | null;
+  waitEvent: string | null;
+  blockers: number[];
+  querySeconds: number | null;
+  transactionSeconds: number | null;
+};
+
+export type DatabaseQueryStats = {
+  queryId: string;
+  operation: string | null;
+  tables: string[];
+  calls: number;
+  totalMs: number;
+  meanMs: number;
+  maxMs: number;
+  readBlocks: number;
+};
+
+export type DatabaseSnapshot = {
+  computeQueryId: string;
+  sessions: DatabaseActivity[];
+  statements: DatabaseQueryStats[] | null;
+  statsSince: string | null;
+};
+
 export type SiteInfo = {
   registrationsOpen: boolean;
   maxShoutLength: number;

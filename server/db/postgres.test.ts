@@ -1,0 +1,266 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import postgres from "postgres";
+import { applyMigrations, checkMigrations } from "./migrate";
+
+const fixture = process.env.SONOSPHERE_TEST_POSTGRES;
+const integration = test.skipIf(!fixture);
+const migrationsFolder = `${import.meta.dir}/migrations`;
+const migrations = readMigrationFiles({ migrationsFolder });
+const prior = 83; // Stop at 0082, before the credited-tally locking migration.
+const options = { onnotice: () => {}, connection: { statement_timeout: 15_000 } };
+let fresh: postgres.Sql;
+let upgrade: postgres.Sql;
+let upgradeUrl: string;
+let client: typeof import("./client");
+let listening: typeof import("../listening/repo");
+let images: typeof import("../images/repo");
+
+beforeAll(async () => {
+  if (!fixture) return;
+  const url = new URL(fixture);
+  if (
+    url.protocol !== "postgres:" ||
+    url.hostname !== "127.0.0.1" ||
+    url.username !== "sonosphere_test" ||
+    url.pathname !== "/sonosphere_test" ||
+    !url.port ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error("Use a disposable local PostgreSQL instance with the sonosphere_test user and database");
+  }
+  fresh = postgres(url.href, options);
+  const [existing] = await fresh`
+    SELECT EXISTS (SELECT FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')) AS found
+  `;
+  if (existing?.found) throw new Error("The PostgreSQL fixture must start empty");
+  await fresh`CREATE DATABASE sonosphere_test_upgrade TEMPLATE template0`;
+  const older = new URL(url);
+  older.pathname = "/sonosphere_test_upgrade";
+  upgradeUrl = older.href;
+  upgrade = postgres(upgradeUrl, options);
+
+  process.env.DATABASE_URL = url.href;
+  process.env.DB_POOL = "4";
+  process.env.MIGRATIONS = "";
+  process.env.PREFLIGHT = "";
+  process.env.S3_BUCKET = "";
+  process.env.STORAGE_MAX_MB = "0.000015";
+  process.env.VALKEY_URL = "";
+});
+
+afterAll(async () => {
+  await Promise.all([client?.pg.end(), fresh?.end(), upgrade?.end()]);
+});
+
+async function migrationCount(conn: postgres.Sql) {
+  const [row] = await conn`SELECT count(*)::int AS count FROM drizzle.__drizzle_migrations`;
+  return row?.count;
+}
+
+async function seed(conn: postgres.Sql) {
+  await conn.begin(async (tx) => {
+    await tx`INSERT INTO users (id, username, username_norm, email, password_hash, registered_at)
+      VALUES (1, 'listener', 'listener', 'listener@example.invalid', '', 0)`;
+    await tx`INSERT INTO artists (id, name, name_norm, created_at)
+      VALUES (1, 'Lead', 'lead', 0), (2, 'Guest', 'guest', 0), (3, 'Other', 'other', 0)`;
+    await tx`INSERT INTO albums (id, artist_id, title, title_norm, created_at)
+      VALUES (1, 1, 'First', 'first', 0), (2, 3, 'Second', 'second', 0)`;
+    await tx`INSERT INTO tracks (id, artist_id, album_id, title, title_norm, created_at)
+      VALUES (1, 1, 1, 'Original', 'original', 0), (2, 3, 2, 'Corrected', 'corrected', 0)`;
+  });
+}
+
+async function tally(conn: postgres.Sql) {
+  return [
+    ...(await conn`
+      SELECT 'artist' AS kind, artist_id AS id, plays::int FROM user_artists WHERE user_id = 1
+      UNION ALL SELECT 'album', album_id, plays::int FROM user_albums WHERE user_id = 1
+      UNION ALL SELECT 'track', track_id, plays::int FROM user_tracks WHERE user_id = 1
+      ORDER BY kind, id
+    `),
+  ].map(({ kind, id, plays }) => `${kind}:${id}:${plays}`);
+}
+
+async function waitForBlocked(
+  target: { relation: string } | { advisoryClass: number; object: number },
+  minimum: number
+) {
+  const deadline = Date.now() + 5_000;
+  const lock =
+    "relation" in target
+      ? fresh`relation = to_regclass(${target.relation})`
+      : fresh`locktype = 'advisory' AND classid = ${target.advisoryClass}::oid
+          AND objid = ${target.object}::oid`;
+  while (Date.now() < deadline) {
+    const [row] = await fresh`
+      SELECT count(*)::int AS count FROM pg_locks
+      WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        AND NOT granted AND ${lock}
+    `;
+    if (row!.count >= minimum) return;
+    await Bun.sleep(20);
+  }
+  throw new Error(`Expected ${minimum} blocked PostgreSQL sessions on ${JSON.stringify(target)}`);
+}
+
+integration(
+  "applies the full migration chain on a fresh database with two concurrent starters",
+  async () => {
+    await checkMigrations(fixture!);
+    const [row] = await fresh`SELECT to_regclass('public.users') AS users`;
+    expect(row?.users).toBeNull();
+    await Promise.all([applyMigrations(fixture!), applyMigrations(fixture!)]);
+    expect(await migrationCount(fresh)).toBe(migrations.length);
+  },
+  30_000
+);
+
+integration(
+  "preflights and upgrades the 0082 schema with existing credited plays",
+  async () => {
+    await upgrade.begin(async (tx) => {
+      await tx`CREATE SCHEMA drizzle`;
+      await tx`CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)`;
+      for (const migration of migrations.slice(0, prior)) {
+        for (const statement of migration.sql) await tx.unsafe(statement);
+        await tx`INSERT INTO drizzle.__drizzle_migrations (hash, created_at)
+        VALUES (${migration.hash}, ${migration.folderMillis})`;
+      }
+    });
+    await seed(upgrade);
+    await upgrade`INSERT INTO scrobbles (user_id, track_id, artist_id, album_id, played_at) VALUES (1, 1, 1, 1, 10)`;
+    await upgrade`INSERT INTO track_artists (track_id, artist_id, position) VALUES (1, 2, 1)`;
+
+    await checkMigrations(upgradeUrl);
+    expect(await migrationCount(upgrade)).toBe(prior);
+    const [rolledBack] = await upgrade`SELECT to_regprocedure('lock_tally_tracks(integer,integer)') AS helper`;
+    expect(rolledBack?.helper).toBeNull();
+
+    await applyMigrations(upgradeUrl);
+    expect(await migrationCount(upgrade)).toBe(migrations.length);
+    expect(await tally(upgrade)).toEqual(["album:1:1", "artist:1:1", "artist:2:1", "track:1:1"]);
+    await upgrade`DELETE FROM track_artists WHERE track_id = 1 AND artist_id = 2`;
+    expect(await tally(upgrade)).toEqual(["album:1:1", "artist:1:1", "track:1:1"]);
+  },
+  30_000
+);
+
+integration(
+  "serializes credit changes, repairs tallies alongside writes, and refiles conflicting scrobbles",
+  async () => {
+    await seed(fresh);
+    client = await import("./client");
+    listening = await import("../listening/repo");
+    images = await import("../images/repo");
+
+    let addCredit: Promise<PromiseSettledResult<unknown>[]> = Promise.resolve([]);
+    try {
+      await fresh.begin(async (tx) => {
+        await tx`INSERT INTO scrobbles (id, user_id, track_id, artist_id, album_id, played_at)
+        VALUES (1, 1, 1, 1, 1, 10)`;
+        addCredit = Promise.allSettled([
+          fresh`INSERT INTO track_artists (track_id, artist_id, position) VALUES (1, 2, 1)`.execute(),
+        ]);
+        await waitForBlocked({ advisoryClass: 727007, object: 1 }, 1);
+      });
+    } finally {
+      await addCredit;
+    }
+    expect(await addCredit).toMatchObject([{ status: "fulfilled" }]);
+    expect(await tally(fresh)).toEqual(["album:1:1", "artist:1:1", "artist:2:1", "track:1:1"]);
+
+    await fresh`UPDATE user_artists SET plays = plays + 100 WHERE artist_id = 2`;
+    let repairs: Promise<PromiseSettledResult<void>[]> | undefined;
+    try {
+      await fresh.begin(async (tx) => {
+        await tx`INSERT INTO scrobbles (id, user_id, track_id, artist_id, album_id, played_at)
+        VALUES (2, 1, 1, 1, 1, 11), (3, 1, 2, 3, 2, 10)`;
+        repairs = Promise.allSettled([listening.ensureTallies(), listening.ensureTallies()]);
+        await waitForBlocked({ relation: "scrobbles" }, 2);
+      });
+    } finally {
+      await repairs;
+    }
+    expect(await repairs).toMatchObject([{ status: "fulfilled" }, { status: "fulfilled" }]);
+    expect(await tally(fresh)).toEqual([
+      "album:1:2",
+      "album:2:1",
+      "artist:1:2",
+      "artist:2:2",
+      "artist:3:1",
+      "track:1:2",
+      "track:2:1",
+    ]);
+
+    const source = await listening.findScrobble(1, 1);
+    expect(source).not.toBeNull();
+    const changed = await listening.refileScrobbles(source!, {
+      scope: "track",
+      artist: "Other",
+      track: "Corrected",
+      album: "Second",
+    });
+    expect(changed).toBe(2);
+    const remaining = await fresh`SELECT id, track_id, played_at FROM scrobbles WHERE user_id = 1 ORDER BY played_at`;
+    expect([...remaining]).toEqual([
+      { id: 1, track_id: 2, played_at: 10 },
+      { id: 2, track_id: 2, played_at: 11 },
+    ]);
+    expect(await tally(fresh)).toEqual(["album:2:2", "artist:3:2", "track:2:2"]);
+  },
+  30_000
+);
+
+integration(
+  "concurrent GIF uploads cannot overspend the site storage quota",
+  async () => {
+    const bytes = Buffer.from("47494638396101000100", "hex");
+    let uploads: Promise<PromiseSettledResult<string>[]> | undefined;
+    try {
+      await fresh.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(727006)`;
+        uploads = Promise.allSettled([images.saveGif(bytes, 1), images.saveGif(bytes, 1)]);
+        await waitForBlocked({ advisoryClass: 0, object: 727006 }, 2);
+      });
+    } finally {
+      await uploads;
+    }
+    const results = (await uploads)!;
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((result) => result.status === "rejected");
+    expect(rejected?.reason).toMatchObject({ status: 503, key: "pictureUploadsPausedNow" });
+    expect(await images.bytesBy(1)).toBe(bytes.length);
+  },
+  15_000
+);
+
+integration("retries a real serialization failure and rolls back the failed attempt", async () => {
+  await fresh`CREATE TABLE retry_fixture (id int PRIMARY KEY, value int NOT NULL)`;
+  await fresh`INSERT INTO retry_fixture VALUES (1, 0), (2, 0)`;
+  let attempts = 0;
+  const result = await client.transactRetry(async (tx) => {
+    attempts++;
+    await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+    await tx.execute(sql`SELECT value FROM retry_fixture WHERE id = 1`);
+    await tx.execute(sql`UPDATE retry_fixture SET value = value + 1 WHERE id = 2`);
+    if (attempts === 1) await fresh`UPDATE retry_fixture SET value = 10 WHERE id = 1`;
+    await tx.execute(sql`UPDATE retry_fixture SET value = value + 1 WHERE id = 1`);
+    return "committed";
+  });
+  expect(result).toBe("committed");
+  expect(attempts).toBe(2);
+  const rows = await fresh`SELECT value FROM retry_fixture ORDER BY id`;
+  expect(rows.map((row) => row.value)).toEqual([11, 1]);
+
+  let invalidAttempts = 0;
+  await expect(
+    client.transactRetry(async (tx) => {
+      invalidAttempts++;
+      await tx.execute(sql`INSERT INTO retry_fixture VALUES (1, 0)`);
+    })
+  ).rejects.toMatchObject({ cause: { code: "23505" } });
+  expect(invalidAttempts).toBe(1);
+});

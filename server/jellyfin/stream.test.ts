@@ -104,3 +104,20 @@ test("clears the connection timeout when fetch rejects", async () => {
   expect(timers).toHaveLength(1);
   expect(timers[0]?.cleared).toBe(true);
 });
+
+test("preserves Jellyfin partial audio and range metadata", async () => {
+  const url = "https://jellyfin.test/Audio/item/stream";
+  const response = await fetchStream(url, "bytes=4-7", async (input, init) => {
+    expect(input).toBe(url);
+    expect(new Headers(init?.headers).get("range")).toBe("bytes=4-7");
+    expect(init?.redirect).toBe("error");
+    return new Response("abcd", {
+      status: 206,
+      headers: { "Content-Type": "audio/flac", "Content-Range": "bytes 4-7/12" },
+    });
+  });
+  expect(response.status).toBe(206);
+  expect(response.headers.get("content-type")).toBe("audio/flac");
+  expect(response.headers.get("content-range")).toBe("bytes 4-7/12");
+  expect(await response.text()).toBe("abcd");
+});

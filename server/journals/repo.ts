@@ -1,4 +1,4 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
 import { journals, shouts } from "../db/schema";
 import { first, now } from "../util";
@@ -7,10 +7,21 @@ export type Journal = typeof journals.$inferSelect;
 export type JournalText = { title: string; body: string };
 
 const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
+const journalComments = (journalId: number | typeof journals.id) =>
+  and(eq(shouts.targetType, "journal"), eq(shouts.targetId, journalId));
 
 export const journalsOf = (userId: number, limit: number, offset: number): Promise<Journal[]> =>
   db
     .select()
+    .from(journals)
+    .where(eq(journals.userId, userId))
+    .orderBy(desc(journals.createdAt), desc(journals.id))
+    .limit(limit)
+    .offset(offset);
+
+export const journalsWithCommentCounts = (userId: number, limit: number, offset: number) =>
+  db
+    .select({ ...getTableColumns(journals), comments: db.$count(shouts, journalComments(journals.id)) })
     .from(journals)
     .where(eq(journals.userId, userId))
     .orderBy(desc(journals.createdAt), desc(journals.id))
@@ -32,13 +43,7 @@ export const findOwnJournal = (id: number, userId: number): Promise<Journal | nu
       .limit(1)
   );
 
-export const commentCount = (journalId: number): Promise<number> =>
-  total(
-    db
-      .select({ c: count() })
-      .from(shouts)
-      .where(and(eq(shouts.targetType, "journal"), eq(shouts.targetId, journalId)))
-  );
+export const commentCount = (journalId: number): Promise<number> => db.$count(shouts, journalComments(journalId));
 
 export async function createJournal(userId: number, text: JournalText): Promise<number> {
   const [row] = await db
@@ -57,7 +62,7 @@ export async function updateJournal(id: number, text: JournalText): Promise<void
 }
 
 export async function dropJournalTx(tx: Tx, id: number): Promise<void> {
-  await tx.delete(shouts).where(and(eq(shouts.targetType, "journal"), eq(shouts.targetId, id)));
+  await tx.delete(shouts).where(journalComments(id));
   await tx.delete(journals).where(eq(journals.id, id));
 }
 

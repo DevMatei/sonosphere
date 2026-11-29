@@ -1,0 +1,86 @@
+import { expect, navigation, signIn, test } from "./fixtures";
+
+test("manual scrobble is added to recent listening and survives reload", async ({ page, account }) => {
+  await page.goto("/login?next=%2Fscrobble");
+  await signIn(page, account);
+
+  const main = page.getByRole("main");
+  const track = `Smoke track ${account.username}`;
+  const artist = `Smoke artist ${account.username}`;
+  await main.getByRole("combobox", { name: "Track", exact: true }).fill(track);
+  await main.getByRole("combobox", { name: "Artist", exact: true }).fill(artist);
+  await main.getByRole("button", { name: "Scrobble", exact: true }).click();
+  await expect(main.getByText(`Scrobbled “${track}” by ${artist}.`, { exact: true })).toBeVisible();
+
+  const recent = main.getByRole("row").filter({ hasText: track });
+  await expect(recent).toContainText(artist);
+  await page.reload();
+  await expect(recent).toContainText(artist);
+});
+
+test("journal draft is restored, then published, edited and deleted", async ({ page, account }) => {
+  const journal = `/user/${account.username}/journal`;
+  await page.goto(`/login?next=${encodeURIComponent(journal)}`);
+  await signIn(page, account);
+
+  const main = page.getByRole("main");
+  await main.getByRole("link", { name: "Write a post" }).click();
+  const title = "A browser smoke journal post";
+  const body = "I listened to a new record this morning.";
+  const editor = main.getByRole("textbox", { name: "Post", exact: true });
+  const journalForm = main.locator("form").filter({ has: editor });
+  const titleInput = journalForm.locator('input[type="text"]');
+  await titleInput.fill(title);
+  await editor.fill(body);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (name) => JSON.parse(localStorage.getItem(`spin.journal.draft:${name}:new`) ?? "null"),
+        account.username
+      )
+    )
+    .toEqual({ title, body });
+  await page.reload();
+  await expect(editor).toHaveText(body);
+  await main.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(main.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(main.getByText(body, { exact: true })).toBeVisible();
+
+  const revised = "A revised browser journal post";
+  await main.getByRole("link", { name: "Edit", exact: true }).click();
+  await titleInput.fill(revised);
+  await main.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(main.getByRole("heading", { name: revised, exact: true })).toBeVisible();
+  await page.reload();
+  await expect(main.getByRole("heading", { name: revised, exact: true })).toBeVisible();
+
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await main.getByRole("button", { name: "Delete this post", exact: true }).click();
+  await expect(page).toHaveURL(journal);
+  await expect(main.getByText(/You haven't written anything yet/)).toBeVisible();
+});
+
+test("account password change survives logout and a fresh signed-in startup", async ({ page, account }) => {
+  await page.goto("/login?next=%2Fsettings%2Faccount");
+  await signIn(page, account);
+  await expect(page).toHaveURL("/settings/account");
+
+  const main = page.getByRole("main");
+  const password = `updated-${crypto.randomUUID()}`;
+  const currentPassword = main.locator('input[autocomplete="current-password"]');
+  await currentPassword.fill(account.password);
+  await main.locator('input[autocomplete="new-password"]').fill(password);
+  await main.getByRole("button", { name: "Change password", exact: true }).click();
+  await expect(main.getByText("Password changed. Other devices were signed out.", { exact: true })).toBeVisible();
+
+  const nav = navigation(page);
+  const menu = nav.getByRole("button", { name: `${account.username} menu` });
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Log in" })).toBeVisible();
+  await page.goto("/login?next=%2Fsettings%2Faccount");
+  await signIn(page, { ...account, password });
+  await page.reload();
+  await expect(menu).toBeVisible();
+  await expect(currentPassword).toBeVisible();
+});
