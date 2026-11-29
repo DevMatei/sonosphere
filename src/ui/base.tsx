@@ -120,7 +120,9 @@ function PeriodPicker({ def }: { def: string }) {
 
 export function dayStart(day: string | null, end = false) {
   if (!day) return undefined;
-  return Math.floor(new Date(day + "T00:00:00").getTime() / 1000) + (end ? 86400 : 0);
+  const midnight = new Date(day + "T00:00:00");
+  if (end) midnight.setDate(midnight.getDate() + 1);
+  return Math.floor(midnight.getTime() / 1000);
 }
 
 /** The picked period, or the picked days as Unix seconds, the last day included. */

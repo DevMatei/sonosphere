@@ -99,6 +99,7 @@ async function jsonCall(
     const second = await attemptJson(credentials, method, extra, false);
     if (second.kind === "ok") return { body: second.body, token: false };
     if (second.kind === "auth") return fail(400, "musicServerAuthFailed");
+    if (second.kind === "missing") return { body: {}, token: false };
   }
   if (first.kind === "missing") return { body: {}, token: true };
   return fail(502, "musicServerRequestFailed");
