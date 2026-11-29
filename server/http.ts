@@ -2,6 +2,7 @@ import type { users } from "./db/schema";
 import { impersonating, viewerOf } from "./auth/session";
 export { tokenOf } from "./auth/session";
 import { cacheAnonymousAtEdge } from "./edge-cache";
+import { ifNoneMatch, weakEtag } from "./etag";
 import { attempt, hits } from "./kv";
 import { isStaff } from "./site/roles";
 import { audit } from "./site/audit";
@@ -110,7 +111,13 @@ export class Router {
         const json = JSON.stringify(out);
         if (r.edgeMaxAge) {
           headers.set("Vary", "Cookie, Authorization");
-          if (!user && !actor) cacheAnonymousAtEdge(req, headers, r.edgeMaxAge);
+          if (!user && !actor) {
+            cacheAnonymousAtEdge(req, headers, r.edgeMaxAge);
+            const etag = weakEtag(json);
+            headers.set("ETag", etag);
+            if (ifNoneMatch(req.headers.get("if-none-match"), etag))
+              return new Response(null, { status: 304, headers });
+          }
         }
         return new Response(json, { headers });
       }
