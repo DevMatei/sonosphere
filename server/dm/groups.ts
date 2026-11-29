@@ -239,6 +239,7 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
   if (body.length > DM.MAX_LENGTH) fail(400, "messageTooLong", { max: DM.MAX_LENGTH });
   const lim = await dmLimits(me);
   const id = await atomically(async (tx) => {
+    if (!(await repo.lockTx(tx, group.id)) || !(await repo.isMemberTx(tx, group.id, me.id))) notFound();
     const t = now();
     if ((await sentSinceTx(tx, me.id, t - 60)) >= lim.perMinute) fail(429, "youreSendingMessagesTooQuickly");
     if ((await sentSinceTx(tx, me.id, t - 86400)) >= lim.perDay) fail(429, "youveReachedTodaysMessageLimit");

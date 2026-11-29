@@ -46,6 +46,15 @@ export async function lockTx(tx: Tx, groupId: number): Promise<boolean> {
   return rows.length > 0;
 }
 
+export async function isMemberTx(tx: Tx, groupId: number, userId: number): Promise<boolean> {
+  const [row] = await tx
+    .select({ userId: dmGroupMembers.userId })
+    .from(dmGroupMembers)
+    .where(membership(groupId, userId))
+    .limit(1);
+  return !!row;
+}
+
 export async function groupFor(id: number, userId: number): Promise<{ group: Group; member: Member } | null> {
   const row = await first(
     db
@@ -274,6 +283,7 @@ export async function addMemberTx(tx: Tx, groupId: number, userId: number, at: n
 }
 
 export async function removeMemberTx(tx: Tx, groupId: number, userId: number): Promise<void> {
+  await lockTx(tx, groupId);
   await tx.delete(dmGroupMembers).where(membership(groupId, userId));
 }
 
