@@ -18,16 +18,20 @@ router.get<SearchResults>("/api/search", async (c) => {
   await throttle(`search:${who}`, 60, 60, "tooManySearchesWaitMoment");
   await throttle(`search-h:${who}`, 1000, 3600, "tooManySearchesTryAgain");
   const q = { term, limit: pg.limit, offset: pg.offset };
+  // Every page ranks the same blend of ours and MusicBrainz's from the top, then shows its own slice of it, so
+  // nothing repeats or goes missing between pages.
+  const depth = Math.min(q.offset + q.limit, MAX_RANKED);
+  const ranked = { term, limit: Math.max(depth, 30), offset: 0 };
+  const page = <T>(all: T[]) => all.slice(q.offset, q.offset + q.limit);
   const want = (t: string) => type === "all" || type === t;
   const viewer = c.user?.id ?? 0;
-  const found = await lookUp(KINDS.filter(want), q);
+  const found = await lookUp(KINDS.filter(want), ranked);
   const ours = <T>(kind: Kind, byId: (ids: number[]) => Promise<T[]>, scan: (q: Query) => Promise<T[]>) => {
     const hits = found.get(`ours_${kind}`);
-    if (!hits) return scan(q);
+    if (!hits) return scan(ranked);
     return hits.length ? byId(hits.map((h) => Number(h.id))) : Promise.resolve([]);
   };
   const theirs = <T, D>(kind: Kind, hit: (d: D) => T, scan: () => Promise<T[]>): Promise<T[]> => {
-    if (q.offset) return Promise.resolve([]);
     const hits = found.get(`mb_${kind}`);
     if (hits) return Promise.resolve(hits.map((h) => hit(h.doc as D)));
     return mbdb.mbdbOn ? inTime(scan) : Promise.resolve([]);
@@ -42,8 +46,14 @@ router.get<SearchResults>("/api/search", async (c) => {
         () => mbdb.searchArtists(term)
       ),
     ]);
-    const kept = wantBare("artist", mine, (r) => r.id);
-    return q.offset ? kept : rankArtists(kept, mb, term, q.limit);
+    return page(
+      rankArtists(
+        wantBare("artist", mine, (r) => r.id),
+        mb,
+        term,
+        depth
+      )
+    );
   };
   const albums = async () => {
     const [mine, mb] = await Promise.all([
@@ -51,14 +61,14 @@ router.get<SearchResults>("/api/search", async (c) => {
       theirs("albums", mbdb.titleHit, () => mbdb.searchAlbums(term)),
     ]);
     const kept = wantBare("album", mine, (r) => r.id);
-    if (q.offset) return kept;
-    return rankTitles(kept, mb, term, q.limit, (h) => ({
+    const all = rankTitles(kept, mb, term, depth, (h) => ({
       id: 0,
       title: h.title,
       artist: h.artist,
       image: null,
       listeners: 0,
     }));
+    return page(all);
   };
   const tracks = async () => {
     const [mine, mb] = await Promise.all([
@@ -70,8 +80,7 @@ router.get<SearchResults>("/api/search", async (c) => {
       theirs("tracks", mbdb.titleHit, () => mbdb.searchTracks(term)),
     ]);
     const kept = wantCovers(mine, (r) => r.id);
-    if (q.offset) return kept;
-    return rankTitles(kept, mb, term, q.limit, (h) => ({
+    const all = rankTitles(kept, mb, term, depth, (h) => ({
       id: 0,
       title: h.title,
       artist: h.artist,
@@ -82,6 +91,7 @@ router.get<SearchResults>("/api/search", async (c) => {
       playcount: 0,
       loved: 0,
     }));
+    return page(all);
   };
   const none = () => Promise.resolve([]);
   const [a, l, t, tags, users] = await Promise.all([
@@ -95,16 +105,17 @@ router.get<SearchResults>("/api/search", async (c) => {
 });
 
 type Query = { term: string; limit: number; offset: number };
+// how deep paging goes into the blended ranking
+const MAX_RANKED = 400;
 type Kind = "artists" | "albums" | "tracks";
 const KINDS: Kind[] = ["artists", "albums", "tracks"];
 
-// Ours and MusicBrainz's for every kind wanted, in one trip to the search index. The first page asks ours for more
-// than it shows so the ranking against MusicBrainz has some to choose from. A missing entry means look elsewhere.
+// Ours and MusicBrainz's for every kind wanted, in one trip to the search index. A missing entry means look elsewhere.
 async function lookUp(kinds: Kind[], q: Query): Promise<Map<string, Hit<unknown>[]>> {
   if (!esOn) return new Map();
   const asks = kinds.flatMap((k) => [
-    { index: `ours_${k}`, term: q.term, size: q.offset ? q.limit : Math.max(q.limit, 30), from: q.offset },
-    ...(q.offset ? [] : [{ index: `mb_${k}`, term: q.term, size: 60 }]),
+    { index: `ours_${k}`, term: q.term, size: q.limit, from: q.offset },
+    { index: `mb_${k}`, term: q.term, size: 60 },
   ]);
   const got = await findAll(asks).catch((e) => {
     console.error(e);
