@@ -22,6 +22,7 @@ const result = await Bun.build({
   splitting: true,
   minify: true,
   sourcemap: "none",
+  metafile: true,
   publicPath: "/",
   naming: { entry: "[name].[ext]", chunk: "assets/[name]-[hash].[ext]", asset: "assets/[name]-[hash].[ext]" },
   define: { "process.env.NODE_ENV": '"production"', "process.env.SENTRY_RELEASE": JSON.stringify(gitSha) },
@@ -57,12 +58,48 @@ for (const file of stylesheets) {
   await Bun.write(file.path, rewritten);
 }
 
+type MetaOutput = {
+  entryPoint?: string;
+  inputs?: Record<string, unknown>;
+  imports?: { path: string }[];
+};
+const metaOutputs = new Map<string, MetaOutput>();
+for (const [path, output] of Object.entries(
+  (result.metafile as { outputs?: Record<string, MetaOutput> } | undefined)?.outputs ?? {}
+))
+  metaOutputs.set(path.replace(/^\.\//, ""), output);
+
+// Staff entries and anything only they import. Vendor chunks shared with the public app stay public.
+const staffOnly = new Set<string>();
+for (const [name, output] of metaOutputs) {
+  const entry = output.entryPoint ?? "";
+  if (entry.startsWith("src/admin/") || /^shared\/i18n\/[^/]+\/(admin|catalog-admin)\.ts$/.test(entry))
+    staffOnly.add(name);
+}
+const importers = new Map<string, Set<string>>();
+for (const [name, output] of metaOutputs)
+  for (const imported of output.imports ?? []) {
+    const target = imported.path.replace(/^\.\//, "");
+    importers.set(target, (importers.get(target) ?? new Set()).add(name));
+  }
+for (let grew = true; grew; ) {
+  grew = false;
+  for (const name of metaOutputs.keys()) {
+    if (staffOnly.has(name)) continue;
+    const from = importers.get(name);
+    if (from?.size && [...from].every((source) => staffOnly.has(source))) {
+      staffOnly.add(name);
+      grew = true;
+    }
+  }
+}
+
 const staff: string[] = [];
 const open: string[] = [];
 for (const file of result.outputs) {
   const name = relative(file.path);
   if (!name.endsWith(".js")) continue;
-  const isStaff = (await file.text()).includes(STAFF_BUNDLE_MARK);
+  const isStaff = staffOnly.has(name) || (await file.text()).includes(STAFF_BUNDLE_MARK);
   (isStaff ? staff : open).push(name);
 }
 
