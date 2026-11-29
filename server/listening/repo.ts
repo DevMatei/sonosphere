@@ -367,7 +367,7 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
   };
 }
 
-async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<TopTrack>> {
+async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<TopTrack>> {
   const loved = lovedBy(s.viewerId);
   if (wholeSite(s)) {
     const ids = s.artistId ? [s.artistId] : s.artistIds;
@@ -424,7 +424,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
         .leftJoin(albums, eq(albums.id, tracks.albumId))
         .orderBy(desc(page.listeners), desc(page.playcount), tracks.title, tracks.id);
       const count_ = db.with(candidates).select({ c: count() }).from(candidates).where(or(hasBase, hasLocal));
-      return { items, total: await total(count_) };
+      return { items, total: withTotal ? await total(count_) : 0 };
     }
     const all = tallies("tracks", s);
     const c = catalogued(tracks, tracksBy, all, s);
@@ -448,7 +448,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
           exists(db.select({ one: sql`1` }).from(userTracks).where(eq(userTracks.trackId, tracks.id)))
         )
       );
-    return { items, total: await total(count_) };
+    return { items, total: withTotal ? await total(count_) : 0 };
   }
   if (oneListener(s)) {
     const userId = s.userId ?? 0;
@@ -466,7 +466,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
     const count_ = s.artistId
       ? db.select({ c: count() }).from(userTracks).innerJoin(tracks, eq(tracks.id, userTracks.trackId)).where(w)
       : db.select({ c: count() }).from(userTracks).where(eq(userTracks.userId, userId));
-    return { items, total: await total(count_) };
+    return { items, total: withTotal ? await total(count_) : 0 };
   }
   const w = within(s);
   const items = await db
@@ -482,12 +482,14 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
     .offset(offset);
   return {
     items,
-    total: await total(
-      db
-        .select({ c: countDistinct(scrobbles.trackId) })
-        .from(scrobbles)
-        .where(w)
-    ),
+    total: withTotal
+      ? await total(
+          db
+            .select({ c: countDistinct(scrobbles.trackId) })
+            .from(scrobbles)
+            .where(w)
+        )
+      : 0,
   };
 }
 
@@ -1397,6 +1399,13 @@ export async function topTracks(s: Scope, limit = 50, offset = 0): Promise<TopLi
   const r = await topTracksRows(s, limit, offset);
   wantCovers(r.items, (r) => r.id);
   return r;
+}
+
+/** For callers that never show a total; skips the count query. */
+export async function topTracksWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<TopTrack[]> {
+  const { items } = await topTracksRows(s, limit, offset, false);
+  wantCovers(items, (t) => t.id);
+  return items;
 }
 
 export async function recent(s: Scope, limit = 50, offset = 0, oldest = false): Promise<TopList<RecentTrack>> {

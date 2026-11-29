@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { TopTrack } from "../../shared/listening";
 import type { Neighbour, Recommendation, SimilarArtist, Taste, TasteLabel } from "../../shared/recommend";
-import { topTracks } from "../listening/repo";
+import { topTracksWithoutTotal } from "../listening/repo";
 import { topTags } from "../tags/repo";
 import { getJson, setJson } from "../kv";
 import { now } from "../util";
@@ -13,16 +13,31 @@ import { wantBare, wantCovers } from "../metadata/wanted";
 export const similarArtists = async (artistId: number, limit = 12): Promise<SimilarArtist[]> =>
   wantBare("artist", await repo.similarArtistRows(artistId, limit), (r) => r.id);
 
+const SIMILAR_FOR = 5 * 60_000;
+
 /** More by the same artist, then the top tracks of the closest artists. */
 export async function similarTracks(trackId: number, artistId: number, viewerId = 0, limit = 10): Promise<TopTrack[]> {
+  const key = `similar:${viewerId}:${trackId}:${artistId}`;
+  const cached = await getJson<TopTrack[]>(key);
+  if (cached) return cached.slice(0, limit);
   const close = await repo.similarIds(artistId, 6);
   const sources: [number, number][] = [[artistId, 4], ...close.map((s): [number, number] => [s.id, 2])];
+  const lists = await Promise.all(
+    sources.map(async ([id, take]) => {
+      const items = await topTracksWithoutTotal({ artistId: id, viewerId, global: true }, take + 1);
+      return items.filter((t) => t.id !== trackId).slice(0, take);
+    })
+  );
+  const seen = new Set<number>();
   const out: TopTrack[] = [];
-  for (const [id, take] of sources) {
-    const { items } = await topTracks({ artistId: id, viewerId, global: true }, take + 1);
-    out.push(...items.filter((t) => t.id !== trackId).slice(0, take));
+  for (const track of lists.flat()) {
+    if (seen.has(track.id)) continue;
+    seen.add(track.id);
+    out.push(track);
   }
-  return wantCovers(out.slice(0, limit), (t) => t.id);
+  const tracks = wantCovers(out, (t) => t.id);
+  await setJson(key, tracks, SIMILAR_FOR);
+  return tracks.slice(0, limit);
 }
 
 export async function neighbours(userId: number, limit = 20): Promise<Neighbour[]> {
