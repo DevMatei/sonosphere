@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   unique,
   real,
+  jsonb,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -856,6 +857,23 @@ export const videoCache = pgTable("video_cache", {
   videoId: text("video_id"),
   fetchedAt: integer("fetched_at").notNull(),
 });
+
+// A relay listen is recorded here before forwarding; `ready` means ListenBrainz accepted it and the local copy is due.
+export const relayMirrors = pgTable(
+  "relay_mirrors",
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    submission: jsonb().notNull(),
+    createdAt: integer("created_at").notNull(),
+    ready: boolean().default(false).notNull(),
+    attempts: integer().default(0).notNull(),
+    nextAt: integer("next_at").notNull(),
+  },
+  (table) => [index("relay_mirrors_due").on(table.ready, table.nextAt)]
+);
 
 // Accounts start on probation and leave it once they have earned enough trust. Without a cleared row an account is on probation.
 export const userTrust = pgTable("user_trust", {

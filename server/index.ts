@@ -30,6 +30,7 @@ import { syncInviteCosmetics } from "./invites/perks";
 import { startPresence } from "./presence/service";
 import { startEventSync } from "./events/sync";
 import { startImports } from "./listening/imports";
+import { startRelayDrain } from "./listenbrainz/mirrors";
 import { startMetadata } from "./metadata/service";
 import { startSearchSync } from "./search/sync";
 import { syncAdmins } from "./site/roles";
@@ -75,6 +76,7 @@ if (!preflight) {
   startSearchSync();
   startEventSync();
   startImports();
+  startRelayDrain();
 }
 
 const app = production ? await appRoutes() : { "/*": (await import("../src/index.html")).default };

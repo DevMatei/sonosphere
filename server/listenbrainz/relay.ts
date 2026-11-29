@@ -1,7 +1,7 @@
 import { tr, type ErrorKey } from "../i18n";
 import type { Params } from "../../shared/i18n/core";
 import { isObject } from "../util";
-import { type Submission, type SubmissionStore, writeSubmission } from "./submissions";
+import { type RelayMirrorStore, type Submission, type SubmissionStore, writeSubmission } from "./submissions";
 
 export const LISTENBRAINZ_SUBMIT_URL = "https://api.listenbrainz.org/1/submit-listens";
 export const LISTENBRAINZ_VALIDATE_URL = "https://api.listenbrainz.org/1/validate-token";
@@ -118,12 +118,27 @@ export async function submitRelayListen(
   json: string,
   store: SubmissionStore,
   fetchImpl: typeof fetch = fetch,
-  reportError?: (error: unknown) => void
+  reportError?: (error: unknown) => void,
+  mirrors?: RelayMirrorStore
 ): Promise<Response> {
+  let pending: number | null = null;
+  if (mirrors) {
+    try {
+      pending = await mirrors.queue(userId, submission);
+    } catch (e) {
+      reportError?.(e);
+      return relayError(503, "somethingWentWrong");
+    }
+  }
   const forwarded = await forwardSubmission(authorization, json, fetchImpl);
-  if (!forwarded.accepted) return forwarded.response;
+  if (!forwarded.accepted) {
+    if (pending !== null) await mirrors!.drop(pending).catch((e) => reportError?.(e));
+    return forwarded.response;
+  }
+  if (pending !== null) await mirrors!.accept(pending).catch((e) => reportError?.(e));
   try {
     await writeSubmission(userId, submission, "relay", store);
+    if (pending !== null) await mirrors!.drop(pending).catch((e) => reportError?.(e));
   } catch (e) {
     reportError?.(e);
     return relayError(503, "somethingWentWrong", undefined, forwarded.response.headers);

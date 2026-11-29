@@ -491,6 +491,13 @@
       "when": 1795971937457,
       "tag": "0069_steep_randall",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1795973174752,
+      "tag": "0070_cloudy_chronomancer",
+      "breakpoints": true
     }
   ]
 }

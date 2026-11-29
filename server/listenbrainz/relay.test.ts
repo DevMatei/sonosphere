@@ -172,6 +172,105 @@ test("returns a temporary failure after upstream acceptance if the local mirror 
   expect(response.headers.get("X-RateLimit-Remaining")).toBe("98");
 });
 
+test("queues a durable mirror before forwarding and clears it after the local write", async () => {
+  const submission = parseSubmission(JSON.parse(JSON_BODY), { at: 1_700_000_000 });
+  const events: string[] = [];
+  const mirrors = {
+    async queue() {
+      events.push("queue");
+      return 11;
+    },
+    async accept(id: number) {
+      events.push(`accept:${id}`);
+    },
+    async drop(id: number) {
+      events.push(`drop:${id}`);
+    },
+  };
+  const fetchImpl = (async () => {
+    events.push("forward");
+    return new Response('{"status":"ok"}', { status: 200 });
+  }) as unknown as typeof fetch;
+  const { store } = fakeStore();
+  const response = await submitRelayListen(
+    7,
+    submission,
+    "Token secret",
+    JSON_BODY,
+    store,
+    fetchImpl,
+    undefined,
+    mirrors
+  );
+  expect(response.status).toBe(200);
+  expect(events).toEqual(["queue", "forward", "accept:11", "drop:11"]);
+});
+
+test("keeps the queued mirror when the local write fails", async () => {
+  const submission = parseSubmission(JSON.parse(JSON_BODY), { at: 1_700_000_000 });
+  const events: string[] = [];
+  const mirrors = {
+    async queue() {
+      events.push("queue");
+      return 12;
+    },
+    async accept(id: number) {
+      events.push(`accept:${id}`);
+    },
+    async drop(id: number) {
+      events.push(`drop:${id}`);
+    },
+  };
+  const fetchImpl = (async () => new Response('{"status":"ok"}', { status: 200 })) as unknown as typeof fetch;
+  const { store } = fakeStore();
+  store.scrobbleMany = async () => {
+    throw new Error("local write failed");
+  };
+  const response = await submitRelayListen(
+    7,
+    submission,
+    "Token secret",
+    JSON_BODY,
+    store,
+    fetchImpl,
+    undefined,
+    mirrors
+  );
+  expect(response.status).toBe(503);
+  expect(events).toEqual(["queue", "accept:12"]);
+});
+
+test("drops the queued mirror when ListenBrainz rejects the submission", async () => {
+  const submission = parseSubmission(JSON.parse(JSON_BODY), { at: 1_700_000_000 });
+  const events: string[] = [];
+  const mirrors = {
+    async queue() {
+      events.push("queue");
+      return 13;
+    },
+    async accept(id: number) {
+      events.push(`accept:${id}`);
+    },
+    async drop(id: number) {
+      events.push(`drop:${id}`);
+    },
+  };
+  const { fetchImpl } = fakeFetch(new Response('{"code":401}', { status: 401 }));
+  const { store } = fakeStore();
+  const response = await submitRelayListen(
+    7,
+    submission,
+    "Token secret",
+    JSON_BODY,
+    store,
+    fetchImpl,
+    undefined,
+    mirrors
+  );
+  expect(response.status).toBe(401);
+  expect(events).toEqual(["queue", "drop:13"]);
+});
+
 test("proxies validate-token with its query and authorization but no client cookies or Host", async () => {
   const { calls, fetchImpl } = fakeFetch(
     new Response('{"code":200,"message":"Token valid.","valid":true,"user_name":"listener"}', {

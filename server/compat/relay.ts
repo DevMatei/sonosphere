@@ -8,6 +8,7 @@ import { setLoved } from "../listening/repo";
 import { resolve, scrobbleMany, setNowPlaying } from "../listening/service";
 import { appIdByKey } from "../apps/repo";
 import { proxyValidateToken, relayError, relayJson, relayPreflight, submitRelayListen } from "../listenbrainz/relay";
+import { relayMirrorStore } from "../listenbrainz/mirrors";
 import { submissionStore } from "../listenbrainz/store";
 import { parseSubmissionJson, SubmissionError, type Submission } from "../listenbrainz/submissions";
 import { findById } from "../users/repo";
@@ -110,10 +111,19 @@ async function handleListenBrainzRelay(
     if (e instanceof SubmissionError) return relayError(400, e.key, e.params);
     throw e;
   }
-  return submitRelayListen(userId, submission, authorization!, json, submissionStore, fetch, (e) => {
-    console.error(e);
-    Sentry.captureException(e);
-  });
+  return submitRelayListen(
+    userId,
+    submission,
+    authorization!,
+    json,
+    submissionStore,
+    fetch,
+    (e) => {
+      console.error(e);
+      Sentry.captureException(e);
+    },
+    relayMirrorStore
+  );
 }
 
 export async function handleRelay(req: Request): Promise<Response> {

@@ -117,6 +117,13 @@ export type SubmissionStore = {
   saveRecordingMbids: (pairs: { mbid: string; trackId: number }[]) => Promise<void>;
 };
 
+/** Durable storage for a relay submission between upstream acceptance and the local write. */
+export type RelayMirrorStore = {
+  queue: (userId: number, submission: Submission) => Promise<number>;
+  accept: (id: number) => Promise<void>;
+  drop: (id: number) => Promise<void>;
+};
+
 export async function writeSubmission(
   userId: number,
   submission: Submission,
