@@ -122,15 +122,21 @@ export async function charge(key: string, count: number, max: number, seconds: n
   return Math.max(1, Math.ceil(((slot + 1) * ms - Date.now()) / 1000));
 }
 
-export async function getJson<T>(key: string): Promise<T | null> {
+/** `ok` is false when the shared store failed and the value came from this process's fallback. */
+export async function tryGetJson<T>(key: string): Promise<{ value: T | null; ok: boolean }> {
   if (ready) await ready;
   try {
     const raw = client ? await client.get(PREFIX + key) : memGet(key);
-    return raw === null ? null : (JSON.parse(raw) as T);
+    return { value: raw === null ? null : (JSON.parse(raw) as T), ok: true };
   } catch (e) {
     warn(e);
-    return null;
+    const raw = memGet(key);
+    return { value: raw === null ? null : (JSON.parse(raw) as T), ok: false };
   }
+}
+
+export async function getJson<T>(key: string): Promise<T | null> {
+  return (await tryGetJson<T>(key)).value;
 }
 
 export async function setJson(key: string, value: unknown, ttlMs: number): Promise<void> {
@@ -148,6 +154,7 @@ export async function trySetJson(key: string, value: unknown, ttlMs: number): Pr
     return (await client.send("SET", [PREFIX + key, raw, "PX", String(Math.ceil(ttlMs))])) === "OK";
   } catch (e) {
     warn(e);
+    memory.set(key, { v: raw, until: Date.now() + ttlMs });
     return false;
   }
 }
@@ -165,7 +172,9 @@ export async function takeJson<T>(key: string): Promise<T | null> {
     return raw === null ? null : (JSON.parse(raw) as T);
   } catch (e) {
     warn(e);
-    return null;
+    const raw = memGet(key);
+    memory.delete(key);
+    return raw === null ? null : (JSON.parse(raw) as T);
   }
 }
 

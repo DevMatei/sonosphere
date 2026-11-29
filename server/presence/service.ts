@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/bun";
 import { SITE_URL } from "../mail";
 import { nowPlaying } from "../listening/repo";
 import { onListeningChange } from "../realtime";
-import { exclusive, getJson, publish, setJson, subscribe, takeJson } from "../kv";
+import { exclusive, publish, setJson, subscribe, takeJson, tryGetJson } from "../kv";
 import { digest, now, rid } from "../util";
 import { seal, unseal } from "../seal";
 import { discordIdOf } from "../discord/repo";
@@ -211,7 +211,9 @@ async function dropSession(userId: number, link: repo.Link | null, session: Sess
 /** Reconciles the headless session with what is playing now. `keepAlive` also refreshes an unchanged track. */
 async function sync(userId: number, keepAlive = false) {
   const link = await repo.findLink(userId);
-  const session = await getJson<Session>(sessionKey(userId));
+  const stored = await tryGetJson<Session>(sessionKey(userId));
+  if (!stored.ok && !stored.value) return;
+  const session = stored.value;
   if (!link || !link.on || link.broken || link.banned) {
     if (session) await dropSession(userId, link, session);
     return;
