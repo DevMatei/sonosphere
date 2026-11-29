@@ -753,7 +753,13 @@ export const events = pgTable(
     lat: real(),
     lon: real(),
   },
-  (table) => [uniqueIndex("events_source").on(table.source, table.sourceId), index("events_starts").on(table.startsAt)]
+  (table) => [
+    uniqueIndex("events_source").on(table.source, table.sourceId),
+    index("events_starts").on(table.startsAt),
+    index("events_coordinates")
+      .on(table.lat, table.lon)
+      .where(sql`${table.lat} IS NOT NULL AND ${table.lon} IS NOT NULL`),
+  ]
 );
 
 export const eventArtists = pgTable(

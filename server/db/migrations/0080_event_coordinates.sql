@@ -1,0 +1,1 @@
+CREATE INDEX "events_coordinates" ON "events" USING btree ("lat","lon") WHERE "events"."lat" IS NOT NULL AND "events"."lon" IS NOT NULL;
