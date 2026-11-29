@@ -4,7 +4,20 @@ import { SiteBanner } from "../../banner";
 import { t, tx } from "../../i18n";
 import { Button } from "../../kit";
 import { Link } from "react-router-dom";
-import { api, artistUrl, date, prefetch, qs, TITLES, trackUrl, useApi, useAuth, userUrl, useTitle } from "../../lib";
+import {
+  clock,
+  api,
+  artistUrl,
+  date,
+  prefetch,
+  qs,
+  TITLES,
+  trackUrl,
+  useApi,
+  useAuth,
+  userUrl,
+  useTitle,
+} from "../../lib";
 import { Async, Avatar, Empty, Pane, Section } from "../../ui/base";
 import { UserLabels } from "../../ui/user-labels";
 import { RecCard, Grid, RankList, TrackList } from "../../ui/lists";
@@ -150,7 +163,7 @@ function FriendsListening({ initial, me }: { initial: FriendActivity[]; me: stri
 }
 
 function ThisWeekBack({ name }: { name: string }) {
-  const { data } = useApi<Blasts>(`/user/blasts${qs({ name, offset: 0, tz: -new Date().getTimezoneOffset() })}`);
+  const { data } = useApi<Blasts>(`/user/blasts${qs({ name, offset: 0, ...clock() })}`);
   const year = data?.years[0];
   if (!year) return null;
   return (

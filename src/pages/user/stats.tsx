@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Link } from "react-router-dom";
-import { artistUrl, date, num, qs, trackUrl, useApi, userUrl } from "../../lib";
+import { clock, artistUrl, date, num, qs, trackUrl, useApi, userUrl } from "../../lib";
 import { locale, t, tx } from "../../i18n";
 import { Button } from "../../kit";
 import { Art, Empty, Section, Stat } from "../../ui/base";
@@ -172,7 +172,7 @@ export function StatsBody({ s, name }: { s: ListeningStats; name: string }) {
   const byWeekday = weekdayNames().map((label) => ({ label, value: 0 }));
   for (const d of s.days) byWeekday[weekday(d.date)].value += d.count;
   const favourite = byWeekday.reduce((a, b) => (b.value > a.value ? b : a));
-  const card = `/api/user/year-card${qs({ name, year: s.year, tz: -new Date().getTimezoneOffset() })}`;
+  const card = `/api/user/year-card${qs({ name, year: s.year, ...clock() })}`;
   return (
     <div className="report">
       <div className="report-head">

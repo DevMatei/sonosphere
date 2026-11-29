@@ -1,4 +1,5 @@
 import { findItem, resolveTrack, type TrackNames, type TrackRef } from "../catalog/repo";
+import { clockOf, localDay, midnight, type Zone } from "../time";
 import { billing } from "../catalog/billing";
 import { correct } from "../corrections/service";
 import { bad } from "../http";
@@ -158,17 +159,10 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 /**
  * One week (Monday to Sunday), calendar month or calendar year in the listener's time zone. `offset` counts back from the
- * current one; `tzMin` is their offset from UTC in minutes.
+ * current one.
  */
-export async function report(
-  userId: number,
-  type: ReportType,
-  offset: number,
-  tzMin: number,
-  viewerId = 0
-): Promise<Report> {
-  const tz = Math.round(tzMin) * 60;
-  const localNow = new Date((now() + tz) * 1000);
+export async function report(userId: number, type: ReportType, offset: number, z: Zone, viewerId = 0): Promise<Report> {
+  const localNow = localDay(z);
   let start: number;
   let end: number;
   let prevStart: number;
@@ -178,11 +172,11 @@ export async function report(
     Array.from({ length: n }, (_, i) => new Date((from + i * 86400) * 1000).toISOString().slice(0, 10));
   if (type === "week") {
     const dow = (localNow.getUTCDay() + 6) % 7;
-    const monday =
-      Date.UTC(localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate() - dow - 7 * offset) / 1000;
-    start = monday - tz;
-    end = start + 7 * 86400;
-    prevStart = start - 7 * 86400;
+    const [y, m, d] = [localNow.getUTCFullYear(), localNow.getUTCMonth(), localNow.getUTCDate() - dow - 7 * offset];
+    const monday = Date.UTC(y, m, d) / 1000;
+    start = midnight(z, y, m, d);
+    end = midnight(z, y, m, d + 7);
+    prevStart = midnight(z, y, m, d - 7);
     keys = days(monday, 7);
     labels = DAYS;
   } else if (type === "month") {
@@ -190,23 +184,23 @@ export async function report(
     const m = localNow.getUTCMonth() - offset;
     const first = Date.UTC(y, m, 1) / 1000;
     const next = Date.UTC(y, m + 1, 1) / 1000;
-    start = first - tz;
-    end = next - tz;
-    prevStart = Date.UTC(y, m - 1, 1) / 1000 - tz;
+    start = midnight(z, y, m, 1);
+    end = midnight(z, y, m + 1, 1);
+    prevStart = midnight(z, y, m - 1, 1);
     keys = days(first, Math.round((next - first) / 86400));
     labels = keys.map((k) => String(Number(k.slice(8))));
   } else if (type === "year") {
     const y = localNow.getUTCFullYear() - offset;
-    start = Date.UTC(y, 0, 1) / 1000 - tz;
-    end = Date.UTC(y + 1, 0, 1) / 1000 - tz;
-    prevStart = Date.UTC(y - 1, 0, 1) / 1000 - tz;
+    start = midnight(z, y, 0, 1);
+    end = midnight(z, y + 1, 0, 1);
+    prevStart = midnight(z, y - 1, 0, 1);
     keys = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`);
     labels = MONTHS;
   } else {
     start = Math.min((await repo.firstPlayedAt(userId)) ?? now(), now());
     end = now() + 1;
     prevStart = start;
-    const first = new Date((start + tz) * 1000);
+    const first = localDay(z, start);
     const months =
       (localNow.getUTCFullYear() - first.getUTCFullYear()) * 12 + localNow.getUTCMonth() - first.getUTCMonth() + 1;
     keys = Array.from({ length: months }, (_, i) =>
@@ -216,9 +210,9 @@ export async function report(
   }
   const cur: repo.Scope = { userId, from: start, to: end, viewerId };
   const prev: repo.Scope = { userId, from: prevStart, to: start };
-  const bucketRows = await repo.series(cur, type === "year" || type === "all" ? "month" : "day", tzMin);
+  const bucketRows = await repo.series(cur, type === "year" || type === "all" ? "month" : "day", clockOf(z));
   const buckets = new Map(bucketRows.map((r) => [String(r.k), r.c]));
-  const hourRows = await repo.series(cur, "hour", tzMin);
+  const hourRows = await repo.series(cur, "hour", clockOf(z));
   const hours = new Map(hourRows.map((r) => [Number(r.k), r.c]));
   const fresh = await repo.newArtists(userId, start, end);
   return {
@@ -240,14 +234,12 @@ export async function report(
   };
 }
 
-const localDate = (tzMin: number) => new Date((now() + Math.round(tzMin) * 60) * 1000);
-
 /** Days in a row with a scrobble, up to today or yesterday in the viewer's time zone. */
-export async function currentStreak(userId: number, tzMin: number): Promise<number> {
-  const today = localDate(tzMin).toISOString().slice(0, 10);
+export async function currentStreak(userId: number, z: Zone): Promise<number> {
+  const today = localDay(z).toISOString().slice(0, 10);
   // most streaks are short, so look back a little and widen only while the run reaches the window's edge
   for (let span = 64; ; span *= 4) {
-    const rows = await repo.series({ userId, from: now() - span * 86400 }, "day", tzMin);
+    const rows = await repo.series({ userId, from: now() - span * 86400 }, "day", clockOf(z));
     const dates = rows.map((r) => String(r.k));
     const latest = dates.at(-1);
     if (!latest || daysBetween(latest, today) > 1) return 0;
@@ -257,12 +249,11 @@ export async function currentStreak(userId: number, tzMin: number): Promise<numb
 }
 
 /** Daily scrobbles for one calendar year plus all-time streaks, in the listener's time zone. */
-export async function stats(userId: number, offset: number, tzMin: number, viewerId = 0): Promise<ListeningStats> {
-  const tz = Math.round(tzMin) * 60;
-  const localNow = localDate(tzMin);
+export async function stats(userId: number, offset: number, z: Zone, viewerId = 0): Promise<ListeningStats> {
+  const localNow = localDay(z);
   const today = localNow.toISOString().slice(0, 10);
   const year = localNow.getUTCFullYear() - offset;
-  const all = (await repo.series({ userId, viewerId }, "day", tzMin)).map((r) => ({
+  const all = (await repo.series({ userId, viewerId }, "day", clockOf(z))).map((r) => ({
     date: String(r.k),
     count: r.c,
   }));
@@ -273,8 +264,8 @@ export async function stats(userId: number, offset: number, tzMin: number, viewe
   const scope: repo.Scope = {
     userId,
     viewerId,
-    from: Date.UTC(year, 0, 1) / 1000 - tz,
-    to: Date.UTC(year + 1, 0, 1) / 1000 - tz,
+    from: midnight(z, year, 0, 1),
+    to: midnight(z, year + 1, 0, 1),
   };
   const top = plays ? (await repo.topArtists(scope, 10)).items : [];
   return {
@@ -309,17 +300,22 @@ const DAY = 86400;
 const isoDay = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
 /** The same week in each earlier year, centred on today minus `offset` weeks. */
-export async function blasts(userId: number, offset: number, tzMin: number, viewerId = 0): Promise<Blasts> {
-  const tz = Math.round(tzMin) * 60;
-  const centre = new Date((now() + tz - offset * 7 * DAY) * 1000);
+export async function blasts(userId: number, offset: number, z: Zone, viewerId = 0): Promise<Blasts> {
+  const centre = localDay(z, now() - offset * 7 * DAY);
   const firstPlay = await repo.firstScrobble(userId);
-  const firstYear = firstPlay ? new Date((firstPlay + tz) * 1000).getUTCFullYear() : centre.getUTCFullYear();
+  const firstYear = firstPlay ? localDay(z, firstPlay).getUTCFullYear() : centre.getUTCFullYear();
   const years = [];
   for (let year = centre.getUTCFullYear() - 1; year >= firstYear; year--) years.push(year);
   const all = await Promise.all(
     years.map(async (year) => {
-      const mid = Date.UTC(year, centre.getUTCMonth(), centre.getUTCDate()) / 1000;
-      const scope: repo.Scope = { userId, viewerId, from: mid - 3 * DAY - tz, to: mid + 4 * DAY - tz };
+      const [m, d] = [centre.getUTCMonth(), centre.getUTCDate()];
+      const mid = Date.UTC(year, m, d) / 1000;
+      const scope: repo.Scope = {
+        userId,
+        viewerId,
+        from: midnight(z, year, m, d - 3),
+        to: midnight(z, year, m, d + 4),
+      };
       const [counts, artists, tracks] = await Promise.all([
         repo.counts(scope),
         repo.topArtists(scope, 5),

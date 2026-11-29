@@ -1,0 +1,67 @@
+export function validZone(zone: unknown): string | null {
+  if (typeof zone !== "string" || !zone || zone.length > 64) return null;
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
+function offsetMs(at: number, zone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  }).formatToParts(at);
+  const n = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second")) - (at - (at % 1000));
+}
+
+/** Unix seconds for a wall-clock "YYYY-MM-DD" and "HH:MM" in `zone` (UTC when null); null if unparseable. */
+export function wallTime(date: string, time: string, zone: string | null): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const hm = /^(\d{1,2}):(\d{2})/.exec(time);
+  if (!m || !hm) return null;
+  const naive = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +hm[1]!, +hm[2]!);
+  if (!Number.isFinite(naive)) return null;
+  if (!zone) return naive / 1000;
+  // the offset at the guess can differ from the offset at the answer across a DST change
+  let at = naive - offsetMs(naive, zone);
+  at = naive - offsetMs(at, zone);
+  return Math.floor(at / 1000);
+}
+
+/** The listener's clock: an IANA zone when the browser names one, else the offset it reports today. */
+export type Zone = { name: string | null; minutes: number };
+
+export function zoneFrom(q: URLSearchParams): Zone {
+  const minutes = Math.max(-900, Math.min(900, Math.round(Number(q.get("tz")) || 0)));
+  return { name: validZone(q.get("zone")), minutes };
+}
+
+/** The calendar day `at` falls on in the zone, as a Date whose UTC fields hold it. */
+export function localDay(z: Zone, at = Math.floor(Date.now() / 1000)): Date {
+  if (!z.name) return new Date((at + z.minutes * 60) * 1000);
+  const ymd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: z.name,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(at * 1000);
+  return new Date(`${ymd}T00:00:00Z`);
+}
+
+/** When the day y-m-d starts in the zone; the fields may overflow, as with Date.UTC. */
+export function midnight(z: Zone, y: number, m: number, d: number): number {
+  const day = Date.UTC(y, m, d) / 1000;
+  if (!z.name) return day - z.minutes * 60;
+  return wallTime(new Date(day * 1000).toISOString().slice(0, 10), "00:00", z.name) ?? day;
+}
+
+/** What time buckets need: the zone's name, so each date gets its own offset, or a fixed offset in seconds. */
+export const clockOf = (z: Zone): string | number => z.name ?? z.minutes * 60;

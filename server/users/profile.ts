@@ -1,4 +1,5 @@
 import { shoutCount } from "../shouts/repo";
+import type { Zone } from "../time";
 import type { Viewer } from "../http";
 import * as listening from "../listening/repo";
 import { currentStreak } from "../listening/service";
@@ -10,7 +11,7 @@ import { appearanceFor } from "./appearance";
 import { canSee, canSeeCharts } from "./service";
 import type { Person, Profile, PublicUser, UserArtistLibrary, WeekCount } from "../../shared/users";
 
-export async function profile(u: repo.User, viewer: Viewer | null, tzMin: number): Promise<Profile> {
+export async function profile(u: repo.User, viewer: Viewer | null, z: Zone): Promise<Profile> {
   const visible = canSee(u, viewer);
   const open = canSeeCharts(u, viewer);
   const [
@@ -40,7 +41,7 @@ export async function profile(u: repo.User, viewer: Viewer | null, tzMin: number
     shoutCount("user", u.id),
     repo.journalCount(u.id),
     !!viewer && repo.hasBlocked(viewer.id, u.id),
-    open ? currentStreak(u.id, tzMin) : 0,
+    open ? currentStreak(u.id, z) : 0,
   ]);
   return {
     ...repo.publicUser(u),

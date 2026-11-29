@@ -814,8 +814,8 @@ export async function recordScrobbles(
 }
 
 /** Oldest first. `tzMin` is the reader's offset from UTC in minutes. */
-export async function series(s: Scope, bucket: Bucket, tzMin = 0): Promise<SeriesPoint[]> {
-  const k = timeBucket(scrobbles.playedAt, bucket, Math.round(tzMin) * 60).as("k");
+export async function series(s: Scope, bucket: Bucket, clock: string | number = 0): Promise<SeriesPoint[]> {
+  const k = timeBucket(scrobbles.playedAt, bucket, clock).as("k");
   return db.select({ k, c: count() }).from(scrobbles).where(within(s)).groupBy(sql`1`).orderBy(sql`1`);
 }
 

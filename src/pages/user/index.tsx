@@ -8,6 +8,7 @@ import { StationButton } from "../../player";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { usernameRedirect } from "../../../shared/username-redirect";
 import {
+  clock,
   api,
   artistUrl,
   date,
@@ -162,7 +163,7 @@ export function UserPage({ tab }: { tab: Tab }) {
   const p = useParams();
   const name = p.name!;
   const base = userUrl(name);
-  const q = useApi<Profile>(`/user${qs({ name, tz: -new Date().getTimezoneOffset() })}`);
+  const q = useApi<Profile>(`/user${qs({ name, ...clock() })}`);
   const { me } = useAuth();
   useTitle(pageTitle(name, tab));
   const location = useLocation();

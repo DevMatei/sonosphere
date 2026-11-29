@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { clockOf, midnight, zoneFrom } from "../time";
 import { need } from "../guards";
 import { bad, fail, HttpError, ipOf, limit, Router, type Body } from "../http";
 import { requestLocale } from "../i18n";
@@ -201,16 +202,12 @@ router.get("/api/user/year-card", async (c) => {
   await limit(`yearcard:${ipOf(c.req)}`, 20, 600, "goingABitFast");
   const year = Number(c.q.get("year"));
   if (!Number.isInteger(year) || year < 2000 || year > new Date().getUTCFullYear()) bad("invalidNumber");
-  const tz = Math.max(-900, Math.min(900, Math.round(Number(c.q.get("tz")) || 0)));
-  const scope = {
-    userId: u.id,
-    from: Date.UTC(year, 0, 1) / 1000 - tz * 60,
-    to: Date.UTC(year + 1, 0, 1) / 1000 - tz * 60,
-  };
+  const z = zoneFrom(c.q);
+  const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
   const locale = requestLocale(c.req);
   const [total, days, artists, tracks, words] = await Promise.all([
     counts(scope),
-    series(scope, "day", tz),
+    series(scope, "day", clockOf(z)),
     topArtists(scope, 5),
     topTracks(scope, 5),
     music(locale),

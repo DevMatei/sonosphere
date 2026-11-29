@@ -2,7 +2,7 @@ import { bad, missing, type Body, type Viewer } from "../http";
 import { shoutCount } from "../shouts/repo";
 import { clean } from "../util";
 import * as repo from "./repo";
-import { validZone, wallTime } from "./time";
+import { validZone, wallTime } from "../time";
 import type { EventPage } from "../../shared/events";
 import { countryName } from "../../shared/countries";
 

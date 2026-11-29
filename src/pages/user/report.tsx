@@ -2,7 +2,7 @@ import { Ico } from "../../icons";
 import { Username } from "../../ui/username";
 import { Button } from "../../kit";
 import { Link } from "react-router-dom";
-import { date, num, qs, tagUrl, useApi, useParam, userUrl } from "../../lib";
+import { clock, date, num, qs, tagUrl, useApi, useParam, userUrl } from "../../lib";
 import { Async, Empty, Section, Stat } from "../../ui/base";
 import { locale, t, tx } from "../../i18n";
 import { BarChart } from "../../ui/charts";
@@ -189,17 +189,17 @@ function ReportBody({ r, name, type, offset }: { r: ListeningReport; name: strin
 }
 
 function Period({ name, type, offset }: { name: string; type: ReportType; offset: number }) {
-  const q = useApi<ListeningReport>(`/user/report${qs({ name, type, offset, tz: -new Date().getTimezoneOffset() })}`);
+  const q = useApi<ListeningReport>(`/user/report${qs({ name, type, offset, ...clock() })}`);
   return <Async q={q}>{(r) => <ReportBody r={r} name={name} type={type} offset={offset} />}</Async>;
 }
 
 function Stats({ name, offset }: { name: string; offset: number }) {
-  const q = useApi<ListeningStats>(`/user/stats${qs({ name, offset, tz: -new Date().getTimezoneOffset() })}`);
+  const q = useApi<ListeningStats>(`/user/stats${qs({ name, offset, ...clock() })}`);
   return <Async q={q}>{(s) => <StatsBody s={s} name={name} />}</Async>;
 }
 
 function Throwbacks({ name, offset }: { name: string; offset: number }) {
-  const q = useApi<Blasts>(`/user/blasts${qs({ name, offset, tz: -new Date().getTimezoneOffset() })}`);
+  const q = useApi<Blasts>(`/user/blasts${qs({ name, offset, ...clock() })}`);
   return <Async q={q}>{(b) => <BlastsBody b={b} name={name} />}</Async>;
 }
 

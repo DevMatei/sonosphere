@@ -38,6 +38,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import {
+  clock,
   api,
   AuthContext,
   dec,
@@ -432,13 +433,12 @@ function userTabApi(p: string[], sp: URLSearchParams, name: string): string[] {
       return [`/user/top${qs({ ...params, kind: p[3] })}`];
     }
     case "listening-report": {
-      const tz = -new Date().getTimezoneOffset();
       if (p[3] === "stats" || p[3] === "blasts") {
-        return [`/user/${p[3]}${qs({ name, offset: Number(sp.get("offset") || 0), tz })}`];
+        return [`/user/${p[3]}${qs({ name, offset: Number(sp.get("offset") || 0), ...clock() })}`];
       }
       const type = reportType(p[3]);
       const offset = Number(sp.get("offset") || reportStart(type));
-      return [`/user/report${qs({ name, type, offset, tz })}`];
+      return [`/user/report${qs({ name, type, offset, ...clock() })}`];
     }
     case "loved":
       return [`/user/loved${qs({ name, page })}`];

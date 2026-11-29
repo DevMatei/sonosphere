@@ -45,6 +45,12 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   return data as T;
 }
 
+/** The browser's clock for listening stats: its zone, so older dates get their own offset, and today's offset. */
+export const clock = () => ({
+  tz: -new Date().getTimezoneOffset(),
+  zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
+
 export const qs = (o: Record<string, string | number | boolean | null | undefined>) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) {

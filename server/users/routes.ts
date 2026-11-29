@@ -1,4 +1,5 @@
 import { requireArtist, requireTag } from "../catalog/service";
+import { zoneFrom } from "../time";
 import { confirmed, need } from "../guards";
 import { bad, fail, oneOf, paging, Router } from "../http";
 import { coarse, range } from "../listening/period";
@@ -31,7 +32,7 @@ const KINDS = ["artists", "albums", "tracks"] as const;
 
 router.get<Profile>("/api/user", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
-  return profile(u, c.user, Number(c.q.get("tz")) || 0);
+  return profile(u, c.user, zoneFrom(c.q));
 });
 
 router.get<UserRecent>("/api/user/recent", async (c) => {
@@ -97,22 +98,21 @@ router.get<Report>("/api/user/report", async (c) => {
   if (!canSee(u, c.user)) return fail(403, PRIVATE);
   const type = reportType(c.q.get("type"));
   const offset = Math.max(0, Math.min(520, Number(c.q.get("offset")) || 0));
-  const tz = Number(c.q.get("tz")) || 0;
-  return report(u.id, type, offset, tz, c.user?.id);
+  return report(u.id, type, offset, zoneFrom(c.q), c.user?.id);
 });
 
 router.get<ListeningStats>("/api/user/stats", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   if (!canSee(u, c.user)) return fail(403, PRIVATE);
   const offset = Math.max(0, Math.min(100, Number(c.q.get("offset")) || 0));
-  return stats(u.id, offset, Number(c.q.get("tz")) || 0, c.user?.id);
+  return stats(u.id, offset, zoneFrom(c.q), c.user?.id);
 });
 
 router.get<Blasts>("/api/user/blasts", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   if (!canSee(u, c.user)) return fail(403, PRIVATE);
   const offset = Math.max(0, Math.min(52, Number(c.q.get("offset")) || 0));
-  return blasts(u.id, offset, Number(c.q.get("tz")) || 0, c.user?.id);
+  return blasts(u.id, offset, zoneFrom(c.q), c.user?.id);
 });
 
 router.get<Milestones>("/api/user/milestones", async (c) => {
