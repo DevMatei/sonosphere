@@ -21,6 +21,9 @@ export type ChartItem = {
 export type Gathered = { status: "Ok"; items: ChartItem[] } | Exclude<ChartReply, { status: "Ok" }>;
 
 const PAGE = 200;
+// how far down the top list a chart looks: further when filters may reject most of it
+const SCAN = 1000;
+const SCAN_FILTERED = 10_000;
 const LOOKUPS = 4;
 
 const norm = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
@@ -91,71 +94,81 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   const artistFilter = albums ? req.artist.trim() : "";
   const singles = albums && req.hideSingles;
   const genres = req.genres.map(normGenre).filter(Boolean);
-  const count = year || decade || artistFilter || singles || genres.length ? 1000 : 250;
+  const filtered = !!(genres.length || year || decade || singles);
   const [from, to] = chartRange(req, user, viewer, !!(year || decade || artistFilter));
   const scope: listening.Scope = { userId: user.id, from, to, viewerId: viewer.id };
   if (artistFilter) scope.artistId = (await requireArtist(artistFilter)).id;
 
-  let items: ChartItem[] = [];
-  for (let offset = 0; items.length < count; offset += PAGE) {
-    const page = albums
-      ? (await listening.top("albums", scope, PAGE, offset)).items.map((a) => ({
-          id: a.id,
-          artist: a.artist,
-          album: a.title,
-          image: a.image,
-          plays: a.playcount,
-        }))
-      : (await listening.top("artists", scope, PAGE, offset)).items.map((a) => ({
-          id: a.id,
-          artist: a.name,
-          album: null,
-          image: a.image,
-          plays: a.playcount,
-        }));
-    items.push(...page.map((item) => ({ ...item, censored: false, nsfw: false })));
-    if (page.length < PAGE) break;
-  }
-  items = items.slice(0, count);
-  if (items.length < needed) return { status: "NotEnough", amount: items.length, extra };
-
   const artistByName = memo((name) => findArtist(name));
+  // keyed by artist name on album charts, and by the artist's own id on artist charts
+  const tagsOf = memo(async (key) => {
+    const id = albums ? (await artistByName(key))?.id : Number(key);
+    return id ? (await topTags("artist", id, 8)).map((tag) => normGenre(tag.name)) : [];
+  });
+  const singlesOf = memo(async (name) => {
+    const artist = await artistByName(name);
+    if (!artist) return new Set<string>();
+    return new Set((await discography(artist.id, true, 48, 0)).map((album) => norm(album.title)));
+  });
+  const passing = async (list: ChartItem[], test: (item: ChartItem) => Promise<boolean>) => {
+    const ok = await eachLimited(list, test);
+    return list.filter((_, index) => ok[index]);
+  };
+  // how many survived each filter, to say which one left the chart short
+  const left = { all: 0, genres: 0, released: 0 };
 
-  if (genres.length) {
-    const tagsOf = memo(async (name) => {
-      const id = albums ? (await artistByName(name))?.id : items.find((item) => item.artist === name)?.id;
-      return id ? (await topTags("artist", id, 8)).map((tag) => normGenre(tag.name)) : [];
-    });
-    const matches = await eachLimited(items, async (item) =>
-      (await tagsOf(item.artist)).some((tag) => genres.some((genre) => tag.includes(genre)))
-    );
-    items = items.filter((_, index) => matches[index]);
-    if (items.length < needed) return { status: "NotEnough", amount: items.length, extra };
-  }
-
-  if (year || decade) {
-    const released = await eachLimited(items, async (item) => {
-      const row = await findItem("album", item.id);
-      const found = /^(\d{4})/.exec(row?.releaseDate ?? "");
-      if (!found) return false;
-      const when = Number(found[1]);
-      return year ? when === year : when >= decade! && when < decade! + 10;
-    });
-    items = items.filter((_, index) => released[index]);
-    if (items.length < needed) {
-      return { status: decade ? "NotEnoughReleaseDecade" : "NotEnoughReleaseYear", amount: items.length, extra };
+  // Pages are filtered as they come, so a match far down the list still counts.
+  const items: ChartItem[] = [];
+  let scanned = 0;
+  for (let offset = 0; items.length < needed + extra && scanned < (filtered ? SCAN_FILTERED : SCAN); offset += PAGE) {
+    let page: ChartItem[] = (
+      albums
+        ? (await listening.top("albums", scope, PAGE, offset)).items.map((a) => ({
+            id: a.id,
+            artist: a.artist,
+            album: a.title,
+            image: a.image,
+            plays: a.playcount,
+          }))
+        : (await listening.top("artists", scope, PAGE, offset)).items.map((a) => ({
+            id: a.id,
+            artist: a.name,
+            album: null,
+            image: a.image,
+            plays: a.playcount,
+          }))
+    ).map((item) => ({ ...item, censored: false, nsfw: false }));
+    scanned += page.length;
+    left.all += page.length;
+    if (genres.length) {
+      page = await passing(page, async (item) =>
+        (await tagsOf(albums ? item.artist : String(item.id))).some((tag) =>
+          genres.some((genre) => tag.includes(genre))
+        )
+      );
     }
+    left.genres += page.length;
+    if (year || decade) {
+      page = await passing(page, async (item) => {
+        const row = await findItem("album", item.id);
+        const found = /^(\d{4})/.exec(row?.releaseDate ?? "");
+        if (!found) return false;
+        const when = Number(found[1]);
+        return year ? when === year : when >= decade! && when < decade! + 10;
+      });
+    }
+    left.released += page.length;
+    if (singles) page = await passing(page, async (item) => !(await singlesOf(item.artist)).has(norm(item.album)));
+    items.push(...page);
+    if (scanned < offset + PAGE) break;
   }
-
-  if (singles) {
-    const singlesOf = memo(async (name) => {
-      const artist = await artistByName(name);
-      if (!artist) return new Set<string>();
-      return new Set((await discography(artist.id, true, 48, 0)).map((album) => norm(album.title)));
-    });
-    const isSingle = await eachLimited(items, async (item) => (await singlesOf(item.artist)).has(norm(item.album)));
-    items = items.filter((_, index) => !isSingle[index]);
-    if (items.length < needed) return { status: "NotEnoughNonSingles", amount: items.length, extra };
+  if (items.length < needed) {
+    const amount = items.length;
+    if (left.all < needed || left.genres < needed) return { status: "NotEnough", amount, extra };
+    if (left.released < needed) {
+      return { status: decade ? "NotEnoughReleaseDecade" : "NotEnoughReleaseYear", amount, extra };
+    }
+    return { status: "NotEnoughNonSingles", amount, extra };
   }
 
   const taken = items.slice(0, needed + extra);
