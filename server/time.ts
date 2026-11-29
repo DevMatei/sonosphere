@@ -24,12 +24,12 @@ function offsetMs(at: number, zone: string): number {
   return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second")) - (at - (at % 1000));
 }
 
-/** Unix seconds for a wall-clock "YYYY-MM-DD" and "HH:MM" in `zone` (UTC when null); null if unparseable. */
+/** Unix seconds for a wall-clock "YYYY-MM-DD" and "HH:MM[:SS]" in `zone` (UTC when null); null if unparseable. */
 export function wallTime(date: string, time: string, zone: string | null): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const hm = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(time);
-  if (!m || !hm || +hm[1]! > 23 || +hm[2]! > 59) return null;
-  const naive = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +hm[1]!, +hm[2]!);
+  const hms = /^(\d{1,2}):(\d{2})(?::([0-5]\d))?$/.exec(time);
+  if (!m || !hms || +hms[1]! > 23 || +hms[2]! > 59) return null;
+  const naive = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +hms[1]!, +hms[2]!, Number(hms[3] ?? 0));
   // Date.UTC rolls February 31 over into March
   if (!Number.isFinite(naive) || new Date(naive).toISOString().slice(0, 10) !== date) return null;
   if (!zone) return naive / 1000;
