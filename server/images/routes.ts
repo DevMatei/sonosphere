@@ -1,7 +1,7 @@
 import { requireItem } from "../catalog/service";
 import { adminOnly, confirmed, need, poster } from "../guards";
 import { bad, fail, ipOf, limit, missing, Router, type Ctx } from "../http";
-import { exclusive, getJson, setJson } from "../kv";
+import { exclusive, getJson, hits, setJson } from "../kv";
 import { store } from "../storage";
 import { caps, refundRead, spendRead } from "../storage/budget";
 import { convert, sniff } from "./process";
@@ -102,6 +102,27 @@ const ART_LIFE = 90 * 86400_000;
 const SPOTIFY_ART = /^https:\/\/i\.scdn\.co\/image\/[0-9a-f]{40}$/;
 const artKey = (id: string) => `art:${id}`;
 
+// Pictures bypass the shared request budget, so this window stops loops without touching Valkey per file.
+const IMAGE_BUDGET = 1500;
+const windows = new Map<string, { used: number; resetAt: number }>();
+
+async function allowPicture(ip: string): Promise<boolean> {
+  const now = Date.now();
+  let w = windows.get(ip);
+  if (!w || now >= w.resetAt) {
+    if (windows.size > 10_000) {
+      for (const [key, entry] of windows) if (now >= entry.resetAt) windows.delete(key);
+    }
+    w = { used: 0, resetAt: now + 60_000 };
+    windows.set(ip, w);
+    // one shared check per address per window keeps the replicas collectively bounded
+    if (await hits(`image-ip:${ip}`, IMAGE_BUDGET * 4, 60)) return false;
+  }
+  if (w.used >= IMAGE_BUDGET) return false;
+  w.used++;
+  return true;
+}
+
 // every picture comes from this address, whatever its source, so pages never reveal where one is kept
 async function load(id: string, small: boolean): Promise<Picture | null> {
   const get = (url: string) => fetchRemote(url).catch(() => null);
@@ -134,7 +155,7 @@ export async function picture(id: string, small: boolean): Promise<Picture | nul
 }
 
 router.get("/api/image/:id", async (c) => {
-  await limit(`image:${ipOf(c.req)}`, 1500, 60, "tooManyRequests");
+  if (!(await allowPicture(ipOf(c.req)))) fail(429, "tooManyRequests");
   const id = c.params[0] ?? "";
   if (!/^[0-9a-f]{32}$/.test(id)) missing("imageNotFound");
   const pic = (await picture(id, c.q.get("s") === "small")) ?? missing("imageNotFound");
