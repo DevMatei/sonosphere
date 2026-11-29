@@ -165,51 +165,72 @@ type TmEvent = {
   _embedded?: { venues?: TmVenue[]; attractions?: { name: string }[] };
 };
 
-/** Null if Ticketmaster couldn't be asked. */
-async function ticketmaster(name: string): Promise<Found[] | null> {
-  const q = new URLSearchParams({
-    apikey: TM_KEY,
-    keyword: name,
-    classificationName: "music",
-    size: "100",
-    sort: "date,asc",
-  });
-  const url = `https://app.ticketmaster.com/discovery/v2/events.json?${q}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-  if (!res?.ok) return null;
-  const body = (await res.json().catch(() => null)) as { _embedded?: { events?: TmEvent[] } } | null;
+/** Null if Ticketmaster couldn't be asked. `complete` is false when its 1,000-event paging limit cut the list short. */
+async function ticketmaster(name: string): Promise<{ events: Found[]; complete: boolean } | null> {
   const key = looseKey(name);
+  const size = 100;
+  const maxPages = 10;
+  const t = now();
+  const start = new Date(t * 1000).toISOString().slice(0, 19) + "Z";
+  const end = new Date((t + 2 * 365 * 86400) * 1000).toISOString().slice(0, 19) + "Z";
   const out: Found[] = [];
-  for (const e of body?._embedded?.events ?? []) {
-    const acts = e._embedded?.attractions ?? [];
-    const v = e._embedded?.venues?.[0];
-    const start = e.dates?.start;
-    if (!acts.some((a) => looseKey(a.name) === key)) continue;
-    if (e.dates?.status?.code === "cancelled" || !start?.localDate) continue;
-    const lat = Number(v?.location?.latitude);
-    const lon = Number(v?.location?.longitude);
-    const has = Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon);
-    const zone = validZone(v?.timezone) ?? (has ? zoneAt(lat, lon) : null);
-    const when = starts(start.localDate, start.localTime, zone);
-    if (start.dateTime) when.startsAt = Math.floor(Date.parse(start.dateTime) / 1000);
-    const { startsAt } = when;
-    if (startsAt === null || !Number.isFinite(startsAt)) continue;
-    out.push({
-      source: "ticketmaster",
-      sourceId: e.id,
-      title: e.name,
-      venue: v?.name ?? "",
-      city: v?.city?.name ?? "",
-      country: countryName(v?.country?.countryCode),
-      ...when,
-      startsAt,
-      url: e.url ?? "",
-      lat: has ? lat : null,
-      lon: has ? lon : null,
-      lineup: acts.map((a) => ({ name: a.name })),
+  for (let page = 0; ; page++) {
+    const q = new URLSearchParams({
+      apikey: TM_KEY,
+      keyword: name,
+      classificationName: "music",
+      size: String(size),
+      sort: "date,asc",
+      startDateTime: start,
+      endDateTime: end,
+      page: String(page),
     });
+    const url = `https://app.ticketmaster.com/discovery/v2/events.json?${q}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (!res?.ok) return null;
+    const body = (await res.json().catch(() => null)) as {
+      _embedded?: { events?: TmEvent[] };
+      page?: { totalPages?: number };
+    } | null;
+    if (!body) return null;
+    for (const e of body._embedded?.events ?? []) {
+      const found = tmFound(e, key);
+      if (found) out.push(found);
+    }
+    const total = body.page?.totalPages ?? 1;
+    if (page + 1 >= total) return { events: out, complete: true };
+    if (page + 1 >= maxPages) return { events: out, complete: false };
   }
-  return out;
+}
+
+function tmFound(e: TmEvent, key: string): Found | null {
+  const acts = e._embedded?.attractions ?? [];
+  const v = e._embedded?.venues?.[0];
+  const start = e.dates?.start;
+  if (!acts.some((a) => looseKey(a.name) === key)) return null;
+  if (e.dates?.status?.code === "cancelled" || !start?.localDate) return null;
+  const lat = Number(v?.location?.latitude);
+  const lon = Number(v?.location?.longitude);
+  const has = Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon);
+  const zone = validZone(v?.timezone) ?? (has ? zoneAt(lat, lon) : null);
+  const when = starts(start.localDate, start.localTime, zone);
+  if (start.dateTime) when.startsAt = Math.floor(Date.parse(start.dateTime) / 1000);
+  const { startsAt } = when;
+  if (startsAt === null || !Number.isFinite(startsAt)) return null;
+  return {
+    source: "ticketmaster",
+    sourceId: e.id,
+    title: e.name,
+    venue: v?.name ?? "",
+    city: v?.city?.name ?? "",
+    country: countryName(v?.country?.countryCode),
+    ...when,
+    startsAt,
+    url: e.url ?? "",
+    lat: has ? lat : null,
+    lon: has ? lon : null,
+    lineup: acts.map((a) => ({ name: a.name })),
+  };
 }
 
 /** Asks about the most played artist not asked about in three days. */
@@ -235,15 +256,30 @@ async function ticketmasterTick() {
   const kept = Object.fromEntries(Object.entries(asked).filter(([, at]) => at > t - 3 * 86400));
   await setJson("tm-asked", { ...kept, [next.id]: t }, 4 * 86400_000);
   const added: number[] = [];
-  for (const e of found) added.push(...(await upsert(e)));
-  const theirs = await db
-    .select({ id: events.id, sid: events.sourceId })
-    .from(events)
-    .innerJoin(eventArtists, eq(eventArtists.eventId, events.id))
-    .where(and(eq(events.source, "ticketmaster"), eq(eventArtists.artistId, next.id), gte(events.startsAt, t)));
-  const ids = new Set(found.map((f) => f.sourceId));
-  const gone = theirs.filter((r) => !ids.has(r.sid ?? "")).map((r) => r.id);
-  if (gone.length) await db.delete(events).where(inArray(events.id, gone));
+  for (const e of found.events) added.push(...(await upsert(e)));
+  // A partial page set can't prove an event is gone; leave the stored ones alone until a complete sync.
+  if (found.complete) {
+    const theirs = await db
+      .select({ id: events.id, sid: events.sourceId })
+      .from(events)
+      .innerJoin(eventArtists, eq(eventArtists.eventId, events.id))
+      .where(and(eq(events.source, "ticketmaster"), eq(eventArtists.artistId, next.id), gte(events.startsAt, t)));
+    const counts = await db
+      .select({ eventId: eventArtists.eventId, n: sql<number>`count(*)::int` })
+      .from(eventArtists)
+      .where(
+        inArray(
+          eventArtists.eventId,
+          theirs.map((r) => r.id)
+        )
+      )
+      .groupBy(eventArtists.eventId);
+    const shared = new Set(counts.filter((c) => c.n > 1).map((c) => c.eventId));
+    const ids = new Set(found.events.map((f) => f.sourceId));
+    // Shared bills may drop this artist from their line-up; that isn't proof the event itself is gone.
+    const gone = theirs.filter((r) => !ids.has(r.sid ?? "") && !shared.has(r.id)).map((r) => r.id);
+    if (gone.length) await db.delete(events).where(inArray(events.id, gone));
+  }
   want("artist", [...new Set(added)]);
 }
 
