@@ -43,7 +43,7 @@ export function switchLocale(next: Locale | "") {
 type Loaders<D> = Record<Exclude<Locale, "en">, () => Promise<{ default: Catalog<D> }>>;
 
 export function translator<D extends Record<string, Namespace>>(base: D, loaders: Loaders<D>) {
-  let dict: Record<string, Namespace> = base;
+  let dict: Record<string, Partial<Namespace>> = base;
   const entry = (key: string) => lookup(dict, key) ?? lookup(base, key) ?? key;
   return {
     t: (key: Key<D>, params?: Params) => format(current, entry(key), params),

@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
+import ts from "typescript";
 import { type Entry, LOCALES, type Locale, type Namespace } from "../shared/i18n/core";
 
 const API = Bun.env.TRANSLATE_API ?? "https://translate-api.edideaur.workers.dev/hi/translate";
 const TOKEN = Bun.env.TOKEN;
-if (!TOKEN) {
+const preview = Bun.argv.includes("--preview-prune");
+if (!TOKEN && !preview) {
   console.error("TOKEN is required");
   process.exit(1);
 }
@@ -72,14 +74,65 @@ async function translate(text: string, target: string): Promise<string> {
 
 const line = (key: string, value: Entry) => `  ${key}: ${JSON.stringify(value)},`;
 
+async function referencedWords() {
+  const files = Bun.spawnSync(["git", "ls-files", "-z"]);
+  if (files.exitCode !== 0) throw new Error("Could not list files for translation pruning");
+  const words = new Set<string>();
+  const catalog = new RegExp(`^${DIR}/(?:${LOCALES.join("|")})/`);
+  for (const path of files.stdout.toString().split("\0")) {
+    if (!/\.(?:[cm]?[jt]sx?|html|mdx?|json|ya?ml)$/.test(path) || catalog.test(path)) continue;
+    for (const word of (await Bun.file(path).text()).matchAll(/[\w$]+/g)) words.add(word[0]);
+  }
+  return words;
+}
+
+async function prune(path: string, unused: Set<string>) {
+  if (!unused.size) return;
+  const file = Bun.file(path);
+  const text = await file.text();
+  const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  const exported = tree.statements.find(ts.isExportAssignment)?.expression;
+  const object = exported && ts.isSatisfiesExpression(exported) ? exported.expression : exported;
+  if (!object || !ts.isObjectLiteralExpression(object)) throw new Error(`Unexpected catalog format: ${path}`);
+  let updated = text;
+  for (const prop of [...object.properties].reverse()) {
+    if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name) || !unused.has(prop.name.text)) continue;
+    const start = prop.getStart(tree);
+    const end = prop.getEnd();
+    const wholeLine = /^[ \t]*,?[ \t]*\r?\n/.exec(text.slice(end));
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    if (wholeLine && !text.slice(lineStart, start).trim()) {
+      updated = updated.slice(0, lineStart) + updated.slice(end + wholeLine[0].length);
+    } else {
+      updated = updated.slice(0, start) + updated.slice(end + Number(text[end] === ","));
+    }
+  }
+  if (updated !== text) await Bun.write(path, updated);
+}
+
 async function main() {
   const namespaces: [string, Namespace][] = [];
+  const words = await referencedWords();
   for (const file of readdirSync(`${DIR}/en`)) {
     if (!file.endsWith(".ts") || file === "index.ts") continue;
     const ns = file.slice(0, -3);
     const source = await load(`${DIR}/en/${file}`);
-    if (isFlat(source)) namespaces.push([ns, source]);
+    if (!isFlat(source)) continue;
+    // Error keys can arrive from the server; playlist keys are built from template IDs.
+    const unused = new Set(
+      Object.keys(source).filter((key) => ns !== "errors" && ns !== "playlists" && !words.has(key))
+    );
+    if (unused.size) console.log(`prune ${ns}: ${[...unused].join(", ")}`);
+    if (!preview) {
+      for (const locale of LOCALES) {
+        const path = `${DIR}/${locale}/${file}`;
+        if (await Bun.file(path).exists()) await prune(path, unused);
+      }
+    }
+    for (const key of unused) delete source[key];
+    namespaces.push([ns, source]);
   }
+  if (preview) return;
 
   const jobs: Job[] = [];
   for (const locale of LOCALES) {
@@ -136,8 +189,9 @@ async function main() {
       continue;
     }
     const added = complete.map(([k, v]) => line(k, v)).join("\n");
-    const before = text.slice(0, end).replace(/,?\s*$/, ",");
-    await Bun.write(path, `${before}\n${added}${text.slice(end)}`);
+    const before = text.slice(0, end).trimEnd();
+    const comma = before.endsWith(",") || before.endsWith("{") ? "" : ",";
+    await Bun.write(path, `${before}${comma}\n${added}${text.slice(end)}`);
     console.log(`added ${complete.length} to ${path}`);
   }
 

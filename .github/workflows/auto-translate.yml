@@ -5,7 +5,11 @@ on:
     branches:
       - main
     paths:
-      - "shared/i18n/en/**"
+      - "src/**"
+      - "server/**"
+      - "shared/**"
+      - "scripts/translate.ts"
+      - ".github/workflows/auto-translate.yml"
   workflow_dispatch:
 
 permissions:
@@ -32,18 +36,16 @@ jobs:
         env:
           TOKEN: ${{ secrets.DEEPL_TOKEN }}
 
-      # Normalise formatting to match the repo style.
-      - run: ./node_modules/.bin/biome format --write shared/i18n
+      - run: git diff --name-only -z -- shared/i18n | xargs -0 -r ./node_modules/.bin/biome format --write
 
       # Guard: translated files must still satisfy Translation<typeof en>.
       - run: bun run typecheck
 
-      # Straight to main, and only when something was added.
+      # Publish additions and removals together.
       - run: |
           git diff --quiet -- shared/i18n && exit 0
           git config user.name sonosphere-bot
           git config user.email sonosphere-bot@users.noreply.github.com
           git add shared/i18n
-          git commit -m "translate missing strings"
-          git pull --rebase origin main
+          git commit -m "sync translation keys"
           git push origin HEAD:main

@@ -20,8 +20,7 @@ Never run `bun run reset`. Importing any DB module runs migrations against `DATA
 - Match the surrounding feature's patterns: routes, `repo.ts` queries, services.
 - Use existing helpers: `bad`/`fail`/`missing`, guards in `server/guards.ts`, `limit`, `paging`.
 - Request bodies are untrusted; validate every field.
-- Every user-facing string goes through i18n in all `shared/i18n/*` locales.
-- Translations: add new keys to `en`. On push, the Auto-translate workflow (`scripts/translate.ts`) fills keys missing from the DeepL locales and commits them to main. It never changes an existing value.
+- Every user-facing string goes through i18n. Add new keys to `shared/i18n/en` only. The Auto-translate workflow (`scripts/translate.ts`) fills missing translations and prunes unused keys from all locales in one commit. It never rewrites an existing translation value.
 - UI: keep Astryx components and restyle in `src/styles.css`. Use `<Arrow>`, never a unicode arrow. No em dashes.
 - Don't hand-edit generated `src/themes/sonosphere/sonosphere.*` files.
 

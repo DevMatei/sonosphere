@@ -49,8 +49,8 @@ export type Entry = string | Plural;
 export type Namespace = Record<string, Entry>;
 export type Params = Record<string, string | number>;
 
-/** What a translation of `T` must provide: every key, with any plural forms its language needs. */
-export type Translation<T> = { [K in keyof T]: T[K] extends string ? string : Plural };
+/** Missing keys fall back to English until the auto-translate workflow fills them. */
+export type Translation<T> = { [K in keyof T]?: T[K] extends string ? string : Plural };
 export type Catalog<D> = { [N in keyof D]: Translation<D[N]> };
 export type Key<D> = { [N in keyof D & string]: `${N}.${keyof D[N] & string}` }[keyof D & string];
 
@@ -105,7 +105,7 @@ export function format(locale: Locale, entry: Entry, params?: Params): string {
   });
 }
 
-export function lookup(dict: Record<string, Namespace>, key: string): Entry | undefined {
+export function lookup(dict: Record<string, Partial<Namespace>>, key: string): Entry | undefined {
   const dot = key.indexOf(".");
   return dict[key.slice(0, dot)]?.[key.slice(dot + 1)];
 }
