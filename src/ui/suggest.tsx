@@ -45,7 +45,10 @@ export function Suggest<T>({
       setFound({ term, items: r });
     };
     const timer = setTimeout(() => search(term).then(show, () => show([])), 160);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      seq.current++;
+    };
   }, [value]);
   const pick = (it: T) => {
     picked.current = text(it);
@@ -71,6 +74,7 @@ export function Suggest<T>({
     if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
   };
   const type = (v: string) => {
+    picked.current = "";
     onChange(v.slice(0, 255));
     setOpen(true);
   };

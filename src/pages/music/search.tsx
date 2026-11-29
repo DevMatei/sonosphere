@@ -1,5 +1,5 @@
 import { Ico } from "../../icons";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { t } from "../../i18n";
 import { Button, SearchField } from "../../kit";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -28,6 +28,7 @@ export function SearchPage() {
   useTitle(searchTitle(term));
   const nav = useNavigate();
   const [box, setBox] = useState(term);
+  useEffect(() => setBox(term), [term]);
 
   const go = (e: FormEvent) => {
     e.preventDefault();
