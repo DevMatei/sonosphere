@@ -13,6 +13,7 @@ import * as mail from "../mail/templates";
 import { findById, type User } from "../users/repo";
 import { digest, first, now, rid } from "../util";
 import { emailTaken } from "./repo";
+import * as Sentry from "@sentry/bun";
 
 type Kind = "verify" | "change-confirm" | "change-approve" | "reset";
 const LIFE: Record<Kind, number> = {
@@ -216,9 +217,10 @@ export async function warnUnverified(): Promise<void> {
     const deadline = u.registeredAt + UNVERIFIED_DAYS * DAY;
     const sent = u.purgeWarnedAt ? warningsBy(u.purgeWarnedAt, deadline) : 0;
     if (warningsBy(now(), deadline) <= sent) continue;
+    const at = now();
     const [claimed] = await db
       .update(users)
-      .set({ purgeWarnedAt: now() })
+      .set({ purgeWarnedAt: at })
       .where(
         and(
           eq(users.id, u.id),
@@ -229,7 +231,17 @@ export async function warnUnverified(): Promise<void> {
       .returning({ id: users.id });
     if (!claimed) continue;
     const days = Math.max(1, Math.ceil((deadline - now()) / DAY));
-    await send(mail.purgeWarningMail(userLocale(u), u.email, u.username, days, await issue(u.id, "verify", u.email)));
+    try {
+      await send(mail.purgeWarningMail(userLocale(u), u.email, u.username, days, await issue(u.id, "verify", u.email)));
+    } catch (e) {
+      // a warning that never reached the outbox must not count towards deletion
+      await db
+        .update(users)
+        .set({ purgeWarnedAt: u.purgeWarnedAt })
+        .where(and(eq(users.id, u.id), eq(users.purgeWarnedAt, at)));
+      console.error(`purge warning (user ${u.id}):`, e);
+      Sentry.captureException(e);
+    }
   }
 }
 
