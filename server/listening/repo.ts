@@ -367,14 +367,70 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
 async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<TopTrack>> {
   const loved = lovedBy(s.viewerId);
   if (wholeSite(s)) {
-    const x = tallies("tracks", s);
-    const c = catalogued(tracks, tracksBy, x, s, directly(s, "track"));
+    const ids = s.artistId ? [s.artistId] : s.artistIds;
+    const eligible =
+      ids &&
+      inArray(
+        tracks.id,
+        unionAll(
+          db.select({ id: tracks.id }).from(tracks).where(inArray(tracks.artistId, ids)),
+          creditedOn(ids),
+          ...(s.alsoTagged ? [taggedAs(s.alsoTagged, "track")] : [])
+        )
+      );
+    const candidates = db.$with("track_candidates").as(
+      db
+        .select({
+          id: tracks.id,
+          title: tracks.title,
+          basePlaycount: tracks.basePlaycount,
+          baseListeners: tracks.baseListeners,
+        })
+        .from(tracks)
+        .where(eligible)
+    );
+    const x = db
+      .select({
+        pc: sql<number>`SUM(${userTracks.plays})`.as("pc"),
+        ls: count().as("ls"),
+      })
+      .from(userTracks)
+      .where(eq(userTracks.trackId, candidates.id))
+      .as("track_totals");
+    const playcount = sql<number>`${candidates.basePlaycount} + COALESCE(${x.pc}, 0)`.as("playcount");
+    const listeners = sql<number>`${candidates.baseListeners} + ${x.ls}`.as("listeners");
+    const hasBase = or(gt(candidates.baseListeners, 0), gt(candidates.basePlaycount, 0));
+    const hasLocal = exists(db.select({ one: sql`1` }).from(userTracks).where(eq(userTracks.trackId, candidates.id)));
+    const page = db.$with("ranked_track_page").as(
+      db
+        .select({ id: candidates.id, playcount, listeners })
+        .from(candidates)
+        .innerJoinLateral(x, sql`true`)
+        .where(or(hasBase, isNotNull(x.pc)))
+        .orderBy(desc(listeners), desc(playcount), candidates.title, candidates.id)
+        .limit(limit)
+        .offset(offset)
+    );
+    if (ids) {
+      const items = await db
+        .with(candidates, page)
+        .select({ ...trackCols, loved, playcount: page.playcount, listeners: page.listeners })
+        .from(page)
+        .innerJoin(tracks, eq(tracks.id, page.id))
+        .innerJoin(artists, eq(artists.id, tracks.artistId))
+        .leftJoin(albums, eq(albums.id, tracks.albumId))
+        .orderBy(desc(page.listeners), desc(page.playcount), tracks.title, tracks.id);
+      const count_ = db.with(candidates).select({ c: count() }).from(candidates).where(or(hasBase, hasLocal));
+      return { items, total: await total(count_) };
+    }
+    const all = tallies("tracks", s);
+    const c = catalogued(tracks, tracksBy, all, s);
     const items = await db
       .select({ ...trackCols, loved, playcount: c.playcount, listeners: c.listeners })
       .from(tracks)
       .innerJoin(artists, eq(artists.id, tracks.artistId))
       .leftJoin(albums, eq(albums.id, tracks.albumId))
-      .leftJoin(x, eq(x.k, tracks.id))
+      .leftJoin(all, eq(all.k, tracks.id))
       .where(c.where)
       .orderBy(desc(c.listeners), desc(c.playcount), tracks.title)
       .limit(limit)
@@ -382,10 +438,13 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
     const count_ = db
       .select({ c: count() })
       .from(tracks)
-      .innerJoin(artists, eq(artists.id, tracks.artistId))
-      .leftJoin(albums, eq(albums.id, tracks.albumId))
-      .leftJoin(x, eq(x.k, tracks.id))
-      .where(c.where);
+      .where(
+        or(
+          gt(tracks.baseListeners, 0),
+          gt(tracks.basePlaycount, 0),
+          exists(db.select({ one: sql`1` }).from(userTracks).where(eq(userTracks.trackId, tracks.id)))
+        )
+      );
     return { items, total: await total(count_) };
   }
   if (oneListener(s)) {
@@ -402,13 +461,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
       .limit(limit)
       .offset(offset);
     const count_ = s.artistId
-      ? db
-          .select({ c: count() })
-          .from(userTracks)
-          .innerJoin(tracks, eq(tracks.id, userTracks.trackId))
-          .innerJoin(artists, eq(artists.id, tracks.artistId))
-          .leftJoin(albums, eq(albums.id, tracks.albumId))
-          .where(w)
+      ? db.select({ c: count() }).from(userTracks).innerJoin(tracks, eq(tracks.id, userTracks.trackId)).where(w)
       : db.select({ c: count() }).from(userTracks).where(eq(userTracks.userId, userId));
     return { items, total: await total(count_) };
   }
