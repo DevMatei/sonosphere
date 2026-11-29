@@ -131,7 +131,7 @@ router.post<WikiReverted>("/api/admin/wiki/revert", async (c) => {
   const page = await wikiPage(w.itemType, w.itemId);
   const top = await repo.topVersion(w.itemType, w.itemId);
   if (top === w.version) bad("thatsAlreadyCurrentVersion");
-  if ((await addWikiVersion(w.itemType, w.itemId, w.content, me.id, top, true)) !== "saved")
+  if (typeof (await addWikiVersion(w.itemType, w.itemId, w.content, me.id, top, true)) === "string")
     fail(409, "wikiChangedWhileEditing");
   await audit(me, {
     action: "wiki.revert",

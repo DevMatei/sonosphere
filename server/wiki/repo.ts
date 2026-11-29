@@ -59,10 +59,8 @@ export async function wikiHistory(type: string, id: number, limit: number, befor
     .limit(limit);
 }
 
-/** `locked` when a moderator locked the page, `conflict` when the base version is stale. */
-export type WikiAddResult = "saved" | "locked" | "conflict";
+export type WikiAddResult = WikiVersion | "locked" | "conflict";
 
-/** False when `base` is given and a newer version than it was saved meanwhile. */
 export async function addWikiVersion(
   type: string,
   id: number,
@@ -95,14 +93,22 @@ export async function addWikiVersion(
         set: { version: sql`GREATEST(${wikiVersions.version}, ${top}) + 1` },
       })
       .returning({ version: wikiVersions.version });
-    await tx.insert(wikis).values({
-      itemType: type,
-      itemId: id,
-      content,
-      authorId,
-      version: next!.version,
-      createdAt: now(),
-    });
-    return "saved";
+    const [revision] = await tx
+      .insert(wikis)
+      .values({
+        itemType: type,
+        itemId: id,
+        content,
+        authorId,
+        version: next!.version,
+        createdAt: now(),
+      })
+      .returning({
+        content: wikis.content,
+        version: wikis.version,
+        createdAt: wikis.createdAt,
+        author: sql<string | null>`(SELECT ${users.username} FROM ${users} WHERE ${users.id} = ${wikis.authorId})`,
+      });
+    return revision!;
   });
 }
