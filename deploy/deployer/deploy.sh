@@ -1,7 +1,8 @@
 #!/bin/sh
 # Polls GitHub's main every 10 seconds and deploys a new commit once CI has published its image to GHCR. The checkout
 # only supplies compose.yaml and deploy/. Fetches with /opt/spin/github.token (read-only). Posts progress to the
-# Discord webhook in /opt/spin/discord.webhook if there is one.
+# Discord webhook in /opt/spin/discord.webhook if there is one. Purges Cloudflare after a release when
+# /opt/spin/cloudflare.zone and /opt/spin/cloudflare.token are present.
 # Also deploys the Discord bot when its main changes, once its settings are in /opt/spin/bot.env.
 A=/opt/spin
 SRC=$A/src
@@ -100,6 +101,15 @@ pull() {
   docker tag "$IMAGE:$1" "sonosphere:$1" && docker rmi -f "$IMAGE:$1" > /dev/null
 }
 
+purge_cloudflare() {
+  [ -s $A/cloudflare.zone ] && [ -s $A/cloudflare.token ] || return 0
+  zone=$(tr -d ' \n' < $A/cloudflare.zone)
+  token=$(tr -d ' \n' < $A/cloudflare.token)
+  curl -sS --max-time 15 -X POST "https://api.cloudflare.com/client/v4/zones/$zone/purge_cache" \
+    -H "Authorization: Bearer $token" -H 'content-type: application/json' \
+    --data '{"purge_everything":true}' | jq -e '.success == true' > /dev/null
+}
+
 ship() {
   set -e
   backup_db > /tmp/backup.log 2>&1 &
@@ -114,6 +124,7 @@ ship() {
   docker tag "sonosphere:$1" sonosphere:live || return $?
   timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup || return $?
   timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return $?
+  timed "Cloudflare cache purge" purge_cloudflare || return $?
   docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f
 }
 
