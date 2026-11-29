@@ -7,6 +7,7 @@ export default {
   play: "Play",
   playTitle: "Play {title}",
   trackUnavailable: "Track unavailable.",
+  youtubeBlocked: "This video can't play in the mini-player. Open it on YouTube, or choose another source.",
   finding: "Finding “{title}”…",
   sourceYouTube: "YouTube",
   sourceMusic: "Music server",

@@ -175,7 +175,7 @@ type YTOptions = {
   height: string;
   host: string;
   playerVars: Record<string, number>;
-  events: { onStateChange: (e: { data: number }) => void; onError: () => void };
+  events: { onReady: () => void; onStateChange: (e: { data: number }) => void; onError: () => void };
 };
 type YTApi = {
   Player: new (el: HTMLElement, opts: YTOptions) => YTPlayer;
@@ -221,6 +221,7 @@ const trackKey = (t: PTrack) => `${t.artist}\n${t.title}`.toLowerCase();
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth();
   const [state, setState] = useState<State>(() => loadSaved(me?.id ?? null));
+  const [embedBlocked, setEmbedBlocked] = useState<string | null>(null);
   const ref = useRef(state);
   ref.current = state;
   const meRef = useRef(me);
@@ -525,6 +526,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const resumed = ref.current.status === "saved" ? ref.current.source : null;
     const token = ++run.current.token;
     const stale = () => run.current.token !== token;
+    setEmbedBlocked(null);
     from.current = at;
     run.current.listened = 0;
     run.current.nextTry = 0;
@@ -676,17 +678,41 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     let dead = false;
+    let ready = false;
+    const fail = () => {
+      if (dead || ready) return;
+      const s = ref.current;
+      if (s.videoId !== id || s.source !== "youtube" || s.status !== "ready") return;
+      const t = s.queue[s.index];
+      if (t) api<Ok>("/video/refused", { body: { artist: t.artist, track: t.title, ids: [id] } }).catch(() => {});
+      setEmbedBlocked(id);
+      cands.current = [];
+      from.current = s.position;
+      setState((v) => ({ ...v, videoId: null, source: null, status: "finding" }));
+      fallBack.current();
+    };
+    const timer = setTimeout(fail, 12_000);
+    const started = () => {
+      ready = true;
+      clearTimeout(timer);
+    };
     loadYouTube().then((YT) => {
-      if (dead || !mount.current || yt.current) return;
+      if (dead || !mount.current || yt.current) {
+        clearTimeout(timer);
+        return;
+      }
       const el = document.createElement("div");
       mount.current.appendChild(el);
       const onStateChange = (e: { data: number }) => {
         if (e.data === YT.PlayerState.ENDED) next();
-        else if (e.data === YT.PlayerState.PLAYING) setState((s) => ({ ...s, playing: true }));
-        else if (e.data === YT.PlayerState.PAUSED) setState((s) => ({ ...s, playing: false }));
+        else if (e.data === YT.PlayerState.PLAYING) {
+          started();
+          setState((s) => ({ ...s, playing: true }));
+        } else if (e.data === YT.PlayerState.PAUSED) setState((s) => ({ ...s, playing: false }));
       };
       // removed, private or not embeddable: try the next candidate, then the next source
       const onError = () => {
+        clearTimeout(timer);
         const t = ref.current.queue[ref.current.index];
         const gone = cands.current[0];
         if (t && gone) {
@@ -696,6 +722,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const rest = cands.current.slice(1);
         cands.current = rest;
         if (rest[0]) return setState((s) => ({ ...s, videoId: rest[0]! }));
+        setEmbedBlocked(gone ?? id);
         from.current = ref.current.position;
         setState((s) => ({ ...s, videoId: null, source: null, status: "finding" }));
         fallBack.current();
@@ -706,11 +733,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         height: "100%",
         host: "https://www.youtube-nocookie.com",
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, start: Math.floor(from.current) },
-        events: { onStateChange, onError },
+        events: { onReady: started, onStateChange, onError },
       });
     });
     return () => {
       dead = true;
+      clearTimeout(timer);
     };
   }, [state.videoId, state.index]);
 
@@ -916,10 +944,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             style={{ visibility: state.status === "ready" && state.source === "youtube" ? "visible" : "hidden" }}
           />
           {showCover && <Cover key={`${state.index}:${state.status}:${state.spotify?.id}`} src={coverSrc} />}
-          {!showCover && state.status !== "ready" && (
-            <div className="vplayer-blank">
-              <Mark />
+          {!showCover && state.status === "missing" && embedBlocked ? (
+            <div className="vplayer-blank vplayer-blocked">
+              <p>{t("player.youtubeBlocked")}</p>
+              <a href={`https://www.youtube.com/watch?v=${embedBlocked}`} target="_blank" rel="noreferrer">
+                {t("player.watchOnYouTube")}
+              </a>
             </div>
+          ) : (
+            !showCover &&
+            state.status !== "ready" && (
+              <div className="vplayer-blank">
+                <Mark />
+              </div>
+            )
           )}
         </div>
         <audio

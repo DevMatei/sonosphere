@@ -2841,6 +2841,23 @@
     width: 36px;
     height: 36px;
   }
+  .vplayer-blocked {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+  }
+  .vplayer-blocked p {
+    margin: 0;
+    max-width: 36ch;
+    line-height: 1.45;
+  }
+  .vplayer-blocked a {
+    color: #fff;
+    font-weight: 600;
+    text-decoration: underline;
+  }
   .vplayer-progress {
     position: relative;
     height: 4px;
