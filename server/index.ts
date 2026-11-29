@@ -13,7 +13,7 @@ import { sendDigests } from "./notifications/email";
 import { reviewProbation } from "./trust/service";
 import { dropOldIps } from "./auth/ips";
 import { deliver } from "./mail";
-import { drainServer, startBackgroundJobs, stopBackgroundJobs } from "./background-jobs";
+import { drainServer, startBackgroundJobs, stopBackgroundJobs, type HousekeepingJob } from "./background-jobs";
 import { dropOldMailLog } from "./mail/routes";
 import { syncCorrections } from "./corrections/service";
 import { exclusive, releaseAll } from "./kv";
@@ -154,24 +154,28 @@ const server = Bun.serve<SocketData>({
 
 const readinessServer = serveReadinessSocket(process.env.READINESS_SOCKET, checkReadiness);
 
+const housekeeping = [
+  { name: "tokens", every: 10 * 60_000, budget: 60_000, run: dropStaleTokens },
+  { name: "email-tokens", every: 10 * 60_000, budget: 60_000, run: dropExpiredEmailTokens },
+  { name: "images", every: 24 * 60 * 60_000, budget: 10 * 60_000, lane: "images-and-digests", run: sweepUnused },
+  { name: "digests", every: 6 * 60 * 60_000, budget: 10 * 60_000, lane: "images-and-digests", run: sendDigests },
+  { name: "unverified-warnings", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: warnUnverified },
+  { name: "unverified-purge", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: purgeUnverified },
+  { name: "probation", every: 24 * 60 * 60_000, budget: 10 * 60_000, run: reviewProbation },
+  { name: "old-ips", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: dropOldIps },
+  { name: "mail-log", every: 24 * 60 * 60_000, budget: 2 * 60_000, run: dropOldMailLog },
+  { name: "discord-roles", every: 24 * 60 * 60_000, budget: 15 * 60_000, run: syncRoles },
+  { name: "invite-cosmetics", every: 6 * 60 * 60_000, budget: 5 * 60_000, run: syncInviteCosmetics },
+].map(
+  (job): HousekeepingJob => ({
+    ...job,
+    run: () => exclusive(`tidy:${job.name}`, 5 * 60_000, job.run),
+  })
+);
+
 if (!preflight) {
   startBackgroundJobs({
-    tidy: () =>
-      exclusive("tidy", 5 * 60_000, () =>
-        Promise.all([
-          dropStaleTokens(),
-          sweepUnused(),
-          dropExpiredEmailTokens(),
-          dropOldMailLog(),
-          purgeUnverified(),
-          warnUnverified(),
-          sendDigests(),
-          reviewProbation(),
-          dropOldIps(),
-          syncRoles(),
-          syncInviteCosmetics(),
-        ])
-      ),
+    housekeeping,
     corrections: syncCorrections,
     expirePlaying: () => exclusive("nowplaying-expiry", 30_000, dropExpiredNowPlaying),
     deliver,
