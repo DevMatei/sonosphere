@@ -47,6 +47,10 @@ jobs:
       - run: bun run typecheck
       - run: bun run check
       - run: bun run build
+      - name: Frontend regressions
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" bun scripts/frontend-regressions.ts
       - run: bun run test:ci
 
       - name: Deployment regressions

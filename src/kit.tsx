@@ -91,6 +91,9 @@ export function Input({
   className,
   checked,
   ref,
+  required,
+  minLength,
+  maxLength,
   ...rest
 }: InputProps) {
   const label = rest["aria-label"] || placeholder || name || t("common.field");
@@ -118,11 +121,19 @@ export function Input({
         placeholder={placeholder}
         disabled={disabled}
         name={name}
+        required={required}
+        minLength={minLength}
+        maxLength={maxLength}
       />
     );
   }
+  // Astryx forwards these native constraints even though TextInputProps does not list them.
+  const constraints = { required, minLength, maxLength };
   return (
     <TextInput
+      {...constraints}
+      aria-label={rest["aria-label"]}
+      ref={ref}
       type={type}
       label={label}
       isLabelHidden
