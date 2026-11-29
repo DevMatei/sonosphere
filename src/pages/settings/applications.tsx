@@ -1,0 +1,988 @@
+import { Suspense, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Button, Input, Select, useConfirm } from "../../kit";
+import { CopyField, selectContents } from "../../ui/copy-field";
+import { ago, api, copyText, date, useApi, type Ok } from "../../lib";
+import type { ApiApp, AppOk, Apps, ListenToken } from "../../../shared/apps";
+import { useTurnstile } from "../auth";
+import { oauthStart } from "../../ui/oauth";
+import { locale, t, tx, type MessageKey } from "../../i18n";
+import {
+  DISCORD_INVITE,
+  PRESENCE_DETAILS,
+  PRESENCE_LAYOUTS,
+  type DiscordStatus,
+  type DiscordToggle,
+  type PresenceDetails,
+  type PresenceLayout,
+  type PresencePreferencesPatch,
+  type PresenceStatus,
+  type PresenceToggle,
+} from "../../../shared/discord";
+import type {
+  SpotifyConnect,
+  SpotifyConnectBody,
+  SpotifyLink,
+  SpotifyStatus,
+  SpotifySynced,
+} from "../../../shared/spotify";
+import type { MusicConnectBody, MusicKind, MusicStatus } from "../../../shared/music";
+import { Arrow, Ico, Spinner } from "../../icons";
+import { Async, Section, useAction } from "../../ui/base";
+import { CheckOption } from "./shared";
+
+const clock = (at: number) => new Date(at * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+
+// What /api/spotify/callback reports back in ?spotify=.
+const SPOTIFY_OUTCOME: Record<string, { ok: boolean; text: MessageKey }> = {
+  connected: { ok: true, text: "settings.spotifyConnected" },
+  denied: { ok: false, text: "settings.spotifyDenied" },
+  expired: { ok: false, text: "settings.spotifyExpired" },
+  forbidden: { ok: false, text: "settings.spotifyForbidden" },
+  failed: { ok: false, text: "settings.spotifyFailed" },
+};
+const SPOTIFY_DASHBOARD = "https://developer.spotify.com/dashboard";
+const SPOTIFY_QUOTA_MODES = "https://developer.spotify.com/documentation/web-api/concepts/quota-modes";
+
+function SpotifySetup({
+  redirectUri,
+  initial,
+  playback,
+  onConnect,
+  busy,
+  note,
+}: {
+  redirectUri: string;
+  initial: string;
+  playback: boolean;
+  onConnect: (clientId: string, playback: boolean) => void;
+  busy: boolean;
+  note: ReactNode;
+}) {
+  const [id, setId] = useState(initial);
+  const [copied, setCopied] = useState(false);
+  const [play, setPlay] = useState(playback);
+
+  const copy = () =>
+    copyText(redirectUri).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onConnect(id.trim(), play);
+  };
+
+  return (
+    <>
+      <p>
+        {tx("settings.spotifyIntro", {
+          quotaModes: (
+            <a href={SPOTIFY_QUOTA_MODES} target="_blank" rel="noreferrer">
+              {t("settings.spotifyQuotaModes")}
+            </a>
+          ),
+        })}
+      </p>
+      <ol className="steps">
+        <li>
+          {tx("settings.spotifyStep1", {
+            dashboard: (
+              <a href={SPOTIFY_DASHBOARD} target="_blank" rel="noreferrer">
+                {t("settings.spotifyDashboard")}
+              </a>
+            ),
+          })}
+        </li>
+        <li>{tx("settings.spotifyStep2", { create: <b>{t("settings.spotifyCreateApp")}</b> })}</li>
+        <li>
+          {tx("settings.spotifyStep3", {
+            redirect: <b>{t("settings.spotifyRedirectUris")}</b>,
+            add: <b>{t("settings.spotifyAdd")}</b>,
+          })}
+          <span className="copy-row">
+            <code onClick={selectContents}>{redirectUri}</code>
+            <Button kind="btn ghost small" type="button" onClick={copy}>
+              {copied ? t("settings.copied") : t("settings.copy")}
+            </Button>
+          </span>
+        </li>
+        <li>
+          {tx("settings.spotifyStep4", {
+            question: <b>{t("settings.spotifyApiQuestion")}</b>,
+            webApi: <b>Web API</b>,
+            playbackSdk: <b>Web Playback SDK</b>,
+            save: <b>{t("settings.spotifySave")}</b>,
+          })}
+        </li>
+        <li>
+          {tx("settings.spotifyStep5", {
+            settings: <b>{t("settings.spotifySettings")}</b>,
+            clientId: <b>{t("settings.spotifyClientId")}</b>,
+          })}
+        </li>
+      </ol>
+      <form className="form" onSubmit={submit}>
+        <label>
+          {t("settings.spotifyClientId")}
+          <Input
+            value={id}
+            onChange={(e) => setId(e.target.value)}
+            required
+            maxLength={64}
+            placeholder={t("settings.spotifyClientIdPlaceholder")}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        <label className="check">
+          <Input type="checkbox" checked={play} onChange={(e) => setPlay(e.target.checked)} />{" "}
+          {t("settings.spotifyPlayback")}
+        </label>
+        {note}
+        <div className="row">
+          <Button kind="btn" loading={busy}>
+            {t("settings.connectSpotify")}
+          </Button>
+        </div>
+      </form>
+      <p className="muted small">
+        {tx("settings.spotifyOtherAccount", { userManagement: <b>{t("settings.spotifyUserManagement")}</b> })}
+      </p>
+    </>
+  );
+}
+
+type SpotifyOn = Extract<SpotifyStatus, { enabled: true }>;
+
+const MUSIC_KINDS: [MusicKind, MessageKey][] = [
+  ["subsonic", "settings.musicServerKindSubsonic"],
+  ["jellyfin", "settings.musicServerKindJellyfin"],
+];
+
+function MusicServerSettings() {
+  const q = useApi<MusicStatus>("/music");
+  const act = useAction();
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<MusicConnectBody>({
+    kind: "subsonic",
+    url: "",
+    username: "",
+    password: "",
+  });
+
+  const connect = () =>
+    act.run(async () => {
+      q.setData(await api<MusicStatus>("/music", { body: form }));
+      setEditing(false);
+      setForm({ ...form, url: "", username: "", password: "" });
+      window.dispatchEvent(new Event("spin:playback-source"));
+      return t("settings.musicServerConnected");
+    });
+
+  const disconnect = () =>
+    act.run(async () => {
+      await api<Ok>("/music", { method: "DELETE" });
+      q.setData({ connected: false });
+      setEditing(false);
+      window.dispatchEvent(new Event("spin:playback-source"));
+      return t("settings.musicServerDisconnected");
+    });
+
+  const edit = (d: Extract<MusicStatus, { connected: true }>) => {
+    setForm({ kind: d.kind, url: d.url, username: d.username, password: "" });
+    setEditing(true);
+  };
+
+  const kindName = (kind: MusicKind) =>
+    t(MUSIC_KINDS.find(([value]) => value === kind)?.[1] ?? "settings.musicServerTitle");
+
+  let badge = null;
+  if (q.data)
+    badge = q.data.connected ? (
+      <span className="badge">{t("settings.badgeConnected")}</span>
+    ) : (
+      <span className="badge off">{t("settings.badgeNotConnected")}</span>
+    );
+
+  return (
+    <Service name={t("settings.musicServerTitle")} blurb={t("settings.musicServerBlurb")} badge={badge} open={false}>
+      <Async q={q}>
+        {(d) =>
+          d.connected && !editing ? (
+            <div className="form">
+              <p>
+                {tx("settings.musicServerConnectedTo", { name: <b>{d.name || kindName(d.kind)}</b> })}{" "}
+                {d.version && <span className="muted small">{d.version}</span>}
+              </p>
+              <p className="muted small">
+                {kindName(d.kind)} · {d.url} · {d.username}
+              </p>
+              <p className="muted small">{t("settings.musicServerNote")}</p>
+              {act.note}
+              <div className="row">
+                <Button kind="btn ghost" onClick={() => edit(d)}>
+                  {t("settings.musicServerChange")}
+                </Button>
+                <Button kind="btn ghost" onClick={disconnect}>
+                  {t("settings.disconnect")}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form
+              className="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                connect();
+              }}
+            >
+              <p>{t("settings.musicServerIntro")}</p>
+              <label>
+                {t("settings.musicServerKind")}
+                <Select
+                  label={t("settings.musicServerKind")}
+                  value={form.kind}
+                  onChange={(v) => setForm({ ...form, kind: v as MusicKind })}
+                  options={MUSIC_KINDS.map(([value, label]) => [value, t(label)])}
+                />
+              </label>
+              <label>
+                {t("settings.musicServerUrl")}
+                <Input
+                  value={form.url}
+                  onChange={(e) => setForm({ ...form, url: e.target.value })}
+                  placeholder="https://music.example.com"
+                  required
+                  maxLength={500}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label>
+                {t("settings.musicServerUsername")}
+                <Input
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })}
+                  required
+                  maxLength={100}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label>
+                {t("settings.musicServerPassword")}
+                <Input
+                  type="password"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  required
+                  maxLength={500}
+                  autoComplete="off"
+                />
+              </label>
+              {act.note}
+              <div className="row">
+                <Button kind="btn" loading={act.busy}>
+                  {t("settings.connect")}
+                </Button>
+                {editing && (
+                  <Button kind="btn ghost" type="button" onClick={() => setEditing(false)}>
+                    {t("common.cancel")}
+                  </Button>
+                )}
+              </div>
+              <p className="muted small">{t("settings.musicServerPasswordHint")}</p>
+            </form>
+          )
+        }
+      </Async>
+    </Service>
+  );
+}
+
+function SpotifySettings() {
+  const q = useApi<SpotifyStatus>("/spotify");
+  const act = useAction();
+  const [sp, setSp] = useSearchParams();
+  const [redo, setRedo] = useState(false);
+  const outcome = SPOTIFY_OUTCOME[sp.get("spotify") ?? ""];
+
+  const connect = (clientId: string, playback: boolean) =>
+    act.run(async () => {
+      const body: SpotifyConnectBody = { clientId, playback };
+      const r = await api<SpotifyConnect>("/spotify/connect", { body });
+      window.location.href = r.url;
+    });
+
+  const sync = (s: SpotifyOn) =>
+    act.run(async () => {
+      const r = await api<SpotifySynced>("/spotify/sync", { method: "POST" });
+      q.setData({ ...s, link: r.link });
+      if (r.imported) return t("settings.spotifyImported", { count: r.imported });
+      return r.link.restingUntil ? t("settings.spotifyWaitNothing") : t("settings.spotifyNothingNew");
+    });
+
+  const disconnect = () =>
+    act.run(async () => {
+      const r = await api<{ ok: boolean }>("/spotify", { method: "DELETE" });
+      if (!r.ok) throw new Error(t("settings.tryAgain"));
+      window.dispatchEvent(new Event("spin:playback-source"));
+      setSp({}, { replace: true });
+      setRedo(false);
+      const cur = q.data;
+      if (cur?.enabled) q.setData({ ...cur, link: null });
+      q.reload();
+    });
+
+  const linked = (s: SpotifyOn, l: SpotifyLink) => (
+    <>
+      <p>
+        {tx("settings.spotifyConnectedAs", { name: <b>{l.account.name}</b> })}{" "}
+        <span className="muted small">{t("settings.since", { date: date(l.connectedAt) })}</span>
+      </p>
+      {l.broken ? (
+        <p className="form-error">{l.broken}</p>
+      ) : (
+        <>
+          <p className="muted small">
+            {l.lastImport
+              ? t("settings.spotifyLastImport", { ago: ago(l.lastImport), count: l.imported })
+              : t("settings.spotifyImporting")}
+          </p>
+          {l.restingUntil && (
+            <p className="muted small">{t("settings.spotifyResting", { time: clock(l.restingUntil) })}</p>
+          )}
+          <p className="muted small">
+            {l.playback ? t("settings.spotifyPlaybackOn") : t("settings.spotifyPlaybackOff")}
+          </p>
+        </>
+      )}
+      {l.broken || redo ? (
+        <SpotifySetup
+          redirectUri={s.redirectUri}
+          initial={l.clientId}
+          playback={l.playback}
+          onConnect={connect}
+          busy={act.busy}
+          note={act.note}
+        />
+      ) : (
+        act.note
+      )}
+      <div className="row">
+        {!l.broken && !redo && (
+          <>
+            <Button kind="btn" loading={act.busy} onClick={() => sync(s)}>
+              {t("settings.importNow")}
+            </Button>
+            <Button kind="btn ghost" onClick={() => setRedo(true)}>
+              {t("settings.changeApp")}
+            </Button>
+          </>
+        )}
+        <Button kind="btn ghost" onClick={disconnect}>
+          {t("settings.disconnect")}
+        </Button>
+      </div>
+    </>
+  );
+
+  let badge = null;
+  if (q.data) {
+    if (!q.data.enabled) badge = <span className="badge off">{t("settings.badgeDisabled")}</span>;
+    else if (q.data.link?.broken) badge = <span className="badge warn">{t("settings.badgeNeedsAttention")}</span>;
+    else if (q.data.link) badge = <span className="badge">{t("settings.badgeConnected")}</span>;
+    else badge = <span className="badge off">{t("settings.badgeNotConnected")}</span>;
+  }
+
+  return (
+    <Service name="Spotify" blurb={t("settings.spotifyBlurb")} badge={badge} open={!!outcome}>
+      <Async q={q}>
+        {(d) =>
+          !d.enabled ? (
+            <p className="muted">{t("settings.spotifyDisabled")}</p>
+          ) : (
+            <div className="spotify">
+              {outcome && !(outcome.ok && d.link?.broken) && (
+                <p className={outcome.ok ? "form-ok" : "form-error"}>{t(outcome.text)}</p>
+              )}
+              {d.link ? (
+                linked(d, d.link)
+              ) : (
+                <SpotifySetup
+                  redirectUri={d.redirectUri}
+                  initial=""
+                  playback={false}
+                  onConnect={connect}
+                  busy={act.busy}
+                  note={act.note}
+                />
+              )}
+            </div>
+          )
+        }
+      </Async>
+    </Service>
+  );
+}
+
+type DiscordOn = Extract<DiscordStatus, { enabled: true }>;
+type PresenceOn = Extract<PresenceStatus, { enabled: true }>;
+
+const PRESENCE_DETAIL_LABELS: Record<PresenceDetails, MessageKey> = {
+  trackArtist: "settings.presenceTrackArtist",
+  track: "settings.presenceTrackOnly",
+  artist: "settings.presenceArtistOnly",
+};
+const PRESENCE_LAYOUT_LABELS: Record<PresenceLayout, MessageKey> = {
+  stacked: "settings.presenceLayoutStacked",
+  inline: "settings.presenceLayoutInline",
+};
+
+// What /api/discord/presence/callback reports back in ?presence=.
+const PRESENCE_OUTCOME: Record<string, { ok: boolean; text: MessageKey }> = {
+  connected: { ok: true, text: "settings.presenceConnected" },
+  denied: { ok: false, text: "settings.presenceDenied" },
+  expired: { ok: false, text: "settings.presenceExpired" },
+  failed: { ok: false, text: "settings.presenceFailed" },
+  mismatch: { ok: false, text: "settings.presenceMismatch" },
+};
+
+function DiscordSettings() {
+  const q = useApi<DiscordStatus>("/discord");
+  const p = useApi<PresenceStatus>("/discord/presence");
+  const act = useAction();
+  const pact = useAction();
+  const [sp, setSp] = useSearchParams();
+  const outcome = PRESENCE_OUTCOME[sp.get("presence") ?? ""];
+
+  const toggle = (on: boolean) =>
+    act.run(async () => {
+      const body: DiscordToggle = { on };
+      q.setData(await api<DiscordStatus>("/discord", { body }));
+    });
+
+  const togglePresence = (on: boolean) =>
+    pact.run(async () => {
+      const body: PresenceToggle = { on };
+      p.setData(await api<PresenceStatus>("/discord/presence", { body }));
+    });
+
+  const savePresence = (body: PresencePreferencesPatch) =>
+    pact.run(async () => {
+      p.setData(await api<PresenceStatus>("/discord/presence", { method: "PATCH", body }));
+    });
+
+  const disconnectPresence = () =>
+    pact.run(async () => {
+      await api<Ok>("/discord/presence", { method: "DELETE" });
+      setSp({}, { replace: true });
+      p.reload();
+      return t("settings.presenceDisconnected");
+    });
+
+  const steps = (d: DiscordOn) => {
+    const toggler = (
+      <>
+        <CheckOption title={t("settings.discordToggle")} checked={d.on} disabled={act.busy} onChange={toggle}>
+          {t("settings.discordToggleHint")}
+        </CheckOption>
+        {d.on && (
+          <p className="muted small">
+            {d.lastPlayAt ? t("settings.discordLastPlay", { ago: ago(d.lastPlayAt) }) : t("settings.discordNoPlays")}
+          </p>
+        )}
+        {act.note}
+      </>
+    );
+    // a switch left on after unlinking or leaving the server must stay reachable to turn off
+    const leftOn = d.on && toggler;
+    if (!d.linked)
+      return (
+        <>
+          <p>{t("settings.discordLinkFirst")}</p>
+          <div className="row">
+            <Button kind="btn" href={oauthStart("discord", "link", "/settings/applications")}>
+              {t("settings.linkDiscord")}
+            </Button>
+          </div>
+          {leftOn}
+        </>
+      );
+    if (!d.inServer)
+      return (
+        <>
+          <p>{t("settings.discordJoinFirst")}</p>
+          <div className="row">
+            <Button kind="btn" href={DISCORD_INVITE}>
+              {t("settings.joinDiscord")}
+            </Button>
+            <Button kind="btn ghost" onClick={q.reload}>
+              {t("settings.checkAgain")}
+            </Button>
+          </div>
+          {leftOn}
+        </>
+      );
+    return toggler;
+  };
+
+  const presence = (d: PresenceOn) => {
+    if (!d.linked) return null;
+    const link = d.link;
+    return (
+      <div className="form">
+        {outcome && <p className={outcome.ok ? "form-ok" : "form-error"}>{t(outcome.text)}</p>}
+        {link ? (
+          <>
+            <p>
+              {tx("settings.spotifyConnectedAs", { name: <b>{link.name}</b> })}{" "}
+              <span className="muted small">{t("settings.since", { date: date(link.since) })}</span>
+            </p>
+            {link.broken ? (
+              <>
+                <p className="form-error">{t("settings.presenceBroken")}</p>
+                <div className="row">
+                  <Button kind="btn" href="/api/discord/presence/start">
+                    {t("settings.presenceConnect")}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <CheckOption
+                  title={t("settings.presenceToggle")}
+                  checked={link.on}
+                  disabled={pact.busy}
+                  onChange={togglePresence}
+                >
+                  {t("settings.presenceToggleHint")}
+                </CheckOption>
+                <label>
+                  {t("settings.presenceDetails")}
+                  <Select
+                    label={t("settings.presenceDetails")}
+                    value={link.details}
+                    disabled={pact.busy}
+                    options={PRESENCE_DETAILS.map((v) => [v, t(PRESENCE_DETAIL_LABELS[v])])}
+                    onChange={(v) => {
+                      const details = PRESENCE_DETAILS.find((option) => option === v);
+                      if (details) savePresence({ details });
+                    }}
+                  />
+                </label>
+                {link.details === "trackArtist" && (
+                  <label>
+                    {t("settings.presenceLayout")}
+                    <Select
+                      label={t("settings.presenceLayout")}
+                      value={link.layout}
+                      disabled={pact.busy}
+                      options={PRESENCE_LAYOUTS.map((v) => [v, t(PRESENCE_LAYOUT_LABELS[v])])}
+                      onChange={(v) => {
+                        const layout = PRESENCE_LAYOUTS.find((option) => option === v);
+                        if (layout) savePresence({ layout });
+                      }}
+                    />
+                  </label>
+                )}
+                <label>
+                  {t("settings.presenceImage")}
+                  <Select
+                    label={t("settings.presenceImage")}
+                    value={link.image}
+                    disabled={pact.busy}
+                    onChange={(v) => {
+                      if (v === "album" || v === "logo") savePresence({ image: v });
+                    }}
+                    options={[
+                      ["album", t("settings.presenceImageAlbum")],
+                      ["logo", t("settings.presenceImageLogo")],
+                    ]}
+                  />
+                </label>
+                <CheckOption
+                  title={t("settings.presenceBranding")}
+                  checked={link.branding}
+                  disabled={pact.busy}
+                  onChange={(branding) => savePresence({ branding })}
+                >
+                  {t("settings.presenceBrandingHint")}
+                </CheckOption>
+              </>
+            )}
+            <div className="row">
+              <Button kind="btn ghost" disabled={pact.busy} onClick={disconnectPresence}>
+                {t("settings.disconnect")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p>{t("settings.presenceIntro")}</p>
+            <div className="row">
+              <Button kind="btn" href="/api/discord/presence/start">
+                {t("settings.presenceConnect")}
+              </Button>
+            </div>
+          </>
+        )}
+        {pact.note}
+      </div>
+    );
+  };
+
+  let badge = null;
+  if (q.data && p.data) {
+    const pd = p.data.enabled ? p.data : null;
+    const presenceOn = !!pd?.link && pd.link.on && !pd.link.broken;
+    const inboundOn = q.data.enabled && q.data.on && q.data.inServer;
+    if (!q.data.enabled && !p.data.enabled) badge = <span className="badge off">{t("settings.badgeDisabled")}</span>;
+    else if (pd?.link?.broken) badge = <span className="badge warn">{t("settings.badgeNeedsAttention")}</span>;
+    else if (presenceOn || inboundOn) badge = <span className="badge">{t("settings.badgeConnected")}</span>;
+    else badge = <span className="badge off">{t("settings.badgeNotConnected")}</span>;
+  }
+
+  return (
+    <Service name="Discord" blurb={t("settings.discordBlurb")} badge={badge} open={!!outcome}>
+      <Async q={q}>
+        {(d) =>
+          !d.enabled ? (
+            <p className="muted">{t("settings.discordDisabled")}</p>
+          ) : (
+            <div className="form">
+              <p>{t("settings.discordIntro")}</p>
+              {steps(d)}
+            </div>
+          )
+        }
+      </Async>
+      <Async q={p}>{(d) => (d.enabled ? presence(d) : null)}</Async>
+    </Service>
+  );
+}
+
+function Service({
+  name,
+  blurb,
+  badge,
+  open,
+  children,
+}: {
+  name: string;
+  blurb: string;
+  badge: ReactNode;
+  open: boolean;
+  children: ReactNode;
+}) {
+  const [shown, setShown] = useState(open);
+  return (
+    <div className={`card service${shown ? " open" : ""}`}>
+      <button type="button" className="service-head" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
+        <span className="service-name">
+          <b>{name}</b>
+          <span className="muted small">{blurb}</span>
+        </span>
+        {badge}
+        <Ico.ChevDown />
+      </button>
+      {shown && <div className="service-body">{children}</div>}
+    </div>
+  );
+}
+
+const EMPTY_APP = { name: "", description: "", callbackUrl: "" };
+
+export function AppSettings() {
+  const q = useApi<Apps>("/apps");
+  const c = useConfirm();
+  const [adding, setAdding] = useState(false);
+
+  const revoke = (key: string) => api<AppOk>("/apps/revoke", { body: { key } }).then(q.reload);
+
+  const askDelete = (a: ApiApp) =>
+    c.ask({
+      title: t("settings.deleteAppConfirmTitle", { name: a.name }),
+      body: t("settings.deleteAppConfirmBody"),
+      action: t("settings.delete"),
+      danger: true,
+      run: () => api<AppOk>(`/apps/${a.id}`, { method: "DELETE" }).then(q.reload),
+    });
+
+  return (
+    <>
+      {c.dialog}
+      <Section title={t("settings.streamingServices")}>
+        <div className="services">
+          <MusicServerSettings />
+          <SpotifySettings />
+          <DiscordSettings />
+        </div>
+      </Section>
+      <Section title={t("settings.connectedApplications")}>
+        <div className="connect-card">
+          <p>{t("settings.customServerIntro")}</p>
+          <div className="connect-method">
+            <CopyField label={t("settings.lastfmServerUrl")} value={`${window.location.origin}/2.0/`} />
+            <span className="muted small">{t("settings.lastfmServerHint")}</span>
+          </div>
+          <div className="connect-method">
+            <CopyField label={t("settings.listenbrainzServerUrl")} value={window.location.origin} />
+            <span className="muted small">{t("settings.listenbrainzServerHint")}</span>
+          </div>
+          <Suspense fallback={<Spinner />}>
+            <NewToken onCreated={q.reload} />
+          </Suspense>
+          <Link className="connect-more" to="/help#pano-scrobbler">
+            {t("settings.setupDetails")} <Arrow />
+          </Link>
+          <Relay onCreated={q.reload} />
+        </div>
+        <Async q={q}>
+          {(d) =>
+            d.sessions.length ? (
+              <ul className="plain connected-apps">
+                {d.sessions.map((s) => (
+                  <li key={s.key}>
+                    <span className="grow">
+                      <b>{s.app}</b>
+                      <span className="muted small">
+                        {t("settings.sessionDates", { created: date(s.createdAt), used: date(s.lastUsedAt) })}
+                      </span>
+                    </span>
+                    <Button kind="btn ghost small" onClick={() => revoke(s.key)}>
+                      {t("settings.disconnect")}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">{t("settings.noSessions")}</p>
+            )
+          }
+        </Async>
+      </Section>
+      <Section title={t("settings.apiAccounts")} more="/developers" moreLabel={t("settings.apiDocs")}>
+        <Async q={q}>
+          {(d) => (
+            <>
+              {!d.items.length && <p className="muted">{t("settings.noApiAccounts")}</p>}
+              <ul className="plain api-apps">
+                {d.items.map((a) => (
+                  <li key={a.id}>
+                    <details className="api-app">
+                      <summary>
+                        <Ico.Chevron />
+                        <b>{a.name}</b>
+                        <span className="muted small">{a.apiKey.slice(0, 8)}…</span>
+                      </summary>
+                      {a.description && <p className="muted small">{a.description}</p>}
+                      <dl className="keys">
+                        <dt>{t("settings.apiKey")}</dt>
+                        <dd>
+                          <code>{a.apiKey}</code>
+                        </dd>
+                        <dt>{t("settings.sharedSecret")}</dt>
+                        <dd>
+                          <code>{a.secret}</code>
+                        </dd>
+                        <dt>{t("settings.callbackUrl")}</dt>
+                        <dd>
+                          <CallbackField app={a} onSaved={q.reload} />
+                        </dd>
+                      </dl>
+                      <Button kind="link small" onClick={() => askDelete(a)}>
+                        {t("settings.deleteApiAccount")}
+                      </Button>
+                    </details>
+                  </li>
+                ))}
+                <li>
+                  <details className="api-app" onToggle={(e) => setAdding(e.currentTarget.open)}>
+                    <summary>
+                      <Ico.Chevron />
+                      <b>{t("settings.newApiAccount")}</b>
+                    </summary>
+                    {adding && (
+                      <Suspense fallback={<Spinner />}>
+                        <NewApp onCreated={q.reload} />
+                      </Suspense>
+                    )}
+                  </details>
+                </li>
+              </ul>
+            </>
+          )}
+        </Async>
+      </Section>
+    </>
+  );
+}
+
+function NewToken({ onCreated }: { onCreated: () => void }) {
+  const act = useAction();
+  const robot = useTurnstile("listentoken");
+  const [token, setToken] = useState("");
+
+  const create = () =>
+    act.run(async () => {
+      const turnstile = await robot.check();
+      setToken((await api<ListenToken>("/apps/listen-token", { body: { turnstile } })).token);
+      onCreated();
+    });
+
+  if (token) {
+    return (
+      <div className="token-reveal">
+        <CopyField label={t("settings.yourToken")} value={token} />
+        <p>{t("settings.tokenOnce")}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="new-token">
+      {robot.view}
+      {act.note}
+      <Button kind="btn small" loading={act.busy} onClick={create}>
+        {t("settings.createListenToken")}
+      </Button>
+    </div>
+  );
+}
+
+function Relay({ onCreated }: { onCreated: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="relay" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        {t("settings.relayTitle")}
+        <Ico.ChevDown />
+      </summary>
+      <p>{t("settings.relayIntro")}</p>
+      <p className="muted small">{t("settings.relayPrivacy")}</p>
+      <p>{t("settings.relayListenBrainzIntro")}</p>
+      <p className="muted small">{t("settings.relayListenBrainzPrivacy")}</p>
+      {open && (
+        <Suspense fallback={<Spinner />}>
+          <RelayLink onCreated={onCreated} />
+        </Suspense>
+      )}
+    </details>
+  );
+}
+
+function RelayLink({ onCreated }: { onCreated: () => void }) {
+  const act = useAction();
+  const robot = useTurnstile("listentoken");
+  const [token, setToken] = useState("");
+
+  const create = () =>
+    act.run(async () => {
+      const turnstile = await robot.check();
+      const { token } = await api<ListenToken>("/apps/relay-token", { body: { turnstile } });
+      setToken(token);
+      onCreated();
+    });
+
+  if (token) {
+    const base = `${window.location.origin}/relay/${token}`;
+    return (
+      <div className="token-reveal">
+        <CopyField label={t("settings.lastfmRelayUrl")} value={`${base}/2.0/`} />
+        <CopyField label={t("settings.listenbrainzRelayUrl")} value={`${base}/1/`} />
+        <p>{t("settings.tokenOnce")}</p>
+        <p className="muted small">{t("settings.relayHistoryNote")}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="new-token">
+      {robot.view}
+      {act.note}
+      <Button kind="btn small" loading={act.busy} onClick={create}>
+        {t("settings.createRelayLink")}
+      </Button>
+    </div>
+  );
+}
+
+function NewApp({ onCreated }: { onCreated: () => void }) {
+  const [f, setF] = useState(EMPTY_APP);
+  const act = useAction();
+  const robot = useTurnstile("apiapp");
+
+  const create = (e: FormEvent) => {
+    e.preventDefault();
+    act.run(async () => {
+      const turnstile = await robot.check();
+      await api<AppOk>("/apps", { body: { ...f, turnstile } });
+      setF(EMPTY_APP);
+      onCreated();
+      return t("settings.apiAccountCreated");
+    });
+  };
+
+  return (
+    <form className="form new-app" onSubmit={create}>
+      <label>
+        {t("settings.applicationName")}
+        <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={60} />
+      </label>
+      <label>
+        {t("settings.descriptionOptional")}
+        <Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={300} />
+      </label>
+      <label>
+        {t("settings.callbackUrlOptional")}
+        <Input
+          value={f.callbackUrl}
+          onChange={(e) => setF({ ...f, callbackUrl: e.target.value })}
+          maxLength={500}
+          placeholder="https://example.com/callback"
+        />
+      </label>
+      <p className="muted small">{tx("settings.callbackHint", { param: <code>?token=</code> })}</p>
+      {robot.view}
+      {act.note}
+      <Button kind="btn" loading={act.busy}>
+        {t("settings.createApiAccount")}
+      </Button>
+    </form>
+  );
+}
+
+function CallbackField({ app, onSaved }: { app: ApiApp; onSaved: () => void }) {
+  const saved = app.callbackUrl;
+  const [v, setV] = useState(saved);
+  const act = useAction();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    act.run(async () => {
+      await api<AppOk>(`/apps/${app.id}`, { method: "PATCH", body: { callbackUrl: v.trim() } });
+      onSaved();
+      return t("settings.saved");
+    });
+  };
+
+  return (
+    <form className="callback-field" onSubmit={submit}>
+      <Input
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        maxLength={500}
+        placeholder={t("settings.none")}
+        aria-label={t("settings.callbackUrl")}
+      />
+      {v.trim() !== saved && (
+        <Button kind="btn small" loading={act.busy}>
+          {t("settings.save")}
+        </Button>
+      )}
+      {act.note}
+    </form>
+  );
+}
