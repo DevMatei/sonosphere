@@ -58,10 +58,8 @@ export function SearchPage() {
 
   const results = (d: SearchResults) => {
     const allType = type === "all";
-    // An empty search comes back without paging.
-    const limit = d.limit ?? Infinity;
-    const more = (k: string, label: string, n: number) => {
-      if (!allType || n < limit) return null;
+    const more = (k: keyof NonNullable<SearchResults["more"]>, label: string) => {
+      if (!allType || !d.more?.[k]) return null;
       return (
         <p className="more-link">
           <Button kind="link" onClick={() => setType(k)}>
@@ -79,19 +77,19 @@ export function SearchPage() {
         {d.artists.length > 0 && (
           <Section title={t("music.artists")}>
             <Grid flush kind="artist" items={d.artists} />
-            {more("artists", t("music.moreArtists"), d.artists.length)}
+            {more("artists", t("music.moreArtists"))}
           </Section>
         )}
         {d.albums.length > 0 && (
           <Section title={t("music.albums")}>
             <Grid flush kind="album" items={d.albums} />
-            {more("albums", t("music.moreAlbums"), d.albums.length)}
+            {more("albums", t("music.moreAlbums"))}
           </Section>
         )}
         {d.tracks.length > 0 && (
           <Section title={t("music.tracks")}>
             <TrackList items={d.tracks} showDuration />
-            {more("tracks", t("music.moreTracks"), d.tracks.length)}
+            {more("tracks", t("music.moreTracks"))}
           </Section>
         )}
         {!allType && d.tags.length > 0 && (
@@ -106,7 +104,7 @@ export function SearchPage() {
         )}
         {!allType && (
           <div className="pager">
-            <PagerSimple page={page} more={inMain.some((x) => x.length >= limit)} />
+            <PagerSimple page={page} more={Object.values(d.more ?? {}).some(Boolean)} />
           </div>
         )}
       </>

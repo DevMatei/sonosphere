@@ -21,4 +21,6 @@ export type SearchResults = {
   tracks: FoundTrack[];
   tags: TagCount[];
   users: FoundUser[];
+  /** Whether each kind has results past this page. */
+  more?: Record<"artists" | "albums" | "tracks" | "tags" | "users", boolean>;
 } & Partial<Paging>;

@@ -20,9 +20,10 @@ router.get<SearchResults>("/api/search", async (c) => {
   const q = { term, limit: pg.limit, offset: pg.offset };
   // Every page ranks the same blend of ours and MusicBrainz's from the top, then shows its own slice of it, so
   // nothing repeats or goes missing between pages.
-  const depth = Math.min(q.offset + q.limit, MAX_RANKED);
+  // one past the page, to tell whether another page exists
+  const depth = Math.min(q.offset + q.limit + 1, MAX_RANKED);
   const ranked = { term, limit: Math.max(depth, 30), offset: 0 };
-  const page = <T>(all: T[]) => all.slice(q.offset, q.offset + q.limit);
+  const page = <T>(all: T[]) => all.slice(q.offset, q.offset + q.limit + 1);
   const want = (t: string) => type === "all" || type === t;
   const viewer = c.user?.id ?? 0;
   const found = await lookUp(KINDS.filter(want), ranked);
@@ -98,10 +99,20 @@ router.get<SearchResults>("/api/search", async (c) => {
     want("artists") ? artists() : none(),
     want("albums") ? albums() : none(),
     want("tracks") ? tracks() : none(),
-    want("tags") ? repo.searchTags(q) : none(),
-    want("users") ? repo.searchUsers(q) : none(),
+    want("tags") ? repo.searchTags({ ...q, limit: q.limit + 1 }) : none(),
+    want("users") ? repo.searchUsers({ ...q, limit: q.limit + 1 }) : none(),
   ]);
-  return { artists: a, albums: l, tracks: t, tags, users, ...pg };
+  const shown = <T>(xs: T[]) => xs.slice(0, q.limit);
+  const more = { artists: a.length, albums: l.length, tracks: t.length, tags: tags.length, users: users.length };
+  return {
+    artists: shown(a),
+    albums: shown(l),
+    tracks: shown(t),
+    tags: shown(tags),
+    users: shown(users),
+    more: Object.fromEntries(Object.entries(more).map(([k, n]) => [k, n > q.limit])) as Required<SearchResults>["more"],
+    ...pg,
+  };
 });
 
 type Query = { term: string; limit: number; offset: number };
