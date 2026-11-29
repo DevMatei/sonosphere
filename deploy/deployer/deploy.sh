@@ -140,7 +140,7 @@ ship() {
   set -e
   if ! migrates "$1"; then
     echo "no migrations since the live commit, skipping backup and preflight"
-    timed "App image pull" pull "$1" || return $?
+    timed "App image pull" pull "$1" || return 1
   else
     backup_stamp=$(date -u +%Y%m%d-%H%M%S)
     backup_db "$backup_stamp" > /tmp/backup.log 2>&1 &
@@ -151,21 +151,25 @@ ship() {
       return 1
     fi
     cat /tmp/backup.log
-    timed "Preflight" preflight "$1" "/opt/spin-backup/spin-$backup_stamp-deploy.dump" || return $?
+    timed "Preflight" preflight "$1" "/opt/spin-backup/spin-$backup_stamp-deploy.dump" || return 1
   fi
   previous=$(docker image inspect -f '{{.Id}}' sonosphere:live 2>/dev/null || true)
-  docker tag "sonosphere:$1" sonosphere:live || return $?
+  docker tag "sonosphere:$1" sonosphere:live || return 1
   if ! timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup; then
-    if [ -n "$previous" ]; then
-      docker tag "$previous" sonosphere:live && echo "restored the previous live image"
-    else
+    if [ -z "$previous" ]; then
       docker rmi -f sonosphere:live > /dev/null 2>&1 || true
+      echo "No previous live image available for rollback"
+      return 1
     fi
-    return 1
+    if docker tag "$previous" sonosphere:live &&
+      timed "App rollback" $COMPOSE up -d --no-deps --force-recreate --wait --wait-timeout 120 app; then
+      return 2
+    fi
+    return 3
   fi
-  timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return $?
-  timed "Cloudflare cache purge" purge_cloudflare || return $?
-  docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f
+  timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return 1
+  timed "Cloudflare cache purge" purge_cloudflare || return 1
+  docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f || return 1
 }
 
 deploy() {
@@ -180,13 +184,20 @@ deploy() {
   echo "deploying $what"
   notify 16705372 "Deploying $what"
   started=$(date +%s)
-  if ! (ship "$head") > $LOG 2>&1; then
+  if (ship "$head") > $LOG 2>&1; then
     cat $LOG
-    notify 15548997 "Deploy failed: $what (the live site was left as it was)" $LOG
+  else
+    ship_status=$?
+    case "$ship_status" in
+      2) outcome=" (previous app replicas restored and healthy)" ;;
+      3) outcome=" (app rollback failed)" ;;
+      *) outcome="" ;;
+    esac
+    cat $LOG
+    notify 15548997 "Deploy failed$outcome: $what" $LOG
     mark_failed deploy "$head"
     return
   fi
-  cat $LOG
   if ! mark_deployed deploy "$head"; then
     notify 15548997 "Deployed $what but could not update the deployment marker; stopping retries"
     exit 1
