@@ -92,9 +92,17 @@ function begin(userId: number, h: Heard, t: number) {
 const enough = (l: Listen) =>
   (l.duration === 0 || l.duration > 30) && l.played >= Math.min(240, (l.duration || 480) / 2) * 1000;
 
+// Credits differ between apps ("A" here, "A & B" from another scrobbler), so one containing the other is the same act.
+function sameArtist(sent: string | null, artist: string) {
+  if (!sent) return true;
+  const a = loose(sent);
+  const b = loose(artist);
+  return a.includes(b) || b.includes(a);
+}
+
 async function file(userId: number, l: Listen) {
   const sent = await repo.sentAround(userId, l.startedAt, SAME_PLAY_WITHIN);
-  if (sent.some((s) => s.track && loose(s.track) === loose(l.track))) return;
+  if (sent.some((s) => s.track && loose(s.track) === loose(l.track) && sameArtist(s.artist, l.artist))) return;
   const [r] = await scrobbleMany(
     userId,
     [{ artist: l.artist, track: l.track, album: l.album, duration: l.duration, timestamp: l.startedAt }],
