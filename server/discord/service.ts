@@ -69,6 +69,9 @@ const listening = new Map<number, Listen>();
 
 async function refresh() {
   members = new Map((await repo.watched()).map((w) => [w.discordId, w]));
+  // someone who switched off (or was suspended) leaves nothing half-heard behind to file later
+  const still = new Set([...members.values()].map((m) => m.userId));
+  for (const [userId, l] of listening) if (!still.has(userId)) drop(userId, l);
 }
 
 function begin(userId: number, h: Heard, t: number) {
@@ -101,6 +104,8 @@ function sameArtist(sent: string | null, artist: string) {
 }
 
 async function file(userId: number, l: Listen) {
+  // the switch may have been turned off while the play was settling
+  if (!(await repo.findOptin(userId))) return;
   const sent = await repo.sentAround(userId, l.startedAt, SAME_PLAY_WITHIN);
   if (sent.some((s) => s.track && loose(s.track) === loose(l.track) && sameArtist(s.artist, l.artist))) return;
   const [r] = await scrobbleMany(
@@ -111,9 +116,13 @@ async function file(userId: number, l: Listen) {
   if (r?.accepted) await repo.counted(userId);
 }
 
-function finish(userId: number, l: Listen) {
+function drop(userId: number, l: Listen) {
   listening.delete(userId);
   if (l.nowPlaying) clearNowPlaying(userId, l.nowPlaying).catch((e) => console.error("Discord now playing:", e));
+}
+
+function finish(userId: number, l: Listen) {
+  drop(userId, l);
   if (!enough(l)) return;
   setTimeout(() => {
     file(userId, l).catch((e) => {
