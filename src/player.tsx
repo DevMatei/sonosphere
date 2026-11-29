@@ -219,7 +219,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const yt = useRef<YTPlayer | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const mount = useRef<HTMLDivElement>(null);
-  const run = useRef({ token: 0, listened: 0, startedAt: 0 });
+  const run = useRef({ token: 0, listened: 0, startedAt: 0, nextTry: 0 });
   const [order, setOrder] = useState<PlaybackSource[]>(me?.playbackOrder ?? [...PLAYBACK_SOURCES]);
   const orderRef = useRef(order);
   orderRef.current = order;
@@ -494,6 +494,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const stale = () => run.current.token !== token;
     from.current = at;
     run.current.listened = 0;
+    run.current.nextTry = 0;
     run.current.startedAt = Math.floor(Date.now() / 1000);
     try {
       yt.current?.stopVideo?.();
@@ -704,22 +705,34 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         position = p.getCurrentTime() || 0;
       }
       run.current.listened++;
-      let scrobbled = s.scrobbled;
-      if (!scrobbled && meRef.current && length > 30 && run.current.listened >= Math.min(length / 2, 240)) {
-        scrobbled = true;
+      const r = run.current;
+      if (
+        !s.scrobbled &&
+        meRef.current &&
+        length > 30 &&
+        r.listened >= Math.max(r.nextTry, Math.min(length / 2, 240))
+      ) {
+        r.nextTry = Infinity;
+        const token = r.token;
         const body = {
           artist: t.artist,
           track: t.title,
           album: t.album || "",
-          timestamp: run.current.startedAt,
+          timestamp: r.startedAt,
           duration: Math.round(length),
           source: "player",
         };
         api<ScrobbleResponse>("/scrobble", { body })
-          .then(() => window.dispatchEvent(new Event("spin:scrobble")))
-          .catch(() => {});
+          .then((res) => {
+            if (!res.accepted || run.current.token !== token) return;
+            setState((v) => ({ ...v, scrobbled: true }));
+            window.dispatchEvent(new Event("spin:scrobble"));
+          })
+          .catch(() => {
+            if (run.current.token === token) run.current.nextTry = run.current.listened + 30;
+          });
       }
-      setState((v) => ({ ...v, position, length, scrobbled }));
+      setState((v) => ({ ...v, position, length }));
     };
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
