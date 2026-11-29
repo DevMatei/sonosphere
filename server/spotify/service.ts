@@ -16,8 +16,8 @@ const SCOPES = "user-read-recently-played user-read-currently-playing";
 // only asked for when the listener wants in-browser playback, since it needs Premium
 const PLAY_SCOPES = "streaming user-read-email user-read-private user-modify-playback-state";
 // recentAt and playingAt hold when each poll is next due; both slow down once nothing has played for a while
-const RECENT_EVERY = 15 * 60;
-const IDLE_RECENT_EVERY = 60 * 60;
+const RECENT_EVERY = 5 * 60;
+const IDLE_RECENT_EVERY = 30 * 60;
 const PLAYING_EVERY = 60;
 const IDLE_PLAYING_EVERY = 4 * 60;
 const IDLE_AFTER = 10 * 60;
@@ -334,7 +334,7 @@ async function mirrorPlaying(link: repo.Link) {
       return;
     }
     await markActive(link.userId);
-    // after a quiet spell the recent poll sits up to an hour out, so playback brings it forward
+    // Playback brings the next history sync forward after a quiet spell.
     const recentDue = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
     if (recentDue < link.recentAt) await repo.updateLink(link.userId, { recentAt: recentDue });
     const input = trackInput(reply.item);
