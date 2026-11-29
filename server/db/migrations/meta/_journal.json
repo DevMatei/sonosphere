@@ -589,6 +589,13 @@
       "when": 1795977958834,
       "tag": "0083_lock_credited_tallies",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1795977958835,
+      "tag": "0084_query_statistics",
+      "breakpoints": true
     }
   ]
 }

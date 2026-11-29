@@ -30,7 +30,7 @@ export function DatabaseActivity() {
       </Button>
       {restart.note}
       <Async q={q}>
-        {({ computeQueryId, sessions }) => (
+        {({ computeQueryId, sessions, statements, statsSince }) => (
           <>
             <p>{t("admin.databaseQuerySetting", { value: computeQueryId })}</p>
             {sessions.length === 0 ? (
@@ -58,6 +58,11 @@ export function DatabaseActivity() {
                             (row.fingerprint
                               ? t("admin.databaseFingerprint", { value: row.fingerprint.slice(0, 12) })
                               : t("admin.databaseUnknown"))}
+                          {row.queryId && statements?.some((statement) => statement.queryId === row.queryId) && (
+                            <div>
+                              <a href={`#query-${row.queryId}`}>{t("admin.databaseStatementStats")}</a>
+                            </div>
+                          )}
                         </td>
                         <td>{row.pid}</td>
                         <td>
@@ -76,6 +81,46 @@ export function DatabaseActivity() {
                 </table>
               </div>
             )}
+            <Section title={t("admin.databaseStatementStats")}>
+              {statsSince && <p>{t("admin.databaseStatsSince", { value: statsSince })}</p>}
+              {!statements ? (
+                <Empty>{t("admin.databaseStatsUnavailable")}</Empty>
+              ) : statements.length === 0 ? (
+                <Empty>{t("admin.databaseNoStatements")}</Empty>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead>
+                      <tr>
+                        <th>{t("admin.databaseQuery")}</th>
+                        <th>{t("admin.databaseStatement")}</th>
+                        <th>{t("admin.databaseCalls")}</th>
+                        <th>{t("admin.databaseTotalMs")}</th>
+                        <th>{t("admin.databaseMeanMs")}</th>
+                        <th>{t("admin.databaseMaxMs")}</th>
+                        <th>{t("admin.databaseReadBlocks")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {statements.map((statement) => (
+                        <tr key={statement.queryId} id={`query-${statement.queryId}`}>
+                          <td>{statement.queryId}</td>
+                          <td>
+                            {[statement.operation, statement.tables.join(", ")].filter(Boolean).join(": ") ||
+                              t("admin.databaseUnknown")}
+                          </td>
+                          <td>{num(statement.calls)}</td>
+                          <td>{num(Math.round(statement.totalMs))}</td>
+                          <td>{num(Math.round(statement.meanMs))}</td>
+                          <td>{num(Math.round(statement.maxMs))}</td>
+                          <td>{num(statement.readBlocks)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Section>
           </>
         )}
       </Async>

@@ -18,7 +18,23 @@ export type DatabaseActivity = {
   transactionSeconds: number | null;
 };
 
-export type DatabaseSnapshot = { computeQueryId: string; sessions: DatabaseActivity[] };
+export type DatabaseQueryStats = {
+  queryId: string;
+  operation: string | null;
+  tables: string[];
+  calls: number;
+  totalMs: number;
+  meanMs: number;
+  maxMs: number;
+  readBlocks: number;
+};
+
+export type DatabaseSnapshot = {
+  computeQueryId: string;
+  sessions: DatabaseActivity[];
+  statements: DatabaseQueryStats[] | null;
+  statsSince: string | null;
+};
 
 export type SiteInfo = {
   registrationsOpen: boolean;
