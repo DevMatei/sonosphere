@@ -115,6 +115,17 @@ const byId: { [K in ItemType]: (id: number) => Promise<ItemRows[K] | null> } = {
 export const ITEM_TYPES = Object.keys(byId) as ItemType[];
 export const findItem = <K extends ItemType>(type: K, id: number): Promise<ItemRows[K] | null> => byId[type](id);
 
+export async function albumReleaseDates(ids: number[]): Promise<Map<number, string>> {
+  if (!ids.length) return new Map();
+  const rows = await db
+    .select({ id: albums.id, releaseDate: albums.releaseDate })
+    .from(albums)
+    .where(inArray(albums.id, ids));
+  const out = new Map<number, string>();
+  for (const row of rows) if (row.releaseDate) out.set(row.id, row.releaseDate);
+  return out;
+}
+
 const commentOf = (mbid: string) => (mbdbOn ? artistComment(mbid).catch(() => "") : Promise.resolve(""));
 const labelled = (name: string, disambig: string) => `${name} (${disambig})`;
 /** Whether a recording listened to as the artist's is credited to that id, or null when that can't be told. */
