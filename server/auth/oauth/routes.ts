@@ -215,10 +215,9 @@ router.get<Logins>("/api/me/logins", async (c) => {
 router.post<Ok>("/api/me/logins/unlink", async (c) => {
   const u = owner(c);
   const provider = String(c.body.provider || "");
-  const links = await repo.linksOf(u.id);
-  if (!links.some((l) => l.provider === provider)) bad("isntConnected");
-  if (!u.passwordHash && links.length === 1) bad("setPasswordFirstWontAble");
-  await repo.removeLink(u.id, provider);
+  const outcome = await repo.unlink(u.id, provider);
+  if (outcome === "missing") bad("isntConnected");
+  if (outcome === "last") bad("setPasswordFirstWontAble");
   return { ok: true };
 });
 

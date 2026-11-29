@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { db, type Conn } from "../../db/client";
-import { oauthAccounts } from "../../db/schema";
+import { db, transact, type Conn } from "../../db/client";
+import { oauthAccounts, users } from "../../db/schema";
 import { first, now } from "../../util";
 
 export type Link = typeof oauthAccounts.$inferSelect;
@@ -34,6 +34,21 @@ export async function renameLink(provider: string, subject: string, name: string
     .set({ name: name.slice(0, 100) })
     .where(and(eq(oauthAccounts.provider, provider), eq(oauthAccounts.subject, subject)));
 }
-export async function removeLink(userId: number, provider: string): Promise<void> {
-  await db.delete(oauthAccounts).where(and(eq(oauthAccounts.userId, userId), eq(oauthAccounts.provider, provider)));
+export async function unlink(userId: number, provider: string): Promise<"ok" | "missing" | "last"> {
+  return transact(async (tx) => {
+    const [user] = await tx
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
+    if (!user) return "missing";
+    const links = await tx
+      .select({ provider: oauthAccounts.provider })
+      .from(oauthAccounts)
+      .where(eq(oauthAccounts.userId, userId));
+    if (!links.some((link) => link.provider === provider)) return "missing";
+    if (!user.passwordHash && links.length === 1) return "last";
+    await tx.delete(oauthAccounts).where(and(eq(oauthAccounts.userId, userId), eq(oauthAccounts.provider, provider)));
+    return "ok";
+  });
 }
