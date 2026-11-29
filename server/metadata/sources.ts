@@ -59,6 +59,12 @@ const MB = [
 // MusicBrainz asks every client to name itself and give a way to reach whoever runs it
 export const agent = () => `Sonosphere/1.0${process.env.SITE_URL ? ` ( ${process.env.SITE_URL} )` : ""}`;
 
+async function discard(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {}
+}
+
 async function mb(path: string, params: Record<string, string>): Promise<Json | null> {
   let res: Response | null = null;
   // MusicBrainz turns requests away (503) when busy overall, even within the limit: try the mirror, then each again
@@ -74,6 +80,7 @@ async function mb(path: string, params: Record<string, string>): Promise<Json | 
       });
       if (r.status === 429 || r.status >= 500) {
         if (tries >= MB.length) await pause(server.name, Number(r.headers.get("retry-after")) || 10);
+        await discard(r);
         continue;
       }
       res = r;
@@ -83,8 +90,14 @@ async function mb(path: string, params: Record<string, string>): Promise<Json | 
     }
   }
   if (!res) throw new Busy("mb");
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`MusicBrainz ${path} answered ${res.status}`);
+  if (res.status === 404) {
+    await discard(res);
+    return null;
+  }
+  if (!res.ok) {
+    await discard(res);
+    throw new Error(`MusicBrainz ${path} answered ${res.status}`);
+  }
   return asObject(await res.json().catch(() => null));
 }
 
