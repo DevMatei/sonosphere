@@ -1,4 +1,5 @@
 import { bad, ipOf, limit, Router, throttle } from "../http";
+import { confirmed, poster } from "../guards";
 import { clean } from "../util";
 import { refused, videosFor } from "./service";
 import type { Ok } from "../../shared/auth";
@@ -19,12 +20,13 @@ const VIDEO_ID = /^[\w-]{11}$/;
 
 // The player reports videos that would not play, so a cached match does not stay broken.
 router.post<Ok>("/api/video/refused", async (c) => {
+  const u = confirmed(poster(c));
   const artist = clean(c.body.artist);
   const track = clean(c.body.track);
   const raw: unknown[] = Array.isArray(c.body.ids) ? c.body.ids : [];
   const ids = raw.filter((id): id is string => typeof id === "string" && VIDEO_ID.test(id)).slice(0, 10);
   if (!artist || !track || !ids.length) bad("artistAndTrackRequiredLower");
-  await throttle(c.user ? `video-refused:${c.user.id}` : `video-refused-ip:${ipOf(c.req)}`, 60, 3600);
+  await throttle(`video-refused:${u.id}`, 60, 3600);
   await refused(artist, track, ids);
   return { ok: true };
 });
