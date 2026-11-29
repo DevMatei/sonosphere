@@ -29,16 +29,7 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array> {
   return Buffer.concat(parts);
 }
 
-async function siteBytes(): Promise<number> {
-  const hit = await getJson<number>("storage-total");
-  if (hit !== null) return hit;
-  const n = await repo.bytesTotal();
-  await setJson("storage-total", n, 60_000);
-  return n;
-}
-
-// Store converted WebP or animation-preserving GIF, always stripped of metadata. One upload per user at a time,
-// so parallel uploads can't all fit under the space cap.
+// Keep the per-user lock across conversion and saving for the user's quota check.
 async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<string> {
   await limit(`upload:${userId}`, 20, 3600, "tooManyUploadsWaitWhile");
   await limit(`upload-ip:${ipOf(c.req)}`, 40, 3600, "tooManyUploadsWaitWhile");
@@ -50,7 +41,6 @@ async function convertAndSave(c: Ctx, userId: number, preserveGif: boolean): Pro
   const full = "pictureSpaceFull";
   const used = await repo.bytesBy(userId);
   if (used >= caps.userBytes) fail(403, full);
-  if (caps.siteBytes !== null && (await siteBytes()) >= caps.siteBytes) fail(503, "pictureUploadsPausedNow");
   const data = await readCapped(c.req, MAX_BYTES);
   if (!data.length) bad("emptyUpload");
   const img = await convert(data);
