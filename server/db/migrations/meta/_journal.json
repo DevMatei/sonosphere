@@ -603,6 +603,13 @@
       "when": 1795987312639,
       "tag": "0085_api_dashboard_user_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1795987357783,
+      "tag": "0086_api_credential_cleanup_indexes",
+      "breakpoints": true
     }
   ]
 }

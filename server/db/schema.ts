@@ -871,14 +871,18 @@ export const apiApps = pgTable(
   (table) => [index("api_apps_user").on(table.userId)]
 );
 
-export const apiTokens = pgTable("api_tokens", {
-  token: text().primaryKey(),
-  appId: integer("app_id")
-    .notNull()
-    .references(() => apiApps.id, { onDelete: "cascade" }),
-  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
-  createdAt: integer("created_at").notNull(),
-});
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    token: text().primaryKey(),
+    appId: integer("app_id")
+      .notNull()
+      .references(() => apiApps.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("api_tokens_created_at_idx").on(table.createdAt)]
+);
 
 // `token` and `key` hold digests too
 export const apiSessions = pgTable(
@@ -894,7 +898,7 @@ export const apiSessions = pgTable(
     createdAt: integer("created_at").notNull(),
     lastUsedAt: integer("last_used_at").default(0).notNull(),
   },
-  (table) => [index("api_sessions_user").on(table.userId)]
+  (table) => [index("api_sessions_user").on(table.userId), index("api_sessions_last_used_at_idx").on(table.lastUsedAt)]
 );
 
 // the newest play an importer copied in from another service, for ListenBrainz's latest-import
