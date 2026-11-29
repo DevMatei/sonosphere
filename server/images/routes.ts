@@ -3,7 +3,7 @@ import { adminOnly, confirmed, need, poster } from "../guards";
 import { bad, fail, ipOf, limit, missing, Router, type Ctx } from "../http";
 import { exclusive, getJson, setJson } from "../kv";
 import { store } from "../storage";
-import { caps, spendRead } from "../storage/budget";
+import { caps, refundRead, spendRead } from "../storage/budget";
 import { convert, sniff } from "./process";
 import { stripGifMetadata } from "./metadata";
 import { fetchRemote, sized, type Picture } from "./remote";
@@ -83,8 +83,13 @@ function recall(key: string): Picture | null {
 
 async function stored(key: string): Promise<Picture | null> {
   if (!(await spendRead())) fail(503, "picturesUnavailableRestToday");
-  const data = await store.get(key);
-  return data && { mime: "image/webp", data };
+  try {
+    const data = await store.get(key);
+    return data && { mime: "image/webp", data };
+  } catch (e) {
+    await refundRead();
+    throw e;
+  }
 }
 
 const ART_LIFE = 90 * 86400_000;

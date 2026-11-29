@@ -33,3 +33,9 @@ export async function spendRead(): Promise<boolean> {
   if (caps.dailyReads === null) return true;
   return (await bump(`storage-b:${today()}`, 1, DAY)) <= caps.dailyReads;
 }
+
+/** A failed storage read should not count against the day's allowance. */
+export async function refundRead(): Promise<void> {
+  if (caps.dailyReads === null) return;
+  await bump(`storage-b:${today()}`, -1, DAY);
+}
