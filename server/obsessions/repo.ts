@@ -25,7 +25,7 @@ export function obsessionsOf(userId: number, viewerId = 0, limit = 50, offset = 
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
     .where(eq(obsessions.userId, userId))
-    .orderBy(desc(obsessions.createdAt))
+    .orderBy(desc(obsessions.createdAt), desc(obsessions.id))
     .limit(limit)
     .offset(offset);
 }
