@@ -77,21 +77,29 @@ router.get<ArtistListeners>(
   { edgeMaxAge: 60 }
 );
 
-router.get<AlbumPage>("/api/album", async (c) => {
-  const artist = c.q.get("artist") || "";
-  const title = c.q.get("album") || "";
-  const al = await albumOrImport(artist, title, c.user, () => requireAlbum(artist, title));
-  refresh(c.user, "album", al);
-  return albumPage(al, c.user?.id ?? 0);
-});
+router.get<AlbumPage>(
+  "/api/album",
+  async (c) => {
+    const artist = c.q.get("artist") || "";
+    const title = c.q.get("album") || "";
+    const al = await albumOrImport(artist, title, c.user, () => requireAlbum(artist, title));
+    refresh(c.user, "album", al);
+    return albumPage(al, c.user?.id ?? 0);
+  },
+  { edgeMaxAge: 60 }
+);
 
-router.get<TrackPage>("/api/track", async (c) => {
-  const artist = c.q.get("artist") || "";
-  const title = c.q.get("track") || "";
-  const t = await trackOrImport(artist, title, c.user, () => requireTrack(artist, title));
-  refresh(c.user, "track", t);
-  return trackPage(t, c.user?.id ?? 0);
-});
+router.get<TrackPage>(
+  "/api/track",
+  async (c) => {
+    const artist = c.q.get("artist") || "";
+    const title = c.q.get("track") || "";
+    const t = await trackOrImport(artist, title, c.user, () => requireTrack(artist, title));
+    refresh(c.user, "track", t);
+    return trackPage(t, c.user?.id ?? 0);
+  },
+  { edgeMaxAge: 60 }
+);
 
 router.get<TrackLinks>("/api/track/links", async (c) => {
   await throttle(`track-links:${c.user?.id ?? ipOf(c.req)}`, 20, 60);
