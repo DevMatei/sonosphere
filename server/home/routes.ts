@@ -13,6 +13,7 @@ import {
   LEADER_BOARDS,
   LEADER_PERIODS,
   type Charts,
+  type ChartsOverview,
   type FriendActivity,
   type Friends,
   type Home,
@@ -39,6 +40,32 @@ router.get<Charts>("/api/charts", async (c) => {
   const top = await siteTop(kind, { from, to, viewerId: c.user?.id }, pg.limit, pg.offset);
   return { ...top, ...pg };
 });
+
+router.get<ChartsOverview>(
+  "/api/charts/overview",
+  async (c) => {
+    const viewerId = c.user?.id;
+    const [from, to] = range(c.q);
+    const pg = paging(c.q, 10);
+    const [tracks, artists, albums, tags, events, popularTags] = await Promise.all([
+      siteTop("tracks", { from, to, viewerId }, pg.limit, pg.offset),
+      siteTop("artists", { from, to }, pg.limit, pg.offset),
+      siteTop("albums", { from, to }, pg.limit, pg.offset),
+      repo.tagChart(pg.limit, pg.offset),
+      repo.upcomingEvents(now(), viewerId, 4),
+      repo.popularTags(18),
+    ]);
+    return {
+      tracks: tracks.items,
+      artists: artists.items,
+      albums: albums.items,
+      tags,
+      events,
+      popularTags,
+    };
+  },
+  { edgeMaxAge: 30 }
+);
 
 // Those playing now first, then the most recent.
 async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
