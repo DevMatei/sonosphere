@@ -94,7 +94,8 @@ const creditedOn = (ids: number[]) =>
   db.select({ id: trackArtists.trackId }).from(trackArtists).where(inArray(trackArtists.artistId, ids));
 const playsBy = (ids: number[]) =>
   or(inArray(scrobbles.artistId, ids), sql`${scrobbles.trackId} = ANY(ARRAY${creditedOn(ids)})`)!;
-const tracksBy = (ids: number[]) => or(inArray(tracks.artistId, ids), inArray(tracks.id, creditedOn(ids)))!;
+const tracksBy = (ids: number[]) =>
+  or(inArray(tracks.artistId, ids), sql`${tracks.id} = ANY(ARRAY${creditedOn(ids)})`)!;
 
 const allTime = (s: Scope) => !s.from && !(s.to && s.to < FOREVER);
 
@@ -117,7 +118,9 @@ const taggedCredits = (tagId: number) =>
       and(eq(taggings.itemType, "artist"), eq(taggings.itemId, trackArtists.artistId), eq(taggings.tagId, tagId))
     );
 const directly = (s: Scope, type: "album" | "track") =>
-  s.alsoTagged ? inArray(type === "album" ? albums.id : tracks.id, taggedAs(s.alsoTagged, type)) : undefined;
+  s.alsoTagged
+    ? sql`${type === "album" ? albums.id : tracks.id} = ANY(ARRAY${taggedAs(s.alsoTagged, type)})`
+    : undefined;
 
 function within(s: Scope, ...more: SQL[]): SQL | undefined {
   const c: SQL[] = [];
@@ -129,8 +132,8 @@ function within(s: Scope, ...more: SQL[]): SQL | undefined {
   if (s.tagArtist)
     c.push(
       or(
-        inArray(scrobbles.artistId, taggedArtists(s.tagArtist)),
-        inArray(scrobbles.trackId, taggedCredits(s.tagArtist))
+        sql`${scrobbles.artistId} = ANY(ARRAY${taggedArtists(s.tagArtist)})`,
+        sql`${scrobbles.trackId} = ANY(ARRAY${taggedCredits(s.tagArtist)})`
       )!
     );
   if (s.from) c.push(gte(scrobbles.playedAt, s.from));
