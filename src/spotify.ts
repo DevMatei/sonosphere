@@ -167,7 +167,11 @@ export async function openSpotify(on: {
     const t = await getToken(on.owner);
     if (!t) return null;
     const headers = { Authorization: `Bearer ${t}`, ...(init.body ? { "Content-Type": "application/json" } : {}) };
-    return fetch("https://api.spotify.com/v1" + path, { ...init, headers }).catch(() => null);
+    return fetch("https://api.spotify.com/v1" + path, {
+      ...init,
+      headers,
+      signal: init.signal ?? AbortSignal.timeout(8_000),
+    }).catch(() => null);
   };
   return {
     async find(artist, title) {
