@@ -275,11 +275,26 @@ async function recordMoveTx(tx: Tx, kind: Kind, src: number, dst: number): Promi
 
 const atLeast = (column: AnyColumn, n: number) => sql`CASE WHEN ${column} < ${n} THEN ${n} ELSE ${column} END`;
 
-async function mergeTrackTx(tx: Tx, src: number, dst: number): Promise<void> {
+async function moveTrackPlaysTx(tx: Tx, moves: { id: number; twin: number }[], artistId: number) {
+  if (!moves.length) return;
+  const sources = moves.map(({ id }) => id);
+  const targets = moves.map(({ twin }) => twin);
+  await tx.execute(sql`
+    UPDATE ${scrobbles} AS play
+    SET track_id = move.target, artist_id = ${artistId}
+    FROM unnest(${sql.param(sources)}::int[], ${sql.param(targets)}::int[]) AS move(source, target)
+    WHERE play.track_id = move.source AND NOT EXISTS (
+      SELECT 1 FROM ${scrobbles} AS saved
+      WHERE saved.track_id = move.target AND saved.user_id = play.user_id AND saved.played_at = play.played_at
+    )
+  `);
+  await tx.delete(scrobbles).where(sql`${scrobbles.trackId} = ANY(${sql.param(sources)}::int[])`);
+}
+
+async function mergeTrackTx(tx: Tx, src: number, dst: number, playsMoved = false): Promise<void> {
   const [s] = await tx.select().from(tracks).where(eq(tracks.id, src));
   const [d] = await tx.select().from(tracks).where(eq(tracks.id, dst));
   if (!s || !d) return;
-  const x = alias(scrobbles, "x");
   const lv = alias(lovedTracks, "lv");
   const at = alias(albumTracks, "at");
 
@@ -298,15 +313,7 @@ async function mergeTrackTx(tx: Tx, src: number, dst: number): Promise<void> {
     .onConflictDoNothing();
 
   // a play already on the destination (same listener, same second) is a duplicate and is dropped
-  const dupPlay = tx
-    .select({ one })
-    .from(x)
-    .where(and(eq(x.userId, scrobbles.userId), eq(x.trackId, dst), eq(x.playedAt, scrobbles.playedAt)));
-  await tx
-    .update(scrobbles)
-    .set({ trackId: dst, artistId: d.artistId })
-    .where(and(eq(scrobbles.trackId, src), notExists(dupPlay)));
-  await tx.delete(scrobbles).where(eq(scrobbles.trackId, src));
+  if (!playsMoved) await moveTrackPlaysTx(tx, [{ id: src, twin: dst }], d.artistId);
 
   const dupLove = tx
     .select({ one })
@@ -390,42 +397,47 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
   let moved = 0;
   if (!s) return { merged, moved };
 
+  const dstTracks = alias(tracks, "dst_tracks");
   const srcTracks = await tx
-    .select({ id: tracks.id, titleNorm: tracks.titleNorm })
+    .select({ id: tracks.id, twin: dstTracks.id })
     .from(tracks)
+    .leftJoin(dstTracks, and(eq(dstTracks.artistId, dst), eq(dstTracks.titleNorm, tracks.titleNorm)))
     .where(eq(tracks.artistId, src))
     .orderBy(tracks.id);
-  for (const t of srcTracks) {
-    const [twin] = await tx
-      .select({ id: tracks.id })
-      .from(tracks)
-      .where(and(eq(tracks.artistId, dst), eq(tracks.titleNorm, t.titleNorm)));
-    if (twin) {
-      await mergeTrackTx(tx, t.id, twin.id);
-      merged++;
-    } else {
-      await tx.update(tracks).set({ artistId: dst }).where(eq(tracks.id, t.id));
-      moved++;
-    }
+  const trackMoves = srcTracks.flatMap(({ id, twin }) => (twin === null ? [] : [{ id, twin }]));
+  await moveTrackPlaysTx(tx, trackMoves, dst);
+  for (const t of trackMoves) {
+    await mergeTrackTx(tx, t.id, t.twin, true);
+    merged++;
+  }
+  const movableTracks = srcTracks.filter((t) => t.twin === null).map((t) => t.id);
+  if (movableTracks.length) {
+    await tx
+      .update(tracks)
+      .set({ artistId: dst })
+      .where(sql`${tracks.id} = ANY(${sql.param(movableTracks)}::int[])`);
+    moved += movableTracks.length;
   }
 
+  const dstAlbums = alias(albums, "dst_albums");
   const srcAlbums = await tx
-    .select({ id: albums.id, titleNorm: albums.titleNorm })
+    .select({ id: albums.id, twin: dstAlbums.id })
     .from(albums)
+    .leftJoin(dstAlbums, and(eq(dstAlbums.artistId, dst), eq(dstAlbums.titleNorm, albums.titleNorm)))
     .where(eq(albums.artistId, src))
     .orderBy(albums.id);
   for (const a of srcAlbums) {
-    const [twin] = await tx
-      .select({ id: albums.id })
-      .from(albums)
-      .where(and(eq(albums.artistId, dst), eq(albums.titleNorm, a.titleNorm)));
-    if (twin) {
-      await mergeAlbumTx(tx, a.id, twin.id);
-      merged++;
-    } else {
-      await tx.update(albums).set({ artistId: dst }).where(eq(albums.id, a.id));
-      moved++;
-    }
+    if (a.twin === null) continue;
+    await mergeAlbumTx(tx, a.id, a.twin);
+    merged++;
+  }
+  const movableAlbums = srcAlbums.filter((a) => a.twin === null).map((a) => a.id);
+  if (movableAlbums.length) {
+    await tx
+      .update(albums)
+      .set({ artistId: dst })
+      .where(sql`${albums.id} = ANY(${sql.param(movableAlbums)}::int[])`);
+    moved += movableAlbums.length;
   }
 
   await tx.update(scrobbles).set({ artistId: dst }).where(eq(scrobbles.artistId, src));

@@ -10,6 +10,9 @@
 /CONTRIBUTING.md @bl791
 /SECURITY.md @bl791
 
+# Sophie -- Tooling
+/scripts/decide-merge.ts sophie@sad.ovh
+
 # Sophie -- Formatting
 /biome.json sophie@sad.ovh
 
