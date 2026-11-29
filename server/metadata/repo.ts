@@ -19,6 +19,11 @@ export async function claim(kind: Kind, id: number, staleBefore: number): Promis
   return rows.length > 0;
 }
 
+export async function unclaim(kind: Kind, id: number): Promise<void> {
+  const t = table[kind];
+  await db.update(t).set({ metaAt: null }).where(eq(t.id, id));
+}
+
 export const addArtist = (name: string) => transact((tx) => getOrCreateArtistTx(tx, name));
 export const addAlbum = (artistId: number, title: string, date: string | null) =>
   transact((tx) => getOrCreateAlbumTx(tx, artistId, title, date));

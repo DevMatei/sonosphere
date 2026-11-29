@@ -7,7 +7,7 @@ import { attempt, exclusive, getJson, setAdd, setJson, setTake } from "../kv";
 import { listeningChanged } from "../realtime";
 import { isStaff } from "../site/roles";
 import { isTransientS3 } from "../storage/retry";
-import { norm, now } from "../util";
+import { isNetworkError, norm, now } from "../util";
 import * as Sentry from "@sentry/bun";
 import {
   findAlbum,
@@ -47,6 +47,9 @@ const quiet = (what: string) => (e: unknown) => {
   if (e instanceof HttpError && e.status < 500) return;
   console.error(`metadata (${what}):`, e);
   Sentry.captureException(e);
+};
+const retryClaim = async (kind: "artist" | "album" | "track", id: number, e: unknown) => {
+  if (e instanceof src.Busy || isNetworkError(e) || isTransientS3(e)) await repo.unclaim(kind, id);
 };
 const later = (what: string, job: () => Promise<unknown>) => {
   job().catch(quiet(what));
@@ -175,13 +178,18 @@ async function artistMbid(a: { mbid: string | null; name: string }): Promise<str
 }
 
 async function fillArtist(id: number): Promise<void> {
-  const a = await repo.artistRow(id);
-  if (!a) return;
-  const mbid = await artistMbid(a);
-  if (mbid && mbid !== a.mbid) await repo.setArtist(id, { mbid });
-  if (!a.imageId) await artistPhoto(a, mbid);
-  // their covers come from the background loop
-  if (mbid) await repo.addDiscography(id, await src.mbDiscography(mbid));
+  try {
+    const a = await repo.artistRow(id);
+    if (!a) return;
+    const mbid = await artistMbid(a);
+    if (mbid && mbid !== a.mbid) await repo.setArtist(id, { mbid });
+    if (!a.imageId) await artistPhoto(a, mbid);
+    // their covers come from the background loop
+    if (mbid) await repo.addDiscography(id, await src.mbDiscography(mbid));
+  } catch (e) {
+    await retryClaim("artist", id, e);
+    throw e;
+  }
 }
 
 /** True when the copy of Spotify's catalogue has a picture; it knows no artist newer than early 2025. */
@@ -224,53 +232,63 @@ async function artistPhoto(
 }
 
 async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null): Promise<void> {
-  const al = await repo.albumRow(id);
-  if (!al) return;
-  const found = hint !== undefined ? hint : al.mbid ? null : await src.mbAlbum(artist, al.title);
-  const mbid = al.mbid || mbidOfAlbum(artist, al.title) || found?.mbid || null;
-  const date = al.releaseDate || found?.date || undefined;
-  await repo.setAlbum(id, {
-    ...(mbid && mbid !== al.mbid ? { mbid } : {}),
-    ...(date && date !== al.releaseDate ? { releaseDate: date } : {}),
-  });
-  const spotify = albumOnSpotify(id, al.spAt, artist, al.title);
-  const lastfm = albumOnLastfm(id, al.lfAt, artist, al.title);
-  if (!al.tracklistLocked) {
-    let list = mbid ? await src.mbTrackList(mbid) : [];
-    if (!list.length) list = (await lastfm())?.tracks ?? [];
-    if (!list.length) {
-      const sp = await spotify();
-      if (sp) {
-        list = await src.spTrackList(sp.id).catch((e) => {
-          quiet(`album ${id} tracks`)(e);
-          return [];
-        });
+  try {
+    const al = await repo.albumRow(id);
+    if (!al) return;
+    const found = hint !== undefined ? hint : al.mbid ? null : await src.mbAlbum(artist, al.title);
+    const mbid = al.mbid || mbidOfAlbum(artist, al.title) || found?.mbid || null;
+    const date = al.releaseDate || found?.date || undefined;
+    await repo.setAlbum(id, {
+      ...(mbid && mbid !== al.mbid ? { mbid } : {}),
+      ...(date && date !== al.releaseDate ? { releaseDate: date } : {}),
+    });
+    const spotify = albumOnSpotify(id, al.spAt, artist, al.title);
+    const lastfm = albumOnLastfm(id, al.lfAt, artist, al.title);
+    if (!al.tracklistLocked) {
+      let list = mbid ? await src.mbTrackList(mbid) : [];
+      if (!list.length) list = (await lastfm())?.tracks ?? [];
+      if (!list.length) {
+        const sp = await spotify();
+        if (sp) {
+          list = await src.spTrackList(sp.id).catch((e) => {
+            quiet(`album ${id} tracks`)(e);
+            return [];
+          });
+        }
       }
+      if (list.length) await repo.setTrackList(id, al.artistId, list);
     }
-    if (list.length) await repo.setTrackList(id, al.artistId, list);
+    if (!al.imageId) await findCover(id, mbid, spotify, lastfm);
+  } catch (e) {
+    await retryClaim("album", id, e);
+    throw e;
   }
-  if (!al.imageId) await findCover(id, mbid, spotify, lastfm);
 }
 
 async function fillTrack(id: number, artist: string): Promise<void> {
-  const t = await repo.trackRow(id);
-  // a track filed with its album (from a scrobble) shows that album's cover: fill the album if nobody has
-  if (t?.albumId && (await repo.claim("album", t.albumId, now() - MONTH))) await fillAlbum(t.albumId, artist);
-  if (!t || (t.duration && t.albumId)) return;
-  const mb = await src.mbTrack(artist, t.title);
-  let lf: src.LfTrack | null = null;
-  if (!mb?.album || !mb.seconds)
-    lf = (await askLastfm("track", id, t.lfAt, () => src.lfTrack(artist, t.title))) ?? null;
-  let sp: Awaited<ReturnType<typeof src.spTrack>> = null;
-  if (!mb && !lf?.album) sp = (await askSpotify("track", id, t.spAt, () => src.spTrack(artist, t.title))) ?? null;
-  const seconds = mb?.seconds || lf?.seconds || sp?.seconds || 0;
-  if (!t.duration && seconds) await repo.setTrack(id, { duration: seconds });
-  if (t.albumId) return;
-  const albumId =
-    mb?.album || !lf?.album
-      ? await fileAlbum(t.artistId, artist, mb?.album ?? null, sp?.album ?? null)
-      : await lastfmAlbum(t.artistId, artist, lf.album);
-  if (albumId) await repo.attachTrack(id, albumId);
+  try {
+    const t = await repo.trackRow(id);
+    // a track filed with its album (from a scrobble) shows that album's cover: fill the album if nobody has
+    if (t?.albumId && (await repo.claim("album", t.albumId, now() - MONTH))) await fillAlbum(t.albumId, artist);
+    if (!t || (t.duration && t.albumId)) return;
+    const mb = await src.mbTrack(artist, t.title);
+    let lf: src.LfTrack | null = null;
+    if (!mb?.album || !mb.seconds)
+      lf = (await askLastfm("track", id, t.lfAt, () => src.lfTrack(artist, t.title))) ?? null;
+    let sp: Awaited<ReturnType<typeof src.spTrack>> = null;
+    if (!mb && !lf?.album) sp = (await askSpotify("track", id, t.spAt, () => src.spTrack(artist, t.title))) ?? null;
+    const seconds = mb?.seconds || lf?.seconds || sp?.seconds || 0;
+    if (!t.duration && seconds) await repo.setTrack(id, { duration: seconds });
+    if (t.albumId) return;
+    const albumId =
+      mb?.album || !lf?.album
+        ? await fileAlbum(t.artistId, artist, mb?.album ?? null, sp?.album ?? null)
+        : await lastfmAlbum(t.artistId, artist, lf.album);
+    if (albumId) await repo.attachTrack(id, albumId);
+  } catch (e) {
+    await retryClaim("track", id, e);
+    throw e;
+  }
 }
 
 /** Files the album Last.fm says a track is on, with its cover when Last.fm has one. */
