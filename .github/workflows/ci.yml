@@ -49,6 +49,12 @@ jobs:
       - run: bun run build
       - run: bun run test:ci
 
+      - name: Deployment regressions
+        run: |
+          bash deploy/tests/deployer.sh
+          bash deploy/tests/database.sh
+          bun --no-env-file deploy/tests/replicas.ts
+
       - name: Migrations match the schema
         run: |
           bun run db:generate
