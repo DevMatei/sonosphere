@@ -9,7 +9,7 @@ import { bump } from "../kv";
 import { appIdByKey } from "../apps/repo";
 import { sessionUser } from "../compat/repo";
 import { siteTop, top, counts, nowPlaying, deleteScrobble, setLoved, type Scope } from "../listening/repo";
-import { names, OLDEST, scrobbleMany, setNowPlaying, type ScrobbleInput } from "../listening/service";
+import { names } from "../listening/service";
 import { canSee, canSeeCharts } from "../users/service";
 import { notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
@@ -20,22 +20,21 @@ import { clean, isObject, now, UUID } from "../util";
 import { findTrack } from "../catalog/repo";
 import { mbdbOn, recordingOf } from "../metadata/mbdb";
 import * as repo from "./repo";
+import { submissionStore } from "./store";
+import { SubmissionError, submitLocally } from "./submissions";
 import type { TopAlbum, TopArtist, TopList, TopTrack } from "../../shared/listening";
 import type { ApiEndpoint } from "../openapi";
 import {
   feedbackScore,
   importService,
   listenBrainzEndpoints as endpoints,
-  listenType,
   maxFeedbackRecordings,
   pagingLimits,
   recordingLookups,
-  singleListenCount,
   statsEndpoints,
   statsKinds,
   statsRange,
   type StatKind,
-  submittedListens,
 } from "./openapi";
 
 type User = users.User;
@@ -154,71 +153,9 @@ on(endpoints.validateToken, async (c) => {
   return { code: 200, message: "Token invalid.", valid: false };
 });
 
-type Submitted = ScrobbleInput & { mbid: string | null; client: string };
-
-function submitted(l: unknown, type: string): Submitted {
-  if (!isObject(l)) return bad("eachListenShouldJsonObject");
-  const m = l.track_metadata;
-  if (!isObject(m)) return bad("missingTrackMetadata");
-  const info = isObject(m.additional_info) ? m.additional_info : {};
-  // a shared credit ("Metallica, Joey Jordison") counts for its first artist when the client lists them apart
-  const names = Array.isArray(info.artist_names) ? info.artist_names : [];
-  const credited = names.length > 1 ? str(names[0]) : "";
-  const artist = credited || str(m.artist_name);
-  // one id per credited artist, so the first only belongs to the name when it is theirs alone or listed apart
-  const ids = Array.isArray(info.artist_mbids) ? info.artist_mbids : [];
-  const artistMbid = ids.length === Math.max(names.length, 1) ? mbidOf(ids[0]) : null;
-  const track = str(m.track_name);
-  if (!artist) bad("missingArtistName");
-  if (!track) bad("missingTrackName");
-  let timestamp: number | undefined;
-  if (type === "playing_now") {
-    if (l.listened_at !== undefined) bad("playingNowWithListenedAt");
-  } else {
-    timestamp = Number(l.listened_at);
-    if (!Number.isInteger(timestamp)) bad("listenedAtNotInteger");
-    if (timestamp! < OLDEST) bad("listenedAtTooLow");
-    if (timestamp! > now() + 3600) bad("listenedAtTooHigh");
-  }
-  const ms = Number(info.duration_ms);
-  const secs = Number(info.duration);
-  return {
-    artist,
-    track,
-    album: str(m.release_name),
-    timestamp,
-    duration: ms > 0 ? Math.round(ms / 1000) : secs > 0 ? Math.round(secs) : 0,
-    artistMbid,
-    mbid: mbidOf(info.recording_mbid),
-    client: str(info.submission_client, 16) || str(info.media_player, 16) || "ListenBrainz",
-  };
-}
-
 on(endpoints.submitListens, async (c) => {
   const u = await authed(c);
-  const b = await body(c.req);
-  const type = String(b.listen_type ?? "");
-  if (!listenType.enum.includes(type)) bad("invalidListenType");
-  const payload = Array.isArray(b.payload) ? b.payload : bad("missingPayload");
-  if (payload.length < submittedListens.minItems) bad("noListens");
-  if (type !== "import" && payload.length !== singleListenCount) bad("tooManyListensForType", { type });
-  if (payload.length > submittedListens.maxItems) bad("tooManyListens", { max: submittedListens.maxItems });
-  const listens = payload.map((l) => submitted(l, type));
-
-  if (type === "playing_now") {
-    const [l] = listens as [Submitted];
-    const ref = await setNowPlaying(u.id, l);
-    if (ref && l.mbid) await repo.saveRecordingMbids([{ mbid: l.mbid, trackId: ref.trackId }]);
-    return { status: "ok" };
-  }
-  const results = await scrobbleMany(u.id, listens, "lb:" + listens[0]!.client);
-  const pairs = [];
-  for (const [i, r] of results.entries()) {
-    const mbid = listens[i]!.mbid;
-    if (r.accepted && mbid) pairs.push({ mbid, trackId: r.trackId });
-  }
-  await repo.saveRecordingMbids(pairs);
-  return { status: "ok" };
+  return submitLocally(u.id, c.req, submissionStore);
 });
 
 on(endpoints.deleteListen, async (c) => {
@@ -752,6 +689,7 @@ export async function handleListenBrainz(req: Request): Promise<Response> {
   try {
     return reply(200, await route.run(c), rate);
   } catch (e) {
+    if (e instanceof SubmissionError) return reply(400, { code: 400, error: e.message }, rate);
     if (e instanceof HttpError) return reply(e.status, { code: e.status, error: e.message }, rate);
     console.error(e);
     Sentry.captureException(e);

@@ -241,6 +241,12 @@ curl "${origin}/1/user/USERNAME/listens?count=10"`,
       { p: tr("dev.lbSupported") },
       { ul: groups(LB_ENDPOINTS) },
       { p: tr("dev.lbUnavailable") },
+      {
+        p: tr("dev.lbRelay", {
+          applications,
+          root: code(`${origin}/relay/RELAY_TOKEN/1/`),
+        }),
+      },
       { h2: tr("dev.npHeading"), id: "public-now-playing" },
       { p: tr("dev.npIntro") },
       {
@@ -341,6 +347,7 @@ export function helpDocs(origin: string): DocPage {
           tr("dev.helpLbPlay", { applications }),
         ],
       },
+      { note: true, p: tr("dev.helpLbRelay", { applications }) },
       { h2: "Navidrome", id: "navidrome" },
       {
         ol: [
@@ -354,6 +361,13 @@ export function helpDocs(origin: string): DocPage {
         ],
       },
       { note: true, p: tr("dev.helpNavidromeNote") },
+      {
+        note: true,
+        p: tr("dev.helpNavidromeRelay", {
+          option: code("ListenBrainz.BaseURL"),
+          applications,
+        }),
+      },
       { h2: "Jellyfin", id: "jellyfin" },
       {
         ol: [

@@ -21,7 +21,7 @@ Sonosphere doesn't require you to migrate to a new music player. Connect Spotify
 
 We speak the Last.fm 2.0 and ListenBrainz protocols for scrobbling, now playing and loved tracks, along with many of their read methods, so most existing scrobblers work with just a change of server URL. Not every Last.fm method is implemented: unsupported ones return error 3, and a few behave differently. The [API docs](https://sonosphere.fm/developers) list what's covered.
 
-If you're not ready to fully make the switch to Sonosphere, we've got you covered. Our relay allows you to scrobble to both Sonosphere and your existing service at the same time.
+If you're not ready to fully make the switch to Sonosphere, we've got you covered. Our Last.fm and ListenBrainz relays let you scrobble new plays to Sonosphere and your existing service at the same time.
 
 And finally, if you have a history of scrobbles and loved tracks somewhere else, you can import them into Sonosphere with one click. In the spirit of open data and portability, we allow users to [import data](https://sonosphere.fm/import) from Last.fm, ListenBrainz, Spotify, CSV, or JSON and [export](https://sonosphere.fm/settings/data) their entire history back out as CSV or JSON anytime.
 
@@ -29,7 +29,7 @@ And finally, if you have a history of scrobbles and loved tracks somewhere else,
 
 Sonosphere will always be free to use, including our API. We believe that charging for access to your own data is a violation not only of the basic principles of data ownership, but of the open web itself. Service providers - including us - have no right to hold your data hostage, demanding money merely to integrate it into your own projects.
 
-API keys are free for all users, with full access to our Last.fm 2.0 and ListenBrainz endpoints. Public Last.fm-compatible reads do not require a key; writes and private account context do. If you'd simply like to display what you're currently playing on a personal website, we also support a public, unauthenticated now-playing endpoint (JSON, SSE, and WebSockets). Full details are in the [API docs](https://sonosphere.fm/developers).
+API keys are free for all users, with access to our supported Last.fm 2.0 and ListenBrainz endpoints. Public Last.fm-compatible reads do not require a key; writes and private account context do. If you'd simply like to display what you're currently playing on a personal website, we also support a public, unauthenticated now-playing endpoint (JSON, SSE, and WebSockets). Full details are in the [API docs](https://sonosphere.fm/developers).
 
 ## Local development
 

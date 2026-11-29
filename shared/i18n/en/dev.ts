@@ -50,6 +50,8 @@ export default {
   lbStatsLabel: "Stats",
   lbSupported: "Supported endpoints:",
   lbUnavailable: "Playlists, recommendations, radio, metadata lookups and data dumps aren't available.",
+  lbRelay:
+    "To send new listens to both ListenBrainz and Sonosphere, create a Scrobble relay link under {applications}. Configure the player with {root} as its ListenBrainz server and use its real ListenBrainz token. The relay forwards single listens and now-playing updates; it does not import history.",
   npHeading: "Public now-playing API",
   npIntro:
     "Show a listener's current song on a website. No key, signature or login, and cross-origin requests are allowed.",
@@ -108,12 +110,16 @@ export default {
   helpLbServer:
     "In the app, set the ListenBrainz server or API URL to {origin} and paste the token. If the app wants the full API address, use {full}.",
   helpLbPlay: "Play music. The token shows up under {applications}, where you can disconnect it at any time.",
+  helpLbRelay:
+    "Want new listens in both places? Under {applications}, create a Scrobble relay link. Set the app's ListenBrainz server to the relay URL and use your real ListenBrainz token. Existing history still needs an import.",
   helpNavidromeConfig:
     "In Navidrome's configuration, set {option} (or the {env} environment variable) to {url}, then restart Navidrome.",
   helpNavidromeLink:
     "In Navidrome, open your personal settings, turn on scrobbling to ListenBrainz and paste the token.",
   helpNavidromeNote:
     "The base URL applies to the whole Navidrome server: everyone on it who turns on ListenBrainz scrobbling sends plays here, each with their own token.",
+  helpNavidromeRelay:
+    "To send new Navidrome plays to both ListenBrainz and Sonosphere, set {option} to the ListenBrainz relay URL from {applications} and use the listener's real ListenBrainz token.",
   helpJellyfinRepo: "In Jellyfin's dashboard, open Plugins, then the Repositories tab, and add {repo}.",
   helpJellyfinInstall: "Install the ListenBrainz plugin from the catalog and restart Jellyfin.",
   helpJellyfinUrl: "In the plugin's settings, on the General tab, set {setting} to {url} and save.",

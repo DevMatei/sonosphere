@@ -1611,6 +1611,8 @@ function Relay({ onCreated }: { onCreated: () => void }) {
       </summary>
       <p>{t("settings.relayIntro")}</p>
       <p className="muted small">{t("settings.relayPrivacy")}</p>
+      <p>{t("settings.relayListenBrainzIntro")}</p>
+      <p className="muted small">{t("settings.relayListenBrainzPrivacy")}</p>
       {open && (
         <Suspense fallback={<Spinner />}>
           <RelayLink onCreated={onCreated} />
@@ -1623,21 +1625,24 @@ function Relay({ onCreated }: { onCreated: () => void }) {
 function RelayLink({ onCreated }: { onCreated: () => void }) {
   const act = useAction();
   const robot = useTurnstile("listentoken");
-  const [link, setLink] = useState("");
+  const [token, setToken] = useState("");
 
   const create = () =>
     act.run(async () => {
       const turnstile = await robot.check();
       const { token } = await api<ListenToken>("/apps/relay-token", { body: { turnstile } });
-      setLink(`${window.location.origin}/relay/${token}/2.0/`);
+      setToken(token);
       onCreated();
     });
 
-  if (link) {
+  if (token) {
+    const base = `${window.location.origin}/relay/${token}`;
     return (
       <div className="token-reveal">
-        <CopyField label={t("settings.yourRelayLink")} value={link} />
+        <CopyField label={t("settings.lastfmRelayUrl")} value={`${base}/2.0/`} />
+        <CopyField label={t("settings.listenbrainzRelayUrl")} value={`${base}/1/`} />
         <p>{t("settings.tokenOnce")}</p>
+        <p className="muted small">{t("settings.relayHistoryNote")}</p>
       </div>
     );
   }

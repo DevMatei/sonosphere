@@ -1,11 +1,16 @@
-// A per-user link that stands in for Last.fm's API: each call is passed to Last.fm byte for byte, so the
+// A per-user link that stands in for Last.fm's API: calls are passed to Last.fm byte for byte, so the
 // player's own key and signature stay valid, and what Last.fm accepts is copied into the user's listening.
+// ListenBrainz submissions use the fixed proxy below instead.
 import * as Sentry from "@sentry/bun";
 import { findTrack } from "../catalog/repo";
-import { ipOf, readCapped } from "../http";
+import { HttpError, ipOf, readCapped, throttle } from "../http";
 import { setLoved } from "../listening/repo";
 import { resolve, scrobbleMany, setNowPlaying } from "../listening/service";
 import { appIdByKey } from "../apps/repo";
+import { proxyValidateToken, relayError, relayJson, relayPreflight, submitRelayListen } from "../listenbrainz/relay";
+import { submissionStore } from "../listenbrainz/store";
+import { parseSubmissionJson, SubmissionError, type Submission } from "../listenbrainz/submissions";
+import { findById } from "../users/repo";
 import { sessionUser } from "./repo";
 import { failed, paramsOf, throttled } from "./routes";
 import { scrobbleInputs, type Params } from "./service";
@@ -18,7 +23,11 @@ let appId: number | null = null;
 
 async function userOf(token: string): Promise<number | null> {
   appId ??= await appIdByKey("relay");
-  return appId && token ? sessionUser(token, appId) : null;
+  if (!appId || !token) return null;
+  const id = await sessionUser(token, appId);
+  if (!id) return null;
+  const user = await findById(id);
+  return user && !user.banned ? id : null;
 }
 
 const accepted = (res: Response, body: string) =>
@@ -41,9 +50,80 @@ async function mirror(userId: number, p: Params): Promise<void> {
   }
 }
 
+async function outboundLimited(req: Request, userId: number): Promise<Response | null> {
+  const slow = await throttled(`compat:${ipOf(req)}`, true);
+  if (slow) {
+    const headers = new Headers();
+    const retry = slow.headers.get("retry-after");
+    if (retry) headers.set("Retry-After", retry);
+    return relayError(429, "tooManyRequestsTryAgain", undefined, headers);
+  }
+  try {
+    await throttle(`relay-lb:${userId}`, 1, 1, "tooManyRequestsTryAgain");
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return relayError(
+      429,
+      "tooManyRequestsTryAgain",
+      undefined,
+      new Headers({ "Retry-After": String(e.retryAfter ?? 1) })
+    );
+  }
+  return null;
+}
+
+async function handleListenBrainzRelay(
+  req: Request,
+  url: URL,
+  token: string,
+  endpoint: "submit-listens" | "validate-token"
+): Promise<Response> {
+  const userId = await userOf(token);
+  if (!userId) return relayError(401, "invalidAuthorizationToken");
+  const authorization = req.headers.get("authorization");
+  if (endpoint === "submit-listens") {
+    if (req.method !== "POST") {
+      const response = relayJson(405, { code: 405, error: "Method not allowed" });
+      response.headers.set("Allow", "POST");
+      return response;
+    }
+    if (!authorization?.trim()) return relayError(400, "needProvideAuthorizationToken");
+  } else {
+    if (req.method !== "GET") {
+      const response = relayJson(405, { code: 405, error: "Method not allowed" });
+      response.headers.set("Allow", "GET");
+      return response;
+    }
+    if (!authorization && !url.searchParams.get("token")) return relayError(400, "needProvideAuthorizationToken");
+  }
+  const slow = await outboundLimited(req, userId);
+  if (slow) return slow;
+  if (endpoint === "validate-token") return proxyValidateToken(url.search, authorization);
+
+  const raw = await readCapped(req, MAX_BODY).catch(() => null);
+  if (!raw) return relayJson(413, { code: 413, error: "Request too large" });
+  const json = new TextDecoder().decode(raw);
+  let submission: Submission;
+  try {
+    submission = parseSubmissionJson(json, { allowImport: false });
+  } catch (e) {
+    if (e instanceof SubmissionError) return relayError(400, e.key, e.params);
+    throw e;
+  }
+  return submitRelayListen(userId, submission, authorization!, json, submissionStore, fetch, (e) => {
+    console.error(e);
+    Sentry.captureException(e);
+  });
+}
+
 export async function handleRelay(req: Request): Promise<Response> {
   const url = new URL(req.url);
-  const token = url.pathname.split("/")[2] ?? "";
+  const parts = url.pathname.replace(/\/+$/, "").split("/");
+  const token = parts[2] ?? "";
+  if (parts[3] === "1" && (parts[4] === "submit-listens" || parts[4] === "validate-token") && parts.length === 5) {
+    if (req.method === "OPTIONS") return relayPreflight();
+    return handleListenBrainzRelay(req, url, token, parts[4]);
+  }
   const type = req.headers.get("content-type");
   const empty = new Uint8Array();
   const raw = req.method === "POST" ? await readCapped(req, MAX_BODY).catch(() => empty) : empty;
