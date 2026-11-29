@@ -633,6 +633,7 @@ export const shouts = pgTable(
     parentId: integer("parent_id").references((): AnyPgColumn => shouts.id, { onDelete: "cascade" }),
     deleted: boolean().default(false).notNull(),
     createdAt: integer("created_at").notNull(),
+    editedAt: integer("edited_at"),
     artistRef: kindRef("target_type", "target_id", "artist", () => artists.id),
     albumRef: kindRef("target_type", "target_id", "album", () => albums.id),
     trackRef: kindRef("target_type", "target_id", "track", () => tracks.id),

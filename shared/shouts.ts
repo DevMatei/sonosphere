@@ -7,6 +7,7 @@ export type Shout = {
   id: number;
   body: string;
   createdAt: number;
+  editedAt: number | null;
   author: PublicUser;
   parentId: number | null;
   deleted: boolean;
@@ -15,3 +16,4 @@ export type Shout = {
 export type ShoutList = Paged<Shout> & { enabled: boolean; canModerate: boolean };
 export type ShoutPosted = { id: number };
 export type ShoutDeleted = { ok: true };
+export type ShoutEdited = { ok: true };

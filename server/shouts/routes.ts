@@ -2,9 +2,9 @@ import { requireItem } from "../catalog/service";
 import { confirmed, need, poster } from "../guards";
 import { bad, missing, paging, Router } from "../http";
 import { entryExists } from "../images/gallery";
-import type { ShoutDeleted, ShoutList, ShoutPosted } from "../../shared/shouts";
+import type { ShoutDeleted, ShoutEdited, ShoutList, ShoutPosted } from "../../shared/shouts";
 import * as repo from "./repo";
-import { ownerOf, post, remove, wallOpen, type ShoutTarget } from "./service";
+import { edit, ownerOf, post, remove, wallOpen, type ShoutTarget } from "./service";
 import { limit } from "../trust/service";
 import { blockedEither } from "../users/repo";
 
@@ -47,6 +47,15 @@ router.post<ShoutPosted>("/api/shouts", async (c) => {
   const parentId = c.body.parentId === undefined ? null : Number(c.body.parentId);
   if (parentId !== null && (!Number.isSafeInteger(parentId) || parentId <= 0)) return bad("chooseValidPostReply");
   return { id: await post(u, it, c.body.body, parentId) };
+});
+
+router.patch<ShoutEdited>("/api/shouts/:id", async (c) => {
+  const u = confirmed(poster(c));
+  await limit(u, `shout:${u.id}`, 10, 300, "slowDownPosting");
+  const id = Number(c.params[0]);
+  const s = (Number.isSafeInteger(id) ? await repo.findShout(id) : null) ?? missing("postNotFound");
+  await edit(u, s, c.body.body);
+  return { ok: true };
 });
 
 router.delete<ShoutDeleted>("/api/shouts/:id", async (c) => {

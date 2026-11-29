@@ -7,7 +7,7 @@ import { ago, api, dateTime, qs, useApi, useAuth, userUrl } from "../lib";
 import { Empty, Async, useAction, Avatar } from "./base";
 import { UserLabels } from "./user-labels";
 import type { ReportOk } from "../../shared/reports";
-import type { Shout, ShoutDeleted, ShoutList, ShoutPosted, ShoutTarget } from "../../shared/shouts";
+import type { Shout, ShoutDeleted, ShoutEdited, ShoutList, ShoutPosted, ShoutTarget } from "../../shared/shouts";
 
 const reasons = (): [string, string][] => [
   ["spam", t("messages.reasonSpam")],
@@ -216,8 +216,20 @@ function ShoutThread({
   const [replying, setReplying] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [text, setText] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(s.body);
   const [page, setPage] = useState(1);
   const act = useAction();
+  const mine = !s.deleted && me?.username === s.author.username;
+  const saveEdit = (event: FormEvent) => {
+    event.preventDefault();
+    if (act.busy || !draft.trim()) return;
+    act.run(async () => {
+      await api<ShoutEdited>(`/shouts/${s.id}`, { method: "PATCH", body: { body: draft } });
+      setEditing(false);
+      reload();
+    });
+  };
   const replies = useApi<ShoutList>(
     expanded ? `/shouts${qs({ type, id: targetId, parentId: s.id, page, limit: 10 })}` : null
   );
@@ -251,9 +263,36 @@ function ShoutThread({
               <span className="muted small" title={dateTime(s.createdAt)}>
                 {ago(s.createdAt)}
               </span>
+              {s.editedAt && (
+                <span className="muted small" title={dateTime(s.editedAt)}>
+                  {" · "}
+                  {t("messages.edited")}
+                </span>
+              )}
             </div>
           )}
-          <p>{s.deleted ? <span className="muted">{t("messages.postDeleted")}</span> : s.body}</p>
+          {editing ? (
+            <form className="form mt-1" onSubmit={saveEdit}>
+              <Textarea
+                autoFocus
+                rows={2}
+                aria-label={t("messages.editPost")}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                maxLength={1000}
+              />
+              <div className="flex gap-3">
+                <Button type="submit" loading={act.busy} disabled={!draft.trim()}>
+                  {t("messages.saveEdit")}
+                </Button>
+                <Button type="button" kind="link small" onClick={() => setEditing(false)}>
+                  {t("messages.cancel")}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <p>{s.deleted ? <span className="muted">{t("messages.postDeleted")}</span> : s.body}</p>
+          )}
           <div className="flex flex-wrap gap-3">
             {me && enabled && (
               <Button type="button" kind="link small" onClick={() => setReplying(!replying)}>
@@ -261,6 +300,18 @@ function ShoutThread({
               </Button>
             )}
             {!s.deleted && me && me.username !== s.author.username && <ReportButton type="shout" id={s.id} />}
+            {mine && !editing && (
+              <Button
+                type="button"
+                kind="link small"
+                onClick={() => {
+                  setDraft(s.body);
+                  setEditing(true);
+                }}
+              >
+                {t("messages.edit")}
+              </Button>
+            )}
             {!s.deleted && me && (me.username === s.author.username || canModerate) && (
               <Button
                 type="button"

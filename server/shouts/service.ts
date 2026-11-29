@@ -18,16 +18,21 @@ export function ownerOf(it: ShoutTarget): number | null {
 
 export const wallOpen = (it: ShoutTarget): boolean => it.type !== "user" || it.row.shoutsEnabled;
 
+async function bodyOf(text: unknown): Promise<string> {
+  const body = String(text || "").trim();
+  const max = await setting("maxShoutLength");
+  if (!body) bad("writeSomethingFirst");
+  if (body.length > max) bad("postTooLong", { max });
+  return body;
+}
+
 export async function post(
   author: Viewer,
   it: ShoutTarget,
   text: unknown,
   parentId: number | null = null
 ): Promise<number> {
-  const body = String(text || "").trim();
-  const max = await setting("maxShoutLength");
-  if (!body) bad("writeSomethingFirst");
-  if (body.length > max) bad("postTooLong", { max });
+  const body = await bodyOf(text);
   const owner = ownerOf(it);
   if (owner && owner !== author.id && (await blockedEither(owner, author.id))) fail(403, "cantPostHere");
   if (!wallOpen(it)) fail(403, "userTurnedOffTheirWall");
@@ -71,6 +76,12 @@ export async function post(
     }
   }
   return id;
+}
+
+// Only the author may change what they wrote.
+export async function edit(by: Viewer, s: repo.ShoutRow, text: unknown): Promise<void> {
+  if (s.authorId !== by.id || s.deleted) fail(403, "cantEditPost");
+  await repo.editShout(s.id, await bodyOf(text));
 }
 
 // The author or the owner of the profile or journal may delete a post; staff may delete any, and that is audited.

@@ -278,6 +278,7 @@ export default {
   userTurnedOffTheirWall: "This user has turned off their wall",
   replySameWallPost: "Reply on the same wall as the post",
   cantReplyPost: "You can't reply to this post",
+  cantEditPost: "Only the author can edit this post",
   cantDeletePost: "You can't delete that post",
   spotifyDisabled: "Spotify is disabled",
   invalidSpotifyClientId:

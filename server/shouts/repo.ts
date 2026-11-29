@@ -28,6 +28,7 @@ export async function listShouts(
       shoutId: shouts.id,
       body: shouts.body,
       createdAt: shouts.createdAt,
+      editedAt: shouts.editedAt,
       parentId: shouts.parentId,
       deleted: shouts.deleted,
       ...publicCols,
@@ -48,6 +49,7 @@ export async function listShouts(
     id: r.shoutId,
     body: r.deleted ? "" : r.body,
     createdAt: r.createdAt,
+    editedAt: r.editedAt,
     author: publicUser(r),
     parentId: r.parentId,
     deleted: r.deleted,
@@ -93,6 +95,14 @@ export async function addShout(
     .returning({ id: shouts.id });
   if (!row) throw new Error("The post was not saved");
   return row.id;
+}
+
+/** The post keeps its place in the thread and its replies; only the text changes. */
+export async function editShout(id: number, body: string): Promise<void> {
+  await db
+    .update(shouts)
+    .set({ body, editedAt: now() })
+    .where(and(eq(shouts.id, id), eq(shouts.deleted, false)));
 }
 
 export const deleteShout = (id: number): Promise<void> => transact((tx) => deleteShoutTx(tx, id));
