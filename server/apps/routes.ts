@@ -99,8 +99,7 @@ router.post<AppAuthorized>("/api/apps/authorize", async (c) => {
   const back = cb || registered;
   let token = typeof c.body.token === "string" ? c.body.token : "";
   if (token) {
-    if (!(await repo.tokenIssued(token, apiKey, now() - TOKEN_LIFE))) missing("tokenNotFound");
-    await repo.approveToken(token, u.id);
+    if (!(await repo.approveToken(token, apiKey, u.id, now() - TOKEN_LIFE))) missing("tokenNotFound");
   } else {
     if (!back) bad("applicationDidntSayWhereSend");
     token = rid(16);

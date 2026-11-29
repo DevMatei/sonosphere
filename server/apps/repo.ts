@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { apiApps, apiSessions, apiTokens, users } from "../db/schema";
 import { digest, first, now } from "../util";
@@ -71,18 +71,6 @@ export const appByKey = (apiKey: string): Promise<AppInfo | null> =>
       .limit(1)
   );
 
-export async function tokenIssued(token: string, apiKey: string, since: number): Promise<boolean> {
-  const row = await first(
-    db
-      .select({ token: apiTokens.token })
-      .from(apiTokens)
-      .innerJoin(apiApps, eq(apiApps.id, apiTokens.appId))
-      .where(and(eq(apiTokens.token, digest(token)), eq(apiApps.apiKey, apiKey), gt(apiTokens.createdAt, since)))
-      .limit(1)
-  );
-  return !!row;
-}
-
 export async function appIdByKey(apiKey: string): Promise<number | null> {
   const row = await first(db.select({ id: apiApps.id }).from(apiApps).where(eq(apiApps.apiKey, apiKey)).limit(1));
   return row?.id ?? null;
@@ -92,9 +80,19 @@ export async function appIdByKey(apiKey: string): Promise<number | null> {
 export async function createApprovedToken(token: string, appId: number, userId: number): Promise<void> {
   await db.insert(apiTokens).values({ token: digest(token), appId, userId, createdAt: now() });
 }
-export async function approveToken(token: string, userId: number): Promise<void> {
-  await db
+export async function approveToken(token: string, apiKey: string, userId: number, since: number): Promise<boolean> {
+  const apps = db.select({ id: apiApps.id }).from(apiApps).where(eq(apiApps.apiKey, apiKey));
+  const rows = await db
     .update(apiTokens)
     .set({ userId })
-    .where(eq(apiTokens.token, digest(token)));
+    .where(
+      and(
+        eq(apiTokens.token, digest(token)),
+        inArray(apiTokens.appId, apps),
+        gt(apiTokens.createdAt, since),
+        isNull(apiTokens.userId)
+      )
+    )
+    .returning({ token: apiTokens.token });
+  return rows.length > 0;
 }
