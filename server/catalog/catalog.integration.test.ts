@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import { artists, catalogueMoves, images, scrobbles, sessions, tracks, userTracks, users } from "../db/schema";
+import {
+  artists,
+  catalogueMoves,
+  images,
+  playlistTracks,
+  scrobbles,
+  sessions,
+  tracks,
+  userTracks,
+  users,
+} from "../db/schema";
 import { digest, now, rid } from "../util";
 
 const database = process.env.CATALOG_TEST_DATABASE_URL;
@@ -82,6 +92,29 @@ suite("catalog, image and search integration", () => {
       .returning({ id: users.id });
     return user!.id;
   };
+
+  test("only the winning append creates catalogue entries when one playlist slot remains", async () => {
+    const { findArtist, resolveTrack } = await import("./repo");
+    const { createPlaylist } = await import("../playlists/repo");
+    const { appendTrack } = await import("../playlists/service");
+    const playlistId = await createPlaylist(await addUser(), "Capacity test", "");
+    const { trackId } = await resolveTrack({ artist: `Filler ${rid()}`, track: "Filler" });
+    await client.db
+      .insert(playlistTracks)
+      .values(Array.from({ length: 999 }, (_, i) => ({ playlistId, trackId, position: i + 1, addedAt: now() })));
+
+    const names = [`First ${rid()}`, `Second ${rid()}`];
+    const results = await Promise.allSettled(names.map((artist) => appendTrack(playlistId, { artist, track: "New" })));
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    for (const [index, result] of results.entries()) {
+      const artist = await findArtist(names[index]!);
+      if (result.status === "fulfilled") expect(artist).not.toBeNull();
+      else {
+        expect(result.reason).toMatchObject({ status: 400, key: "playlistFull" });
+        expect(artist).toBeNull();
+      }
+    }
+  });
 
   test("artist merge deduplicates plays, retains tallies and records moves for colliding entities", async () => {
     const { db } = client;

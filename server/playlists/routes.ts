@@ -4,7 +4,7 @@ import { bad, missing, oneOf, paging, Router, throttle } from "../http";
 import { hiddenFrom, requireVisibleUser } from "../users/service";
 import { clean } from "../util";
 import * as repo from "./repo";
-import { requireOwn, templateTracks, trackToAdd } from "./service";
+import { appendTrack, requireOwn, templateTracks, trackToAdd } from "./service";
 import {
   type PlaylistCreated,
   type PlaylistOk,
@@ -44,7 +44,7 @@ router.post<PlaylistCreated>("/api/playlists", async (c) => {
   const u = confirmed(poster(c));
   const title = clean(c.body.title, 100) || bad("givePlaylistTitle");
   // created with its first track in one go, so a failed add leaves no empty playlist
-  const first = c.body.trackId === undefined ? null : await trackToAdd({ trackId: c.body.trackId });
+  const first = c.body.trackId === undefined ? null : await trackToAdd(c.body.trackId);
   await throttle(`playlist:${u.id}`, 30, 86_400, "tooManyPlaylistsToday");
   const description = String(c.body.description || "")
     .trim()
@@ -83,7 +83,7 @@ router.delete<PlaylistOk>("/api/playlist/:id", async (c) => {
 
 router.post<PlaylistOk>("/api/playlist/:id/tracks", async (c) => {
   const p = await requireOwn(Number(c.params[0]), confirmed(poster(c)).id);
-  await repo.appendTrack(p.id, await trackToAdd(c.body));
+  await appendTrack(p.id, c.body);
   return { ok: true };
 });
 

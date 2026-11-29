@@ -1,11 +1,11 @@
 import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
-import { db, transact } from "../db/client";
+import { db, transact, type Tx } from "../db/client";
 import { albums, artists, playlists, playlistTracks, tracks, users } from "../db/schema";
 import { lovedBy } from "../users/repo";
 import { first, now } from "../util";
 import type { PlaylistCard, PlaylistTrack } from "../../shared/playlists";
-import { fail } from "../http";
+import { fail, missing } from "../http";
 
 const PLAYLIST_MAX = 1000;
 
@@ -128,15 +128,21 @@ export async function deletePlaylist(id: number): Promise<void> {
   await db.delete(playlists).where(eq(playlists.id, id));
 }
 
-export async function appendTrack(playlistId: number, trackId: number): Promise<void> {
+export async function appendTrack(playlistId: number, resolveTrackId: (tx: Tx) => Promise<number>): Promise<void> {
   await transact(async (tx) => {
     // one add at a time per playlist, so the cap and positions hold
-    await tx.select({ id: playlists.id }).from(playlists).where(eq(playlists.id, playlistId)).for("update");
+    const [playlist] = await tx
+      .select({ id: playlists.id })
+      .from(playlists)
+      .where(eq(playlists.id, playlistId))
+      .for("update");
+    if (!playlist) missing("playlistNotFound");
     const [last] = await tx
       .select({ p: sql<number>`COALESCE(MAX(${playlistTracks.position}), 0)`, n: count() })
       .from(playlistTracks)
       .where(eq(playlistTracks.playlistId, playlistId));
     if ((last?.n ?? 0) >= PLAYLIST_MAX) fail(400, "playlistFull", { max: PLAYLIST_MAX });
+    const trackId = await resolveTrackId(tx);
     await tx.insert(playlistTracks).values({ playlistId, trackId, position: (last?.p ?? 0) + 1, addedAt: now() });
   });
 }
