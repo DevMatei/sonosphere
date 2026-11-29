@@ -27,7 +27,12 @@ export async function similarTracks(trackId: number, artistId: number, viewerId 
 
 export async function neighbours(userId: number, limit = 20): Promise<Neighbour[]> {
   const rows = await repo.neighbourRows(userId, limit);
-  return Promise.all(rows.map(async (r) => ({ ...r, shared: await repo.sharedArtists(userId, r.id, 3) })));
+  const shared = await repo.sharedArtistsByNeighbour(
+    userId,
+    rows.map((row) => row.id),
+    3
+  );
+  return rows.map((row) => ({ ...row, shared: shared.get(row.id) ?? [] }));
 }
 
 function label(score: number): TasteLabel {

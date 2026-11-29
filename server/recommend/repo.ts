@@ -296,8 +296,38 @@ export async function neighbourRows(userId: number, limit: number) {
     .limit(limit);
 }
 
+type SharedArtist = { name: string; image: string | null; weight: number };
+
+export async function sharedArtistsByNeighbour(userId: number, neighbourIds: number[], limit: number) {
+  const byNeighbour = new Map<number, SharedArtist[]>();
+  if (!neighbourIds.length) return byNeighbour;
+
+  const rows = await rowsOf<SharedArtist & { neighbour_id: number }>(sql`
+    WITH ranked AS (
+      SELECT y.user_id AS neighbour_id, ar.name, ar.image_id AS image, LEAST(x.plays, y.plays) AS weight,
+        ROW_NUMBER() OVER (
+          PARTITION BY y.user_id ORDER BY LEAST(x.plays, y.plays) DESC, x.artist_id
+        ) AS rank
+      FROM ${userArtists} x
+      JOIN ${userArtists} y ON y.artist_id = x.artist_id
+      JOIN ${artists} ar ON ar.id = x.artist_id
+      WHERE x.user_id = ${userId} AND y.user_id IN (${idList(neighbourIds)})
+    )
+    SELECT neighbour_id, name, image, weight
+    FROM ranked
+    WHERE ranked.rank <= ${limit}
+    ORDER BY ranked.neighbour_id, ranked.rank`);
+
+  for (const { neighbour_id, ...artist } of rows) {
+    const shared = byNeighbour.get(neighbour_id);
+    if (shared) shared.push(artist);
+    else byNeighbour.set(neighbour_id, [artist]);
+  }
+  return byNeighbour;
+}
+
 export async function sharedArtists(a: number, b: number, limit = 5) {
-  return rowsOf<{ name: string; image: string | null; weight: number }>(sql`
+  return rowsOf<SharedArtist>(sql`
     SELECT ar.name AS name, ar.image_id AS image, LEAST(x.plays, y.plays) AS weight FROM ${userArtists} x
       JOIN ${userArtists} y ON y.artist_id = x.artist_id AND y.user_id = ${b} JOIN ${artists} ar ON ar.id = x.artist_id
     WHERE x.user_id = ${a} ORDER BY weight DESC LIMIT ${limit}`);
