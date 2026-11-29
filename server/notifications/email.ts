@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, notInArray, notLike, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, notInArray, notLike, or } from "drizzle-orm";
 import { db } from "../db/client";
 import { notifications, users } from "../db/schema";
 import { unreadSince } from "../dm/repo";
@@ -163,21 +163,23 @@ export async function sendDigests(): Promise<void> {
 async function sendDigest(u: User, since: number, until: number) {
   const locale = userLocale(u);
   const off = [...muted(u)];
+  const unread = and(
+    eq(notifications.userId, u.id),
+    gt(notifications.createdAt, since),
+    lte(notifications.createdAt, until),
+    eq(notifications.read, false),
+    off.length ? notInArray(notifications.type, off) : undefined
+  );
   const rows = await db
     .select({ type: notifications.type, data: notifications.data, actor: users.username })
     .from(notifications)
     .leftJoin(users, eq(users.id, notifications.actorId))
-    .where(
-      and(
-        eq(notifications.userId, u.id),
-        gt(notifications.createdAt, since),
-        lte(notifications.createdAt, until),
-        eq(notifications.read, false),
-        off.length ? notInArray(notifications.type, off) : undefined
-      )
-    )
+    .where(unread)
     .orderBy(desc(notifications.createdAt))
     .limit(200);
+  // only the newest rows are read, but the rest still count towards "more"
+  const [all] = await db.select({ n: count() }).from(notifications).where(unread);
+  const unlisted = Math.max(0, (all?.n ?? 0) - rows.length);
   const lines = rows
     .map((r) => describe(u, r.type, r.actor, JSON.parse(r.data) as Record<string, unknown>))
     .filter((x) => x !== null);
@@ -192,6 +194,6 @@ async function sendDigest(u: User, since: number, until: number) {
     }
   }
   if (!lines.length) return;
-  const more = Math.max(0, lines.length - MAX_LINES);
+  const more = Math.max(0, lines.length - MAX_LINES) + unlisted;
   await send(digestMail(locale, u.email, u.username, u.emailNotify === "weekly", lines.slice(0, MAX_LINES), more));
 }
