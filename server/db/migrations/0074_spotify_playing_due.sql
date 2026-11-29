@@ -1,0 +1,1 @@
+CREATE INDEX "spotify_links_playing_due" ON "spotify_links" USING btree ("playing_at") WHERE "spotify_links"."broken" IS NULL;

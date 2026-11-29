@@ -1341,7 +1341,10 @@ export const spotifyLinks = pgTable(
     scopes: text("scopes").default("").notNull(),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [index("spotify_links_due").on(table.recentAt)]
+  (table) => [
+    index("spotify_links_due").on(table.recentAt),
+    index("spotify_links_playing_due").on(table.playingAt).where(sql`${table.broken} IS NULL`),
+  ]
 );
 
 export const spotifyAuth = pgTable("spotify_auth", {
