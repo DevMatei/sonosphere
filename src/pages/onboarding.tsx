@@ -290,13 +290,21 @@ function useImporter(onStart: () => void) {
 
   const upload = async ({ kind, rows }: ImportFile) => {
     const { job: created } = await api<ImportState>("/import", { body: { kind, total: rows.length } });
-    for (let n = 0; n * IMPORT_CHUNK < rows.length; n++) {
-      const end = (n + 1) * IMPORT_CHUNK;
-      await api(`/import/${created!.id}/chunk`, { body: { n, rows: rows.slice(n * IMPORT_CHUNK, end) } });
-      setTransfer({ label: t("onboarding.uploading"), done: Math.min(end, rows.length), total: rows.length });
+    setJob(created);
+    try {
+      for (let n = 0; n * IMPORT_CHUNK < rows.length; n++) {
+        const end = (n + 1) * IMPORT_CHUNK;
+        await api(`/import/${created!.id}/chunk`, { body: { n, rows: rows.slice(n * IMPORT_CHUNK, end) } });
+        setTransfer({ label: t("onboarding.uploading"), done: Math.min(end, rows.length), total: rows.length });
+      }
+      const result = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
+      setJob(result.job);
+    } catch (error) {
+      await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
+        .then((r) => setJob(r.job))
+        .catch(() => setJob(created));
+      throw error;
     }
-    const result = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
-    setJob(result.job);
   };
 
   return { job, transfer, started, busy, action, fromLastfm, fromFile };

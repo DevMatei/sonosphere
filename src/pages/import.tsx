@@ -175,17 +175,25 @@ export function ImportPage() {
   const runImport = () =>
     imp.run(async () => {
       const all = rows!;
-      const { job: j } = await api<ImportState>("/import", { body: { kind: what, total: all.length } });
-      for (let n = 0; n * IMPORT_CHUNK < all.length; n++) {
-        const end = (n + 1) * IMPORT_CHUNK;
-        setProgress(t("player.uploadingOf", { done: num(Math.min(end, all.length)), total: num(all.length) }));
-        await api(`/import/${j!.id}/chunk`, { body: { n, rows: all.slice(n * IMPORT_CHUNK, end) } });
+      const { job: created } = await api<ImportState>("/import", { body: { kind: what, total: all.length } });
+      setJob(created);
+      try {
+        for (let n = 0; n * IMPORT_CHUNK < all.length; n++) {
+          const end = (n + 1) * IMPORT_CHUNK;
+          setProgress(t("player.uploadingOf", { done: num(Math.min(end, all.length)), total: num(all.length) }));
+          await api(`/import/${created!.id}/chunk`, { body: { n, rows: all.slice(n * IMPORT_CHUNK, end) } });
+        }
+        const started = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
+        setJob(started.job);
+        setParsed(null);
+        setProgress("");
+        if (fileInput.current) fileInput.current.value = "";
+      } catch (error) {
+        await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
+          .then((r) => setJob(r.job))
+          .catch(() => setJob(created));
+        throw error;
       }
-      const started = await api<ImportState>(`/import/${j!.id}/start`, { body: {} });
-      setJob(started.job);
-      setParsed(null);
-      setProgress("");
-      if (fileInput.current) fileInput.current.value = "";
     });
 
   return (
