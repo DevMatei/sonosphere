@@ -78,6 +78,8 @@ export type Scope = {
   albumId?: number;
   trackId?: number;
   artistIds?: number[];
+  /** Site-wide charts: only plays by artists carrying this tag. */
+  tagArtist?: number;
   /** With `artistIds` on site-wide charts: albums and tracks tagged with this tag themselves count too. */
   alsoTagged?: number;
   from?: number;
@@ -101,6 +103,19 @@ const taggedAs = (tagId: number, type: "album" | "track") =>
     .select({ id: taggings.itemId })
     .from(taggings)
     .where(and(eq(taggings.tagId, tagId), eq(taggings.itemType, type)));
+const taggedArtists = (tagId: number) =>
+  db
+    .select({ id: taggings.itemId })
+    .from(taggings)
+    .where(and(eq(taggings.tagId, tagId), eq(taggings.itemType, "artist")));
+const taggedCredits = (tagId: number) =>
+  db
+    .select({ id: trackArtists.trackId })
+    .from(trackArtists)
+    .innerJoin(
+      taggings,
+      and(eq(taggings.itemType, "artist"), eq(taggings.itemId, trackArtists.artistId), eq(taggings.tagId, tagId))
+    );
 const directly = (s: Scope, type: "album" | "track") =>
   s.alsoTagged ? inArray(type === "album" ? albums.id : tracks.id, taggedAs(s.alsoTagged, type)) : undefined;
 
@@ -111,6 +126,13 @@ function within(s: Scope, ...more: SQL[]): SQL | undefined {
   if (s.albumId) c.push(eq(scrobbles.albumId, s.albumId));
   if (s.trackId) c.push(eq(scrobbles.trackId, s.trackId));
   if (s.artistIds) c.push(playsBy(s.artistIds));
+  if (s.tagArtist)
+    c.push(
+      or(
+        inArray(scrobbles.artistId, taggedArtists(s.tagArtist)),
+        inArray(scrobbles.trackId, taggedCredits(s.tagArtist))
+      )!
+    );
   if (s.from) c.push(gte(scrobbles.playedAt, s.from));
   if (s.to && s.to < FOREVER) c.push(lt(scrobbles.playedAt, s.to));
   return and(...c, ...more);

@@ -209,14 +209,6 @@ export function tagTopArtists(
     .offset(offset);
 }
 
-export async function taggedArtistIds(tagId: number): Promise<number[]> {
-  const rows = await db
-    .selectDistinct({ id: taggings.itemId })
-    .from(taggings)
-    .where(and(eq(taggings.tagId, tagId), eq(taggings.itemType, "artist")));
-  return rows.map((r) => r.id);
-}
-
 export function chartTopTags(
   limit: number,
   offset: number
