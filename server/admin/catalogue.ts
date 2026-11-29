@@ -67,16 +67,15 @@ async function duplicateGroupIds() {
     if (group) group.push(a.id);
     else groups.set(k, [a.id]);
   }
-  return [...groups.values()]
-    .filter((g) => g.length > 1)
-    .sort((a, b) => b.length - a.length)
-    .slice(0, 100);
+  return [...groups.values()].filter((g) => g.length > 1).sort((a, b) => b.length - a.length);
 }
 
 let duplicateScan: { expires: number; result: Promise<number[][]> } | undefined;
 
 router.get<CatalogueDuplicates>("/api/admin/catalogue/duplicates", async (c) => {
   adminOnly(c);
+  const limit = Number(c.q.get("limit") ?? 100);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 2500) return bad("invalidNumber");
   if (c.q.get("fresh") === "1" && duplicateScan?.expires !== Infinity) duplicateScan = undefined;
   if (!duplicateScan || duplicateScan.expires <= Date.now()) {
     const scan = { expires: Infinity, result: duplicateGroupIds() };
@@ -90,7 +89,7 @@ router.get<CatalogueDuplicates>("/api/admin/catalogue/duplicates", async (c) => 
       }
     );
   }
-  const dupes = await duplicateScan.result;
+  const dupes = (await duplicateScan.result).slice(0, limit);
   if (!dupes.length) return { groups: [] };
   const counts = new Map((await repo.artistsWithCounts(dupes.flat())).map((a) => [a.id, a]));
   return {

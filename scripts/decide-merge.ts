@@ -137,7 +137,7 @@ async function save(plan: Plan) {
 
 async function createPlan() {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("SONOSPHERE_GROUP_LIMIT must be 1–100.");
-  const concurrency = Number(Bun.env.SONOSPHERE_PLAN_CONCURRENCY ?? 3);
+    const concurrency = Number(Bun.env.SONOSPHERE_PLAN_CONCURRENCY ?? 3);
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 20) {
     throw new Error("SONOSPHERE_PLAN_CONCURRENCY must be 1–20.");
   }
