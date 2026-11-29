@@ -1,0 +1,1 @@
+CREATE INDEX "blocks_blocked" ON "blocks" USING btree ("blocked_id");

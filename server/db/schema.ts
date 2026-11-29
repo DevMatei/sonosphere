@@ -1026,7 +1026,10 @@ export const blocks = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.blockerId, table.blockedId], name: "blocks_blocker_id_blocked_id_pk" })]
+  (table) => [
+    primaryKey({ columns: [table.blockerId, table.blockedId], name: "blocks_blocker_id_blocked_id_pk" }),
+    index("blocks_blocked").on(table.blockedId),
+  ]
 );
 
 export const reports = pgTable(
