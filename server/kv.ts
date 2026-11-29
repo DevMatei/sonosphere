@@ -75,6 +75,20 @@ export async function attempt(key: string, max: number, ms: number): Promise<boo
   }
 }
 
+const REFUND = `redis.call('ZREMRANGEBYRANK', KEYS[1], -1, -1)`;
+
+/** Frees the most recent attempt slot when the work it reserved failed. */
+export async function refundAttempt(key: string): Promise<void> {
+  memWindows.get(key)?.pop();
+  if (!client) return;
+  if (ready) await ready;
+  try {
+    await client.send("EVAL", [REFUND, "1", PREFIX + "rl:" + key]);
+  } catch (e) {
+    warn(e);
+  }
+}
+
 // Increment and expiry travel together, and a counter left without one by an old failure is repaired.
 const COUNTER = `
 local n = redis.call('INCRBY', KEYS[1], ARGV[1])
