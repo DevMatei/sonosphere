@@ -1,4 +1,4 @@
-import type { DatabaseActivity as Activity } from "../../shared/admin";
+import type { DatabaseSnapshot } from "../../shared/admin";
 import { Button } from "../kit";
 import { api, num, useApi, useTitle } from "../lib";
 import { Async, Empty, Section } from "../ui/base";
@@ -6,7 +6,7 @@ import { t } from "./i18n";
 import { useFlash } from "./common";
 
 export function DatabaseActivity() {
-  const q = useApi<Activity[]>("/admin/database-activity");
+  const q = useApi<DatabaseSnapshot>("/admin/database-activity");
   const restart = useFlash();
   const title = t("admin.databaseActivity");
   useTitle(title);
@@ -30,38 +30,54 @@ export function DatabaseActivity() {
       </Button>
       {restart.note}
       <Async q={q}>
-        {(rows) =>
-          rows.length === 0 ? (
-            <Empty>{t("admin.databaseIdle")}</Empty>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead>
-                  <tr>
-                    <th>{t("admin.databaseQuery")}</th>
-                    <th>{t("admin.databaseBackend")}</th>
-                    <th>{t("admin.databaseWait")}</th>
-                    <th>{t("admin.databaseProcesses")}</th>
-                    <th>{t("admin.databaseOldest")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={JSON.stringify([row.queryId, row.backendType, row.waitType])}>
-                      <td>{row.queryId ?? t("admin.databaseUnknown")}</td>
-                      <td>
-                        {t(row.backendType === "parallel worker" ? "admin.databaseParallel" : "admin.databaseClient")}
-                      </td>
-                      <td>{row.waitType ?? t("admin.databaseNoWait")}</td>
-                      <td>{num(row.processes)}</td>
-                      <td>{row.oldestSeconds === null ? t("admin.databaseUnknown") : num(row.oldestSeconds)}</td>
+        {({ computeQueryId, sessions }) => (
+          <>
+            <p>{t("admin.databaseQuerySetting", { value: computeQueryId })}</p>
+            {sessions.length === 0 ? (
+              <Empty>{t("admin.databaseIdle")}</Empty>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead>
+                    <tr>
+                      <th>{t("admin.databaseQuery")}</th>
+                      <th>{t("admin.databasePid")}</th>
+                      <th>{t("admin.databaseBackend")}</th>
+                      <th>{t("admin.databaseState")}</th>
+                      <th>{t("admin.databaseWait")}</th>
+                      <th>{t("admin.databaseBlockers")}</th>
+                      <th>{t("admin.databaseQueryAge")}</th>
+                      <th>{t("admin.databaseTransactionAge")}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        }
+                  </thead>
+                  <tbody>
+                    {sessions.map((row) => (
+                      <tr key={row.pid}>
+                        <td>
+                          {row.queryId ??
+                            (row.fingerprint
+                              ? t("admin.databaseFingerprint", { value: row.fingerprint.slice(0, 12) })
+                              : t("admin.databaseUnknown"))}
+                        </td>
+                        <td>{row.pid}</td>
+                        <td>
+                          {t(row.backendType === "parallel worker" ? "admin.databaseParallel" : "admin.databaseClient")}
+                        </td>
+                        <td>{row.state}</td>
+                        <td>{[row.waitType, row.waitEvent].filter(Boolean).join(": ") || t("admin.databaseNoWait")}</td>
+                        <td>{row.blockers.join(", ") || t("admin.databaseNoWait")}</td>
+                        <td>{row.querySeconds === null ? t("admin.databaseUnknown") : num(row.querySeconds)}</td>
+                        <td>
+                          {row.transactionSeconds === null ? t("admin.databaseUnknown") : num(row.transactionSeconds)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
       </Async>
     </Section>
   );

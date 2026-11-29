@@ -1,7 +1,7 @@
 export default {
   databaseActivity: "Database activity",
   databaseActivityHint:
-    "Active PostgreSQL queries grouped by query ID. This is a snapshot; refresh to see current activity.",
+    "Up to 50 active or idle-in-transaction PostgreSQL sessions. Refresh to capture a new snapshot.",
   databaseRefresh: "Refresh snapshot",
   databaseRestart: "Restart PostgreSQL",
   databaseRestartConfirm:
@@ -11,8 +11,13 @@ export default {
   databaseQuery: "Query ID",
   databaseBackend: "Backend",
   databaseWait: "Wait type",
-  databaseProcesses: "Processes",
-  databaseOldest: "Oldest (seconds)",
+  databasePid: "PID",
+  databaseState: "State",
+  databaseBlockers: "Blocking PIDs",
+  databaseQueryAge: "Query (seconds)",
+  databaseTransactionAge: "Transaction (seconds)",
+  databaseQuerySetting: "Query ID setting: {value}",
+  databaseFingerprint: "Fingerprint {value}",
   databaseUnknown: "Unavailable",
   databaseNoWait: "None reported",
   databaseClient: "Client connection",

@@ -7,11 +7,18 @@ export type Ok = { ok: true };
 
 export type DatabaseActivity = {
   queryId: string | null;
+  fingerprint: string | null;
+  pid: number;
   backendType: string;
+  state: string;
   waitType: string | null;
-  processes: number;
-  oldestSeconds: number | null;
+  waitEvent: string | null;
+  blockers: number[];
+  querySeconds: number | null;
+  transactionSeconds: number | null;
 };
+
+export type DatabaseSnapshot = { computeQueryId: string; sessions: DatabaseActivity[] };
 
 export type SiteInfo = {
   registrationsOpen: boolean;

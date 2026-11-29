@@ -8,6 +8,7 @@ name: spin
 services:
   postgres:
     image: postgres:17
+    command: ["postgres", "-c", "compute_query_id=on"]
     restart: unless-stopped
     env_file: /opt/spin/postgres.env
     ports: ["127.0.0.1:5432:5432"]
