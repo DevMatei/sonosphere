@@ -233,7 +233,8 @@ export async function topListeners(artistId: number, limit: number) {
   return db
     .select({ user: userArtists.userId, w: sql<number>`${weight(userArtists.plays)}` })
     .from(userArtists)
-    .where(eq(userArtists.artistId, artistId))
+    .innerJoin(users, eq(users.id, userArtists.userId))
+    .where(and(eq(userArtists.artistId, artistId), eq(users.privateListening, false)))
     .orderBy(desc(userArtists.plays))
     .limit(limit);
 }
@@ -367,7 +368,9 @@ export async function recentWeights(userId: number, since: number, scale: number
 /** The top artists of a user's closest neighbours, weighted by how close each neighbour is. */
 export async function neighbourArtists(userId: number, neighbours: number, per: number) {
   return rowsOf<{ id: number; w: number }>(sql`
-    WITH nb AS (SELECT neighbour_id AS id, score FROM ${userNeighbours} WHERE user_id = ${userId} ORDER BY score DESC LIMIT ${neighbours})
+    WITH nb AS (SELECT n.neighbour_id AS id, n.score FROM ${userNeighbours} n
+      JOIN ${users} u ON u.id = n.neighbour_id AND u.private_listening = false
+      WHERE n.user_id = ${userId} ORDER BY n.score DESC LIMIT ${neighbours})
     SELECT ua.artist_id AS id, SUM(nb.score * ln(1 + ua.plays)) AS w FROM nb JOIN ${userArtists} ua ON ua.user_id = nb.id
       AND ua.artist_id IN (SELECT artist_id FROM ${userArtists} WHERE user_id = nb.id ORDER BY plays DESC LIMIT ${per})
     GROUP BY ua.artist_id`);
@@ -377,7 +380,8 @@ export async function neighbourCount(userId: number): Promise<number> {
   const rows = await db
     .select({ c: sql<number>`COUNT(*)` })
     .from(userNeighbours)
-    .where(eq(userNeighbours.userId, userId));
+    .innerJoin(users, eq(users.id, userNeighbours.neighbourId))
+    .where(and(eq(userNeighbours.userId, userId), eq(users.privateListening, false)));
   return rows[0]?.c ?? 0;
 }
 
@@ -387,7 +391,9 @@ const TRACK_KNOWN = 2;
 /** Tracks a user's closest neighbours play most that the user has not really heard. */
 export async function neighbourTracks(userId: number, neighbours: number, per: number) {
   return rowsOf<{ id: number; artist: number; w: number }>(sql`
-    WITH nb AS (SELECT neighbour_id AS id, score FROM ${userNeighbours} WHERE user_id = ${userId} ORDER BY score DESC LIMIT ${neighbours})
+    WITH nb AS (SELECT n.neighbour_id AS id, n.score FROM ${userNeighbours} n
+      JOIN ${users} u ON u.id = n.neighbour_id AND u.private_listening = false
+      WHERE n.user_id = ${userId} ORDER BY n.score DESC LIMIT ${neighbours})
     SELECT t.id AS id, t.artist_id AS artist, SUM(nb.score * ln(1 + ut.plays)) AS w FROM nb JOIN ${userTracks} ut ON ut.user_id = nb.id
       AND ut.track_id IN (SELECT track_id FROM ${userTracks} WHERE user_id = nb.id ORDER BY plays DESC LIMIT ${per})
       JOIN ${tracks} t ON t.id = ut.track_id
