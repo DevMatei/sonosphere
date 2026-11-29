@@ -288,9 +288,23 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export const num = (n: number | undefined | null) => (n ?? 0).toLocaleString(locale());
-export const short = (n: number | undefined | null) =>
-  new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(n ?? 0);
+function localizedFormatter<T>(create: (language: ReturnType<typeof locale>) => T) {
+  let cached: { language: ReturnType<typeof locale>; formatter: T } | undefined;
+  return () => {
+    const language = locale();
+    if (!cached || cached.language !== language) cached = { language, formatter: create(language) };
+    return cached.formatter;
+  };
+}
+
+const numberFormatter = localizedFormatter((language) => new Intl.NumberFormat(language));
+const compactFormatter = localizedFormatter(
+  (language) => new Intl.NumberFormat(language, { notation: "compact", maximumFractionDigits: 1 })
+);
+const relativeFormatter = localizedFormatter((language) => new Intl.RelativeTimeFormat(language));
+
+export const num = (n: number | undefined | null) => numberFormatter().format(n ?? 0);
+export const short = (n: number | undefined | null) => compactFormatter().format(n ?? 0);
 export const dur = (sec: number) => {
   if (sec <= 0) return "";
   return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
@@ -298,16 +312,32 @@ export const dur = (sec: number) => {
 export function ago(ts: number) {
   const d = Date.now() / 1000 - ts;
   if (d < 60) return t("common.justNow");
-  const rtf = new Intl.RelativeTimeFormat(locale());
-  if (d < 3600) return rtf.format(-Math.floor(d / 60), "minute");
-  if (d < 86400) return rtf.format(-Math.floor(d / 3600), "hour");
-  if (d < 86400 * 7) return rtf.format(-Math.floor(d / 86400), "day");
+  if (d < 3600) return relativeFormatter().format(-Math.floor(d / 60), "minute");
+  if (d < 86400) return relativeFormatter().format(-Math.floor(d / 3600), "hour");
+  if (d < 86400 * 7) return relativeFormatter().format(-Math.floor(d / 86400), "day");
   return dateTime(ts);
 }
 const DATE_OPTS: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
-export const date = (ts: number, opts = DATE_OPTS) => new Date(ts * 1000).toLocaleDateString(locale(), opts);
-export const dateTime = (ts: number) =>
-  new Date(ts * 1000).toLocaleString(locale(), { ...DATE_OPTS, hour: "2-digit", minute: "2-digit" });
+const dateFormatter = localizedFormatter((language) => new Intl.DateTimeFormat(language, DATE_OPTS));
+const monthFormatter = localizedFormatter((language) => new Intl.DateTimeFormat(language, { month: "short" }));
+const dateTimeFormatter = localizedFormatter(
+  (language) => new Intl.DateTimeFormat(language, { ...DATE_OPTS, hour: "2-digit", minute: "2-digit" })
+);
+export const date = (ts: number, opts?: Intl.DateTimeFormatOptions) => {
+  const value = new Date(ts * 1000);
+  if (opts || Number.isNaN(value.getTime())) return value.toLocaleDateString(locale(), opts ?? DATE_OPTS);
+  return dateFormatter().format(value);
+};
+export const dateTime = (ts: number) => {
+  const value = new Date(ts * 1000);
+  if (Number.isNaN(value.getTime())) return value.toLocaleString(locale());
+  return dateTimeFormatter().format(value);
+};
+export const dateMonth = (ts: number) => {
+  const value = new Date(ts * 1000);
+  if (Number.isNaN(value.getTime())) return value.toLocaleDateString(locale());
+  return monthFormatter().format(value);
+};
 type EventWhen = { startsAt: number; timezone: string | null; timeKnown: boolean };
 /** In the venue's own time zone, which is the time on the ticket. */
 export const eventTime = (e: EventWhen, opts: Intl.DateTimeFormatOptions = DATE_OPTS) => {

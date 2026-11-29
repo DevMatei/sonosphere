@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t, tx } from "../i18n";
-import { date, num } from "../lib";
+import { date, dateMonth, num } from "../lib";
 import type { TrendPoint } from "../../shared/catalog";
 
 const col = "flex-1 min-w-0 flex items-end relative outline-offset-0";
@@ -70,7 +70,7 @@ export function BarChart({
 }
 export const weekTrend = (trend: TrendPoint[]) =>
   trend.map((point) => ({
-    label: date(point.start, { month: "short" }),
+    label: dateMonth(point.start),
     value: point.count,
-    tip: t("music.weekOf", { date: date(point.start, { day: "numeric", month: "short", year: "numeric" }) }),
+    tip: t("music.weekOf", { date: date(point.start) }),
   }));
