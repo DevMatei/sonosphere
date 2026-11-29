@@ -18,10 +18,22 @@ const muted = (u: User) => new Set(u.emailMuted.split(",").filter(Boolean));
 const reachable = (u: User) => !!u.emailVerifiedAt && !u.banned && !u.email.endsWith(".invalid");
 const wantsNow = (u: User, kind: EmailKind) => reachable(u) && u.emailNotify === "instant" && !muted(u).has(kind);
 
+function ownerId(data: Record<string, unknown>): number | null {
+  const id = Number(data.ownerId);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 /** The current name of the wall's or journal's owner a reply was posted under, if it names one. */
 async function ownerOf(data: Record<string, unknown>): Promise<string | null> {
-  const id = Number(data.ownerId);
-  return Number.isSafeInteger(id) && id > 0 ? ((await findById(id))?.username ?? null) : null;
+  const id = ownerId(data);
+  return id === null ? null : ((await findById(id))?.username ?? null);
+}
+
+async function ownerNames(rows: Record<string, unknown>[]): Promise<Map<number, string>> {
+  const ids = [...new Set(rows.map(ownerId).filter((id): id is number => id !== null))];
+  if (!ids.length) return new Map();
+  const found = await db.select({ id: users.id, username: users.username }).from(users).where(inArray(users.id, ids));
+  return new Map(found.map((u) => [u.id, u.username]));
 }
 
 function describe(
@@ -133,6 +145,15 @@ export async function mailMessage(
 
 const PERIOD = { daily: 86400, weekly: 7 * 86400 };
 const MAX_LINES = 25;
+const DIGEST_WORKERS = 4;
+
+async function inParallel(n: number, jobs: (() => Promise<void>)[]) {
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) await jobs[next++]!();
+  };
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+}
 
 export async function sendDigests(): Promise<void> {
   const t = now();
@@ -155,26 +176,31 @@ export async function sendDigests(): Promise<void> {
     )
     .orderBy(asc(users.digestAt))
     .limit(200);
-  for (const u of due) {
-    const since = u.digestAt;
-    try {
-      // First pass after picking a digest: start counting from now.
-      const mail = since === null ? null : await buildDigest(u, since, t);
-      const queued = await transact(async (tx) => {
-        const [claimed] = await tx
-          .update(users)
-          .set({ digestAt: t })
-          .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
-          .returning({ id: users.id });
-        if (!claimed || !mail) return false;
-        await enqueue(tx, mail);
-        return true;
-      });
-      if (queued) wakeDelivery();
-    } catch (e) {
-      console.error(`digest (user ${u.id}):`, e);
-      Sentry.captureException(e);
-    }
+  await inParallel(
+    DIGEST_WORKERS,
+    due.map((u) => () => digestUser(u, t))
+  );
+}
+
+async function digestUser(u: User, t: number): Promise<void> {
+  const since = u.digestAt;
+  try {
+    // First pass after picking a digest: start counting from now.
+    const mail = since === null ? null : await buildDigest(u, since, t);
+    const queued = await transact(async (tx) => {
+      const [claimed] = await tx
+        .update(users)
+        .set({ digestAt: t })
+        .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
+        .returning({ id: users.id });
+      if (!claimed || !mail) return false;
+      await enqueue(tx, mail);
+      return true;
+    });
+    if (queued) wakeDelivery();
+  } catch (e) {
+    console.error(`digest (user ${u.id}):`, e);
+    Sentry.captureException(e);
   }
 }
 
@@ -198,12 +224,12 @@ async function buildDigest(u: User, since: number, until: number) {
   // only the newest rows are read, but the rest still count towards "more"
   const [all] = await db.select({ n: count() }).from(notifications).where(unread);
   const unlisted = Math.max(0, (all?.n ?? 0) - rows.length);
-  const described = await Promise.all(
-    rows.map(async (r) => {
-      const data = JSON.parse(r.data) as Record<string, unknown>;
-      return describe(u, r.type, r.actor, data, await ownerOf(data));
-    })
-  );
+  const parsed = rows.map((r) => ({ ...r, data: JSON.parse(r.data) as Record<string, unknown> }));
+  const owners = await ownerNames(parsed.map((r) => r.data));
+  const described = parsed.map((r) => {
+    const id = ownerId(r.data);
+    return describe(u, r.type, r.actor, r.data, id === null ? null : (owners.get(id) ?? null));
+  });
   const lines = described.filter((x) => x !== null);
   if (!off.includes("message")) {
     const direct = await unreadSince(u.id, since);
