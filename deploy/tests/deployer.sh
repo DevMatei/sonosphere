@@ -107,11 +107,14 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
     no_migrations)
       no_call '/deploy/backup.sh deploy'
       no_call 'run -d --name spin-preflight'
+      no_call 'run --rm --no-deps -T app'
       test "$(cat "$fixture/live")" = candidate
       test "$(cat "$fixture/source/deployed")" = candidate;;
     migrations)
       assert_call '/deploy/backup.sh deploy'
       assert_call 'run -d --name spin-preflight'
+      test "$(grep -n 'run --rm --no-deps -T app' "$fixture/calls" | cut -d: -f1)" -lt \
+        "$(grep -n 'up -d --wait' "$fixture/calls" | cut -d: -f1)"
       test "$(cat "$fixture/live")" = candidate;;
   esac
   case "$scenario" in

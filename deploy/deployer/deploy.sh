@@ -136,8 +136,14 @@ migrates() {
   [ -z "$live" ] || ! git -C $SRC diff --quiet "$live" "$1" -- server/db/migrations
 }
 
+# Index builds can outlast the app healthcheck, so migrations run before the replicas start.
+apply_migrations() {
+  $COMPOSE run --rm --no-deps -T app bun -e 'await import("/app/server/db/client.ts"); process.exit(0)'
+}
+
 ship() {
   set -e
+  migrating=
   if ! migrates "$1"; then
     echo "no migrations since the live commit, skipping backup and preflight"
     timed "App image pull" pull "$1" || return $?
@@ -152,10 +158,12 @@ ship() {
     fi
     cat /tmp/backup.log
     timed "Preflight" preflight "$1" "/opt/spin-backup/spin-$backup_stamp-deploy.dump" || return $?
+    migrating=1
   fi
   previous=$(docker image inspect -f '{{.Id}}' sonosphere:live 2>/dev/null || true)
   docker tag "sonosphere:$1" sonosphere:live || return $?
-  if ! timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup; then
+  if { [ -n "$migrating" ] && ! timed "Migrations" apply_migrations; } ||
+    ! timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup; then
     if [ -n "$previous" ]; then
       docker tag "$previous" sonosphere:live && echo "restored the previous live image"
     else
