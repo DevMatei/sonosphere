@@ -23,7 +23,10 @@ export function Suggest<T>({
   label: string;
   autoFocus?: boolean;
 }) {
-  const [items, setItems] = useState<T[]>([]);
+  // the rows and the query they answer; rows for an older query are shown but can't be picked
+  const [found, setFound] = useState<{ term: string; items: T[] }>({ term: "", items: [] });
+  const items = found.items;
+  const stale = found.term !== value.trim();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const seq = useRef(0);
@@ -31,26 +34,27 @@ export function Suggest<T>({
   useEffect(() => {
     const term = value.trim();
     const n = ++seq.current;
+    setHi(-1);
     if (term.length < 2 || value === picked.current) {
-      setItems([]);
+      setFound({ term, items: [] });
       return;
     }
     const show = (r: T[]) => {
       if (n !== seq.current) return;
-      setItems(r);
-      setHi(-1);
+      setFound({ term, items: r });
     };
-    const timer = setTimeout(() => search(term).then(show, () => {}), 160);
+    const timer = setTimeout(() => search(term).then(show, () => show([])), 160);
     return () => clearTimeout(timer);
   }, [value]);
   const pick = (it: T) => {
     picked.current = text(it);
-    setItems([]);
+    setFound({ term: "", items: [] });
     setOpen(false);
     onPick(it);
   };
   const key = (e: React.KeyboardEvent) => {
-    if (!open || !items.length) return;
+    if (e.key === "Escape") return setOpen(false);
+    if (!open || !items.length || stale) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setHi((hi + 1) % items.length);
@@ -60,8 +64,6 @@ export function Suggest<T>({
     } else if (e.key === "Enter" && hi >= 0) {
       e.preventDefault();
       pick(items[hi]);
-    } else if (e.key === "Escape") {
-      setOpen(false);
     }
   };
   const blur = (e: React.FocusEvent<HTMLDivElement>) => {
@@ -83,7 +85,11 @@ export function Suggest<T>({
         maxLength={255}
       />
       {open && items.length > 0 && (
-        <ul className="suggest-list" role="listbox" aria-label={t("common.suggestions", { label })}>
+        <ul
+          className={stale ? "suggest-list stale" : "suggest-list"}
+          role="listbox"
+          aria-label={t("common.suggestions", { label })}
+        >
           {items.map((it, i) => (
             <li
               key={i}
@@ -93,7 +99,7 @@ export function Suggest<T>({
               onMouseEnter={() => setHi(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
-                pick(it);
+                if (!stale) pick(it);
               }}
             >
               {row(it)}

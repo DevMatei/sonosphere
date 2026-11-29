@@ -3657,6 +3657,13 @@
   .suggest-list li.on {
     background: var(--panel);
   }
+  .suggest-list.stale li {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .suggest-list.stale li.on {
+    background: none;
+  }
   .suggest-list .art {
     width: 38px;
     flex: none;
