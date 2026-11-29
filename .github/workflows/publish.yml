@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'sonosphere-fm/sonosphere'
+    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -36,8 +36,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
-          fetch-depth: 50
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify the image revision belongs to main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
       # Auto-translate commits translations for new English copy and publishes once it's done, so don't deploy twice.
       - name: Leave English copy changes to auto-translate
