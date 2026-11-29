@@ -21,7 +21,7 @@ import {
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./groups.repo";
 import { checkReaction, reactionsOf, toggle } from "./reactions";
-import { atomically, connection, followersAmong, seenUpTo } from "./repo";
+import { atomically, connection, followersAmong, lockSender, seenUpTo } from "./repo";
 import type { Group, GroupMessage, Member } from "./groups.repo";
 import type {
   DmDone,
@@ -239,6 +239,7 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
   if (body.length > DM.MAX_LENGTH) fail(400, "messageTooLong", { max: DM.MAX_LENGTH });
   const lim = await dmLimits(me);
   const id = await atomically(async (tx) => {
+    await lockSender(tx, me.id);
     if (!(await repo.lockTx(tx, group.id)) || !(await repo.isMemberTx(tx, group.id, me.id))) notFound();
     const t = now();
     if ((await sentSinceTx(tx, me.id, t - 60)) >= lim.perMinute) fail(429, "youreSendingMessagesTooQuickly");

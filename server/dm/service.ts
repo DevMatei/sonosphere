@@ -133,13 +133,21 @@ export async function dmLimits(from: User) {
   return { perMinute: DM.PER_MINUTE, perDay: DM.PER_DAY, newThreads: DM.NEW_THREADS_PER_DAY, copies: DM.COPIES };
 }
 
+type Limits = Awaited<ReturnType<typeof dmLimits>>;
+
 // The refusal rolls the transaction back, so flags are collected here and written by the caller afterwards.
-async function throttle(tx: Tx, from: User, body: string, startsThread: boolean, flags: Flag[]): Promise<void> {
+async function throttle(
+  tx: Tx,
+  from: User,
+  body: string,
+  startsThread: boolean,
+  flags: Flag[],
+  lim: Limits
+): Promise<void> {
   const t = now();
   const flag = (kind: string, detail: string) => {
     flags.push({ userId: from.id, kind, detail, sample: body });
   };
-  const lim = await dmLimits(from);
   if ((await sentSinceTx(tx, from.id, t - 60)) >= lim.perMinute) {
     fail(429, "youreSendingMessagesTooQuickly");
   }
@@ -220,10 +228,12 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
   if (!body) fail(400, "writeMessageFirst");
   if (body.length > DM.MAX_LENGTH) fail(400, "messageTooLong", { max: DM.MAX_LENGTH });
   const opening = await gate(from, to);
+  const lim = await dmLimits(from);
   const flags: Flag[] = [];
   let out: { message: Message; thread: Thread; accepted: boolean };
   try {
     out = await repo.atomically(async (tx) => {
+      await repo.lockSender(tx, from.id);
       let t = await repo.threadOfTx(tx, from.id, to.id);
       let accepted = false;
       const pendingMine = !!t && t.status !== "active" && t.requesterId === from.id;
@@ -242,7 +252,7 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
       if ((!t || t.status !== "active") && opening === "request" && hasLink(body)) {
         fail(400, "linksNeedAcceptedRequest");
       }
-      await throttle(tx, from, body, !t, flags);
+      await throttle(tx, from, body, !t, flags, lim);
       const at = now();
       const thread = t ?? (await repo.createThreadTx(tx, from.id, to.id, opening, at));
       const added = await repo.addMessageTx(tx, thread, from.id, body, at);

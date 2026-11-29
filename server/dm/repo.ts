@@ -32,6 +32,11 @@ export type Flag = { userId: number; kind: string; detail: string; sample: strin
 export const connection: Conn = db;
 export const atomically = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => transact(fn);
 
+// Direct and group sends share one allowance, so they also share one per-sender lock.
+const SEND_LOCK = 727006;
+export const lockSender = (tx: Tx, userId: number) =>
+  tx.execute(sql`SELECT pg_advisory_xact_lock(${SEND_LOCK}, ${userId})`);
+
 const pair = (a: number, b: number) => and(eq(dmThreads.userLo, Math.min(a, b)), eq(dmThreads.userHi, Math.max(a, b)));
 const sentBy = (threadId: number, userId: number) =>
   and(eq(dmMessages.threadId, threadId), eq(dmMessages.senderId, userId));
