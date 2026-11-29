@@ -365,4 +365,7 @@ export default {
   musicServerNoMatch: "No matching track on that music server.",
   pickMusicServerKind: "Pick a music server type.",
   periodWeekMonthYearOverall: "时间段必须为7天、1个月、12个月或全部",
+  pickEventTimezone: "请选择活动所在的时区",
+  wikiBaseVersionRequired: "请说明此次编辑是从哪个维基版本开始的",
+  wikiChangedWhileEditing: "在你编辑时，有人保存了一个更新版本。请在历史记录中查看该版本，然后再次保存以覆盖它。",
 } satisfies Translation<typeof en>;

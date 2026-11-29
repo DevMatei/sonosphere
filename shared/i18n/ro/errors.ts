@@ -368,4 +368,8 @@ export default {
   musicServerNoMatch: "No matching track on that music server.",
   pickMusicServerKind: "Pick a music server type.",
   periodWeekMonthYearOverall: "perioada trebuie să fie de 7 zile, 1 lună, 12 luni sau totală",
+  pickEventTimezone: "Alege fusul orar în care are loc evenimentul",
+  wikiBaseVersionRequired: "Precizează de la ce versiune a wiki-ului a pornit modificarea",
+  wikiChangedWhileEditing:
+    "Cineva a salvat o versiune mai recentă în timp ce editați. Verificați-o în istoricul modificărilor, apoi salvați din nou pentru a o înlocui.",
 } satisfies Translation<typeof en>;

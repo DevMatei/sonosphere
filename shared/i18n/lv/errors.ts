@@ -367,4 +367,8 @@ export default {
   musicServerNoMatch: "No matching track on that music server.",
   pickMusicServerKind: "Pick a music server type.",
   periodWeekMonthYearOverall: "periodam jābūt 7 dienām, 1 mēnesim, 12 mēnešiem vai kopējam periodam",
+  pickEventTimezone: "Izvēlieties laika zonu, kurā notiek pasākums",
+  wikiBaseVersionRequired: "Norādiet, no kuras vikiversijas tika uzsākta rediģēšana",
+  wikiChangedWhileEditing:
+    "Kamēr jūs veicāt izmaiņas, kāds saglabāja jaunāku versiju. Pārbaudiet to vēsturē, pēc tam saglabājiet atkārtoti, lai aizstātu iepriekšējo versiju.",
 } satisfies Translation<typeof en>;

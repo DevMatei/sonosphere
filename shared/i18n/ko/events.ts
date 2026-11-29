@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "설명 (선택)",
   noEvents: "이벤트가 없어요.",
   goingSmall: "{count}명 참석",
+  timeZone: "시간대",
 } satisfies Translation<typeof en>;

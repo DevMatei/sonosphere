@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "الوصف (اختياري)",
   noEvents: "لم يتم العثور على فعاليات.",
   goingSmall: "{count} سيحضرون",
+  timeZone: "المنطقة الزمنية",
 } satisfies Translation<typeof en>;

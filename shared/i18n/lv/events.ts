@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "Apraksts (neobligāts)",
   noEvents: "Pasākumi nav atrasti.",
   goingSmall: "{count} ies",
+  timeZone: "Laika zona",
 } satisfies Translation<typeof en>;

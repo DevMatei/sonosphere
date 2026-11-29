@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "説明（任意）",
   noEvents: "イベントが見つかりません。",
   goingSmall: "{count}人が参加",
+  timeZone: "タイムゾーン",
 } satisfies Translation<typeof en>;

@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "Описание (необязательно)",
   noEvents: "События не найдены.",
   goingSmall: "Пойдут: {count}",
+  timeZone: "Часовой пояс",
 } satisfies Translation<typeof en>;

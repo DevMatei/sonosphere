@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "תיאור (לא חובה)",
   noEvents: "לא נמצאו אירועים.",
   goingSmall: "{count} מגיעים",
+  timeZone: "אזור זמן",
 } satisfies Translation<typeof en>;

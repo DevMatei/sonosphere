@@ -44,4 +44,5 @@ export default {
   descriptionOptional: "Descrição (opcional)",
   noEvents: "Nenhum evento encontrado.",
   goingSmall: "{count} vão",
+  timeZone: "Fuso horário",
 } satisfies Translation<typeof en>;

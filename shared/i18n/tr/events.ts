@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "Açıklama (isteğe bağlı)",
   noEvents: "Etkinlik bulunamadı.",
   goingSmall: "{count} kişi gidiyor",
+  timeZone: "Saat dilimi",
 } satisfies Translation<typeof en>;

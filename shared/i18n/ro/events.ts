@@ -44,4 +44,5 @@ export default {
   descriptionOptional: "Descriere (opțional)",
   noEvents: "Nu s-au găsit evenimente.",
   goingSmall: "{count} merg",
+  timeZone: "Fus orar",
 } satisfies Translation<typeof en>;

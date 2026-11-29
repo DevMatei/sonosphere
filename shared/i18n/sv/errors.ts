@@ -369,4 +369,8 @@ export default {
   musicServerNoMatch: "No matching track on that music server.",
   pickMusicServerKind: "Pick a music server type.",
   periodWeekMonthYearOverall: "Perioden måste vara 7 dagar, 1 månad, 12 månader eller sammanlagt",
+  pickEventTimezone: "Välj den tidszon där evenemanget äger rum",
+  wikiBaseVersionRequired: "Ange vilken wiki-version redigeringen utgick från",
+  wikiChangedWhileEditing:
+    "Någon har sparat en nyare version medan du redigerade. Kontrollera den i historiken och spara sedan igen för att ersätta den.",
 } satisfies Translation<typeof en>;

@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "Deskripsi (opsional)",
   noEvents: "Tidak ada acara ditemukan.",
   goingSmall: "{count} pergi",
+  timeZone: "Zona waktu",
 } satisfies Translation<typeof en>;

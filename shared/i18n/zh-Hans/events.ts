@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "描述（可选）",
   noEvents: "没有找到活动。",
   goingSmall: "{count} 人要去",
+  timeZone: "时区",
 } satisfies Translation<typeof en>;

@@ -367,4 +367,8 @@ export default {
   musicServerNoMatch: "No matching track on that music server.",
   pickMusicServerKind: "Pick a music server type.",
   periodWeekMonthYearOverall: "Jangka waktunya harus 7 hari, 1 bulan, 12 bulan, atau secara keseluruhan",
+  pickEventTimezone: "Pilih zona waktu tempat acara tersebut berlangsung",
+  wikiBaseVersionRequired: "Sebutkan versi wiki mana yang menjadi titik awal pengeditan tersebut",
+  wikiChangedWhileEditing:
+    "Ada yang menyimpan versi yang lebih baru saat Anda sedang mengedit. Periksa di riwayat, lalu simpan lagi untuk menggantikannya.",
 } satisfies Translation<typeof en>;

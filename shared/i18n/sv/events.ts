@@ -43,4 +43,5 @@ export default {
   descriptionOptional: "Beskrivning (valfritt)",
   noEvents: "Inga evenemang hittades.",
   goingSmall: "{count} ska gå",
+  timeZone: "Tidszon",
 } satisfies Translation<typeof en>;

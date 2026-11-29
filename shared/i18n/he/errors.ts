@@ -366,4 +366,8 @@ export default {
   musicServerNoMatch: "No matching track on that music server.",
   pickMusicServerKind: "Pick a music server type.",
   periodWeekMonthYearOverall: 'התקופה חייבת להיות 7 ימים, חודש אחד, 12 חודשים או סה"כ',
+  pickEventTimezone: "בחר את אזור הזמן שבו מתקיים האירוע",
+  wikiBaseVersionRequired: "ציין מאיזו גרסת הוויקי התחיל העריכה",
+  wikiChangedWhileEditing:
+    "מישהו שמר גרסה חדשה יותר בזמן שערכת את הקובץ. בדוק זאת בהיסטוריית השינויים, ואז שמור שוב כדי להחליף אותה.",
 } satisfies Translation<typeof en>;
