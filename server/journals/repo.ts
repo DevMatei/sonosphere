@@ -9,6 +9,8 @@ export type JournalText = { title: string; body: string };
 const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 const journalComments = (journalId: number | typeof journals.id) =>
   and(eq(shouts.targetType, "journal"), eq(shouts.targetId, journalId));
+const countedJournalComments = (journalId: number | typeof journals.id) =>
+  and(journalComments(journalId), eq(shouts.deleted, false));
 
 export const journalsOf = (userId: number, limit: number, offset: number): Promise<Journal[]> =>
   db
@@ -23,7 +25,7 @@ export const journalsWithCommentCounts = (userId: number, limit: number, offset:
   db
     .select({ ...getTableColumns(journals), comments: count(shouts.id) })
     .from(journals)
-    .leftJoin(shouts, journalComments(journals.id))
+    .leftJoin(shouts, countedJournalComments(journals.id))
     .where(eq(journals.userId, userId))
     .groupBy(journals.id)
     .orderBy(desc(journals.createdAt), desc(journals.id))
@@ -45,7 +47,8 @@ export const findOwnJournal = (id: number, userId: number): Promise<Journal | nu
       .limit(1)
   );
 
-export const commentCount = (journalId: number): Promise<number> => db.$count(shouts, journalComments(journalId));
+export const commentCount = (journalId: number): Promise<number> =>
+  db.$count(shouts, countedJournalComments(journalId));
 
 export async function createJournal(userId: number, text: JournalText): Promise<number> {
   const [row] = await db
