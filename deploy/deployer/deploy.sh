@@ -31,7 +31,9 @@ notify() {
 }
 
 mark_deployed() {
-  echo "$2" > "$A/$1.deployed"
+  marker=$1.deployed
+  [ "$1" != deploy ] || marker=deployed
+  printf '%s\n' "$2" > "$A/$marker" || return 1
   rm -f "$A/$1.failed" "$A/$1.retry" "$A/$1.attempts"
 }
 
@@ -174,7 +176,10 @@ deploy() {
     return
   fi
   cat $LOG
-  mark_deployed deploy "$head"
+  if ! mark_deployed deploy "$head"; then
+    notify 15548997 "Deployed $what but could not update the deployment marker; stopping retries"
+    exit 1
+  fi
   notify 5763719 "Deployed $what in $(( $(date +%s) - started ))s"
   # A container can't replace itself, so a throwaway one does it.
   $COMPOSE build -q deployer && docker run -d --rm -v /run/user/1001/docker.sock:/var/run/docker.sock -v $A:$A \
