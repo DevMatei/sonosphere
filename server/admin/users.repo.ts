@@ -49,10 +49,13 @@ const against = (userId: SQL | typeof users.id, username: SQL | typeof users.use
     and(eq(reports.targetType, "user"), eq(reports.targetId, userId)),
     eq(jsonField(reports.snapshot, "author"), username)
   );
+// a query on users alone renders its columns bare, which a subquery would bind to its own table
+const userId = sql`${users}.${sql.identifier("id")}`;
+const username = sql`${users}.${sql.identifier("username")}`;
 const lastLogin = sql<
   number | null
->`(SELECT MAX(${sessions.createdAt}) FROM ${sessions} WHERE ${sessions.userId} = ${users.id})`;
-const openReports = sql<number>`(SELECT COUNT(*) FROM ${reports} WHERE ${reports.status} = 'open' AND ${against(users.id, users.username)})`;
+>`(SELECT MAX(${sessions.createdAt}) FROM ${sessions} WHERE ${sessions.userId} = ${userId})`;
+const openReports = sql<number>`(SELECT COUNT(*) FROM ${reports} WHERE ${reports.status} = 'open' AND ${against(userId, username)})`;
 
 type UserFilter =
   | "all"
@@ -95,7 +98,7 @@ type UserListRow = User & {
 };
 
 export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; total: number }> {
-  const played = sql<number>`(SELECT COALESCE(SUM(${userTracks.plays}), 0) FROM ${userTracks} WHERE ${userTracks.userId} = ${users.id})`;
+  const played = sql<number>`(SELECT COALESCE(SUM(${userTracks.plays}), 0) FROM ${userTracks} WHERE ${userTracks.userId} = ${userId})`;
   const p = q.pattern;
   const search =
     p === null
@@ -115,9 +118,9 @@ export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; to
   };
   const key = sortKeys[q.sort];
   const links = sql<StaffUserLink[]>`array_remove(ARRAY[
-    CASE WHEN EXISTS (SELECT 1 FROM ${spotifyLinks} WHERE ${spotifyLinks.userId} = ${users.id}) THEN 'spotify' END,
-    CASE WHEN EXISTS (SELECT 1 FROM ${oauthAccounts} WHERE ${oauthAccounts.userId} = ${users.id} AND ${oauthAccounts.provider} = 'discord') THEN 'discord' END,
-    CASE WHEN EXISTS (SELECT 1 FROM ${importJobs} WHERE ${importJobs.userId} = ${users.id} AND ${importJobs.kind} = 'lastfm' AND ${importJobs.status} = 'done') THEN 'lastfm' END
+    CASE WHEN EXISTS (SELECT 1 FROM ${spotifyLinks} WHERE ${spotifyLinks.userId} = ${userId}) THEN 'spotify' END,
+    CASE WHEN EXISTS (SELECT 1 FROM ${oauthAccounts} WHERE ${oauthAccounts.userId} = ${userId} AND ${oauthAccounts.provider} = 'discord') THEN 'discord' END,
+    CASE WHEN EXISTS (SELECT 1 FROM ${importJobs} WHERE ${importJobs.userId} = ${userId} AND ${importJobs.kind} = 'lastfm' AND ${importJobs.status} = 'done') THEN 'lastfm' END
   ], NULL)`;
   const rows = await db
     .select({ user: users, scrobbles: played, openReports, lastLogin, probation: probationSql, links })
