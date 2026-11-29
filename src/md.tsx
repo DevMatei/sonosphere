@@ -40,20 +40,23 @@ const INLINE = new RegExp(
   "g"
 );
 
-function inline(s: string): Inline[] {
+const matchers: RegExp[] = [];
+
+function inline(s: string, depth = 0): Inline[] {
   const out: Inline[] = [];
-  const re = new RegExp(INLINE.source, "g");
+  const re = (matchers[depth] ??= new RegExp(INLINE.source, "g"));
+  re.lastIndex = 0;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) {
     if (m.index > last) out.push({ t: "text", s: s.slice(last, m.index) });
     if (m[1]) out.push({ t: "code", s: m[1].slice(1, -1) });
-    else if (m[2] !== undefined) out.push({ t: "b", mark: "**", kids: inline(m[2]) });
-    else if (m[3] !== undefined) out.push({ t: "u", mark: "__", kids: inline(m[3]) });
-    else if (m[4] !== undefined) out.push({ t: "s", mark: "~~", kids: inline(m[4]) });
-    else if (m[5] !== undefined) out.push({ t: "i", mark: "*", kids: inline(m[5]) });
-    else if (m[6] !== undefined) out.push({ t: "i", mark: "_", kids: inline(m[6]) });
-    else if (m[7] !== undefined) out.push({ t: "link", kids: inline(m[7]), url: m[8] });
+    else if (m[2] !== undefined) out.push({ t: "b", mark: "**", kids: inline(m[2], depth + 1) });
+    else if (m[3] !== undefined) out.push({ t: "u", mark: "__", kids: inline(m[3], depth + 1) });
+    else if (m[4] !== undefined) out.push({ t: "s", mark: "~~", kids: inline(m[4], depth + 1) });
+    else if (m[5] !== undefined) out.push({ t: "i", mark: "*", kids: inline(m[5], depth + 1) });
+    else if (m[6] !== undefined) out.push({ t: "i", mark: "_", kids: inline(m[6], depth + 1) });
+    else if (m[7] !== undefined) out.push({ t: "link", kids: inline(m[7], depth + 1), url: m[8] });
     else out.push({ t: "auto", url: m[9] });
     last = m.index + m[0].length;
   }
