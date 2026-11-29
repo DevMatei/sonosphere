@@ -33,6 +33,9 @@ services:
     env_file: /opt/spin/spin.env
     environment:
       READINESS_SOCKET: /tmp/sonosphere-ready.sock
+      DB_POOL: "4"
+      DB_PARALLEL_WORKERS: "0"
+      PAUSE_HEAVY_WORKERS: "1"
     volumes: [/opt/spin/data:/data]
     stop_grace_period: 20s
     deploy:

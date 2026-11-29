@@ -68,11 +68,13 @@ if (!preflight) {
   await ensureTallies();
   await syncAdmins();
   startDm();
-  startTasteWorker();
+  if (process.env.PAUSE_HEAVY_WORKERS !== "1") {
+    startTasteWorker();
+    startMetadata();
+  }
   startSpotify();
   startDiscord();
   startPresence();
-  startMetadata();
   startSearchSync();
   startEventSync();
   startImports();

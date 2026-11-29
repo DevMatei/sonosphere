@@ -11,6 +11,9 @@ const g = globalThis as { __spinPg?: ReturnType<typeof postgres<{ asNumber: type
 export const pg = (g.__spinPg ??= postgres(databaseUrl, {
   max: Number(process.env.DB_POOL) || 10,
   idle_timeout: 60,
+  connection: process.env.DB_PARALLEL_WORKERS
+    ? { max_parallel_workers_per_gather: process.env.DB_PARALLEL_WORKERS }
+    : {},
   onnotice: () => {},
   types: { asNumber },
 }));
