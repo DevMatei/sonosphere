@@ -116,6 +116,8 @@ const missing: Page = {
   description: "This page could not be found on Sonosphere.",
   status: 404,
 };
+// A route the SEO map doesn't model can still be a real client-side page; it renders normally or shows the SPA's 404.
+const unknownRoute: Page = { ...missing, status: undefined };
 const account = (title: string): Page => ({ title, description: "Log in to Sonosphere to use this feature." });
 const musicGroup = (name: string) => ({ "@type": "MusicGroup", name, url: absolute(artistUrl(name)) });
 
@@ -154,7 +156,7 @@ async function lookup(url: URL): Promise<Page> {
   )
     return account(accountPages[family]);
   if (key === "/events/add") return account(TITLES.addEvent);
-  if (!first || rest.length) return missing;
+  if (!first || rest.length) return unknownRoute;
 
   if (family === "leaderboards" && !second) {
     const board = LEADER_BOARDS.find((b) => b === first);
@@ -334,7 +336,7 @@ async function lookup(url: URL): Promise<Page> {
       feeds: second ? undefined : feeds,
     };
   }
-  return missing;
+  return unknownRoute;
 }
 
 export async function pageSeo(url: URL): Promise<Page> {
