@@ -4,7 +4,9 @@ import { viewerOf } from "./auth/session";
 import { me } from "./auth/service";
 import { cacheAnonymousAtEdge } from "./edge-cache";
 import { isStaff } from "./site/roles";
-import { pageSeo, seoContent, seoHead } from "./seo";
+import { escape, pageSeo, seoContent, seoHead } from "./seo";
+import { commonText, requestLocale } from "./i18n";
+import { localizeGuestHome, SHELL_LABELS } from "./home-shell";
 import { crawlerRoutes } from "./sitemap";
 import { ICONS } from "./icons";
 import { findByName } from "./users/repo";
@@ -69,8 +71,21 @@ export async function appRoutes() {
     const publicHome = home && !viewer;
     const seo = home && viewer ? { ...found, title: TITLES.home } : found;
     const nonce = crypto.randomUUID().replaceAll("-", "");
-    const page = (publicHome ? guestHome : html)
-      .replace('<html lang="en">', () => `<html lang="en"${scheme}>`)
+    let page = publicHome ? guestHome : html;
+    let pageLang = "en";
+    if (publicHome) {
+      const locale = requestLocale(req);
+      pageLang = locale;
+      const labels = {} as Record<keyof typeof SHELL_LABELS, string>;
+      await Promise.all(
+        (Object.keys(SHELL_LABELS) as (keyof typeof SHELL_LABELS)[]).map(async (key) => {
+          labels[key] = escape(await commonText(locale, key));
+        })
+      );
+      page = localizeGuestHome(page, labels);
+    }
+    page = page
+      .replace('<html lang="en">', () => `<html lang="${pageLang}"${scheme}>`)
       .replace(/<title>[^<]*<\/title>/, () => seoHead(seo))
       .replace(/<div id=["']?root["']?>/, (root) => (publicHome ? root : root + seoContent(seo)))
       .replace("</head>", () => `<script>window.__ME=${data}</script></head>`)
@@ -82,11 +97,12 @@ export async function appRoutes() {
         Link: "</api/home>; rel=preload; as=fetch; crossorigin=anonymous; fetchpriority=low, </api/site>; rel=preload; as=fetch; crossorigin=anonymous; fetchpriority=low",
       }),
       "Cache-Control": "private, no-cache",
-      Vary: "Cookie, Authorization",
+      Vary: "Cookie, Authorization, Accept-Language, X-Locale",
     });
     const status = seo.status ?? 200;
     const artist = seo.schema?.["@type"] === "MusicGroup";
-    if (!viewer && !actor && status === 200 && !url.search && (home || artist)) cacheAnonymousAtEdge(req, headers, 60);
+    if (!publicHome && !viewer && !actor && status === 200 && !url.search && artist)
+      cacheAnonymousAtEdge(req, headers, 60);
     return new Response(page, { headers, status });
   };
 

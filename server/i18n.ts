@@ -1,4 +1,5 @@
 import en from "../shared/i18n/en/server";
+import enCommon from "../shared/i18n/en/common";
 import { featureCatalog } from "../shared/i18n/features";
 import es from "../shared/i18n/es/server";
 import de from "../shared/i18n/de/server";
@@ -54,6 +55,22 @@ const CATALOGS: Record<Locale, Catalog<typeof en>> = {
 type FactorError = "invalidTwoFactorCode" | "twoFactorExpired" | "twoFactorAlreadyEnabled";
 export type ServerKey = Key<typeof en> | `errors.${FactorError}`;
 export type ErrorKey = (keyof typeof en.errors & string) | FactorError;
+
+const commonCatalogs = new Map<Locale, Promise<typeof enCommon>>();
+function commonCatalog(locale: Locale): Promise<typeof enCommon> {
+  if (locale === "en") return Promise.resolve(enCommon);
+  let catalog = commonCatalogs.get(locale);
+  if (!catalog) {
+    catalog = import(`../shared/i18n/${locale}/common.ts`).then((module) => module.default);
+    commonCatalogs.set(locale, catalog);
+  }
+  return catalog;
+}
+
+export async function commonText(locale: Locale, key: keyof typeof enCommon): Promise<string> {
+  const catalog = await commonCatalog(locale);
+  return format(locale, catalog[key] ?? enCommon[key]);
+}
 
 export function tr(locale: Locale, key: ServerKey, params?: Params): string {
   const factor = key.slice(7);
