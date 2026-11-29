@@ -120,8 +120,8 @@ export async function createFilledPlaylist(
   });
 }
 
-export async function updatePlaylist(id: number, title: string, description: string): Promise<void> {
-  await db.update(playlists).set({ title, description }).where(eq(playlists.id, id));
+export async function updatePlaylist(id: number, fields: { title?: string; description?: string }): Promise<void> {
+  await db.update(playlists).set(fields).where(eq(playlists.id, id));
 }
 
 export async function deletePlaylist(id: number): Promise<void> {

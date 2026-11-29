@@ -67,11 +67,11 @@ router.post<PlaylistCreated>("/api/playlists/template", async (c) => {
 
 router.patch<PlaylistOk>("/api/playlist/:id", async (c) => {
   const p = await requireOwn(Number(c.params[0]), confirmed(poster(c)).id);
-  const title = clean(c.body.title ?? p.title, 100) || p.title;
-  const description = String(c.body.description ?? p.description)
-    .trim()
-    .slice(0, 500);
-  await repo.updatePlaylist(p.id, title, description);
+  const title = clean(c.body.title, 100) || undefined;
+  const description = c.body.description == null ? undefined : String(c.body.description).trim().slice(0, 500);
+  if (title !== undefined || description !== undefined) {
+    await repo.updatePlaylist(p.id, { title, description });
+  }
   return { ok: true };
 });
 
