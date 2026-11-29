@@ -18,7 +18,7 @@ export const router = new Router();
 
 router.get<UserPlaylists>("/api/user/playlists", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
-  const pg = paging(c.q, 50, 200);
+  const pg = paging(c.q, 50, 1000);
   return {
     items: await repo.playlistsOf(u.id, pg.limit, pg.offset),
     total: await repo.playlistCount(u.id),

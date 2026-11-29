@@ -1,6 +1,5 @@
-import { and, asc, count, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
-import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { albums, artists, playlists, playlistTracks, tracks, users } from "../db/schema";
 import { lovedBy } from "../users/repo";
@@ -18,32 +17,38 @@ export async function playlistCount(userId: number): Promise<number> {
   return r?.n ?? 0;
 }
 
-export function playlistsOf(userId: number, limit: number, offset: number): Promise<PlaylistCard[]> {
-  const p = alias(playlists, "p");
-  const size = db.select({ c: count() }).from(playlistTracks).where(eq(playlistTracks.playlistId, p.id));
-  const cover = db
-    .select({ image: trackImage() })
-    .from(playlistTracks)
-    .innerJoin(tracks, eq(tracks.id, playlistTracks.trackId))
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .where(eq(playlistTracks.playlistId, p.id))
-    .orderBy(asc(playlistTracks.position))
-    .limit(1);
-  return db
+export async function playlistsOf(userId: number, limit: number, offset: number): Promise<PlaylistCard[]> {
+  const rows = await db
     .select({
-      id: p.id,
-      title: p.title,
-      description: p.description,
-      createdAt: p.createdAt,
-      trackCount: sql<number>`${size}`,
-      image: sql<string | null>`${cover}`,
+      id: playlists.id,
+      title: playlists.title,
+      description: playlists.description,
+      createdAt: playlists.createdAt,
+      trackCount: count(playlistTracks.playlistId),
     })
-    .from(p)
-    .where(eq(p.userId, userId))
-    .orderBy(desc(p.createdAt), desc(p.id))
+    .from(playlists)
+    .leftJoin(playlistTracks, eq(playlistTracks.playlistId, playlists.id))
+    .where(eq(playlists.userId, userId))
+    .groupBy(playlists.id)
+    .orderBy(desc(playlists.createdAt), desc(playlists.id))
     .limit(limit)
     .offset(offset);
+  const ids = rows.map((row) => row.id);
+  const covers = ids.length
+    ? await db
+        .selectDistinctOn([playlistTracks.playlistId], {
+          playlistId: playlistTracks.playlistId,
+          image: trackImage(),
+        })
+        .from(playlistTracks)
+        .innerJoin(tracks, eq(tracks.id, playlistTracks.trackId))
+        .innerJoin(artists, eq(artists.id, tracks.artistId))
+        .leftJoin(albums, eq(albums.id, tracks.albumId))
+        .where(inArray(playlistTracks.playlistId, ids))
+        .orderBy(playlistTracks.playlistId, asc(playlistTracks.position))
+    : [];
+  const imageById = new Map(covers.map((row) => [row.playlistId, row.image]));
+  return rows.map((row) => ({ ...row, image: imageById.get(row.id) ?? null }));
 }
 
 export const findPlaylist = (id: number): Promise<PlaylistWithOwner | null> =>
