@@ -115,17 +115,24 @@ export async function deliver(): Promise<void> {
       const due = await db.select().from(outbox).where(lte(outbox.nextAt, now())).orderBy(asc(outbox.id)).limit(20);
       if (!due.length) return;
       for (const r of due) {
-        if (DAILY !== null && (await bump(`mail:${day()}`, 1, 26 * 3600_000)) > DAILY) {
-          await holdUntilTomorrow();
-          return;
+        let charged = false;
+        if (DAILY !== null) {
+          if ((await bump(`mail:${day()}`, 1, 26 * 3600_000)) > DAILY) {
+            await holdUntilTomorrow();
+            return;
+          }
+          charged = true;
         }
+        let sent = false;
         try {
           await sendOne(r);
+          sent = true;
           await transact(async (tx) => {
             if (r.token) await tx.update(mailLog).set({ deliveredAt: now() }).where(eq(mailLog.token, r.token));
             await tx.delete(outbox).where(eq(outbox.id, r.id));
           });
         } catch (e) {
+          if (!sent && charged) await bump(`mail:${day()}`, -1, 26 * 3600_000);
           const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
           const gap = RETRY[r.attempts];
           if (gap === undefined) {
