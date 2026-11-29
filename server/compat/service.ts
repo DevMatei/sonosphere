@@ -483,15 +483,15 @@ const methods: Record<string, Method> = {
     const me = c.p.sk ? await session(c) : undefined;
     const u = await userOf(c.p.user, me);
     const hidden = !!shut(u, me);
-    const total = hidden ? 0 : await lovedCount(u.id);
-    const rows = hidden ? [] : await repo.lovedPage(u.id, c.pg.limit, c.pg.offset);
+    const [total, rows] = hidden
+      ? ([0, []] as const)
+      : await Promise.all([lovedCount(u.id), repo.lovedPage(u.id, c.pg.limit, c.pg.offset)]);
     const track = rows.map((t) => ({ ...trackShape(c)(t), date: { uts: String(t.at), "#text": shortDate(t.at) } }));
     return { lovedtracks: { track, "@attr": attr({ user: u.username }, c.pg, total) } };
   },
   "user.getfriends": async (c) => {
     const u = await userOf(c.p.user);
-    const total = await followingCount(u.id);
-    const rows = await repo.friendsPage(u.id, c.pg.limit, c.pg.offset);
+    const [total, rows] = await Promise.all([followingCount(u.id), repo.friendsPage(u.id, c.pg.limit, c.pg.offset)]);
     const user = rows.map((f) => ({
       name: f.username,
       realname: f.realname,
@@ -514,11 +514,11 @@ const methods: Record<string, Method> = {
     if (type !== "artist" && type !== "album" && type !== "track")
       fail(6, "Invalid parameters - Your request is missing a required parameter");
     const open = await tagsOpen(c, u);
-    const total = open ? await repo.personalTagCount(u.id, g.id, type) : 0;
-    const attributes = attr({ user: u.username, tag: g.name }, c.pg, total);
-    if (!open) return { taggings: { [`${type}s`]: { [type]: [] }, "@attr": attributes } };
+    const attributes = (total: number) => attr({ user: u.username, tag: g.name }, c.pg, total);
+    if (!open) return { taggings: { [`${type}s`]: { [type]: [] }, "@attr": attributes(0) } };
+    const count = repo.personalTagCount(u.id, g.id, type);
     if (type === "artist") {
-      const rows = await repo.personalTagArtists(u.id, g.id, c.pg.limit, c.pg.offset);
+      const [total, rows] = await Promise.all([count, repo.personalTagArtists(u.id, g.id, c.pg.limit, c.pg.offset)]);
       const artist = rows.map((a) => ({
         name: a.name,
         mbid: "",
@@ -526,10 +526,10 @@ const methods: Record<string, Method> = {
         streamable: "0",
         image: img(a.image, c.origin),
       }));
-      return { taggings: { artists: { artist }, "@attr": attributes } };
+      return { taggings: { artists: { artist }, "@attr": attributes(total) } };
     }
     if (type === "album") {
-      const rows = await repo.personalTagAlbums(u.id, g.id, c.pg.limit, c.pg.offset);
+      const [total, rows] = await Promise.all([count, repo.personalTagAlbums(u.id, g.id, c.pg.limit, c.pg.offset)]);
       const album = rows.map((a) => ({
         name: a.title,
         artist: { name: a.artist, mbid: "", url: artistUrl(c, a.artist) },
@@ -537,9 +537,9 @@ const methods: Record<string, Method> = {
         url: albumUrl(c, a.artist, a.title),
         image: img(a.image, c.origin),
       }));
-      return { taggings: { albums: { album }, "@attr": attributes } };
+      return { taggings: { albums: { album }, "@attr": attributes(total) } };
     }
-    const rows = await repo.personalTagTracks(u.id, g.id, c.pg.limit, c.pg.offset);
+    const [total, rows] = await Promise.all([count, repo.personalTagTracks(u.id, g.id, c.pg.limit, c.pg.offset)]);
     const track = rows.map((t) => ({
       name: t.title,
       artist: { name: t.artist, mbid: "", url: artistUrl(c, t.artist) },
@@ -548,7 +548,7 @@ const methods: Record<string, Method> = {
       streamable: "0",
       image: img(t.image, c.origin),
     }));
-    return { taggings: { tracks: { track }, "@attr": attributes } };
+    return { taggings: { tracks: { track }, "@attr": attributes(total) } };
   },
   "user.getweeklyartistchart": async (c) => {
     const me = c.p.sk ? await session(c) : undefined;
