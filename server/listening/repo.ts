@@ -320,7 +320,7 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
       .where(c.where);
     return { items, total: await total(count_) };
   }
-  if (oneListener(s)) {
+  if (oneListener(s) && !s.artistId) {
     const userId = s.userId ?? 0;
     const w = and(eq(userAlbums.userId, userId), s.artistId ? eq(albums.artistId, s.artistId) : undefined);
     const items = await db
