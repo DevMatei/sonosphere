@@ -46,6 +46,7 @@ function parseCsv(text: string): string[][] {
       cell += ch;
     }
   }
+  if (quoted) throw new Error(t("player.importInvalidCsv"));
   endRow();
   return rows;
 }

@@ -40,6 +40,7 @@ export default {
   importZipInvalid: "That ZIP is damaged or uses an unsupported format.",
   importZipEmpty: "No Spotify or ListenBrainz history found in that ZIP.",
   importFileTooLarge: "That file is too large to read. Split the export and import it in parts.",
+  importInvalidCsv: "That file doesn't contain a valid CSV import.",
   importInvalidJson: "That file doesn't contain a valid JSON import.",
   lbEmpty: "No listens or feedback found in that ListenBrainz export.",
   sourceLastfm: "Last.fm ({user})",
