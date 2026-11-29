@@ -1,11 +1,14 @@
 #!/bin/sh
 # Polls GitHub's main every 10 seconds and deploys new commits. Needs /opt/spin/github.token (read-only, the repo is
 # private). Posts progress to the Discord webhook in /opt/spin/discord.webhook if there is one.
+# Also deploys the Discord bot when its main changes, once its settings are in /opt/spin/bot.env.
 A=/opt/spin
 SRC=$A/src
 REPO=github.com/sonosphere-fm/sonosphere
 LOG=/tmp/deploy.log
 COMPOSE="docker compose -f $SRC/compose.yaml"
+BOT=$A/bot
+BOT_REPO=https://github.com/sonosphere-fm/bot
 
 git_() {
   auth=$(printf 'x-access-token:%s' "$(tr -d ' \n' < $A/github.token)" | base64 | tr -d '\n')
@@ -108,10 +111,37 @@ deploy() {
     sonosphere-deployer $COMPOSE up -d deployer > /dev/null
 }
 
+deploy_bot() {
+  head=$1
+  if ! {
+    { [ -d $BOT/.git ] || git clone -q --depth 1 $BOT_REPO $BOT; } &&
+      git -C $BOT fetch -q --depth 1 $BOT_REPO main &&
+      git -C $BOT checkout -q --force --detach "$head" &&
+      ln -sf $A/bot.env $BOT/.env
+  } > $LOG 2>&1; then
+    notify 15548997 "Bot deploy failed: couldn't fetch $(echo "$head" | cut -c1-7)" $LOG
+    echo "$head" > $A/bot.deployed
+    return
+  fi
+  what=$(git -C $BOT log -1 --format='%h %an: %s')
+  echo "deploying bot $what"
+  if timed "Bot build and start" docker compose -p sono-bot -f $BOT/compose.yaml up -d --build --wait > $LOG 2>&1; then
+    notify 5763719 "Deployed bot $what"
+  else
+    cat $LOG
+    notify 15548997 "Bot deploy failed: $what" $LOG
+  fi
+  echo "$head" > $A/bot.deployed
+}
+
 while true; do
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
   if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ]; then
     deploy "$head"
+  fi
+  bot=$(git ls-remote "$BOT_REPO" refs/heads/main | cut -f1)
+  if [ -s $A/bot.env ] && [ -n "$bot" ] && [ "$bot" != "$(cat $A/bot.deployed 2>/dev/null)" ]; then
+    deploy_bot "$bot"
   fi
   sleep 10
 done
