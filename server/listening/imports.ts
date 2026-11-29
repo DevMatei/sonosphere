@@ -18,7 +18,6 @@ import {
   type ImportState,
 } from "../../shared/imports";
 
-const SLICE = 1000;
 const ACTIVE = ["uploading", "queued", "running"];
 
 type Row = ImportRow;
@@ -203,7 +202,7 @@ async function fileStep(j: Job) {
   const [chunk] = await db.select().from(importChunks).where(thisChunk);
   if (!chunk) return advance(j.id, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" });
   const rows = JSON.parse(chunk.rows) as Row[];
-  const slice = rows.slice(offset, offset + SLICE);
+  const slice = rows.slice(offset, offset + IMPORT_CHUNK);
   let accepted = 0;
   let latest = 0;
   if (j.kind === "loved") accepted = await importLoved(j.userId, slice);
