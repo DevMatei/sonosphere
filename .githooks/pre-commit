@@ -1,0 +1,7 @@
+#!/bin/sh
+# Installed by `bun install` (the prepare script). Skip once with `git commit --no-verify`.
+if ! bunx biome check --staged --no-errors-on-unmatched; then
+  echo "Fix with: bunx biome check --write <files>"
+  exit 1
+fi
+bun run --silent typecheck

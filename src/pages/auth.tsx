@@ -3,14 +3,7 @@ import { Button, Input, Modal } from "../kit";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api, qs, TITLES, useApi, useAuth, useTitle } from "../lib";
 import { useAction } from "../ui/base";
-import {
-  safeNext,
-  type AuthConfig,
-  type OAuthCreated,
-  type OAuthPending,
-  type Ok,
-  type Session,
-} from "../../shared/auth";
+import { safeNext, type AuthConfig, type OAuthCreated, type OAuthPending, type Ok } from "../../shared/auth";
 import { oauthError as oauthErrorText, OAuthButtons } from "../ui/oauth";
 import { t, tx } from "../i18n";
 import { TotpChallenge } from "../ui/totp";

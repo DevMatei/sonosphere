@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Button, Input } from "../kit";
+import { Button } from "../kit";
 import { Link } from "react-router-dom";
 import { api, qs, TITLES, useApi, useAuth, userUrl, useTitle } from "../lib";
 import { Art, Async, Section, useAction } from "../ui/base";

@@ -1,5 +1,4 @@
 import { Link } from "react-router-dom";
-import { num } from "../lib";
 import { locale, t } from "../i18n";
 import { Empty } from "./base";
 import type { EventSummary } from "../../shared/events";

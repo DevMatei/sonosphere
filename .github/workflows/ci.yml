@@ -24,10 +24,20 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run check
       - run: bun run build
       - run: bun test
+
+      - name: Migrations match the schema
+        run: |
+          bun run db:generate
+          if [ -n "$(git status --porcelain -- server/db/migrations)" ]; then
+            echo "server/db/schema.ts changed without a migration. Run bun run db:generate and commit it."
+            exit 1
+          fi
+
+      - run: bun audit --audit-level=high

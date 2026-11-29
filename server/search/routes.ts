@@ -3,7 +3,7 @@ import { norm } from "../util";
 import * as repo from "./repo";
 import * as mbdb from "../metadata/mbdb";
 import { rankArtists, rankTitles } from "./rank";
-import type { FoundAlbum, FoundArtist, FoundTrack, SearchResults } from "../../shared/search";
+import type { SearchResults } from "../../shared/search";
 import { wantBare, wantCovers } from "../metadata/wanted";
 import { esOn, findAll, type Hit } from "./es";
 

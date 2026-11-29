@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit -p .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "check": "biome check ."
+    "check": "biome check .",
+    "prepare": "git rev-parse --git-dir > /dev/null 2>&1 && git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.16",
