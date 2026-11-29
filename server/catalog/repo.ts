@@ -120,15 +120,27 @@ const labelled = (name: string, disambig: string) => `${name} (${disambig})`;
 /** Whether a recording listened to as the artist's is credited to that id, or null when that can't be told. */
 async function heard(tx: Tx, artistId: number, mbid: string): Promise<boolean | null> {
   if (!mbdbOn) return null;
-  const recordings = await tx
-    .select({ mbid: recordingMbids.mbid })
-    .from(recordingMbids)
-    .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
-    .where(eq(tracks.artistId, artistId));
-  return creditsAny(
-    recordings.map((r) => r.mbid),
-    mbid
-  ).catch(() => null);
+  const batchSize = 2000;
+  let after: string | undefined;
+  // The catalog and MusicBrainz use separate database connections.
+  while (true) {
+    const recordings: { mbid: string }[] = await tx
+      .select({ mbid: recordingMbids.mbid })
+      .from(recordingMbids)
+      .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
+      .where(and(eq(tracks.artistId, artistId), after === undefined ? undefined : gt(recordingMbids.mbid, after)))
+      .orderBy(asc(recordingMbids.mbid))
+      .limit(batchSize);
+    if (!recordings.length) return false;
+
+    const confirmed = await creditsAny(
+      recordings.map((r) => r.mbid),
+      mbid
+    ).catch(() => null);
+    if (confirmed !== false) return confirmed;
+    if (recordings.length < batchSize) return false;
+    after = recordings[recordings.length - 1]!.mbid;
+  }
 }
 const taken = async (tx: Tx, name: string) =>
   !!(await first(
