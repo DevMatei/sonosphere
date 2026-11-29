@@ -1,6 +1,6 @@
 import { requireItem, requireTrack } from "../catalog/service";
 import { confirmed, need, poster } from "../guards";
-import { Router, throttle, type Body } from "../http";
+import { paging, Router, throttle, type Body } from "../http";
 import { requireVisibleUser } from "../users/service";
 import * as repo from "./repo";
 import type { ObsessionCreated, ObsessionRemoved, Obsessions } from "../../shared/obsessions";
@@ -17,7 +17,9 @@ async function trackId(b: Body): Promise<number> {
 
 router.get<Obsessions>("/api/user/obsessions", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
-  return { items: wantCovers(await repo.obsessionsOf(u.id, c.user?.id), (r) => r.trackId) };
+  const pg = paging(c.q);
+  const items = wantCovers(await repo.obsessionsOf(u.id, c.user?.id, pg.limit, pg.offset), (r) => r.trackId);
+  return { items, total: await repo.obsessionCount(u.id), ...pg };
 });
 
 router.post<ObsessionCreated>("/api/obsessions", async (c) => {

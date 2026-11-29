@@ -111,39 +111,47 @@ export function Loved({ name }: { name: string }) {
 }
 
 export function Obsessions({ name, mine }: { name: string; mine: boolean }) {
-  const q = useApi<ObsessionList>(`/user/obsessions${qs({ name })}`);
+  const [sp] = useSearchParams();
+  const page = Number(sp.get("page")) || 1;
+  const q = useApi<ObsessionList>(`/user/obsessions${qs({ name, page })}`);
   const remove = (id: number) => api<ObsessionRemoved>(`/obsessions/${id}`, { method: "DELETE" }).then(q.reload);
   return (
     <Async q={q}>
       {(d) =>
         d.items.length ? (
-          <ul className="obsessions">
-            {d.items.map((o, i) => (
-              <li key={o.id} className={i === 0 ? "obsession current" : "obsession"}>
-                <Link to={trackUrl(o.artist, o.title)}>
-                  <Art image={o.image} />
-                </Link>
-                <div className="grow">
-                  {i === 0 && <span className="badge">{t("user.current")}</span>}
-                  <Link className="strong" to={trackUrl(o.artist, o.title)}>
-                    {o.title}
-                  </Link>
-                  <Link className="muted" to={artistUrl(o.artist)}>
-                    {o.artist}
-                  </Link>
-                  {o.comment && <p>“{o.comment}”</p>}
-                  <span className="muted small">{date(o.createdAt)}</span>
-                </div>
-                {mine ? (
-                  <Button kind="link small" onClick={() => remove(o.id)}>
-                    {t("user.remove")}
-                  </Button>
-                ) : (
-                  <ReportButton type="obsession" id={o.id} />
-                )}
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="obsessions">
+              {d.items.map((o, i) => {
+                const current = i === 0 && d.page === 1;
+                return (
+                  <li key={o.id} className={current ? "obsession current" : "obsession"}>
+                    <Link to={trackUrl(o.artist, o.title)}>
+                      <Art image={o.image} />
+                    </Link>
+                    <div className="grow">
+                      {current && <span className="badge">{t("user.current")}</span>}
+                      <Link className="strong" to={trackUrl(o.artist, o.title)}>
+                        {o.title}
+                      </Link>
+                      <Link className="muted" to={artistUrl(o.artist)}>
+                        {o.artist}
+                      </Link>
+                      {o.comment && <p>“{o.comment}”</p>}
+                      <span className="muted small">{date(o.createdAt)}</span>
+                    </div>
+                    {mine ? (
+                      <Button kind="link small" onClick={() => remove(o.id)}>
+                        {t("user.remove")}
+                      </Button>
+                    ) : (
+                      <ReportButton type="obsession" id={o.id} />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <Pager total={d.total} limit={d.limit} />
+          </>
         ) : (
           <Empty>{mine ? t("user.noEarwormsMine") : t("user.noEarworms")}</Empty>
         )

@@ -448,7 +448,7 @@ function userTabApi(p: string[], sp: URLSearchParams, name: string): string[] {
     case "followers":
       return [`/user/${p[2]}${qs({ name })}`];
     case "earworms":
-      return [`/user/obsessions${qs({ name })}`];
+      return [`/user/obsessions${qs({ name, page })}`];
     case "soundalikes":
       return [`/user/neighbours${qs({ name })}`];
     case "tags":

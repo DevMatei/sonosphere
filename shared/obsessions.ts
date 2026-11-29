@@ -1,3 +1,4 @@
+import type { Paging } from "./users";
 export type Obsession = {
   id: number;
   comment: string;
@@ -10,6 +11,6 @@ export type Obsession = {
   image: string | null;
   loved: number;
 };
-export type Obsessions = { items: Obsession[] };
+export type Obsessions = { items: Obsession[]; total: number } & Paging;
 export type ObsessionCreated = { id: number };
 export type ObsessionRemoved = { ok: true };

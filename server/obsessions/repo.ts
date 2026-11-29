@@ -6,7 +6,7 @@ import { lovedBy } from "../users/repo";
 import { now } from "../util";
 import type { Obsession } from "../../shared/obsessions";
 
-export function obsessionsOf(userId: number, viewerId = 0, limit = 50): Promise<Obsession[]> {
+export function obsessionsOf(userId: number, viewerId = 0, limit = 50, offset = 0): Promise<Obsession[]> {
   return db
     .select({
       id: obsessions.id,
@@ -26,8 +26,11 @@ export function obsessionsOf(userId: number, viewerId = 0, limit = 50): Promise<
     .leftJoin(albums, eq(albums.id, tracks.albumId))
     .where(eq(obsessions.userId, userId))
     .orderBy(desc(obsessions.createdAt))
-    .limit(limit);
+    .limit(limit)
+    .offset(offset);
 }
+
+export const obsessionCount = (userId: number): Promise<number> => db.$count(obsessions, eq(obsessions.userId, userId));
 
 export async function addObsession(userId: number, trackId: number, comment: string): Promise<number> {
   const [row] = await db
