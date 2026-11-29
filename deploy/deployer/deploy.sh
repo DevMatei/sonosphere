@@ -121,8 +121,16 @@ ship() {
   fi
   cat /tmp/backup.log
   timed "Preflight" preflight "$1" || return $?
+  previous=$(docker image inspect -f '{{.Id}}' sonosphere:live 2>/dev/null || true)
   docker tag "sonosphere:$1" sonosphere:live || return $?
-  timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup || return $?
+  if ! timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup; then
+    if [ -n "$previous" ]; then
+      docker tag "$previous" sonosphere:live && echo "restored the previous live image"
+    else
+      docker rmi -f sonosphere:live > /dev/null 2>&1 || true
+    fi
+    return 1
+  fi
   timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return $?
   timed "Cloudflare cache purge" purge_cloudflare || return $?
   docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f
