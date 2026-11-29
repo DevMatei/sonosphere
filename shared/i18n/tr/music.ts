@@ -340,4 +340,6 @@ export default {
   leaderShare: "Oyunlarının payı",
   leaderLovesCol: "Beğenilen şarkılar",
   featuring: "feat.",
+  chartNothingDrawn:
+    "Her bir öğe, görsel eksikliği veya yetişkinlere yönelik içerik nedeniyle atlandığından, liste boş kalır. Bu seçenekleri devre dışı bırakmayı deneyin.",
 } satisfies Translation<typeof en>;

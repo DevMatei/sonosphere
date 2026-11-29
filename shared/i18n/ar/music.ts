@@ -415,4 +415,6 @@ export default {
   leaderShare: "نسبة مسرحياتهم",
   leaderLovesCol: "الأغاني المفضلة",
   featuring: "بمشاركة",
+  chartNothingDrawn:
+    "تم تخطي جميع العناصر بسبب عدم وجود صور أو وجود محتوى للبالغين، لذا سيظهر الجدول فارغًا. جرب إيقاف تشغيل هذين الخيارين.",
 } satisfies Translation<typeof en>;

@@ -341,4 +341,6 @@ export default {
   leaderShare: "Andel av deras pjäser",
   leaderLovesCol: "Favoritlåtar",
   featuring: "med",
+  chartNothingDrawn:
+    "Alla poster har utelämnats på grund av saknad bild eller vuxeninnehåll, vilket gör att listan är tom. Prova att stänga av dessa inställningar.",
 } satisfies Translation<typeof en>;

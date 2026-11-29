@@ -373,4 +373,6 @@ export default {
   leaderShare: "Udział ich sztuk teatralnych",
   leaderLovesCol: "Ulubione utwory",
   featuring: "gościnnie:",
+  chartNothingDrawn:
+    "Wszystkie pozycje zostały pominięte z powodu braku grafiki lub treści dla dorosłych, więc lista byłaby pusta. Spróbuj wyłączyć te opcje.",
 } satisfies Translation<typeof en>;

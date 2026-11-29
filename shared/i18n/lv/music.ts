@@ -355,4 +355,6 @@ export default {
   leaderShare: "To lugu īpatsvars",
   leaderLovesCol: "Iemīļotās dziesmas",
   featuring: "kopā ar",
+  chartNothingDrawn:
+    "Visi ieraksti tika izlaisti, jo trūka attēlu vai tajos bija pieaugušajiem paredzēts saturs, tāpēc tabula paliktu tukša. Pamēģiniet atspējot šīs opcijas.",
 } satisfies Translation<typeof en>;

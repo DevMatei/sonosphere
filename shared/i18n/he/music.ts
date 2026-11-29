@@ -344,4 +344,6 @@ export default {
   leaderShare: "חלקן של ההצגות שלהם",
   leaderLovesCol: "שירים אהובים",
   featuring: "בהשתתפות:",
+  chartNothingDrawn:
+    "כל פריט הושמט בשל היעדר תמונה או תוכן למבוגרים בלבד, ולכן הטבלה נשארה ריקה. נסה לבטל את האפשרויות הללו.",
 } satisfies Translation<typeof en>;

@@ -333,4 +333,6 @@ export default {
   leaderShare: "연극 작품 중 차지하는 비중",
   leaderLovesCol: "좋아하는 곡들",
   featuring: "feat.",
+  chartNothingDrawn:
+    "삽화가 없거나 성인용 콘텐츠가 포함되어 모든 항목이 건너뛴 상태라 차트가 비어 있습니다. 해당 옵션을 해제해 보세요.",
 } satisfies Translation<typeof en>;

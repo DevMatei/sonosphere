@@ -345,4 +345,6 @@ export default {
   leaderShare: "Anteil ihrer Stücke",
   leaderLovesCol: "Lieblingssongs",
   featuring: "feat.",
+  chartNothingDrawn:
+    "Alle Artikel wurden aufgrund fehlender Bildmaterialien oder nicht jugendfreier Inhalte übersprungen, sodass die Tabelle leer wäre. Versuchen Sie, diese Optionen zu deaktivieren.",
 } satisfies Translation<typeof en>;

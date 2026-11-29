@@ -347,4 +347,6 @@ export default {
   leaderShare: "Part de leurs pièces",
   leaderLovesCol: "Mes morceaux préférés",
   featuring: "avec la participation de",
+  chartNothingDrawn:
+    "Tous les éléments ont été ignorés en raison de l'absence d'illustrations ou de la présence de contenu réservé aux adultes ; le tableau serait donc vide. Essayez de désactiver ces options.",
 } satisfies Translation<typeof en>;

@@ -340,4 +340,6 @@ export default {
   leaderShare: "Persentase dari pertunjukan mereka",
   leaderLovesCol: "Lagu-lagu favorit",
   featuring: "feat.",
+  chartNothingDrawn:
+    "Setiap item dilewati karena tidak ada gambar atau berisi konten dewasa, sehingga daftar tersebut akan kosong. Coba nonaktifkan opsi-opsi tersebut.",
 } satisfies Translation<typeof en>;

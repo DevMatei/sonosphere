@@ -334,4 +334,6 @@ export default {
   leaderShare: "彼らの演目の割合",
   leaderLovesCol: "お気に入りの曲",
   featuring: "feat.",
+  chartNothingDrawn:
+    "アートワークがない、または成人向けコンテンツが含まれているという理由で、すべてのアイテムがスキップされたため、チャートは空の状態になっています。それらのオプションをオフにしてみてください。",
 } satisfies Translation<typeof en>;

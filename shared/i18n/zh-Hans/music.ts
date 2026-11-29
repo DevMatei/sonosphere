@@ -332,4 +332,5 @@ export default {
   leaderShare: "其剧目的占比",
   leaderLovesCol: "喜欢的歌曲",
   featuring: "feat.",
+  chartNothingDrawn: "由于缺少封面图或包含成人内容，所有项目均被跳过，因此图表会显示为空。请尝试关闭这些选项。",
 } satisfies Translation<typeof en>;

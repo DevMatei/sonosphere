@@ -346,4 +346,6 @@ export default {
   leaderShare: "Percentuale delle loro opere teatrali",
   leaderLovesCol: "Brani preferiti",
   featuring: "con la partecipazione di",
+  chartNothingDrawn:
+    "Tutti gli articoli sono stati esclusi perché privi di immagini o contenenti contenuti per adulti, quindi la tabella risulterebbe vuota. Prova a disattivare quelle opzioni.",
 } satisfies Translation<typeof en>;

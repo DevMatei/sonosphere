@@ -358,4 +358,6 @@ export default {
   leaderShare: "Proporția pieselor lor",
   leaderLovesCol: "Melodii preferate",
   featuring: "cu participarea lui",
+  chartNothingDrawn:
+    "Toate articolele au fost omise din cauza lipsei imaginilor sau a conținutului pentru adulți, așa că tabelul ar rămâne gol. Încearcă să dezactivezi aceste opțiuni.",
 } satisfies Translation<typeof en>;
