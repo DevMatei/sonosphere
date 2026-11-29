@@ -4,6 +4,7 @@ import { offer } from "../images/gallery";
 import { saveImage, saveRemoteImage } from "../images/repo";
 import { convert } from "../images/process";
 import { attempt, exclusive, getJson, setAdd, setJson, setTake } from "../kv";
+import { listeningChanged } from "../realtime";
 import { isStaff } from "../site/roles";
 import { isTransientS3 } from "../storage/retry";
 import { norm, now } from "../util";
@@ -306,6 +307,25 @@ async function fileAlbum(
   }
   if (al && !al.imageId) await findCover(id, null, async () => sp, albumOnLastfm(id, al.lfAt, artist, sp.title));
   return id;
+}
+
+const albumCover = async (trackId: number) => {
+  const t = await repo.trackRow(trackId);
+  const album = t?.albumId ? await repo.albumRow(t.albumId) : null;
+  return { track: t, cover: album?.imageId ?? null };
+};
+
+/** What someone is playing gets its cover looked up straight away, ahead of the backlog, and their pages told when it lands. */
+export function coverNowPlaying(userId: number, trackId: number): void {
+  later(`now playing ${trackId}`, async () => {
+    const found = await once(`cover-now:${trackId}`, async () => {
+      const before = await albumCover(trackId);
+      if (!before.track || before.cover) return false;
+      await fillWanted("track", trackId, now() - MONTH);
+      return !!(await albumCover(trackId)).cover;
+    });
+    if (found) listeningChanged(userId, "scrobbles");
+  });
 }
 
 /** Refreshes an entry in the background when the viewer may trigger lookups and it is due. */
