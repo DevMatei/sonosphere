@@ -215,14 +215,29 @@ async function apiAlbum(artist: string, title: string): Promise<MbAlbum | null> 
   return hit ? album(hit) : null;
 }
 
+const DISCOGRAPHY_CAP = 1000;
+
 // singles would swamp the list
 async function apiDiscography(mbid: string): Promise<MbAlbum[]> {
-  const r = await mb("/release-group", { artist: mbid, type: "album|ep", limit: "100" });
-  return objs(r?.["release-groups"])
-    .filter(plain)
-    .map(album)
-    .filter((a) => a.title)
-    .sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  const out: MbAlbum[] = [];
+  const limit = 100;
+  for (let offset = 0; offset < DISCOGRAPHY_CAP; offset += limit) {
+    const r = await mb("/release-group", {
+      artist: mbid,
+      type: "album|ep",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const page = objs(r?.["release-groups"]);
+    out.push(
+      ...page
+        .filter(plain)
+        .map(album)
+        .filter((a) => a.title)
+    );
+    if (page.length < limit) break;
+  }
+  return out.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
 }
 
 export type MbTrack = { title: string; artist: string; seconds: number; album: MbAlbum | null };

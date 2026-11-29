@@ -299,7 +299,7 @@ export async function discography(mbid: string): Promise<MbAlbum[]> {
     `SELECT * FROM (${ALBUM}
     JOIN artist a ON a.id = acn.artist
     WHERE a.gid = $1::uuid AND t.name IN ('Album', 'EP')) x
-    WHERE plain ORDER BY date NULLS LAST, title LIMIT 150`,
+    WHERE plain ORDER BY date NULLS LAST, title`,
     [mbid]
   );
   return rows.map(albumOf).filter((a) => a.title);
