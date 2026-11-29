@@ -192,6 +192,14 @@ export async function takeJson<T>(key: string): Promise<T | null> {
   }
 }
 
+const SET_ADD = `
+local cap, n = tonumber(ARGV[1]), redis.call('SCARD', KEYS[1])
+for i = 2, #ARGV do
+  if n >= cap then break end
+  if redis.call('SADD', KEYS[1], ARGV[i]) == 1 then n = n + 1 end
+end
+return n`;
+
 const memSets = new Map<string, Set<string>>();
 
 /** Members beyond `cap` are dropped. */
@@ -207,8 +215,7 @@ export async function setAdd(key: string, members: string[], cap: number): Promi
   }
   if (ready) await ready;
   try {
-    if (Number(await client.send("SCARD", [PREFIX + "s:" + key])) >= cap) return;
-    await client.send("SADD", [PREFIX + "s:" + key, ...members]);
+    await client.send("EVAL", [SET_ADD, "1", PREFIX + "s:" + key, String(cap), ...members]);
   } catch (e) {
     warn(e);
   }
