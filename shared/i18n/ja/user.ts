@@ -274,4 +274,6 @@ export default {
   invitedYouBody:
     "Sonosphere はあなたが聴いた音楽を記録し、チャートを作成し、新しい音楽や好みの近い人との出会いを手伝います。",
   statStreak: "連勝",
+  draftRestored: "保存されていなかった変更内容を復元しました。",
+  discardDraft: "それらを捨てる",
 } satisfies Translation<typeof en>;

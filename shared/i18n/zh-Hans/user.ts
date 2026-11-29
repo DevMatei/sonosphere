@@ -267,4 +267,6 @@ export default {
   invitedYou: "{name} 邀请你加入 Sonosphere",
   invitedYouBody: "Sonosphere 记录你听过的音乐，生成你的排行榜，帮你发现新音乐和品味相近的人。",
   statStreak: "连胜",
+  draftRestored: "我们恢复了您尚未保存的更改。",
+  discardDraft: "把它们扔掉",
 } satisfies Translation<typeof en>;

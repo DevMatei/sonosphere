@@ -331,4 +331,6 @@ export default {
   invitedYouBody:
     "Sonosphere веде журнал того, що ви слухаєте, будує ваші чарти й допомагає знаходити нову музику та людей зі схожим смаком.",
   statStreak: "Серія",
+  draftRestored: "Ми відновили зміни, які ви не зберегли.",
+  discardDraft: "Викиньте їх",
 } satisfies Translation<typeof en>;

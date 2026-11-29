@@ -309,4 +309,6 @@ export default {
   invitedYouBody:
     "Sonosphere pieraksta, ko tu klausies, veido tavus topus un palīdz atrast jaunu mūziku un cilvēkus ar līdzīgu gaumi.",
   statStreak: "Sērija",
+  draftRestored: "Mēs atjaunojām izmaiņas, kuras jūs nebija saglabājuši.",
+  discardDraft: "Izmetiet tos",
 } satisfies Translation<typeof en>;

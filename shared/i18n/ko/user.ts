@@ -273,4 +273,6 @@ export default {
   invitedYouBody:
     "Sonosphere는 내가 듣는 음악을 기록하고, 차트를 만들고, 새로운 음악과 취향이 비슷한 사람을 찾도록 도와줍니다.",
   statStreak: "연승",
+  draftRestored: "저장하지 않으셨던 변경 사항을 복원했습니다.",
+  discardDraft: "그것들을 버리세요",
 } satisfies Translation<typeof en>;

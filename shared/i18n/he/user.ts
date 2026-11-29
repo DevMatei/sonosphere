@@ -287,4 +287,6 @@ export default {
   invitedYouBody:
     "Sonosphere מתעד את מה שאתם מאזינים לו, בונה את המצעדים שלכם ועוזר למצוא מוזיקה חדשה ואנשים עם טעם דומה.",
   statStreak: "רצף",
+  draftRestored: "שחזרנו את השינויים שלא שמרת.",
+  discardDraft: "זרוק אותם",
 } satisfies Translation<typeof en>;

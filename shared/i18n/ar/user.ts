@@ -399,4 +399,6 @@ export default {
   invitedYou: "{name} يدعوك إلى Sonosphere",
   invitedYouBody: "يسجّل Sonosphere ما تستمع إليه، ويبني قوائمك، ويساعدك على اكتشاف موسيقى جديدة وأشخاص بذوق مشابه.",
   statStreak: "سلسلة",
+  draftRestored: "لقد استعدنا التغييرات التي لم تقم بحفظها.",
+  discardDraft: "تخلص منها",
 } satisfies Translation<typeof en>;

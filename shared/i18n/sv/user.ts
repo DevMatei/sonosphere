@@ -288,4 +288,6 @@ export default {
   invitedYouBody:
     "Sonosphere loggar det du lyssnar på, bygger dina topplistor och hjälper dig hitta ny musik och folk med liknande smak.",
   statStreak: "Streak",
+  draftRestored: "Vi har återställt de ändringar som du inte hade sparat.",
+  discardDraft: "Kasta dem",
 } satisfies Translation<typeof en>;

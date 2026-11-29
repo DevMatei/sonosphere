@@ -279,4 +279,6 @@ export default {
   invitedYouBody:
     "Sonosphere protokolliert, was du hörst, erstellt deine Charts und hilft dir, neue Musik und Leute mit ähnlichem Geschmack zu finden.",
   statStreak: "Serie",
+  draftRestored: "Wir haben die Änderungen, die Sie nicht gespeichert hatten, wiederhergestellt.",
+  discardDraft: "Wirf sie weg",
 } satisfies Translation<typeof en>;

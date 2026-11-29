@@ -309,4 +309,6 @@ export default {
   invitedYouBody:
     "Sonosphere ține evidența a ceea ce asculți, îți face topurile și te ajută să descoperi muzică nouă și oameni cu gusturi asemănătoare.",
   statStreak: "Serie",
+  draftRestored: "Am recuperat modificările pe care nu le-ați salvat.",
+  discardDraft: "Aruncă-le",
 } satisfies Translation<typeof en>;

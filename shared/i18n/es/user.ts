@@ -278,4 +278,6 @@ export default {
   invitedYouBody:
     "Sonosphere registra lo que escuchas, crea tus listas y te ayuda a descubrir música nueva y personas con gustos parecidos.",
   statStreak: "Racha",
+  draftRestored: "Hemos recuperado los cambios que no habías guardado.",
+  discardDraft: "Tíralos",
 } satisfies Translation<typeof en>;

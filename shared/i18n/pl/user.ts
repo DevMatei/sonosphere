@@ -338,4 +338,6 @@ export default {
   invitedYouBody:
     "Sonosphere zapisuje, czego słuchasz, tworzy Twoje listy przebojów i pomaga znaleźć nową muzykę oraz ludzi o podobnym guście.",
   statStreak: "Seria",
+  draftRestored: "Przywróciliśmy zmiany, których nie zapisałeś.",
+  discardDraft: "Wyrzuć je",
 } satisfies Translation<typeof en>;

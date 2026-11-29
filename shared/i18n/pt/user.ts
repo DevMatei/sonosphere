@@ -284,4 +284,6 @@ export default {
   invitedYouBody:
     "O Sonosphere registra o que você ouve, monta suas paradas e ajuda você a encontrar músicas novas e pessoas com gosto parecido.",
   statStreak: "Sequência",
+  draftRestored: "Recuperamos as alterações que você não havia salvo.",
+  discardDraft: "Jogue-os fora",
 } satisfies Translation<typeof en>;

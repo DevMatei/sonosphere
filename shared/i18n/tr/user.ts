@@ -285,4 +285,6 @@ export default {
   invitedYouBody:
     "Sonosphere ne dinlediğinin kaydını tutar, listelerini oluşturur ve yeni müzikler ile benzer zevkte insanlar bulmana yardım eder.",
   statStreak: "Seri",
+  draftRestored: "Kaydetmediğiniz değişiklikleri geri yükledik.",
+  discardDraft: "Onları atın",
 } satisfies Translation<typeof en>;

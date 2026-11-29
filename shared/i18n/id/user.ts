@@ -279,4 +279,6 @@ export default {
   invitedYouBody:
     "Sonosphere mencatat apa yang kamu dengarkan, membuat tangga lagumu, dan membantumu menemukan musik baru serta orang dengan selera serupa.",
   statStreak: "Rentetan",
+  draftRestored: "Kami telah memulihkan perubahan yang belum Anda simpan.",
+  discardDraft: "Buang saja",
 } satisfies Translation<typeof en>;
