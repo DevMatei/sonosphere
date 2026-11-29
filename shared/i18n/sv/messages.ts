@@ -151,4 +151,5 @@ export default {
   previousReplies: "Tidigare svar",
   moreReplies: "Fler svar",
   notifyPageReply: "{actor} svarade på ditt inlägg på {page}",
+  showOlderConversations: "Visa äldre konversationer",
 } satisfies Translation<typeof en>;

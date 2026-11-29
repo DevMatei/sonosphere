@@ -144,4 +144,5 @@ export default {
   previousReplies: "תשובות קודמות",
   moreReplies: "תשובות נוספות",
   notifyPageReply: "{actor} הגיב להודעה שלך ב-{page}",
+  showOlderConversations: "הצג שיחות ישנות יותר",
 } satisfies Translation<typeof en>;

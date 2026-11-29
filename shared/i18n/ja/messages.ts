@@ -149,4 +149,5 @@ export default {
   previousReplies: "以前の返信",
   moreReplies: "さらに返信を表示",
   notifyPageReply: "{actor}さんが{page}へのあなたの投稿に返信しました",
+  showOlderConversations: "過去の会話を表示する",
 } satisfies Translation<typeof en>;

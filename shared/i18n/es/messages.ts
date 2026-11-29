@@ -151,4 +151,5 @@ export default {
   previousReplies: "Respuestas anteriores",
   moreReplies: "Más respuestas",
   notifyPageReply: "{actor} ha respondido a tu publicación en {page}",
+  showOlderConversations: "Mostrar conversaciones anteriores",
 } satisfies Translation<typeof en>;

@@ -153,4 +153,5 @@ export default {
   previousReplies: "Balasan sebelumnya",
   moreReplies: "Balasan lainnya",
   notifyPageReply: "{actor} membalas postingan Anda di {page}",
+  showOlderConversations: "Tampilkan percakapan yang lebih lama",
 } satisfies Translation<typeof en>;

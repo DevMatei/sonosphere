@@ -164,4 +164,5 @@ export default {
   previousReplies: "Предыдущие ответы",
   moreReplies: "Ещё ответы",
   notifyPageReply: "{actor} ответил на ваше сообщение на {page}",
+  showOlderConversations: "Показать более старые переписки",
 } satisfies Translation<typeof en>;

@@ -168,4 +168,5 @@ export default {
   previousReplies: "الردود السابقة",
   moreReplies: "المزيد من الردود",
   notifyPageReply: "{actor} رد على منشورك على {page}",
+  showOlderConversations: "عرض المحادثات الأقدم",
 } satisfies Translation<typeof en>;

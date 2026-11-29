@@ -160,4 +160,5 @@ export default {
   previousReplies: "Răspunsuri anterioare",
   moreReplies: "Mai multe răspunsuri",
   notifyPageReply: "{actor} ți-a răspuns la postarea de pe {page}",
+  showOlderConversations: "Afișează conversațiile mai vechi",
 } satisfies Translation<typeof en>;

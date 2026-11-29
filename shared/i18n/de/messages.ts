@@ -153,4 +153,5 @@ export default {
   previousReplies: "Vorherige Antworten",
   moreReplies: "Weitere Antworten",
   notifyPageReply: "{actor} hat auf deinen Beitrag zu {page} geantwortet",
+  showOlderConversations: "Ältere Unterhaltungen anzeigen",
 } satisfies Translation<typeof en>;

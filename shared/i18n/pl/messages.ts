@@ -162,4 +162,5 @@ export default {
   previousReplies: "Wcześniejsze odpowiedzi",
   moreReplies: "Więcej odpowiedzi",
   notifyPageReply: "{actor} odpowiedział na Twój post na {page}",
+  showOlderConversations: "Pokaż starsze rozmowy",
 } satisfies Translation<typeof en>;

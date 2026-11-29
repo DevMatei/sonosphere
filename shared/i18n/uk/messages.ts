@@ -161,4 +161,5 @@ export default {
   previousReplies: "Попередні відповіді",
   moreReplies: "Більше відповідей",
   notifyPageReply: "{actor} відповів на ваш допис на {page}",
+  showOlderConversations: "Показати старіші розмови",
 } satisfies Translation<typeof en>;

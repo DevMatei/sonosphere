@@ -140,4 +140,5 @@ export default {
   previousReplies: "之前的回复",
   moreReplies: "更多回复",
   notifyPageReply: "{actor} 回复了您在 {page} 上的帖子",
+  showOlderConversations: "显示较早的对话",
 } satisfies Translation<typeof en>;

@@ -152,4 +152,5 @@ export default {
   previousReplies: "Önceki yanıtlar",
   moreReplies: "Daha fazla yanıt",
   notifyPageReply: "{actor}, {page}'deki gönderinize yanıt verdi",
+  showOlderConversations: "Daha eski sohbetleri göster",
 } satisfies Translation<typeof en>;

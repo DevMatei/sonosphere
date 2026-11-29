@@ -154,4 +154,5 @@ export default {
   previousReplies: "Iepriekšējās atbildes",
   moreReplies: "Vairāk atbilžu",
   notifyPageReply: "{actor} atbildēja uz tavu ierakstu par {page}",
+  showOlderConversations: "Rādīt vecākas sarunas",
 } satisfies Translation<typeof en>;
