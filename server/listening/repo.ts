@@ -1248,6 +1248,8 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
 
     let changed = 0;
     let after: number | undefined;
+    const movedAlbums = new Map<number, number>();
+    const newTracks = new Map<string, number>();
     while (true) {
       const rows = await tx
         .select({
@@ -1271,8 +1273,6 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
       if (!last) break;
       after = last.id;
 
-      const movedAlbums = new Map<number, number>();
-      const newTracks = new Map<string, number>();
       const winners = new Map<string, RefileTarget>();
       const losers: number[] = [];
       for (const r of rows) {
