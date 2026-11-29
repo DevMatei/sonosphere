@@ -251,7 +251,7 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0): Promise<TopList
       .from(artists)
       .leftJoin(x, eq(x.k, artists.id))
       .where(c.where)
-      .orderBy(desc(c.listeners), desc(c.playcount), artists.name)
+      .orderBy(desc(c.listeners), desc(c.playcount), artists.name, artists.id)
       .limit(limit)
       .offset(offset);
     const count_ = db.select({ c: count() }).from(artists).leftJoin(x, eq(x.k, artists.id)).where(c.where);
@@ -288,7 +288,7 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0): Promise<TopList
     .innerJoin(artists, eq(artists.id, p.artistId))
     .where(mentioned)
     .groupBy(artists.id)
-    .orderBy(...(s.global ? [desc(heard), desc(plays)] : [desc(plays), desc(heard)]), artists.name)
+    .orderBy(...(s.global ? [desc(heard), desc(plays)] : [desc(plays), desc(heard)]), artists.name, artists.id)
     .limit(limit)
     .offset(offset);
   return {
@@ -312,7 +312,7 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
       .innerJoin(artists, eq(artists.id, albums.artistId))
       .leftJoin(x, eq(x.k, albums.id))
       .where(c.where)
-      .orderBy(desc(c.listeners), desc(c.playcount), albums.title)
+      .orderBy(desc(c.listeners), desc(c.playcount), albums.title, albums.id)
       .limit(limit)
       .offset(offset);
     const count_ = db
@@ -353,7 +353,7 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
     .innerJoin(artists, eq(artists.id, albums.artistId))
     .where(w)
     .groupBy(albums.id, artists.id)
-    .orderBy(...ranked(s), albums.title)
+    .orderBy(...ranked(s), albums.title, albums.id)
     .limit(limit)
     .offset(offset);
   return {
@@ -435,7 +435,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
       .leftJoin(albums, eq(albums.id, tracks.albumId))
       .leftJoin(all, eq(all.k, tracks.id))
       .where(c.where)
-      .orderBy(desc(c.listeners), desc(c.playcount), tracks.title)
+      .orderBy(desc(c.listeners), desc(c.playcount), tracks.title, tracks.id)
       .limit(limit)
       .offset(offset);
     const count_ = db
@@ -477,7 +477,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
     .leftJoin(albums, eq(albums.id, tracks.albumId))
     .where(w)
     .groupBy(tracks.id, artists.id, albums.id)
-    .orderBy(...ranked(s), tracks.title)
+    .orderBy(...ranked(s), tracks.title, tracks.id)
     .limit(limit)
     .offset(offset);
   return {

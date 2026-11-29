@@ -2,7 +2,7 @@ import { lazy, Suspense, useRef, useState, type ChangeEvent, type FormEvent, typ
 import { Button, Input, Select, useConfirm } from "../kit";
 import { Markdown, MdEditor } from "../md";
 import { UsernameSettings } from "../ui/username-settings";
-import { TotpSettings } from "../ui/totp";
+import { PasswordToConfirm, TotpSettings } from "../ui/totp";
 import { SessionSettings } from "../ui/sessions";
 import { ProfileLinksEditor } from "../ui/profile-links-editor";
 import { ProfileStyleSettings } from "../ui/profile-style-settings";
@@ -776,7 +776,7 @@ function AccountSettings() {
           <p>{t("settings.deleteAccountHint")}</p>
           <ConfirmField value={del} onChange={setDel} />
           {delAct.note}
-          <Button kind="btn danger" loading={delAct.busy}>
+          <Button kind="btn danger" loading={delAct.busy} disabled={!me!.hasPassword}>
             {t("settings.deleteMyAccount")}
           </Button>
         </form>
@@ -1737,27 +1737,19 @@ function CallbackField({ app, onSaved }: { app: ApiApp; onSaved: () => void }) {
   );
 }
 
-// Accounts made through another site have no password, so they confirm with their username.
 function ConfirmField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { me } = useAuth();
-  if (me!.hasPassword) {
-    return (
-      <label>
-        {t("settings.confirmWithPassword")}
-        <Input
-          type="password"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          required
-          autoComplete="current-password"
-        />
-      </label>
-    );
-  }
+  if (!me!.hasPassword) return <PasswordToConfirm />;
   return (
     <label>
-      <span>{tx("settings.confirmWithUsername", { name: <Username user={me!} /> })}</span>
-      <Input value={value} onChange={(e) => onChange(e.target.value)} required autoComplete="off" />
+      {t("settings.confirmWithPassword")}
+      <Input
+        type="password"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required
+        autoComplete="current-password"
+      />
     </label>
   );
 }
@@ -1828,7 +1820,7 @@ function DataSettings() {
             <ConfirmField value={pw} onChange={setPw} />
           )}
           {act.note}
-          <Button kind="btn danger" loading={act.busy}>
+          <Button kind="btn danger" loading={act.busy} disabled={!me?.impersonating && !me?.hasPassword}>
             {t("settings.deleteAllScrobbles")}
           </Button>
         </form>

@@ -118,7 +118,7 @@ export async function listEvents(
     .from(events)
     .leftJoin(users, eq(users.id, events.creatorId))
     .where(matching(f))
-    .orderBy(order === "asc" ? asc(events.startsAt) : desc(events.startsAt))
+    .orderBy(...(order === "asc" ? [asc(events.startsAt), asc(events.id)] : [desc(events.startsAt), desc(events.id)]))
     .limit(limit)
     .offset(offset);
   if (!rows.length) return [];

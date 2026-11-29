@@ -208,7 +208,7 @@ export default {
   deleteAccount: "Delete account",
   deleteAccountHint: "This permanently removes your profile, scrobbles, loved tracks, playlists and shouts.",
   confirmWithPassword: "Confirm with your password",
-  confirmWithUsername: "Type your username ({name}) to confirm",
+  passwordToConfirm: "Set a password in {account} first, so Sonosphere can confirm it's you.",
 
   spotifyConnected: "Spotify is connected. Your recent plays are being imported.",
   spotifyDenied: "Spotify was not connected: access was declined.",

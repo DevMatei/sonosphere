@@ -45,7 +45,7 @@ export function searchArtists({ term, limit, offset }: Query): Promise<FoundArti
   const { rows, listeners } = artistRows();
   return rows
     .where(matches(artists.nameNorm, like(term)))
-    .orderBy(desc(eq(artists.nameNorm, term)), desc(listeners))
+    .orderBy(desc(eq(artists.nameNorm, term)), desc(listeners), artists.id)
     .limit(limit)
     .offset(offset);
 }
@@ -67,7 +67,7 @@ export function searchAlbums({ term, limit, offset }: Query): Promise<FoundAlbum
   const { rows, listeners } = albumRows();
   return rows
     .where(matches(albums.titleNorm, like(term)))
-    .orderBy(desc(eq(albums.titleNorm, term)), desc(listeners))
+    .orderBy(desc(eq(albums.titleNorm, term)), desc(listeners), albums.id)
     .limit(limit)
     .offset(offset);
 }
@@ -109,7 +109,7 @@ export function searchTracks({ term, limit, offset }: Query, viewerId: number): 
   const { rows, listeners } = trackRows(viewerId);
   return rows
     .where(matches(tracks.titleNorm, like(term)))
-    .orderBy(desc(eq(tracks.titleNorm, term)), desc(listeners))
+    .orderBy(desc(eq(tracks.titleNorm, term)), desc(listeners), tracks.id)
     .limit(limit)
     .offset(offset);
 }
@@ -121,7 +121,7 @@ export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> 
     .select({ name: tags.name, count: uses })
     .from(tags)
     .where(matches(tags.nameNorm, like(term)))
-    .orderBy(desc(uses))
+    .orderBy(desc(uses), tags.id)
     .limit(limit)
     .offset(offset);
 }
@@ -138,7 +138,7 @@ export function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]
     .select({ ...publicCols, playcount })
     .from(users)
     .where(and(named, eq(users.banned, false)))
-    .orderBy(desc(playcount))
+    .orderBy(desc(playcount), users.id)
     .limit(limit)
     .offset(offset);
 }
