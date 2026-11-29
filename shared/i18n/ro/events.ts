@@ -45,4 +45,10 @@ export default {
   noEvents: "Nu s-au găsit evenimente.",
   goingSmall: "{count} merg",
   timeZone: "Fus orar",
+  nearPicked: "Evenimente în {place}.",
+  nearPickedWide: "Încă nu există nimic în {place}, așa că acestea provin din alte părți ale țării.",
+  changePlace: "Schimbă locul",
+  useConnection: "Folosește conexiunea mea în schimb",
+  cityOptional: "Oraș (opțional)",
+  showEventsThere: "Afișează evenimentele de acolo",
 } satisfies Translation<typeof en>;

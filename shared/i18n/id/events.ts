@@ -44,4 +44,10 @@ export default {
   noEvents: "Tidak ada acara ditemukan.",
   goingSmall: "{count} pergi",
   timeZone: "Zona waktu",
+  nearPicked: "Acara di {place}.",
+  nearPickedWide: "Belum ada apa-apa di {place}, jadi foto-foto ini diambil dari daerah lain di negara ini.",
+  changePlace: "Pindah tempat",
+  useConnection: "Gunakan koneksi saya saja",
+  cityOptional: "Kota (opsional)",
+  showEventsThere: "Tampilkan acara di sana",
 } satisfies Translation<typeof en>;

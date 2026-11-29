@@ -44,4 +44,10 @@ export default {
   noEvents: "이벤트가 없어요.",
   goingSmall: "{count}명 참석",
   timeZone: "시간대",
+  nearPicked: "{place}의 이벤트.",
+  nearPickedWide: "{place}에는 아직 아무것도 없으니, 이 사진들은 국내 다른 지역에서 찍은 것입니다.",
+  changePlace: "장소 변경",
+  useConnection: "차라리 제 인맥을 이용하세요",
+  cityOptional: "도시 (선택 사항)",
+  showEventsThere: "해당 지역의 행사 보기",
 } satisfies Translation<typeof en>;

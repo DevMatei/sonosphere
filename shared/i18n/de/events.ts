@@ -45,4 +45,10 @@ export default {
   noEvents: "Keine Events gefunden.",
   goingSmall: "{count} dabei",
   timeZone: "Zeitzone",
+  nearPicked: "Veranstaltungen in {place}.",
+  nearPickedWide: "In {place} gibt es noch nichts, daher stammen diese aus anderen Teilen des Landes.",
+  changePlace: "Ort ändern",
+  useConnection: "Nutze stattdessen meine Verbindung",
+  cityOptional: "Stadt (optional)",
+  showEventsThere: "Dort Veranstaltungen anzeigen",
 } satisfies Translation<typeof en>;

@@ -44,4 +44,10 @@ export default {
   noEvents: "Inga evenemang hittades.",
   goingSmall: "{count} ska gå",
   timeZone: "Tidszon",
+  nearPicked: "Händelser i {place}.",
+  nearPickedWide: "Det finns inget i {place} ännu, så de här kommer från andra delar av landet.",
+  changePlace: "Byt plats",
+  useConnection: "Använd min anslutning istället",
+  cityOptional: "Stad (valfritt)",
+  showEventsThere: "Visa evenemang där",
 } satisfies Translation<typeof en>;

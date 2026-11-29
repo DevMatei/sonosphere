@@ -44,4 +44,10 @@ export default {
   noEvents: "Etkinlik bulunamadı.",
   goingSmall: "{count} kişi gidiyor",
   timeZone: "Saat dilimi",
+  nearPicked: "{place}'daki etkinlikler.",
+  nearPickedWide: "{place}'da henüz hiçbir şey yok, dolayısıyla bunlar ülkenin başka yerlerinden.",
+  changePlace: "Yeri değiştir",
+  useConnection: "Onun yerine benim bağlantımı kullan",
+  cityOptional: "Şehir (isteğe bağlı)",
+  showEventsThere: "Oradaki etkinlikleri göster",
 } satisfies Translation<typeof en>;

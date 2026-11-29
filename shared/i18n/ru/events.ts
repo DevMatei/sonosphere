@@ -44,4 +44,10 @@ export default {
   noEvents: "События не найдены.",
   goingSmall: "Пойдут: {count}",
   timeZone: "Часовой пояс",
+  nearPicked: "События в {place}.",
+  nearPickedWide: "В {place} пока ничего нет, так что эти снимки сделаны в других частях страны.",
+  changePlace: "Сменить место",
+  useConnection: "Лучше воспользуйтесь моим подключением",
+  cityOptional: "Город (необязательно)",
+  showEventsThere: "Показать мероприятия в этом месте",
 } satisfies Translation<typeof en>;

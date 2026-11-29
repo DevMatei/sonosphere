@@ -44,4 +44,10 @@ export default {
   noEvents: "لم يتم العثور على فعاليات.",
   goingSmall: "{count} سيحضرون",
   timeZone: "المنطقة الزمنية",
+  nearPicked: "الأحداث في {place}.",
+  nearPickedWide: "لا يوجد شيء في {place} حتى الآن، لذا فهذه الصور مأخوذة من أماكن أخرى في البلاد.",
+  changePlace: "تغيير المكان",
+  useConnection: "استخدم اتصالي بدلاً من ذلك",
+  cityOptional: "المدينة (اختياري)",
+  showEventsThere: "عرض الفعاليات هناك",
 } satisfies Translation<typeof en>;

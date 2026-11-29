@@ -44,4 +44,10 @@ export default {
   noEvents: "Pasākumi nav atrasti.",
   goingSmall: "{count} ies",
   timeZone: "Laika zona",
+  nearPicked: "Notikumi {place}.",
+  nearPickedWide: "{place} vēl nav nekā, tāpēc šie attēli ir no citām valsts vietām.",
+  changePlace: "Mainīt vietu",
+  useConnection: "Izmanto drīzāk manu savienojumu",
+  cityOptional: "Pilsēta (pēc izvēles)",
+  showEventsThere: "Rādīt tur notiekošos pasākumus",
 } satisfies Translation<typeof en>;

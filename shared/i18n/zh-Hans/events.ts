@@ -44,4 +44,10 @@ export default {
   noEvents: "没有找到活动。",
   goingSmall: "{count} 人要去",
   timeZone: "时区",
+  nearPicked: "{place} 中的事件。",
+  nearPickedWide: "{place}里目前还没有内容，所以这些来自该国的其他地方。",
+  changePlace: "更换地点",
+  useConnection: "还是用我的关系吧",
+  cityOptional: "城市（可选）",
+  showEventsThere: "显示那里的活动",
 } satisfies Translation<typeof en>;

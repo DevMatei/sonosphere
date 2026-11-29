@@ -44,4 +44,10 @@ export default {
   noEvents: "Nie znaleziono wydarzeń.",
   goingSmall: "Idzie: {count}",
   timeZone: "Strefa czasowa",
+  nearPicked: "Wydarzenia w {place}.",
+  nearPickedWide: "W {place} jeszcze nic nie ma, więc te zdjęcia pochodzą z innych części kraju.",
+  changePlace: "Zmień miejsce",
+  useConnection: "Skorzystaj raczej z mojego połączenia",
+  cityOptional: "Miasto (opcjonalnie)",
+  showEventsThere: "Pokaż wydarzenia w tym miejscu",
 } satisfies Translation<typeof en>;

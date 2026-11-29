@@ -44,4 +44,10 @@ export default {
   noEvents: "イベントが見つかりません。",
   goingSmall: "{count}人が参加",
   timeZone: "タイムゾーン",
+  nearPicked: "{place}でのイベント。",
+  nearPickedWide: "{place}にはまだ何も掲載されていないため、これらは国内の他の地域からのものです。",
+  changePlace: "場所を変更する",
+  useConnection: "代わりに私のコネを使ってください",
+  cityOptional: "都市（任意）",
+  showEventsThere: "その場所のイベントを表示する",
 } satisfies Translation<typeof en>;

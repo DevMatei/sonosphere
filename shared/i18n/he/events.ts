@@ -44,4 +44,10 @@ export default {
   noEvents: "לא נמצאו אירועים.",
   goingSmall: "{count} מגיעים",
   timeZone: "אזור זמן",
+  nearPicked: "אירועים ב-{place}.",
+  nearPickedWide: "עדיין אין כלום ב-{place}, ולכן התמונות האלה צולמו במקומות אחרים במדינה.",
+  changePlace: "החלף מקום",
+  useConnection: "תשתמש בחיבור שלי במקום",
+  cityOptional: "עיר (לא חובה)",
+  showEventsThere: "הצג אירועים שם",
 } satisfies Translation<typeof en>;
