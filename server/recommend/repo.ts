@@ -231,14 +231,29 @@ export async function topWeights(userId: number, limit: number) {
     .limit(limit);
 }
 
-export async function topListeners(artistId: number, limit: number) {
-  return db
-    .select({ user: userArtists.userId, w: sql<number>`${weight(userArtists.plays)}` })
-    .from(userArtists)
-    .innerJoin(users, eq(users.id, userArtists.userId))
-    .where(and(eq(userArtists.artistId, artistId), eq(users.privateListening, false)))
-    .orderBy(desc(userArtists.plays))
-    .limit(limit);
+export async function topListeners(artistIds: number[], limit: number) {
+  const byArtist = new Map<number, { user: number; w: number }[]>();
+  if (!artistIds.length) return byArtist;
+  const rows = await rowsOf<{ artist: number; user: number; w: number }>(sql`
+    SELECT seed.artist, listener.user_id AS "user", ${weight(sql`listener.plays`)} AS w
+    FROM (VALUES ${sql.join(
+      artistIds.map((id) => sql`(${id}::integer)`),
+      sql`, `
+    )}) AS seed(artist)
+    CROSS JOIN LATERAL (
+      SELECT ua.user_id, ua.plays FROM ${userArtists} ua
+      JOIN ${users} u ON u.id = ua.user_id
+      WHERE ua.artist_id = seed.artist AND NOT u.private_listening
+      ORDER BY ua.plays DESC, ua.user_id
+      LIMIT ${limit}
+    ) listener
+    ORDER BY seed.artist, listener.plays DESC, listener.user_id`);
+  for (const { artist, user, w } of rows) {
+    const listeners = byArtist.get(artist);
+    if (listeners) listeners.push({ user, w });
+    else byArtist.set(artist, [{ user, w }]);
+  }
+  return byArtist;
 }
 
 export async function userOverlap(userId: number, others: number[], depth: number): Promise<Map<number, number>> {
