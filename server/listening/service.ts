@@ -240,6 +240,8 @@ export async function report(userId: number, type: ReportType, offset: number, z
 /** Days in a row with a scrobble, up to today or yesterday in the viewer's time zone. */
 export async function currentStreak(userId: number, z: Zone): Promise<number> {
   const today = localDay(z).toISOString().slice(0, 10);
+  const first = await repo.firstScrobble(userId);
+  const oldestSpan = first ? Math.ceil((now() - first) / 86_400) + 2 : 64;
   // most streaks are short, so look back a little and widen only while the run reaches the window's edge
   for (let span = 64; ; span *= 4) {
     const rows = await repo.series({ userId, from: now() - span * 86400 }, "day", clockOf(z));
@@ -247,7 +249,7 @@ export async function currentStreak(userId: number, z: Zone): Promise<number> {
     const latest = dates.at(-1);
     if (!latest || daysBetween(latest, today) > 1) return 0;
     const { last } = streaks(dates);
-    if (last < span - 1) return last;
+    if (last < span - 1 || span >= oldestSpan) return last;
   }
 }
 
