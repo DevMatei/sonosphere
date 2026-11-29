@@ -2961,9 +2961,10 @@
   .vplayer-source-btn:hover {
     color: #fff;
   }
-  .vplayer-source-btn svg {
-    width: 12px;
-    height: 12px;
+  .vplayer-source-btn .ico {
+    width: 9px;
+    height: 9px;
+    color: #9a9a9a;
   }
   .vplayer-source-label {
     font-style: normal;
@@ -2999,7 +3000,7 @@
     align-items: center;
   }
   .vplayer-source-row.is-grabbed {
-    background: #3b3b3b;
+    opacity: 0.5;
   }
   .vplayer-source-grip {
     display: grid;

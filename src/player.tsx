@@ -1036,13 +1036,6 @@ function SourceMenu({
   const label = t(SOURCE_LABELS[playing ?? usable(order, available)[0] ?? "youtube"]);
   if (!canSwitch) return <span className="vplayer-source-label">{label}</span>;
   const shown = draft ?? order;
-  const drag = (e: PointerEvent) => {
-    if (!grabbed) return;
-    const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-source]");
-    const over = row?.dataset.source;
-    if (!isPlaybackSource(over) || over === grabbed) return;
-    setDraft(move(shown, shown.indexOf(grabbed), shown.indexOf(over)));
-  };
   const drop = () => {
     if (draft) onReorder(draft);
     setDraft(null);
@@ -1076,20 +1069,24 @@ function SourceMenu({
               return (
                 <li
                   key={item}
-                  data-source={item}
+                  draggable={grabbed !== null}
+                  onDragStart={(e) => e.dataTransfer.setData("text/plain", item)}
+                  onDragOver={(e) => {
+                    if (!grabbed) return;
+                    e.preventDefault();
+                    if (grabbed === item) return;
+                    setDraft(move(shown, shown.indexOf(grabbed), shown.indexOf(item)));
+                  }}
+                  onDrop={(e) => e.preventDefault()}
+                  onDragEnd={drop}
                   className={`vplayer-source-row${grabbed === item ? " is-grabbed" : ""}`}
                 >
                   <button
                     type="button"
                     className="vplayer-source-grip"
                     aria-label={t("player.moveSource", { name })}
-                    onPointerDown={(e) => {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                      setGrabbed(item);
-                    }}
-                    onPointerMove={drag}
-                    onPointerUp={drop}
-                    onPointerCancel={drop}
+                    onPointerDown={() => setGrabbed(item)}
+                    onPointerUp={() => setGrabbed(null)}
                     onKeyDown={nudge(item)}
                   >
                     <DotsSixVertical aria-hidden weight="bold" />
