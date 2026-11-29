@@ -1,7 +1,8 @@
 import { requireItem, requireTrack } from "../catalog/service";
 import { need } from "../guards";
-import { bad, int, missing, oneOf, Router, throttle, type Ctx } from "../http";
+import { bad, HttpError, int, missing, oneOf, Router, throttle, type Ctx } from "../http";
 import { requestLocale } from "../i18n";
+import { charge } from "../kv";
 import { clean } from "../util";
 import * as repo from "./repo";
 import { editScrobble, editScrobbles, importLoved, scrobbleMany, setNowPlaying, type ScrobbleInput } from "./service";
@@ -31,7 +32,7 @@ router.post<ScrobbleResponse>("/api/scrobble", async (c) => {
   const u = need(c);
   await throttle(`scrobble-web:${u.id}`, 200, 3600, "tooManyScrobblesFromWebsite");
   const list: unknown[] = Array.isArray(c.body.tracks) ? c.body.tracks : [c.body];
-  if (list.length > 5000) bad("tooManyScrobblesPerRequest");
+  if (list.length > 500) bad("tooManyScrobblesPerRequest");
   const inputs = list.map(asInput);
   // "import" is kept for the import jobs, whose timing is not checked
   const source = clean(c.body.source, 20).replace(/^import$/, "web") || "web";
@@ -43,6 +44,10 @@ router.post<ScrobbleResponse>("/api/scrobble", async (c) => {
     else if (details.length < 20)
       details.push({ artist: inputs[i]?.artist, track: inputs[i]?.track, reason: r.reason });
   });
+  if (accepted) {
+    const wait = await charge(`scrobble-plays:${u.id}`, accepted, 5000, 3600);
+    if (wait) throw new HttpError(429, "tooManyScrobblesFromWebsite", wait);
+  }
   return { accepted, ignored: list.length - accepted, details };
 });
 

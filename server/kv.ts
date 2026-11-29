@@ -106,10 +106,13 @@ export async function bump(key: string, by: number, ttlMs: number): Promise<numb
 }
 
 /** Fixed window. Returns 0 while within `max`, otherwise the seconds until the window resets. */
-export async function hits(key: string, max: number, seconds: number): Promise<number> {
+export const hits = (key: string, max: number, seconds: number) => charge(key, 1, max, seconds);
+
+/** Charges `count` against a fixed window, for work measured in items rather than requests. */
+export async function charge(key: string, count: number, max: number, seconds: number): Promise<number> {
   const ms = seconds * 1000;
   const slot = Math.floor(Date.now() / ms);
-  if ((await bump(`w:${key}:${seconds}:${slot}`, 1, ms + 1000)) <= max) return 0;
+  if ((await bump(`w:${key}:${seconds}:${slot}`, count, ms + 1000)) <= max) return 0;
   return Math.max(1, Math.ceil(((slot + 1) * ms - Date.now()) / 1000));
 }
 
