@@ -32,8 +32,11 @@ export function interpolate(template: string, params?: Record<string, Span>): Sp
   return template.split(/\{(\w+)\}/g).map((part, i) => (i % 2 ? (params[part] ?? `{${part}}`) : part));
 }
 
-export const catalogText = (locale: Locale, catalog: Record<string, Namespace>) => (key: DocKey) =>
-  pick(locale, lookup(catalog, key)!, undefined);
+export const catalogText =
+  (locale: Locale, catalog: Record<string, Namespace>, fallback?: Record<string, Namespace>) => (key: DocKey) => {
+    const entry = lookup(catalog, key) ?? (fallback ? lookup(fallback, key) : undefined);
+    return entry ? pick(locale, entry, undefined) : key;
+  };
 
 const tr = (key: DocKey, params?: Record<string, Span>): Span => ({ t: key, with: params });
 const code = (s: string): Span => ({ code: s });

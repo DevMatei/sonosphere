@@ -57,7 +57,7 @@ export async function docMarkdown(req: Request, path: DocPage["path"]) {
   const catalog: Record<string, Namespace> =
     locale === "en" ? en : (await import(`../shared/i18n/${locale}/index.ts`)).default;
   const doc = docPages(SITE_URL).find((page) => page.path === path)!;
-  return new Response(markdown(doc, catalogText(locale, catalog)), {
+  return new Response(markdown(doc, catalogText(locale, catalog, en)), {
     headers: {
       ...headers("text/markdown"),
       "Content-Language": locale,
