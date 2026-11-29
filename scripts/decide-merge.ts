@@ -109,8 +109,27 @@ async function createPlan() {
   if (await Bun.file(path).exists()) throw new Error(`Plan already exists: ${path}`);
   const { groups } = await duplicates();
   const plan: Plan = { origin: SITE_URL, proposals: [] };
-  for (const group of groups.slice(0, limit)) {
-    const { keep, reason, confidence } = await decideMerge(group);
+  const candidates = groups.slice(0, limit);
+  const decisions: Awaited<ReturnType<typeof decideMerge>>[] = [];
+  let next = 0;
+  let stopped = false;
+  const workers = Array.from({ length: Math.min(20, candidates.length) }, async () => {
+    try {
+      while (!stopped && next < candidates.length) {
+        const index = next++;
+        decisions[index] = await decideMerge(candidates[index]!);
+      }
+    } catch (error) {
+      stopped = true;
+      throw error;
+    }
+  });
+  const results = await Promise.allSettled(workers);
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
+
+  for (const [index, group] of candidates.entries()) {
+    const { keep, reason, confidence } = decisions[index]!;
     if (!keep) {
       console.log(`Skipped (${reason}): ${group.map(label).join(" | ")}`);
       continue;
