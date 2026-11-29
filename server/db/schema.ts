@@ -48,54 +48,61 @@ export const images = pgTable(
   (table) => [index("images_uploader").on(table.uploaderId)]
 );
 
-export const users = pgTable("users", {
-  id: integer().primaryKey().generatedByDefaultAsIdentity(),
-  username: text().notNull(),
-  usernameFont: text("username_font").$type<UsernameFont>().default("default").notNull(),
-  profileAccent: text("profile_accent"),
-  profileAccentEnd: text("profile_accent_end"),
-  usernameNorm: text("username_norm").notNull().unique(),
-  usernameChangeAfter: integer("username_change_after").default(0).notNull(),
-  email: text().notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  realname: text().default("").notNull(),
-  pronouns: text().default("").notNull(),
-  about: text().default("").notNull(),
-  country: text().default("").notNull(),
-  profileLinks: text("profile_links").default("[]").notNull(),
-  imageId: text("image_id").references(() => images.id, { onDelete: "set null" }),
-  bannerId: text("banner_id").references(() => images.id, { onDelete: "set null" }),
-  hideRecent: boolean("hide_recent").default(false).notNull(),
-  privateListening: boolean("private_listening").default(false).notNull(),
-  shoutsEnabled: boolean("shouts_enabled").default(true).notNull(),
-  showCosmetics: boolean("show_cosmetics").default(true).notNull(),
-  useProfileTheme: boolean("use_profile_theme").default(false).notNull(),
-  notifyPopups: boolean("notify_popups").default(true).notNull(),
-  seenCountry: text("seen_country"),
-  seenRegion: text("seen_region"),
-  seenAt: integer("seen_at"),
-  registeredAt: integer("registered_at").notNull(),
-  isAdmin: boolean("is_admin").default(false).notNull(),
-  suspended: boolean().default(false).notNull(),
-  role: text().default("user").notNull(),
-  banned: boolean().default(false).notNull(),
-  bannedAt: integer("banned_at"),
-  banReason: text("ban_reason").default("").notNull(),
-  dmPolicy: text("dm_policy").default("requests").notNull(),
-  dmMuted: boolean("dm_muted").default(false).notNull(),
-  emailVerifiedAt: integer("email_verified_at"),
-  purgeWarnedAt: integer("purge_warned_at"),
-  // "instant", "daily", "weekly" or "off"
-  emailNotify: text("email_notify").default("instant").notNull(),
-  // comma separated
-  emailMuted: text("email_muted").default("").notNull(),
-  // "light", "system" or "dark"
-  theme: text().default("system").notNull(),
-  // "" follows the browser
-  locale: text().default("").notNull(),
-  playbackOrder: text("playback_source").default("youtube").notNull(),
-  digestAt: integer("digest_at"),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    username: text().notNull(),
+    usernameFont: text("username_font").$type<UsernameFont>().default("default").notNull(),
+    profileAccent: text("profile_accent"),
+    profileAccentEnd: text("profile_accent_end"),
+    usernameNorm: text("username_norm").notNull().unique(),
+    usernameChangeAfter: integer("username_change_after").default(0).notNull(),
+    email: text().notNull().unique(),
+    passwordHash: text("password_hash").notNull(),
+    realname: text().default("").notNull(),
+    pronouns: text().default("").notNull(),
+    about: text().default("").notNull(),
+    country: text().default("").notNull(),
+    profileLinks: text("profile_links").default("[]").notNull(),
+    imageId: text("image_id").references(() => images.id, { onDelete: "set null" }),
+    bannerId: text("banner_id").references(() => images.id, { onDelete: "set null" }),
+    hideRecent: boolean("hide_recent").default(false).notNull(),
+    privateListening: boolean("private_listening").default(false).notNull(),
+    shoutsEnabled: boolean("shouts_enabled").default(true).notNull(),
+    showCosmetics: boolean("show_cosmetics").default(true).notNull(),
+    useProfileTheme: boolean("use_profile_theme").default(false).notNull(),
+    notifyPopups: boolean("notify_popups").default(true).notNull(),
+    seenCountry: text("seen_country"),
+    seenRegion: text("seen_region"),
+    seenAt: integer("seen_at"),
+    registeredAt: integer("registered_at").notNull(),
+    isAdmin: boolean("is_admin").default(false).notNull(),
+    suspended: boolean().default(false).notNull(),
+    role: text().default("user").notNull(),
+    banned: boolean().default(false).notNull(),
+    bannedAt: integer("banned_at"),
+    banReason: text("ban_reason").default("").notNull(),
+    dmPolicy: text("dm_policy").default("requests").notNull(),
+    dmMuted: boolean("dm_muted").default(false).notNull(),
+    emailVerifiedAt: integer("email_verified_at"),
+    purgeWarnedAt: integer("purge_warned_at"),
+    // "instant", "daily", "weekly" or "off"
+    emailNotify: text("email_notify").default("instant").notNull(),
+    // comma separated
+    emailMuted: text("email_muted").default("").notNull(),
+    // "light", "system" or "dark"
+    theme: text().default("system").notNull(),
+    // "" follows the browser
+    locale: text().default("").notNull(),
+    playbackOrder: text("playback_source").default("youtube").notNull(),
+    digestAt: integer("digest_at"),
+  },
+  (table) => [
+    index("users_username_trgm").using("gin", table.usernameNorm.op("gin_trgm_ops")),
+    index("users_realname_trgm").using("gin", sql`lower(${table.realname}) gin_trgm_ops`),
+  ]
+);
 
 export const userTotp = pgTable("user_totp", {
   userId: integer("user_id")
@@ -279,6 +286,7 @@ export const artists = pgTable(
     wdAt: integer("wd_at"),
   },
   (t) => [
+    index("artists_name_trgm").using("gin", t.nameNorm.op("gin_trgm_ops")),
     uniqueIndex("artists_mbid_unique").on(t.mbid).where(sql`${t.mbid} IS NOT NULL`),
     index("artists_spotify_due")
       .on(t.id)
@@ -335,6 +343,7 @@ export const albums = pgTable(
   },
   (t) => [
     unique().on(t.artistId, t.titleNorm),
+    index("albums_title_trgm").using("gin", t.titleNorm.op("gin_trgm_ops")),
     index("albums_spotify_due")
       .on(t.id)
       .where(sql`${t.imageId} IS NULL AND ${t.spAt} IS NULL
@@ -436,6 +445,7 @@ export const tracks = pgTable(
   },
   (t) => [
     unique().on(t.artistId, t.titleNorm),
+    index("tracks_title_trgm").using("gin", t.titleNorm.op("gin_trgm_ops")),
     index("tracks_album").on(t.albumId),
     index("tracks_spotify_due")
       .on(t.id)
@@ -574,11 +584,15 @@ export const recDislikes = pgTable(
   ]
 );
 
-export const tags = pgTable("tags", {
-  id: integer().primaryKey().generatedByDefaultAsIdentity(),
-  name: text().notNull(),
-  nameNorm: text("name_norm").notNull().unique(),
-});
+export const tags = pgTable(
+  "tags",
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    name: text().notNull(),
+    nameNorm: text("name_norm").notNull().unique(),
+  },
+  (table) => [index("tags_name_trgm").using("gin", table.nameNorm.op("gin_trgm_ops"))]
+);
 
 export const taggings = pgTable(
   "taggings",

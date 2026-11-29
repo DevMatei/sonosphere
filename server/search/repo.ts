@@ -1,4 +1,4 @@
-import { and, count, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { flag, matches } from "../db/dialect";
@@ -29,11 +29,12 @@ const inOrder = <T extends { id: number }>(ids: number[], rows: T[]) => {
 };
 
 function artistRows() {
-  const heard = db.select({ c: count() }).from(userArtists).where(eq(userArtists.artistId, artists.id));
-  const listeners = sql<number>`((${heard}) + ${artists.baseListeners})`.as("listeners");
+  const listeners = sql<number>`(COUNT(${userArtists.artistId}) + ${artists.baseListeners})`.as("listeners");
   const rows = db
     .select({ id: artists.id, name: artists.name, image: artists.imageId, listeners })
     .from(artists)
+    .leftJoin(userArtists, eq(userArtists.artistId, artists.id))
+    .groupBy(artists.id)
     .$dynamic();
   return { rows, listeners };
 }
@@ -51,12 +52,13 @@ export function searchArtists({ term, limit, offset }: Query): Promise<FoundArti
 }
 
 function albumRows() {
-  const heard = db.select({ c: count() }).from(userAlbums).where(eq(userAlbums.albumId, albums.id));
-  const listeners = sql<number>`((${heard}) + ${albums.baseListeners})`.as("listeners");
+  const listeners = sql<number>`(COUNT(${userAlbums.albumId}) + ${albums.baseListeners})`.as("listeners");
   const rows = db
     .select({ id: albums.id, title: albums.title, image: albums.imageId, artist: artists.name, listeners })
     .from(albums)
     .innerJoin(artists, eq(artists.id, albums.artistId))
+    .leftJoin(userAlbums, eq(userAlbums.albumId, albums.id))
+    .groupBy(albums.id, artists.id)
     .$dynamic();
   return { rows, listeners };
 }
@@ -73,16 +75,11 @@ export function searchAlbums({ term, limit, offset }: Query): Promise<FoundAlbum
 }
 
 function trackRows(viewerId: number) {
-  const heard = db.select({ c: count() }).from(userTracks).where(eq(userTracks.trackId, tracks.id));
-  const plays = db
-    .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
-    .from(userTracks)
-    .where(eq(userTracks.trackId, tracks.id));
   const loved = db
     .select({ one: sql`1` })
     .from(lovedTracks)
     .where(and(eq(lovedTracks.userId, viewerId), eq(lovedTracks.trackId, tracks.id)));
-  const listeners = sql<number>`((${heard}) + ${tracks.baseListeners})`.as("listeners");
+  const listeners = sql<number>`(COUNT(${userTracks.trackId}) + ${tracks.baseListeners})`.as("listeners");
   const rows = db
     .select({
       id: tracks.id,
@@ -92,12 +89,14 @@ function trackRows(viewerId: number) {
       album: albums.title,
       image: trackImage(),
       listeners,
-      playcount: sql<number>`((${plays}) + ${tracks.basePlaycount})`.as("playcount"),
+      playcount: sql<number>`(COALESCE(SUM(${userTracks.plays}), 0) + ${tracks.basePlaycount})`.as("playcount"),
       loved: flag(exists(loved)),
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
+    .leftJoin(userTracks, eq(userTracks.trackId, tracks.id))
+    .groupBy(tracks.id, artists.id, albums.id)
     .$dynamic();
   return { rows, listeners };
 }
@@ -115,29 +114,27 @@ export function searchTracks({ term, limit, offset }: Query, viewerId: number): 
 }
 
 export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> {
-  const applied = db.select({ c: count() }).from(taggings).where(eq(taggings.tagId, tags.id));
-  const uses = sql<number>`(${applied})`.as("count");
+  const uses = sql<number>`COUNT(${taggings.tagId})`.mapWith(Number).as("count");
   return db
     .select({ name: tags.name, count: uses })
     .from(tags)
+    .leftJoin(taggings, eq(taggings.tagId, tags.id))
     .where(matches(tags.nameNorm, like(term)))
+    .groupBy(tags.id)
     .orderBy(desc(uses))
     .limit(limit)
     .offset(offset);
 }
 
 export function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
-  const plays = db
-    .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
-    .from(userTracks)
-    .where(eq(userTracks.userId, users.id));
-  // private listeners appear without their play count
-  const playcount = sql<number>`(CASE WHEN ${users.privateListening} THEN 0 ELSE (${plays}) END)`.as("playcount");
+  const playcount = sql<number>`COALESCE(SUM(${userTracks.plays}), 0)`.as("playcount");
   const named = or(matches(users.usernameNorm, like(term)), matches(sql`lower(${users.realname})`, like(term)));
   return db
     .select({ ...publicCols, playcount })
     .from(users)
+    .leftJoin(userTracks, and(eq(userTracks.userId, users.id), eq(users.privateListening, false)))
     .where(and(named, eq(users.banned, false)))
+    .groupBy(users.id)
     .orderBy(desc(playcount))
     .limit(limit)
     .offset(offset);
