@@ -45,8 +45,8 @@ const save = (id: number, set: Partial<Job>) =>
     .where(eq(importJobs.id, id));
 
 /** Saves progress, unless the import was cancelled meanwhile. */
-const advance = (id: number, set: Partial<Job>) =>
-  db
+const advance = (id: number, set: Partial<Job>, conn: Conn = db) =>
+  conn
     .update(importJobs)
     .set({ ...set, updatedAt: now() })
     .where(and(eq(importJobs.id, id), inArray(importJobs.status, ["queued", "running"])));
@@ -216,14 +216,19 @@ async function fileStep(j: Job) {
   // Only accepted plays may move the cursor, and never backwards.
   if (latest) await advanceLatestImport(j.userId, "listenbrainz", latest);
   const end = offset + slice.length >= rows.length;
-  if (end) await db.delete(importChunks).where(thisChunk);
-  await advance(j.id, {
-    status: "running",
+  const next = {
+    status: "running" as const,
     cursor: end ? (n + 1) * IMPORT_CHUNK : j.cursor + slice.length,
     done: j.done + slice.length,
     accepted: j.accepted + accepted,
     failures: 0,
-  });
+  };
+  if (end)
+    await transact(async (tx) => {
+      await tx.delete(importChunks).where(thisChunk);
+      await advance(j.id, next, tx);
+    });
+  else await advance(j.id, next);
 }
 
 async function step(j: Job) {
@@ -343,9 +348,13 @@ router.post<ImportState>("/api/import/:id/start", async (c) => {
 
 router.delete<ImportState>("/api/import/:id", async (c) => {
   const j = await ownJob(need(c).id, c.params[0]);
-  if (ACTIVE.includes(j.status)) {
-    await db.delete(importChunks).where(eq(importChunks.jobId, j.id));
-    await save(j.id, { status: "cancelled" });
-  }
+  await transact(async (tx) => {
+    const [cancelled] = await tx
+      .update(importJobs)
+      .set({ status: "cancelled", updatedAt: now() })
+      .where(and(eq(importJobs.id, j.id), inArray(importJobs.status, ACTIVE)))
+      .returning({ id: importJobs.id });
+    if (cancelled) await tx.delete(importChunks).where(eq(importChunks.jobId, j.id));
+  });
   return { job: shown((await latest(j.userId))!) };
 });
