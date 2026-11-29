@@ -93,7 +93,8 @@ const LEADER_TITLE_KEYS = {
 const own = (map: object, key: string) => Object.hasOwn(map, key);
 const summary = (s: string) => Array.from(s.replace(/\s+/g, " ").trim()).slice(0, 180).join("");
 const idOf = (s: string) => (/^\d+$/.test(s) && Number(s) > 0 && Number(s) <= 2147483647 ? Number(s) : 0);
-export const absolute = (path: string) => `${SITE_URL}${path}`;
+/** Absolute site URL for a local path; external links and protocol-relative URLs stay as they are. */
+export const absolute = (path: string) => (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path) ? path : `${SITE_URL}${path}`);
 export const escape = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
