@@ -1,6 +1,6 @@
 const names = new Intl.DisplayNames(["en"], { type: "region" });
 
-type Place = { lat: number | null; lon: number | null; city: string; country: string };
+export type Place = { lat: number | null; lon: number | null; city: string; country: string };
 
 export function whereFrom(h: Headers): Place | null {
   const code = (h.get("cf-ipcountry") || "").toUpperCase();

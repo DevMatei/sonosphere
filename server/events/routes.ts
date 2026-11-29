@@ -2,9 +2,10 @@ import { requireItem } from "../catalog/service";
 import { confirmed, need, poster } from "../guards";
 import { fail, oneOf, paging, Router, throttle } from "../http";
 import { requireVisibleUser } from "../users/service";
-import { norm, now } from "../util";
+import { clean, norm, now } from "../util";
 import * as repo from "./repo";
-import { whereFrom } from "./where";
+import { whereFrom, type Place } from "./where";
+import { countryName } from "../../shared/countries";
 import { addEvent, eventPage } from "./service";
 import type {
   AttendResult,
@@ -25,14 +26,22 @@ router.get<UserEvents>("/api/user/events", async (c) => {
   return { items: await repo.listEvents({ attendee: u.id }, c.user?.id, "desc", 100) };
 });
 
-/** Within 150 km, else 400 km, else anywhere in the same country. */
-async function nearFilter(f: repo.Filter, headers: Headers): Promise<{ filter: repo.Filter; near: EventList["near"] }> {
-  const at = whereFrom(headers);
+/** A place picked by hand wins over the connection's, which can be missing or wrong. */
+function chosenPlace(q: URLSearchParams): Place | null {
+  const country = countryName(clean(q.get("country"), 80));
+  if (!country) return null;
+  return { lat: null, lon: null, city: clean(q.get("city"), 80), country };
+}
+
+/** Within 150 km, else 400 km (or the same city, for a place picked by hand), else anywhere in the same country. */
+async function nearFilter(f: repo.Filter, at: Place | null, manual: boolean) {
   if (!at) return { filter: { ...f, id: -1 }, near: null };
   const tries: repo.Filter[] = [];
   if (at.lat !== null && at.lon !== null) {
     tries.push({ ...f, near: { lat: at.lat, lon: at.lon, km: 150 } });
     tries.push({ ...f, near: { lat: at.lat, lon: at.lon, km: 400 } });
+  } else if (at.city) {
+    tries.push({ ...f, country: at.country, city: at.city });
   }
   tries.push({ ...f, country: at.country });
   let pick = tries.length - 1;
@@ -42,7 +51,7 @@ async function nearFilter(f: repo.Filter, headers: Headers): Promise<{ filter: r
       break;
     }
   }
-  return { filter: tries[pick]!, near: { city: at.city, country: at.country, wide: pick > 0 } };
+  return { filter: tries[pick]!, near: { city: at.city, country: at.country, wide: pick > 0, manual } };
 }
 
 router.get<EventList>("/api/events", async (c) => {
@@ -54,7 +63,10 @@ router.get<EventList>("/api/events", async (c) => {
   f.text = norm(c.q.get("q") || "");
   if (c.q.get("mine") && c.user) f.fanOf = c.user.id;
   let near: EventList["near"];
-  if (when === "near") ({ filter: f, near } = await nearFilter(f, c.req.headers));
+  if (when === "near") {
+    const picked = chosenPlace(c.q);
+    ({ filter: f, near } = await nearFilter(f, picked ?? whereFrom(c.req.headers), !!picked));
+  }
   const items = await repo.listEvents(f, c.user?.id, past ? "desc" : "asc", pg.limit, pg.offset);
   return { items, total: await repo.countEvents(f), near, ...pg };
 });

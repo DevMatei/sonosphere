@@ -35,22 +35,100 @@ const LINEUP_HINT = LINEUPS[Math.floor(Math.random() * LINEUPS.length)];
 const PlaceInput = lazy(() => import("../ui/country").then((m) => ({ default: m.PlaceInput })));
 const CountryInput = lazy(() => import("../ui/country").then((m) => ({ default: m.CountryInput })));
 
-function NearNote({ near }: { near: Events["near"] }) {
-  if (!near) return <p className="muted small">{t("events.nearUnknown")}</p>;
-  const place = near.city ? `${near.city}, ${near.country}` : near.country;
-  return <p className="muted small">{t(near.wide ? "events.nearWide" : "events.near", { place })}</p>;
+type NearPlace = { country: string; city: string };
+const NEAR_KEY = "spin.events.near";
+
+function storedPlace(): NearPlace | null {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(NEAR_KEY) || "null");
+    if (v && typeof v === "object" && "country" in v && typeof v.country === "string" && v.country)
+      return { country: v.country, city: "city" in v && typeof v.city === "string" ? v.city : "" };
+  } catch {}
+  return null;
+}
+
+function NearNote({ near, onPick }: { near: Events["near"]; onPick: (p: NearPlace | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [country, setCountry] = useState(near?.manual ? near.country : "");
+  const [city, setCity] = useState(near?.manual ? near.city : "");
+  const place = near ? (near.city ? `${near.city}, ${near.country}` : near.country) : "";
+  let line = t("events.nearUnknown");
+  if (near?.manual) line = t(near.wide ? "events.nearPickedWide" : "events.nearPicked", { place });
+  else if (near) line = t(near.wide ? "events.nearWide" : "events.near", { place });
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    if (!country.trim()) return;
+    onPick({ country: country.trim(), city: city.trim() });
+    setEditing(false);
+  };
+  return (
+    <div className="near-note">
+      <p className="muted small">
+        {line}{" "}
+        <Button kind="link small" onClick={() => setEditing(!editing)}>
+          {t("events.changePlace")}
+        </Button>
+        {near?.manual && (
+          <>
+            {" · "}
+            <Button kind="link small" onClick={() => onPick(null)}>
+              {t("events.useConnection")}
+            </Button>
+          </>
+        )}
+      </p>
+      {editing && (
+        <form className="form card near-form" onSubmit={save}>
+          <div className="row">
+            <label className="grow">
+              {t("events.country")}
+              <CountryInput value={country} onChange={setCountry} />
+            </label>
+            <label className="grow">
+              {t("events.cityOptional")}
+              <Input value={city} onChange={(e) => setCity(e.target.value)} maxLength={80} />
+            </label>
+          </div>
+          <div>
+            <Button kind="btn small">{t("events.showEventsThere")}</Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
 }
 
 export function EventsPage() {
-  const [sp] = useSearchParams();
+  const [sp, setSp] = useSearchParams();
   const { me } = useAuth();
   const [when, setWhen] = useParam("when", "upcoming");
   const [mine, setMine] = useParam("mine");
   const [term, setTerm] = useParam("q");
   const [text, setText] = useState(term);
+  const [saved, setSaved] = useState(storedPlace);
+  // a place in the link wins, then one picked before on this device, then the connection's
+  const picked = sp.get("country") ? { country: sp.get("country")!, city: sp.get("city") || "" } : saved;
+  const at = when === "near" ? picked : null;
   const q = useApi<Events>(
-    `/events${qs({ when: when === "upcoming" ? undefined : when, mine, q: term, page: sp.get("page") })}`
+    `/events${qs({ when: when === "upcoming" ? undefined : when, mine, q: term, page: sp.get("page"), country: at?.country, city: at?.city || undefined })}`
   );
+  const pickPlace = (p: NearPlace | null) => {
+    try {
+      if (p) localStorage.setItem(NEAR_KEY, JSON.stringify(p));
+      else localStorage.removeItem(NEAR_KEY);
+    } catch {}
+    setSaved(p);
+    setSp(
+      (prev) => {
+        const n = new URLSearchParams(prev);
+        n.delete("country");
+        n.delete("city");
+        n.delete("page");
+        return n;
+      },
+      { preventScrollReset: true }
+    );
+  };
   useTitle(TITLES.events);
 
   const filter = (e: FormEvent) => {
@@ -97,7 +175,7 @@ export function EventsPage() {
       <Async q={q}>
         {(d) => (
           <>
-            {when === "near" && <NearNote near={d.near} />}
+            {when === "near" && <NearNote key={d.near?.country} near={d.near} onPick={pickPlace} />}
             <EventList items={d.items} />
             <Pager total={d.total} limit={d.limit} />
           </>

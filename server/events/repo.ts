@@ -21,6 +21,7 @@ export type Filter = {
   alsoFanOf?: number[];
   near?: { lat: number; lon: number; km: number };
   country?: string;
+  city?: string;
 };
 
 function nearby(lat: number, lon: number, km: number): SQL[] {
@@ -68,6 +69,7 @@ function matching(f: Filter): SQL | undefined {
   }
   if (f.near) c.push(...nearby(f.near.lat, f.near.lon, f.near.km));
   if (f.country) c.push(sql`lower(${events.country}) = ${f.country.toLowerCase()}`);
+  if (f.city) c.push(sql`lower(${events.city}) = ${f.city.toLowerCase()}`);
   return and(...c);
 }
 

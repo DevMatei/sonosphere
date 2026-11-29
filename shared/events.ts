@@ -25,7 +25,8 @@ export type EventSummary = {
 export type EventList = {
   items: EventSummary[];
   total: number;
-  near?: { city: string; country: string; wide: boolean } | null;
+  /** `manual` when the place was picked by hand rather than read from the connection */
+  near?: { city: string; country: string; wide: boolean; manual: boolean } | null;
 } & Paging;
 export type UserEvents = { items: EventSummary[] };
 export type EventPage = EventSummary & {

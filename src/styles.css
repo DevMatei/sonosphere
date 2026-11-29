@@ -3627,6 +3627,9 @@
     object-position: center;
   }
 
+  .near-form {
+    margin-block: 8px 20px;
+  }
   .suggest {
     position: relative;
     width: 100%;
