@@ -16,6 +16,8 @@ const tx = drizzle(async (query, params) => {
 
 mock.module("../db/client", () => ({
   db: tx,
+  transact: async <T>(fn: (connection: typeof tx) => Promise<T>): Promise<T> => fn(tx),
+  transactRetry: async <T>(fn: (connection: typeof tx) => Promise<T>): Promise<T> => fn(tx),
   retrySql: async <T>(fn: () => Promise<T>): Promise<T> => fn(),
 }));
 
