@@ -8,6 +8,7 @@ import type { SiteInfo } from "../shared/admin";
 import { UNVERIFIED_DAYS, type MeResponse, type Ok } from "../shared/auth";
 
 const DISMISSED = "spin.announcement.dismissed";
+const RECHECK_MS = 5 * 60_000;
 
 function readDismissed() {
   try {
@@ -26,9 +27,19 @@ export function SiteBanner() {
         .then(setSite)
         .catch(() => {});
     };
+    // open tabs pick up a new announcement without a reload, and hidden tabs catch up when shown again
+    const seen = () => {
+      if (!document.hidden) load();
+    };
     load();
+    const timer = setInterval(seen, RECHECK_MS);
     window.addEventListener("spin:site", load);
-    return () => window.removeEventListener("spin:site", load);
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("spin:site", load);
+      document.removeEventListener("visibilitychange", seen);
+    };
   }, []);
   const a = site?.announcement;
   if (!a || hidden === a.id) return null;
