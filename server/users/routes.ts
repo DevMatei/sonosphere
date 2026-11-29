@@ -58,8 +58,10 @@ router.get<UserTop>("/api/user/top", async (c) => {
   const [from, to] = canSee(u, c.user) ? range(c.q) : coarse(range(c.q));
   const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id };
   if (c.q.get("artist")) scope.artistId = (await requireArtist(c.q.get("artist"))).id;
-  const chart = await listening.top(kind, scope, pg.limit, pg.offset);
-  const counts = pg.page === 1 ? await listening.counts(scope) : undefined;
+  const [chart, counts] = await Promise.all([
+    listening.top(kind, scope, pg.limit, pg.offset),
+    pg.page === 1 ? listening.counts(scope) : undefined,
+  ]);
   return { ...chart, ...pg, counts };
 });
 
