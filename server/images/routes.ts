@@ -60,6 +60,7 @@ async function convertAndSave(c: Ctx, userId: number, preserveGif: boolean): Pro
 
 const CACHE_BYTES = 64_000_000;
 const cache = new Map<string, Picture>();
+const inFlight = new Map<string, Promise<Picture | null>>();
 let cached = 0;
 
 function remember(key: string, pic: Picture): Picture {
@@ -123,8 +124,13 @@ export async function picture(id: string, small: boolean): Promise<Picture | nul
   const key = small ? `${id}-s` : id;
   const hit = recall(key);
   if (hit) return hit;
-  const pic = await load(id, small);
-  return pic && remember(key, pic);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const pending = load(id, small)
+    .then((pic) => pic && remember(key, pic))
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, pending);
+  return pending;
 }
 
 router.get("/api/image/:id", async (c) => {
