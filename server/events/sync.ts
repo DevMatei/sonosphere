@@ -276,9 +276,8 @@ async function ticketmasterTick() {
       return;
     }
     const n = (failing[next.id]?.n ?? 0) + 1;
-    const live = Object.fromEntries(Object.entries(failing).filter(([, f]) => f.until > t));
     const until = t + Math.min(3600 * 2 ** (n - 1), 3 * 86400);
-    await setJson("tm-failing", { ...live, [next.id]: { until, n } }, 4 * 86400_000);
+    await setJson("tm-failing", { ...failing, [next.id]: { until, n } }, 4 * 86400_000);
     return;
   }
   if (failing[next.id]) {
