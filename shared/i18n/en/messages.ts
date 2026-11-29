@@ -103,6 +103,7 @@ export default {
   notifyFollow: "{actor} started following you.",
   notifyWall: "{actor} wrote on {wall}",
   notifyWallReply: "{actor} replied to your post on {wall}",
+  notifyPageReply: "{actor} replied to your post on {page}",
   aWall: "a wall",
   yourWall: "your wall",
   inboxEmpty: "Nothing yet. Follows and posts on your wall will show up here.",

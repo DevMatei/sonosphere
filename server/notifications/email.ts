@@ -36,6 +36,14 @@ function describe(
       button: tr(locale, "mail.seeProfile"),
     };
   }
+  if (type === "shout" && str(data.link)) {
+    return {
+      line: said("mail.pageReply", "mail.pageReplyBySomeone"),
+      quote,
+      url: SITE_URL + str(data.link),
+      button: tr(locale, "mail.seeComment"),
+    };
+  }
   if (type === "shout") {
     return {
       line: data.reply

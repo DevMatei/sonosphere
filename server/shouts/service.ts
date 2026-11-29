@@ -58,6 +58,17 @@ export async function post(
         journalUsername: (await findItem("user", it.row.userId))?.username,
         reply: true,
       });
+    if (it.type !== "user" && it.type !== "journal") {
+      const page = await pageOf(it.type, it.row.id);
+      if (page) {
+        await notify(parent.authorId, "shout", author.id, {
+          body: body.slice(0, 140),
+          reply: true,
+          title: page.label,
+          link: page.link,
+        });
+      }
+    }
   }
   return id;
 }

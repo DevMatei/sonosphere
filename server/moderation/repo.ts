@@ -3,6 +3,7 @@ import { db, type Conn, type Tx } from "../db/client";
 import {
   albums,
   artists,
+  catalogueImages,
   events,
   journals,
   obsessions,
@@ -81,6 +82,14 @@ async function pageOfTx(conn: Conn, type: string, id: number): Promise<PageRef |
       .innerJoin(users, eq(users.id, journals.userId))
       .where(eq(journals.id, id));
     return j ? { label: `“${j.title}”`, link: `/user/${encodeURIComponent(j.username)}/journal/${id}` } : null;
+  }
+  if (type === "image") {
+    const [g] = await conn
+      .select({ itemType: catalogueImages.itemType, itemId: catalogueImages.itemId, imageId: catalogueImages.imageId })
+      .from(catalogueImages)
+      .where(eq(catalogueImages.id, id));
+    const page = g && (await pageOfTx(conn, g.itemType, g.itemId));
+    return page ? { label: `a picture of ${page.label}`, link: `${page.link}/+images/${g.imageId}` } : null;
   }
   return null;
 }

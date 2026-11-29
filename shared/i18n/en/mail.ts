@@ -92,6 +92,8 @@ export default {
   wallReplyBySomeone: "Someone replied to your wall post",
   wallPost: "{who} wrote on your wall",
   wallPostBySomeone: "Someone wrote on your wall",
+  pageReply: "{who} replied to your post on {title}",
+  pageReplyBySomeone: "Someone replied to your post on {title}",
   seeWall: "See the wall",
   commented: "{who} commented on “{title}”",
   commentedBySomeone: "Someone commented on “{title}”",
