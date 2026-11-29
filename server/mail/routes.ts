@@ -45,5 +45,5 @@ export async function mailStats(from: number) {
 }
 
 export async function dropOldMailLog(): Promise<void> {
-  await db.delete(mailLog).where(lt(mailLog.sentAt, now() - 180 * 86400));
+  await db.delete(mailLog).where(lt(mailLog.queuedAt, now() - 180 * 86400));
 }

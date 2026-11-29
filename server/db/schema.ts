@@ -153,6 +153,9 @@ export const outbox = pgTable(
     nextAt: integer("next_at").notNull(),
     error: text().default("").notNull(),
     createdAt: integer("created_at").notNull(),
+    token: text(),
+    // the same Message-ID on every try, so a resend after a lost delete is recognisable
+    messageId: text("message_id").default(sql`gen_random_uuid()`).notNull(),
   },
   (t) => [index("outbox_next").on(t.nextAt)]
 );
@@ -164,12 +167,13 @@ export const mailLog = pgTable(
     token: text().primaryKey(),
     to: text().notNull(),
     subject: text().notNull(),
-    sentAt: integer("sent_at").notNull(),
+    queuedAt: integer("queued_at").notNull(),
+    sentAt: integer("sent_at"),
     openedAt: integer("opened_at"),
     clickedAt: integer("clicked_at"),
     opens: integer().default(0).notNull(),
   },
-  (t) => [index("mail_log_sent").on(t.sentAt)]
+  (t) => [index("mail_log_sent").on(t.sentAt), index("mail_log_queued").on(t.queuedAt)]
 );
 
 export const oauthAccounts = pgTable(

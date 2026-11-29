@@ -43,8 +43,8 @@ export type Mail = Message & { token: string };
 export async function send({ token, ...m }: Mail): Promise<void> {
   await transact(async (tx) => {
     const at = now();
-    await tx.insert(outbox).values({ ...m, nextAt: at, createdAt: at });
-    await tx.insert(mailLog).values({ token, to: m.to, subject: m.subject, sentAt: at });
+    await tx.insert(outbox).values({ ...m, token, nextAt: at, createdAt: at });
+    await tx.insert(mailLog).values({ token, to: m.to, subject: m.subject, queuedAt: at });
   });
   queueMicrotask(() => {
     deliver().catch((e) => {
@@ -68,7 +68,7 @@ const named = (s: string) => {
   return m && m[1] ? `${word(m[1])} <${m[2]}>` : s.trim();
 };
 
-function compose(m: Message): string {
+function compose(m: Message & { messageId: string }): string {
   const boundary = rid(14);
   const part = (type: string, body: string) =>
     [`--${boundary}`, `Content-Type: ${type}; charset=utf-8`, "Content-Transfer-Encoding: base64", "", b64(body)].join(
@@ -79,7 +79,7 @@ function compose(m: Message): string {
     `To: ${m.to}`,
     `Subject: ${word(m.subject)}`,
     `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
-    `Message-ID: <${rid(16)}@${DOMAIN}>`,
+    `Message-ID: <${m.messageId}@${DOMAIN}>`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",
@@ -90,7 +90,7 @@ function compose(m: Message): string {
   ].join("\r\n");
 }
 
-async function sendOne(m: Message): Promise<void> {
+async function sendOne(m: Message & { messageId: string }): Promise<void> {
   const info = await transport.sendMail({ envelope: { from: addressOf(FROM), to: [m.to] }, raw: compose(m) });
   if (smtp) return;
   await mkdir(DEV_DIR, { recursive: true });
@@ -115,14 +115,16 @@ export async function deliver(): Promise<void> {
       const due = await db.select().from(outbox).where(lte(outbox.nextAt, now())).orderBy(asc(outbox.id)).limit(20);
       if (!due.length) return;
       for (const r of due) {
-        if (DAILY !== null && (await bump(`mail:${day()}`, 1, 26 * 3600_000)) > DAILY) {
+        const counter = `mail:${day()}`;
+        if (DAILY !== null && (await bump(counter, 1, 26 * 3600_000)) > DAILY) {
           await holdUntilTomorrow();
           return;
         }
         try {
           await sendOne(r);
-          await db.delete(outbox).where(eq(outbox.id, r.id));
         } catch (e) {
+          // only delivered mail counts towards the day
+          if (DAILY !== null) await bump(counter, -1, 26 * 3600_000);
           const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
           const gap = RETRY[r.attempts];
           if (gap === undefined) {
@@ -137,7 +139,13 @@ export async function deliver(): Promise<void> {
               .set({ attempts: r.attempts + 1, nextAt: now() + gap, error: msg })
               .where(eq(outbox.id, r.id));
           }
+          continue;
         }
+        // past this point SMTP has the message; a database failure must not schedule another try
+        await transact(async (tx) => {
+          await tx.delete(outbox).where(eq(outbox.id, r.id));
+          if (r.token) await tx.update(mailLog).set({ sentAt: now() }).where(eq(mailLog.token, r.token));
+        });
       }
     }
   });

@@ -3,7 +3,7 @@ import { db } from "../db/client";
 import { notifications, users } from "../db/schema";
 import { unreadSince } from "../dm/repo";
 import { unreadSince as groupUnreadSince } from "../dm/groups.repo";
-import { attempt } from "../kv";
+import { attempt, refund } from "../kv";
 import { send, SITE_URL } from "../mail";
 import { digestMail, noticeMail, type NoticeLine } from "../mail/templates";
 import { findById, type User } from "../users/repo";
@@ -71,6 +71,12 @@ function describe(
   return null;
 }
 
+// a mail that never reached the outbox does not use up the allowance
+const giveBack = (slot: string) => async (e: unknown) => {
+  await refund(slot);
+  throw e;
+};
+
 export async function mailNotice(
   userId: number,
   type: string,
@@ -83,8 +89,9 @@ export async function mailNotice(
     const actor = await findById(actorId);
     const n = describe(to, type, actor?.username ?? null, data, await ownerOf(data));
     // at most 10 an hour; anything past that still shows in the inbox
-    if (n && (await attempt(`mail-notice:${userId}`, 10, 3600_000)))
-      await send(noticeMail(userLocale(to), to.email, n));
+    const slot = `mail-notice:${userId}`;
+    if (n && (await attempt(slot, 10, 3600_000)))
+      await send(noticeMail(userLocale(to), to.email, n)).catch(giveBack(slot));
   } catch (e) {
     console.error("notification mail:", e);
     Sentry.captureException(e);
@@ -101,27 +108,23 @@ export async function mailMessage(
 ): Promise<void> {
   try {
     if (!wantsNow(to, "message")) return;
-    if (!(await attempt(`mail-dm:${to.id}:${threadId}`, 1, 3600_000))) return;
+    const slot = `mail-dm:${to.id}:${threadId}`;
+    if (!(await attempt(slot, 1, 3600_000))) return;
     const locale = userLocale(to);
-    if (request) {
-      await send(
-        noticeMail(locale, to.email, {
+    const quote = body.length > 200 ? `${body.slice(0, 200)}…` : body;
+    const notice = request
+      ? {
           line: tr(locale, "mail.messageRequest", { from }),
           url: `${SITE_URL}/messages/requests`,
           button: tr(locale, "mail.seeRequest"),
-        })
-      );
-    } else {
-      const quote = body.length > 200 ? `${body.slice(0, 200)}…` : body;
-      await send(
-        noticeMail(locale, to.email, {
+        }
+      : {
           line: tr(locale, "mail.messageSent", { from }),
           quote,
           url: `${SITE_URL}/messages`,
           button: tr(locale, "mail.readIt"),
-        })
-      );
-    }
+        };
+    await send(noticeMail(locale, to.email, notice)).catch(giveBack(slot));
   } catch (e) {
     console.error("message mail:", e);
     Sentry.captureException(e);

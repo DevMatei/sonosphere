@@ -75,6 +75,18 @@ export async function attempt(key: string, max: number, ms: number): Promise<boo
   }
 }
 
+/** Gives back the latest attempt, for work that failed before it happened. */
+export async function refund(key: string): Promise<void> {
+  memWindows.get(key)?.pop();
+  if (!client) return;
+  if (ready) await ready;
+  try {
+    await client.send("ZPOPMAX", [PREFIX + "rl:" + key]);
+  } catch (e) {
+    warn(e);
+  }
+}
+
 // Increment and expiry travel together, and a counter left without one by an old failure is repaired.
 const COUNTER = `
 local n = redis.call('INCRBY', KEYS[1], ARGV[1])
