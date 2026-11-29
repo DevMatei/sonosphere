@@ -217,9 +217,14 @@ export async function report(userId: number, type: ReportType, offset: number, z
   }
   const cur: repo.Scope = { userId, from: start, to: end, viewerId };
   const prev: repo.Scope = { userId, from: prevStart, to: start };
-  const bucketRows = await repo.series(cur, type === "year" || type === "all" ? "month" : "day", await clockOf(z));
+  const clock = await clockOf(z);
+  const [bucketRows, hourRows, totals, previous] = await Promise.all([
+    repo.series(cur, type === "year" || type === "all" ? "month" : "day", clock),
+    repo.series(cur, "hour", clock),
+    repo.counts(cur),
+    type === "all" ? { playcount: 0, artists: 0, albums: 0, tracks: 0, listeners: 0 } : repo.counts(prev),
+  ]);
   const buckets = new Map(bucketRows.map((r) => [String(r.k), r.c]));
-  const hourRows = await repo.series(cur, "hour", await clockOf(z));
   const hours = new Map(hourRows.map((r) => [Number(r.k), r.c]));
   const fresh = await repo.newArtists(userId, start, end);
   return {
@@ -227,9 +232,8 @@ export async function report(userId: number, type: ReportType, offset: number, z
     offset: type === "all" ? 0 : offset,
     start,
     end,
-    totals: await repo.counts(cur),
-    previous:
-      type === "all" ? { playcount: 0, artists: 0, albums: 0, tracks: 0, listeners: 0 } : await repo.counts(prev),
+    totals,
+    previous,
     listeningSeconds: await repo.listeningSeconds(userId, start, end),
     buckets: keys.map((k, i) => ({ key: k, label: labels[i], count: buckets.get(k) || 0 })),
     clock: Array.from({ length: 24 }, (_, h) => ({ hour: h, count: hours.get(h) || 0 })),
