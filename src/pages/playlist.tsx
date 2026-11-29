@@ -13,6 +13,10 @@ import type { PlaylistOk, PlaylistPage as PlaylistData } from "../../shared/play
 
 export function PlaylistPage() {
   const id = useParams().id;
+  return <PlaylistView key={id} id={id!} />;
+}
+
+function PlaylistView({ id }: { id: string }) {
   const q = useApi<PlaylistData>(`/playlist/${id}`);
   const nav = useNavigate();
   const [edit, setEdit] = useState<{ title: string; description: string } | null>(null);
