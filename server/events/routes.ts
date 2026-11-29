@@ -6,7 +6,7 @@ import { clean, norm, now } from "../util";
 import * as repo from "./repo";
 import { whereFrom, type Place } from "./where";
 import { countryName } from "../../shared/countries";
-import { addEvent, eventPage } from "./service";
+import { addEvent, editEvent, eventPage } from "./service";
 import type {
   AttendResult,
   EventCreated,
@@ -82,6 +82,13 @@ router.post<EventCreated>("/api/events", async (c) => {
   const u = confirmed(poster(c));
   await throttle(`event:${u.id}`, 10, 86_400, "tooManyEventsToday");
   return { id: await addEvent(c.body, u) };
+});
+
+router.patch<EventOk>("/api/event/:id", async (c) => {
+  const u = confirmed(poster(c));
+  const updated = await editEvent(Number(c.params[0]), c.body, u);
+  if (!updated) fail(403, "onlyCreatorEditEvent");
+  return { ok: true };
 });
 
 router.delete<EventOk>("/api/event/:id", async (c) => {

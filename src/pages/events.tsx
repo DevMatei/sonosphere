@@ -3,7 +3,7 @@ import { lazy, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button, Input, Select, Textarea, useConfirm } from "../kit";
 import { Markdown } from "../md";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, eventTime, num, qs, TITLES, useApi, useAuth, useParam, userUrl, useTitle } from "../lib";
+import { api, eventTime, invalidate, num, qs, TITLES, useApi, useAuth, useParam, userUrl, useTitle } from "../lib";
 import type {
   Attendance,
   AttendResult,
@@ -18,6 +18,7 @@ import { Grid, UserList } from "../ui/lists";
 import { ReportButton, Shoutbox } from "../ui/shoutbox";
 import { DatePicker } from "../datepicker";
 import { Hero } from "./music/shared";
+import { countryName } from "../../shared/countries";
 import { t, tx } from "../i18n";
 
 // Acts that would plausibly share a bill, one picked per page load for the placeholder.
@@ -281,9 +282,14 @@ export function EventPage() {
                     )}
                   </Button>
                   {e.mine ? (
-                    <Button kind="btn ghost" onClick={askDelete}>
-                      {t("events.deleteEvent")}
-                    </Button>
+                    <>
+                      <Button kind="btn ghost" href={`/event/${e.id}/edit`}>
+                        <Ico.Edit /> {t("events.editEvent")}
+                      </Button>
+                      <Button kind="btn ghost" onClick={askDelete}>
+                        {t("events.deleteEvent")}
+                      </Button>
+                    </>
                   ) : (
                     <ReportButton type="event" id={e.id} kind="btn ghost" />
                   )}
@@ -333,36 +339,79 @@ export function EventPage() {
 
 const ZONES: [string, string][] = Intl.supportedValuesOf("timeZone").map((z) => [z, z.replaceAll("_", " ")]);
 
+/** The event's wall-clock time in its own zone, in the shape the date picker uses. */
+function eventWallTime(e: EventData): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: e.timezone ?? undefined,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(e.startsAt * 1000));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
 export function EventAdd() {
+  return <EventForm />;
+}
+
+export function EventEdit() {
+  const id = useParams().id;
+  const q = useApi<EventData>(`/event/${id}`);
+  return (
+    <Async q={q}>
+      {(e) =>
+        e.mine ? (
+          <EventForm event={e} />
+        ) : (
+          <div className="wrap page narrow">
+            <p className="muted">{t("events.onlyCreatorEdit")}</p>
+          </div>
+        )
+      }
+    </Async>
+  );
+}
+
+function EventForm({ event }: { event?: EventData }) {
   const [f, setF] = useState({
-    artists: "",
-    title: "",
-    venue: "",
-    city: "",
-    country: "",
-    when: "",
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    url: "",
-    description: "",
+    artists: event?.artists.map((a) => a.name).join(", ") ?? "",
+    title: event?.title ?? "",
+    venue: event?.venue ?? "",
+    city: event?.city ?? "",
+    country: event ? countryName(event.country) || event.country : "",
+    when: event ? eventWallTime(event) : "",
+    timezone: event?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    url: event?.url ?? "",
+    description: event?.description ?? "",
   });
   const act = useAction();
   const nav = useNavigate();
   const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.value });
-  useTitle(TITLES.addEvent);
+  useTitle(event ? TITLES.editEvent : TITLES.addEvent);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     act.run(async () => {
       if (!f.when) throw new Error(t("events.pickDate"));
-      const r = await api<EventCreated>("/events", { body: f });
-      nav(`/event/${r.id}`);
+      if (event) {
+        await api<EventOk>(`/event/${event.id}`, { method: "PATCH", body: f });
+        invalidate(`/event/${event.id}`);
+        nav(`/event/${event.id}`);
+      } else {
+        const r = await api<EventCreated>("/events", { body: f });
+        nav(`/event/${r.id}`);
+      }
     });
   };
 
   return (
     <div className="wrap page narrow">
-      <h1 className="page-title">{t("events.addAnEvent")}</h1>
+      <h1 className="page-title">{t(event ? "events.editAnEvent" : "events.addAnEvent")}</h1>
       <form className="form card" onSubmit={submit}>
         <label>
           {t("events.lineupLabel")}
@@ -431,7 +480,7 @@ export function EventAdd() {
         </label>
         {act.note}
         <Button kind="btn" loading={act.busy}>
-          {t("events.addEvent")}
+          {t(event ? "events.saveChanges" : "events.addEvent")}
         </Button>
       </form>
     </div>

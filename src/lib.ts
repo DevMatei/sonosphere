@@ -140,6 +140,16 @@ export function invalidateAll() {
   }
 }
 
+/** The reply at `path` is out of date; the next view of it fetches again. */
+export function invalidate(path: string) {
+  const e = cache.get(path);
+  if (!e) return;
+  e.at = 0;
+  e.promise = undefined;
+  if (e.subs.size) load(path);
+  else cache.delete(path);
+}
+
 /** Read a cached GET. `T` is the reply type from shared/. */
 export function useApi<T>(path: string | null) {
   const shown = useDeferredValue(path);

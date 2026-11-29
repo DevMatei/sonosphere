@@ -19,6 +19,7 @@ export default {
   titleChartMaker: "Chart Maker",
   titleEvents: "Concerts & Music Events",
   titleAddEvent: "Add a Music Event",
+  titleEditEvent: "Edit a Music Event",
   titleHelp: "Scrobbling Help",
   titleDevelopers: "Developer API Docs",
   titleTerms: "Terms of Service",

@@ -167,6 +167,24 @@ export async function createEvent(e: NewEvent, artistNames: string[], creatorId:
   });
 }
 
+/** Replaces the editable fields and the line-up. Attendance and discussions stay as they are. */
+export async function updateEvent(id: number, e: NewEvent, artistNames: string[], creatorId: number): Promise<boolean> {
+  return transact(async (tx) => {
+    const [row] = await tx
+      .update(events)
+      .set(e)
+      .where(and(eq(events.id, id), eq(events.creatorId, creatorId)))
+      .returning({ id: events.id });
+    if (!row) return false;
+    await tx.delete(eventArtists).where(eq(eventArtists.eventId, id));
+    for (const [position, name] of artistNames.entries()) {
+      const artistId = await getOrCreateArtistTx(tx, name);
+      await tx.insert(eventArtists).values({ eventId: id, artistId, position }).onConflictDoNothing();
+    }
+    return true;
+  });
+}
+
 export const deleteOwnEvent = async (id: number, creatorId: number): Promise<boolean> => {
   const deleted = await db
     .delete(events)

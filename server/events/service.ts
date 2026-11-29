@@ -8,6 +8,17 @@ import { countryName } from "../../shared/countries";
 
 /** Adds the event with `creator` marked as going. Returns its id. */
 export async function addEvent(b: Body, creator: Viewer): Promise<number> {
+  const { event, artists } = parseEvent(b);
+  return repo.createEvent(event, artists, creator.id);
+}
+
+/** Applies the submitted fields to an event the editor created. Returns false when they didn't. */
+export async function editEvent(id: number, b: Body, editor: Viewer): Promise<boolean> {
+  const { event, artists } = parseEvent(b);
+  return repo.updateEvent(id, event, artists, editor.id);
+}
+
+function parseEvent(b: Body) {
   const title = clean(b.title, 120);
   const venue = clean(b.venue, 120);
   const city = clean(b.city, 80);
@@ -38,7 +49,7 @@ export async function addEvent(b: Body, creator: Viewer): Promise<number> {
     description,
     url,
   };
-  return repo.createEvent(event, artists, creator.id);
+  return { event, artists };
 }
 
 export async function eventPage(id: number, viewer: Viewer | null): Promise<EventPage> {

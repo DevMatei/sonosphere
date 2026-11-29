@@ -16,6 +16,7 @@ const TITLE_KEYS = {
   chartMaker: "titleChartMaker",
   events: "titleEvents",
   addEvent: "titleAddEvent",
+  editEvent: "titleEditEvent",
   help: "titleHelp",
   developers: "titleDevelopers",
   terms: "titleTerms",

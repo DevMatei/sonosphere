@@ -76,6 +76,7 @@ const MessagesPage = lazy(() => import("./pages/messages").then((m) => ({ defaul
 const EventsPage = lazy(() => import("./pages/events").then((m) => ({ default: m.EventsPage })));
 const EventPage = lazy(() => import("./pages/events").then((m) => ({ default: m.EventPage })));
 const EventAdd = lazy(() => import("./pages/events").then((m) => ({ default: m.EventAdd })));
+const EventEdit = lazy(() => import("./pages/events").then((m) => ({ default: m.EventEdit })));
 const PlaylistPage = lazy(() => import("./pages/playlist").then((m) => ({ default: m.PlaylistPage })));
 const AuthPage = lazy(() => import("./pages/auth").then((m) => ({ default: m.AuthPage })));
 const OAuthJoinPage = lazy(() => import("./pages/auth").then((m) => ({ default: m.OAuthJoinPage })));
@@ -551,6 +552,14 @@ function Pages() {
         }
       />
       <Route path="/event/:id" element={<EventPage />} />
+      <Route
+        path="/event/:id/edit"
+        element={
+          <Private>
+            <EventEdit />
+          </Private>
+        }
+      />
       <Route path="/playlist/:id" element={<PlaylistPage />} />
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/join" element={<AuthPage mode="join" />} />
