@@ -42,13 +42,19 @@ router.get<Charts>("/api/charts", async (c) => {
 
 // Those playing now first, then the most recent.
 async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
-  const found = await Promise.all(
-    (await repo.openFollowees(viewerId)).map(async (user): Promise<FriendActivity | null> => {
-      const playing = await nowPlaying(user.id, viewerId);
-      const track = playing ?? (await recent({ userId: user.id, viewerId }, 1)).items[0];
-      return track ? { user, track, nowPlaying: !!playing } : null;
-    })
-  );
+  const followees = await repo.openFollowees(viewerId);
+  const found: (FriendActivity | null)[] = [];
+  for (let i = 0; i < followees.length; i += 20) {
+    found.push(
+      ...(await Promise.all(
+        followees.slice(i, i + 20).map(async (user): Promise<FriendActivity | null> => {
+          const playing = await nowPlaying(user.id, viewerId);
+          const track = playing ?? (await recent({ userId: user.id, viewerId }, 1)).items[0];
+          return track ? { user, track, nowPlaying: !!playing } : null;
+        })
+      ))
+    );
+  }
   const out = found.filter((f) => f !== null);
   return out.sort((a, b) => {
     return Number(b.nowPlaying) - Number(a.nowPlaying) || playedAt(b) - playedAt(a);
