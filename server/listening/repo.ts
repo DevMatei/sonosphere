@@ -928,7 +928,11 @@ export async function playedTags(
 
 // triggers normally keep the running totals in step with the scrobble log
 async function rebuildTallies(): Promise<void> {
-  await transact(async (tx) => {
+  await transactRetry(async (tx) => {
+    // Freeze both trigger inputs and serialize rebuilds while allowing ordinary reads.
+    await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
+    if (!(await talliesNeedRebuild(tx))) return;
+
     await tx.delete(userArtists);
     await tx.execute(sql`
       INSERT INTO ${userArtists} (user_id, artist_id, plays)
@@ -959,16 +963,20 @@ async function rebuildTallies(): Promise<void> {
   });
 }
 
-export async function ensureTallies(): Promise<void> {
-  const logged = await total(db.select({ c: count() }).from(scrobbles));
+async function talliesNeedRebuild(conn: Conn): Promise<boolean> {
+  const logged = await total(conn.select({ c: count() }).from(scrobbles));
   const sum = (plays: typeof userArtists.plays | typeof userTracks.plays) => sql<number>`COALESCE(SUM(${plays}), 0)`;
   const credited = await total(
-    db.select({ c: count() }).from(scrobbles).innerJoin(trackArtists, eq(trackArtists.trackId, scrobbles.trackId))
+    conn.select({ c: count() }).from(scrobbles).innerJoin(trackArtists, eq(trackArtists.trackId, scrobbles.trackId))
   );
-  const artistPlays = await total(db.select({ c: sum(userArtists.plays) }).from(userArtists));
-  if (artistPlays !== logged + credited) return rebuildTallies();
-  const trackPlays = await total(db.select({ c: sum(userTracks.plays) }).from(userTracks));
-  if (trackPlays !== logged) return rebuildTallies();
+  const artistPlays = await total(conn.select({ c: sum(userArtists.plays) }).from(userArtists));
+  if (artistPlays !== logged + credited) return true;
+  const trackPlays = await total(conn.select({ c: sum(userTracks.plays) }).from(userTracks));
+  return trackPlays !== logged;
+}
+
+export async function ensureTallies(): Promise<void> {
+  if (await talliesNeedRebuild(db)) await rebuildTallies();
 }
 
 export type Scrobble = typeof scrobbles.$inferSelect;
