@@ -148,12 +148,14 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     const user = await listener("import");
     const first = Array.from({ length: IMPORT_CHUNK }, (_, i) => ({ ...song, timestamp: AT + i }));
     const last = { ...song, timestamp: AT + IMPORT_CHUNK };
-    const { job } = await json<ImportState>(await user.request("/api/import", "POST", { total: first.length + 2 }));
+    const tail = [{}, song, { ...song, timestamp: "invalid" }, { ...song, timestamp: 0.5 }, last];
+    const total = first.length + tail.length;
+    const { job } = await json<ImportState>(await user.request("/api/import", "POST", { total }));
     const path = `/api/import/${job!.id}`;
     await json(await user.request(`${path}/chunk`, "POST", { n: 0, rows: first }));
     await json(await user.request(`${path}/chunk`, "POST", { n: 0, rows: first }));
     await json(await user.request(`${path}/start`, "POST", {}), 400);
-    await json(await user.request(`${path}/chunk`, "POST", { n: 1, rows: [{}, last] }));
+    await json(await user.request(`${path}/chunk`, "POST", { n: 1, rows: tail }));
     for (let i = 0; i < 2; i++) {
       expect(await json(await user.request(`${path}/start`, "POST", {}))).toMatchObject({ job: { status: "queued" } });
     }
@@ -169,7 +171,7 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
       if (saved?.status === "done") break;
     }
     expect(await json(await user.request("/api/import"))).toMatchObject({
-      job: { status: "done", done: first.length + 2, accepted: first.length + 1 - replay.length },
+      job: { status: "done", done: total, accepted: first.length + 1 - replay.length },
     });
     expect(await db.select().from(importChunks).where(eq(importChunks.jobId, job!.id))).toEqual([]);
     expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: first.length + 1 });

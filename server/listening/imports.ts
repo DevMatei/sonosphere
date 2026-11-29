@@ -85,8 +85,9 @@ function readRow(v: unknown): Row | null {
   const r = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
   const raw = String(r.recordingMbid ?? "").toLowerCase();
   const recordingMbid = UUID.test(raw) ? raw : undefined;
-  const ts = Number(r.timestamp);
-  const timestamp = Number.isFinite(ts) && ts > 0 ? Math.floor(ts) : undefined;
+  const value = r.timestamp;
+  const ts = typeof value === "number" || typeof value === "string" ? Math.floor(Number(value)) : NaN;
+  const timestamp = Number.isSafeInteger(ts) && ts > 0 ? ts : undefined;
   const score = Number(r.score);
   if (score === 1 || score === -1) {
     return recordingMbid
@@ -206,8 +207,14 @@ async function fileStep(j: Job) {
   let accepted = 0;
   let latest = 0;
   if (j.kind === "loved") accepted = await importLoved(j.userId, slice);
-  else if (j.kind === "listenbrainz") ({ accepted, latest } = await importListenBrainz(j.userId, slice));
-  else accepted = (await scrobbleMany(j.userId, slice, "import")).filter((r) => r.accepted).length;
+  else {
+    const dated = slice.filter((r) => {
+      if (j.kind === "listenbrainz" && r.score) return true;
+      return r.timestamp !== undefined && Number.isSafeInteger(r.timestamp) && r.timestamp > 0;
+    });
+    if (j.kind === "listenbrainz") ({ accepted, latest } = await importListenBrainz(j.userId, dated));
+    else accepted = (await scrobbleMany(j.userId, dated, "import")).filter((r) => r.accepted).length;
+  }
   // Only accepted plays may move the cursor, and never backwards.
   if (latest) await advanceLatestImport(j.userId, "listenbrainz", latest);
   const end = offset + slice.length >= rows.length;
