@@ -40,8 +40,9 @@ export function AdminDialog({ kind, item, edit, close, onDone }: DialogProps) {
     close();
     nav(pageUrl(kind, name, item.artist), { replace: true });
   };
-  if (edit === "details") return <DetailsDialog kind={kind} item={item} close={close} done={saved} />;
-  return <RenameDialog kind={kind} item={item} close={close} done={renamed} />;
+  if (edit === "details")
+    return <DetailsDialog key={`${kind}:${item.id}`} kind={kind} item={item} close={close} done={saved} />;
+  return <RenameDialog key={`${kind}:${item.id}`} kind={kind} item={item} close={close} done={renamed} />;
 }
 
 export function TracklistTool({ item, onDone }: { item: EditTarget; onDone: () => void }) {
@@ -56,7 +57,7 @@ export function TracklistTool({ item, onDone }: { item: EditTarget; onDone: () =
       <Button kind="link small" type="button" onClick={() => setOpen(true)}>
         {t("admin.edit")}
       </Button>
-      {open && <TracklistDialog item={item} close={() => setOpen(false)} done={saved} />}
+      {open && <TracklistDialog key={item.id} item={item} close={() => setOpen(false)} done={saved} />}
     </>
   );
 }
