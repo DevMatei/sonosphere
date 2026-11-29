@@ -36,17 +36,19 @@ export async function notify(userId: number, type: string, actorId: number, data
     });
   const [actor] = await db
     .select({
+      actorId: users.id,
       username: users.username,
-      ...appearanceCols,
+      ...styleCols,
       image: users.imageId,
       owner: owners.username,
     })
     .from(users)
     .leftJoin(owners, eq(owners.id, ownerJoin(added!.data)))
     .where(eq(users.id, actorId));
+  const equipped = await cosmeticsFor([actorId]);
   const event: NotificationEvent = {
     t: "notification",
-    notification: shape({ ...added!, ...actor! }),
+    notification: shape({ ...added!, ...actor!, cosmetics: equipped.get(actorId) ?? [] }),
     unread: await unreadCount(userId),
   };
   push(userId, event);

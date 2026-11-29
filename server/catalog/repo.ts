@@ -1,4 +1,19 @@
-import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  getTableColumns,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
 import {
   albumFolds,
@@ -404,8 +419,27 @@ const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c 
 
 // running totals plus any imported base figures
 const albumListeners = sql<number>`((SELECT COUNT(*) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}) + ${albums.baseListeners})`;
-const albumPlays = sql<number>`((SELECT COALESCE(SUM(${userAlbums.plays}), 0) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}) + ${albums.basePlaycount})`;
-const albumSize = sql<number>`(SELECT COUNT(*) FROM ${albumTracks} WHERE ${albumTracks.albumId} = ${albums.id})`;
+const albumTotals = (artistId: number) =>
+  db
+    .select({
+      albumId: userAlbums.albumId,
+      listeners: count().as("listeners"),
+      plays: sql<number>`COALESCE(SUM(${userAlbums.plays}), 0)`.as("plays"),
+    })
+    .from(userAlbums)
+    .innerJoin(albums, eq(albums.id, userAlbums.albumId))
+    .where(eq(albums.artistId, artistId))
+    .groupBy(userAlbums.albumId)
+    .as("album_totals");
+
+const albumSizes = (artistId: number) =>
+  db
+    .select({ albumId: albumTracks.albumId, size: count().as("size") })
+    .from(albumTracks)
+    .innerJoin(albums, eq(albums.id, albumTracks.albumId))
+    .where(eq(albums.artistId, artistId))
+    .groupBy(albumTracks.albumId)
+    .as("album_sizes");
 const albumCard = { id: albums.id, title: albums.title, image: albums.imageId };
 
 /** Those who hide their listening are left out. */
@@ -465,11 +499,21 @@ export async function releaseDates(albumIds: number[]): Promise<Map<number, stri
 }
 
 export async function popularAlbums(artistId: number, singles: boolean, limit: number): Promise<ArtistAlbum[]> {
-  const listeners = albumListeners.as("listeners");
+  const totals = albumTotals(artistId);
+  const sizes = albumSizes(artistId);
+  const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
   return db
-    .select({ ...albumCard, releaseDate: albums.releaseDate, artist: artists.name, listeners, trackCount: albumSize })
+    .select({
+      ...albumCard,
+      releaseDate: albums.releaseDate,
+      artist: artists.name,
+      listeners,
+      trackCount: sql<number>`COALESCE(${sizes.size}, 0)`.as("track_count"),
+    })
     .from(albums)
     .innerJoin(artists, eq(artists.id, albums.artistId))
+    .leftJoin(totals, eq(totals.albumId, albums.id))
+    .leftJoin(sizes, eq(sizes.albumId, albums.id))
     .where(releases(artistId, singles))
     .orderBy(desc(listeners))
     .limit(limit);
@@ -481,8 +525,10 @@ export async function discography(
   limit: number,
   offset: number
 ): Promise<ArtistAlbumWithPlays[]> {
-  const listeners = albumListeners.as("listeners");
-  const playcount = albumPlays.as("playcount");
+  const totals = albumTotals(artistId);
+  const sizes = albumSizes(artistId);
+  const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
+  const playcount = sql<number>`(COALESCE(${totals.plays}, 0) + ${albums.basePlaycount})`.as("playcount");
   return db
     .select({
       ...albumCard,
@@ -490,10 +536,12 @@ export async function discography(
       artist: artists.name,
       playcount,
       listeners,
-      trackCount: albumSize,
+      trackCount: sql<number>`COALESCE(${sizes.size}, 0)`.as("track_count"),
     })
     .from(albums)
     .innerJoin(artists, eq(artists.id, albums.artistId))
+    .leftJoin(totals, eq(totals.albumId, albums.id))
+    .leftJoin(sizes, eq(sizes.albumId, albums.id))
     .where(releases(artistId, singles))
     .orderBy(desc(listeners), desc(playcount))
     .limit(limit)
