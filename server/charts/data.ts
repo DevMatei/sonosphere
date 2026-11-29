@@ -1,4 +1,4 @@
-import { discography, findArtist, findItem } from "../catalog/repo";
+import { findArtist, findItem, singleTitles } from "../catalog/repo";
 import { requireArtist } from "../catalog/service";
 import type { Viewer } from "../http";
 import { coarse, FOREVER, range } from "../listening/period";
@@ -108,7 +108,7 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   const singlesOf = memo(async (name) => {
     const artist = await artistByName(name);
     if (!artist) return new Set<string>();
-    return new Set((await discography(artist.id, true, 48, 0)).map((album) => norm(album.title)));
+    return new Set((await singleTitles(artist.id)).map(norm));
   });
   const passing = async (list: ChartItem[], test: (item: ChartItem) => Promise<boolean>) => {
     const ok = await eachLimited(list, test);

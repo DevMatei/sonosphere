@@ -388,6 +388,11 @@ const releases = (artistId: number, singles: boolean) =>
     singles ? eq(albums.releaseType, "single") : or(isNull(albums.releaseType), ne(albums.releaseType, "single"))
   );
 
+export async function singleTitles(artistId: number): Promise<string[]> {
+  const rows = await db.select({ title: albums.title }).from(albums).where(releases(artistId, true));
+  return rows.map((r) => r.title);
+}
+
 export async function popularAlbums(artistId: number, singles: boolean, limit: number): Promise<ArtistAlbum[]> {
   const listeners = albumListeners.as("listeners");
   return db
