@@ -67,9 +67,35 @@ export async function similarWithTags(artistId: number): Promise<ArtistSimilar["
 }
 
 export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Promise<AlbumPage> {
-  const stats = await counts({ albumId: al.id });
-  const artistImage = (await repo.findItem("artist", al.artistId))?.imageId ?? null;
-  const tracks = (await repo.trackList(al.id, viewerId)).map((t) => ({
+  const [
+    stats,
+    viewerStats,
+    artist,
+    trackRows,
+    images,
+    tags,
+    userTags,
+    wiki,
+    otherAlbums,
+    trendPoints,
+    listeners,
+    shouts,
+  ] = await Promise.all([
+    counts({ albumId: al.id }),
+    viewerId ? counts({ albumId: al.id, userId: viewerId }) : null,
+    repo.findItem("artist", al.artistId),
+    repo.trackList(al.id, viewerId),
+    imageCount("album", al.id),
+    topTags("album", al.id, 8),
+    myTags(viewerId, "album", al.id),
+    latestWiki("album", al.id),
+    repo.otherAlbums(al.artistId, al.id, 6),
+    trend({ albumId: al.id }),
+    repo.topListeners("album", al.id, 8),
+    shoutCount("album", al.id),
+  ]);
+  const artistImage = artist?.imageId ?? null;
+  const tracks = trackRows.map((t) => ({
     position: t.position,
     id: t.id,
     title: t.title,
@@ -89,19 +115,19 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
     image: al.imageId,
     releaseDate: al.releaseDate,
     artistImage,
-    imageCount: await imageCount("album", al.id),
+    imageCount: images,
     listeners: stats.listeners,
     playcount: stats.playcount,
-    userPlaycount: viewerId ? (await counts({ albumId: al.id, userId: viewerId })).playcount : 0,
-    tags: await topTags("album", al.id, 8),
-    myTags: await myTags(viewerId, "album", al.id),
-    wiki: await latestWiki("album", al.id),
+    userPlaycount: viewerStats?.playcount ?? 0,
+    tags,
+    myTags: userTags,
+    wiki,
     tracks,
     duration: tracks.reduce((sum, t) => sum + t.duration, 0),
-    otherAlbums: wantBare("album", await repo.otherAlbums(al.artistId, al.id, 6), (r) => r.id),
-    trend: await trend({ albumId: al.id }),
-    topListeners: await repo.topListeners("album", al.id, 8),
-    shoutCount: await shoutCount("album", al.id),
+    otherAlbums: wantBare("album", otherAlbums, (r) => r.id),
+    trend: trendPoints,
+    topListeners: listeners,
+    shoutCount: shouts,
   };
 }
 
