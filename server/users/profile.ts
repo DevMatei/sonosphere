@@ -1,6 +1,7 @@
 import { shoutCount } from "../shouts/repo";
 import type { Viewer } from "../http";
 import * as listening from "../listening/repo";
+import { currentStreak } from "../listening/service";
 import { obsessionsOf } from "../obsessions/repo";
 import { taste } from "../recommend/service";
 import { now } from "../util";
@@ -9,7 +10,7 @@ import { appearanceFor } from "./appearance";
 import { canSee, canSeeCharts } from "./service";
 import type { Person, Profile, PublicUser, UserArtistLibrary, WeekCount } from "../../shared/users";
 
-export async function profile(u: repo.User, viewer: Viewer | null): Promise<Profile> {
+export async function profile(u: repo.User, viewer: Viewer | null, tzMin: number): Promise<Profile> {
   const visible = canSee(u, viewer);
   const open = canSeeCharts(u, viewer);
   const [
@@ -25,6 +26,7 @@ export async function profile(u: repo.User, viewer: Viewer | null): Promise<Prof
     shouts,
     journalCount,
     blocked,
+    streak,
   ] = await Promise.all([
     open ? listening.counts({ userId: u.id }) : { playcount: 0, artists: 0, albums: 0, tracks: 0 },
     open ? repo.lovedCount(u.id) : 0,
@@ -38,6 +40,7 @@ export async function profile(u: repo.User, viewer: Viewer | null): Promise<Prof
     shoutCount("user", u.id),
     repo.journalCount(u.id),
     !!viewer && repo.hasBlocked(viewer.id, u.id),
+    open ? currentStreak(u.id, tzMin) : 0,
   ]);
   return {
     ...repo.publicUser(u),
@@ -55,6 +58,7 @@ export async function profile(u: repo.User, viewer: Viewer | null): Promise<Prof
     albumCount: stats.albums,
     trackCount: stats.tracks,
     lovedCount,
+    streak,
     followers,
     following,
     isFollowing: !!isFollowing,

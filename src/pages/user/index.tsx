@@ -115,6 +115,12 @@ function ProfileStats({ u, base, locked }: { u: Profile; base: string; locked: b
       <Stat label={t("user.statScrobbles")} value={<Link to={`${base}/library`}>{num(u.playcount)}</Link>} />
       <Stat label={t("user.statArtists")} value={<Link to={`${base}/library/artists`}>{num(u.artistCount)}</Link>} />
       <Stat label={t("user.statLovedTracks")} value={<Link to={`${base}/loved`}>{num(u.lovedCount)}</Link>} />
+      {u.streak > 0 && (
+        <Stat
+          label={t("user.statStreak")}
+          value={<Link to={`${base}/listening-report/stats`}>{t("user.dayCount", { count: u.streak })}</Link>}
+        />
+      )}
       {followers}
     </>
   );
@@ -156,7 +162,7 @@ export function UserPage({ tab }: { tab: Tab }) {
   const p = useParams();
   const name = p.name!;
   const base = userUrl(name);
-  const q = useApi<Profile>(`/user${qs({ name })}`);
+  const q = useApi<Profile>(`/user${qs({ name, tz: -new Date().getTimezoneOffset() })}`);
   const { me } = useAuth();
   useTitle(pageTitle(name, tab));
   const location = useLocation();

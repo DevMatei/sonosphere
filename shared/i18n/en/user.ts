@@ -18,6 +18,7 @@ export default {
   statAlbums: "Albums",
   statTracks: "Tracks",
   statLovedTracks: "Loved tracks",
+  statStreak: "Streak",
   editProfile: "Edit profile",
   cosmetics: "Cosmetics",
   scrobbleManually: "Scrobble manually",

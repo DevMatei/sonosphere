@@ -29,6 +29,7 @@ export type Profile = PublicUser & {
   albumCount: number;
   trackCount: number;
   lovedCount: number;
+  streak: number;
   followers: number;
   following: number;
   isFollowing: boolean;

@@ -240,10 +240,26 @@ export async function report(
   };
 }
 
+const localDate = (tzMin: number) => new Date((now() + Math.round(tzMin) * 60) * 1000);
+
+/** Days in a row with a scrobble, up to today or yesterday in the viewer's time zone. */
+export async function currentStreak(userId: number, tzMin: number): Promise<number> {
+  const today = localDate(tzMin).toISOString().slice(0, 10);
+  // most streaks are short, so look back a little and widen only while the run reaches the window's edge
+  for (let span = 64; ; span *= 4) {
+    const rows = await repo.series({ userId, from: now() - span * 86400 }, "day", tzMin);
+    const dates = rows.map((r) => String(r.k));
+    const latest = dates.at(-1);
+    if (!latest || daysBetween(latest, today) > 1) return 0;
+    const { last } = streaks(dates);
+    if (last < span - 1) return last;
+  }
+}
+
 /** Daily scrobbles for one calendar year plus all-time streaks, in the listener's time zone. */
 export async function stats(userId: number, offset: number, tzMin: number, viewerId = 0): Promise<ListeningStats> {
   const tz = Math.round(tzMin) * 60;
-  const localNow = new Date((now() + tz) * 1000);
+  const localNow = localDate(tzMin);
   const today = localNow.toISOString().slice(0, 10);
   const year = localNow.getUTCFullYear() - offset;
   const all = (await repo.series({ userId, viewerId }, "day", tzMin)).map((r) => ({

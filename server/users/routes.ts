@@ -31,7 +31,7 @@ const KINDS = ["artists", "albums", "tracks"] as const;
 
 router.get<Profile>("/api/user", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
-  return profile(u, c.user);
+  return profile(u, c.user, Number(c.q.get("tz")) || 0);
 });
 
 router.get<UserRecent>("/api/user/recent", async (c) => {
