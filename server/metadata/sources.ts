@@ -478,11 +478,31 @@ export async function spAlbum(artist: string, title: string): Promise<SpAlbum | 
   return hit ? spAlbumOf(hit) : null;
 }
 
+const SP_TRACK_CAP = 500;
+
+function nextPath(next: string): string | null {
+  try {
+    const url = new URL(next);
+    return url.origin === "https://api.spotify.com" ? url.pathname + url.search : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function spTrackList(albumId: string): Promise<ListedTrack[]> {
-  const r = await sp(`/albums/${encodeURIComponent(albumId)}/tracks?limit=50`);
-  return objs(r?.items)
-    .map((t) => ({ title: tidy(t.name), seconds: Math.round(num(t.duration_ms) / 1000) }))
-    .filter((t) => t.title);
+  const out: ListedTrack[] = [];
+  let path: string | null = `/albums/${encodeURIComponent(albumId)}/tracks?limit=50`;
+  while (path && out.length < SP_TRACK_CAP) {
+    const r = await sp(path);
+    if (!r) break;
+    for (const t of objs(r.items)) {
+      const title = tidy(t.name);
+      if (title) out.push({ title, seconds: Math.round(num(t.duration_ms) / 1000) });
+      if (out.length >= SP_TRACK_CAP) break;
+    }
+    path = nextPath(str(r.next));
+  }
+  return out;
 }
 
 type SpTrack = { title: string; artist: string; seconds: number; album: SpAlbum | null };
