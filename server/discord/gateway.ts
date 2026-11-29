@@ -34,10 +34,12 @@ function session(token: string, guildId: string, on: Listener, resume: Resume | 
     let ready = false;
     let acked = true;
     let beat: ReturnType<typeof setInterval> | undefined;
+    let firstBeat: ReturnType<typeof setTimeout> | undefined;
     const first = setTimeout(() => ws.close(4000), HELLO_WITHIN);
     const send = (op: number, d: unknown) => ws.send(JSON.stringify({ op, d }));
     // a connection that stops acknowledging heartbeats is dead even if the socket looks open
     const heartbeat = () => {
+      if (ws.readyState !== WebSocket.OPEN) return;
       if (!acked) return ws.close(4000);
       acked = false;
       send(1, seq);
@@ -59,7 +61,8 @@ function session(token: string, guildId: string, on: Listener, resume: Resume | 
       if (m.op === 10) {
         const every = m.d.heartbeat_interval;
         clearTimeout(first);
-        setTimeout(() => {
+        clearTimeout(firstBeat);
+        firstBeat = setTimeout(() => {
           heartbeat();
           beat = setInterval(heartbeat, every);
         }, every * Math.random());
@@ -86,6 +89,7 @@ function session(token: string, guildId: string, on: Listener, resume: Resume | 
     };
     ws.onclose = (e) => {
       clearTimeout(first);
+      clearTimeout(firstBeat);
       clearInterval(beat);
       done({ code: e.code, ready, resume: next });
     };
