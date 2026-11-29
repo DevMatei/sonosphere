@@ -1233,6 +1233,21 @@ function DiscordSettings() {
     });
 
   const steps = (d: DiscordOn) => {
+    const toggler = (
+      <>
+        <CheckOption title={t("settings.discordToggle")} checked={d.on} disabled={act.busy} onChange={toggle}>
+          {t("settings.discordToggleHint")}
+        </CheckOption>
+        {d.on && (
+          <p className="muted small">
+            {d.lastPlayAt ? t("settings.discordLastPlay", { ago: ago(d.lastPlayAt) }) : t("settings.discordNoPlays")}
+          </p>
+        )}
+        {act.note}
+      </>
+    );
+    // a switch left on after unlinking or leaving the server must stay reachable to turn off
+    const leftOn = d.on && toggler;
     if (!d.linked)
       return (
         <>
@@ -1242,6 +1257,7 @@ function DiscordSettings() {
               {t("settings.linkDiscord")}
             </Button>
           </div>
+          {leftOn}
         </>
       );
     if (!d.inServer)
@@ -1256,21 +1272,10 @@ function DiscordSettings() {
               {t("settings.checkAgain")}
             </Button>
           </div>
+          {leftOn}
         </>
       );
-    return (
-      <>
-        <CheckOption title={t("settings.discordToggle")} checked={d.on} disabled={act.busy} onChange={toggle}>
-          {t("settings.discordToggleHint")}
-        </CheckOption>
-        {d.on && (
-          <p className="muted small">
-            {d.lastPlayAt ? t("settings.discordLastPlay", { ago: ago(d.lastPlayAt) }) : t("settings.discordNoPlays")}
-          </p>
-        )}
-        {act.note}
-      </>
-    );
+    return toggler;
   };
 
   const presence = (d: PresenceOn) => {
