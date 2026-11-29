@@ -98,6 +98,7 @@ export default {
   exploreTrackCharts: "Explore track charts",
   heroUsers: "Join {users}+ users scrobbling on Sonosphere",
   noUpcomingEvents: "No upcoming events right now.",
+  noRecommendationsYet: "Nothing to suggest yet. Keep listening, and new picks will show up here.",
   playAll: "Play all",
   recommendationsRadio: "Recommendations radio",
   tracksToTry: "Tracks to try",

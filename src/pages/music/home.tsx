@@ -5,7 +5,7 @@ import { t, tx } from "../../i18n";
 import { Button } from "../../kit";
 import { Link } from "react-router-dom";
 import { api, artistUrl, date, prefetch, qs, TITLES, trackUrl, useApi, useAuth, userUrl, useTitle } from "../../lib";
-import { Async, Avatar, Pane, Section } from "../../ui/base";
+import { Async, Avatar, Empty, Pane, Section } from "../../ui/base";
 import { UserLabels } from "../../ui/user-labels";
 import { RecCard, Grid, RankList, TrackList } from "../../ui/lists";
 import { EventList } from "../../ui/events";
@@ -35,17 +35,18 @@ function Recs() {
   const q = useApi<Recommended>(RECOMMENDED);
   return (
     <Async q={q}>
-      {(d) =>
-        d.artists.length ? (
+      {(d) => {
+        if (!d.listened) return <ImportPrompt />;
+        const recs = mixRecs(d);
+        if (!recs.length) return <Empty>{t("music.noRecommendationsYet")}</Empty>;
+        return (
           <div className="recs">
-            {mixRecs(d).map((r) => (
+            {recs.map((r) => (
               <RecCard key={r.kind + r.item.id} {...r} />
             ))}
           </div>
-        ) : (
-          <ImportPrompt />
-        )
-      }
+        );
+      }}
     </Async>
   );
 }

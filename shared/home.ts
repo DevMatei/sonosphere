@@ -35,7 +35,14 @@ export type Home = {
   friendLoves?: FriendLove[];
   week?: { now: number; before: number };
 };
-export type Recommended = { artists: Recommendation[]; tracks: TopTrack[]; albums: TopAlbum[]; events: EventSummary[] };
+/** `listened` is false until the viewer has any scrobbles, which is when the import prompt shows instead. */
+export type Recommended = {
+  artists: Recommendation[];
+  tracks: TopTrack[];
+  albums: TopAlbum[];
+  events: EventSummary[];
+  listened: boolean;
+};
 
 export const LEADER_PERIODS = ["7day", "1month", "12month", "overall"] as const;
 export type LeaderPeriod = (typeof LEADER_PERIODS)[number];

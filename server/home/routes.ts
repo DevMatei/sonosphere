@@ -105,9 +105,11 @@ router.get<Recommended>("/api/recommended", async (c) => {
   // what they play most, or what is being recommended to them, is on the bill
   const mine = { from: now(), fanOf: u.id, alsoFanOf: artists.map((a) => a.id) };
   const events = await listEvents(mine, u.id, "asc", 20);
-  const tops = await Promise.all(artists.slice(0, 18).map((a) => topAlbums({ artistId: a.id, global: true }, 1)));
-  const albums: TopAlbum[] = tops.flatMap((t) => t.items).filter((a) => !fb.albums.has(a.id));
-  return { artists, tracks, albums, events };
+  // each artist's best album they haven't waved away, so a dismissal makes room for the next one
+  const tops = await Promise.all(artists.slice(0, 18).map((a) => topAlbums({ artistId: a.id, global: true }, 4)));
+  const albums: TopAlbum[] = tops.flatMap((t) => t.items.find((a) => !fb.albums.has(a.id)) ?? []);
+  const listened = (await counts({ userId: u.id })).playcount > 0;
+  return { artists, tracks, albums, events, listened };
 });
 
 router.post<{ dismissed: boolean }>("/api/recommended/dismiss", async (c) => {

@@ -21,10 +21,9 @@ function RecommendedBody({ d, at }: { d: RecommendedData; at: HomeTab }) {
   if (at === "events") {
     return d.events.length ? <EventList items={d.events} /> : <Empty>{t("music.noUpcomingEvents")}</Empty>;
   }
-  if (!d.artists.length) {
-    return <ImportPrompt />;
-  }
+  if (!d.listened) return <ImportPrompt />;
   if (at === "tracks") {
+    if (!d.tracks.length) return <Empty>{t("music.noRecommendationsYet")}</Empty>;
     const aside = (
       <span className="row">
         <PlayButton queue={d.tracks} label={t("music.playAll")} />
@@ -38,6 +37,7 @@ function RecommendedBody({ d, at }: { d: RecommendedData; at: HomeTab }) {
     );
   }
   if (at === "albums") {
+    if (!d.albums.length) return <Empty>{t("music.noRecommendationsYet")}</Empty>;
     const why = new Map(d.artists.map((a) => [a.name, a.because]));
     return (
       <div className="recs four">
@@ -47,6 +47,7 @@ function RecommendedBody({ d, at }: { d: RecommendedData; at: HomeTab }) {
       </div>
     );
   }
+  if (!d.artists.length) return <Empty>{t("music.noRecommendationsYet")}</Empty>;
   return (
     <div className="recs four">
       {d.artists.map((x) => (
