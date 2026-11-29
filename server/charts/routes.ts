@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { clockOf, midnight, zoneFrom } from "../time";
 import { need } from "../guards";
 import { bad, fail, HttpError, ipOf, limit, Router, type Body } from "../http";
+import { exclusive } from "../kv";
 import { requestLocale } from "../i18n";
 import { picture } from "../images/routes";
 import { format, type Entry, type Locale } from "../../shared/i18n/core";
@@ -14,7 +15,6 @@ import {
   type ChartTitles,
 } from "../../shared/charts";
 import { counts, series, topArtists, topTracks } from "../listening/repo";
-import { exclusive } from "../kv";
 import { canSee, requireVisibleUser } from "../users/service";
 import { FOREVER } from "../listening/period";
 import { gather, type ChartItem } from "./data";
@@ -28,6 +28,7 @@ const CARD_SCRIPT = join(import.meta.dir, "year-card.ts");
 const FONTS = join(import.meta.dir, "../../node_modules/@fontsource-variable/source-sans-3/files");
 const TIME_LIMIT_MS = 45_000;
 const MAX_RUNNING = 2;
+const MAX_WAITING = 8;
 const MAX_TEXT = 200;
 const MAX_LIST = 2000;
 const MAX_GENRES = 10;
@@ -35,18 +36,31 @@ const MAX_GENRES = 10;
 const KINDS = ["albums", "artists"] as const;
 const TITLES: ChartTitles[] = ["titles", "plays", "none"];
 
-const inFlight = new Set<number>();
-const SLOT_WAIT_MS = 60_000;
+let waiting = 0;
 
+// render slots are shared locks, so every replica together runs at most MAX_RUNNING renders
 async function slot<T>(job: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + SLOT_WAIT_MS;
-  for (;;) {
-    for (let i = 0; i < MAX_RUNNING; i++) {
-      const result = await exclusive(`charts-slot:${i}`, TIME_LIMIT_MS * 3, job);
-      if (result !== null) return result;
+  if (waiting >= MAX_WAITING) throw new HttpError(503, "tooManyRequestsTryAgain", 30);
+  waiting++;
+  try {
+    const until = Date.now() + TIME_LIMIT_MS;
+    while (Date.now() < until) {
+      for (let i = 0; i < MAX_RUNNING; i++) {
+        const done = await exclusive(`chart-slot:${i}`, 60_000, async () => {
+          waiting--;
+          try {
+            return { value: await job() };
+          } finally {
+            waiting++;
+          }
+        });
+        if (done) return done.value;
+      }
+      await Bun.sleep(250);
     }
-    if (Date.now() >= deadline) throw new HttpError(503, "tooManyRequestsTryAgain", 30);
-    await Bun.sleep(250);
+    throw new HttpError(503, "tooManyRequestsTryAgain", 30);
+  } finally {
+    waiting--;
   }
 }
 
@@ -153,13 +167,11 @@ router.post<ChartReply>("/api/charts", async (c) => {
   const user = need(c);
   const req = parse(c.body);
   if (!req.username) bad("userNotFound");
-  if (inFlight.has(user.id)) throw new HttpError(429, "goingABitFast", 5);
-  inFlight.add(user.id);
-  try {
+  const locale = requestLocale(c.req);
+  const reply = await exclusive(`chart-user:${user.id}`, 60_000, async () => {
     await limit(`chart:${user.id}`, 12, 600, "goingABitFast");
     await limit(`chart-ip:${ipOf(c.req)}`, 30, 600, "tooManyRequestsFromHere");
-    const locale = requestLocale(c.req);
-    return await slot(async () => {
+    return slot(async (): Promise<ChartReply> => {
       const found = await gather(req, user);
       if (found.status !== "Ok") return found;
       const size = cellSize(req.width, req.height);
@@ -187,9 +199,9 @@ router.post<ChartReply>("/api/charts", async (c) => {
         names: drawn.map((i) => ({ artist: found.items[i]!.artist, album: found.items[i]!.album })),
       };
     });
-  } finally {
-    inFlight.delete(user.id);
-  }
+  });
+  if (!reply) throw new HttpError(429, "goingABitFast", 5);
+  return reply;
 });
 
 router.get("/api/user/year-card", async (c) => {
@@ -199,9 +211,9 @@ router.get("/api/user/year-card", async (c) => {
   const year = Number(c.q.get("year"));
   if (!Number.isInteger(year) || year < 2000 || year > new Date().getUTCFullYear()) bad("invalidNumber");
   const z = zoneFrom(c.q);
-  const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
-  const locale = requestLocale(c.req);
-  const { png } = await slot(async () => {
+  const png = await slot(async () => {
+    const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
+    const locale = requestLocale(c.req);
     const [total, days, artists, tracks, words] = await Promise.all([
       counts(scope),
       series(scope, "day", await clockOf(z)),
@@ -240,7 +252,7 @@ router.get("/api/user/year-card", async (c) => {
         }))
       ),
     };
-    return draw<{ png: string }>(CARD_SCRIPT, job);
+    return (await draw<{ png: string }>(CARD_SCRIPT, job)).png;
   });
   return new Response(Buffer.from(png, "base64"), {
     headers: {
