@@ -243,31 +243,44 @@ export async function getOrCreateAlbumTx(
   return existing.id;
 }
 
-/**
- * A known track gains the duration or album if it had none. When an album is given the track is added to its
- * track list (at `position`, or at the end), unless an admin has locked that list.
- */
-export async function getOrCreateTrackTx(
+async function ensureTrackTx(
   tx: Tx,
   artistId: number,
   title: string,
-  duration = 0,
-  albumId: number | null = null,
+  duration: number,
+  albumId: number | null,
   position?: number
-): Promise<number> {
+): Promise<{ id: number; albumId: number | null }> {
   const n = norm(title);
   const seconds = Number.isFinite(duration) && duration > 0 && duration <= 86_400 ? Math.round(duration) : 0;
   const [row] = await tx
-    .select({ id: tracks.id, duration: tracks.duration, albumId: tracks.albumId })
+    .select({
+      id: tracks.id,
+      albumId: tracks.albumId,
+      duration: tracks.duration,
+      listed:
+        albumId === null
+          ? sql<boolean>`false`
+          : sql<boolean>`${exists(
+              tx
+                .select({ one: sql`1` })
+                .from(albumTracks)
+                .where(and(eq(albumTracks.albumId, albumId), eq(albumTracks.trackId, tracks.id)))
+            )}`,
+    })
     .from(tracks)
     .where(and(eq(tracks.artistId, artistId), eq(tracks.titleNorm, n)));
   let id: number;
   let currentAlbumId: number | null;
+  let listed = false;
   let albumLocked = false;
   let closed = false;
+  let needsDuration = false;
   if (row) {
     id = row.id;
     currentAlbumId = row.albumId;
+    listed = row.listed;
+    needsDuration = seconds > 0 && row.duration === 0;
   } else {
     if (albumId) {
       const [album] = await tx
@@ -289,27 +302,24 @@ export async function getOrCreateTrackTx(
     } else {
       // a concurrent caller created it first; take that row
       const [existing] = await tx
-        .select({ id: tracks.id, albumId: tracks.albumId })
+        .select({ id: tracks.id, albumId: tracks.albumId, duration: tracks.duration })
         .from(tracks)
         .where(and(eq(tracks.artistId, artistId), eq(tracks.titleNorm, n)));
       if (!existing) throw new Error("Track disappeared after concurrent creation");
       id = existing.id;
       currentAlbumId = existing.albumId;
+      needsDuration = seconds > 0 && existing.duration === 0;
     }
   }
   if (!albumId) {
-    if (seconds > 0)
+    if (needsDuration)
       await tx
         .update(tracks)
         .set({ duration: seconds })
         .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
-    return id;
+    return { id, albumId: currentAlbumId };
   }
 
-  const [listed] = await tx
-    .select({ trackId: albumTracks.trackId })
-    .from(albumTracks)
-    .where(and(eq(albumTracks.albumId, albumId), eq(albumTracks.trackId, id)));
   if (!listed && !albumLocked) {
     const [album] = await tx
       .select({ locked: albums.tracklistLocked })
@@ -318,30 +328,42 @@ export async function getOrCreateTrackTx(
       .for("update");
     closed = !!album?.locked;
   }
-  if (seconds > 0)
+  if (needsDuration)
     await tx
       .update(tracks)
       .set({ duration: seconds })
       .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
-  if (!listed && closed) return id;
-  if (!currentAlbumId)
+  if (!listed && closed) return { id, albumId: currentAlbumId };
+  if (currentAlbumId === null) {
     await tx
       .update(tracks)
       .set({ albumId })
       .where(and(eq(tracks.id, id), isNull(tracks.albumId)));
+    currentAlbumId = albumId;
+  }
   if (!listed) {
-    let pos = position;
-    if (pos === undefined) {
-      const [last] = await tx
-        .select({ p: sql<number>`COALESCE(MAX(${albumTracks.position}), 0) + 1` })
-        .from(albumTracks)
-        .where(eq(albumTracks.albumId, albumId));
-      pos = last?.p ?? 1;
-    }
+    const pos =
+      position ??
+      sql`(SELECT COALESCE(MAX(${albumTracks.position}), 0) + 1 FROM ${albumTracks} WHERE ${albumTracks.albumId} = ${albumId})`;
     // another caller may have listed it after our lookup; its position wins
     await tx.insert(albumTracks).values({ albumId, trackId: id, position: pos }).onConflictDoNothing();
   }
-  return id;
+  return { id, albumId: currentAlbumId };
+}
+
+/**
+ * A known track gains the duration or album if it had none. When an album is given the track is added to its
+ * track list (at `position`, or at the end), unless an admin has locked that list.
+ */
+export async function getOrCreateTrackTx(
+  tx: Tx,
+  artistId: number,
+  title: string,
+  duration = 0,
+  albumId: number | null = null,
+  position?: number
+): Promise<number> {
+  return (await ensureTrackTx(tx, artistId, title, duration, albumId, position)).id;
 }
 
 /** An empty or missing album means none was given. */
@@ -380,11 +402,15 @@ export async function resolveTrackTx(tx: Tx, names: TrackNames, cache?: Resoluti
     albumId = cache?.albums.get(albumKey) ?? (await getOrCreateAlbumTx(tx, artistId, names.album));
     cache?.albums.set(albumKey, albumId);
   }
-  const trackId = await getOrCreateTrackTx(tx, artistId, names.track, names.duration ?? 0, albumId);
+  const { id: trackId, albumId: knownAlbumId } = await ensureTrackTx(
+    tx,
+    artistId,
+    names.track,
+    names.duration ?? 0,
+    albumId
+  );
   await creditTx(tx, trackId, artistId, names.guests ?? [], cache);
-  if (albumId !== null) return { artistId, trackId, albumId };
-  const [known] = await tx.select({ albumId: tracks.albumId }).from(tracks).where(eq(tracks.id, trackId));
-  return { artistId, trackId, albumId: known?.albumId ?? null };
+  return { artistId, trackId, albumId: albumId ?? knownAlbumId };
 }
 
 export const resolveTrack = (names: TrackNames): Promise<TrackRef> => transact((tx) => resolveTrackTx(tx, names));
