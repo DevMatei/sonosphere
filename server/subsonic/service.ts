@@ -203,12 +203,13 @@ async function streamRequest(
   credentials: Credentials,
   id: string,
   token: boolean,
-  range: string | null
+  range: string | null,
+  timeoutMs: number
 ): Promise<{ kind: "audio"; response: Response } | { kind: "auth" | "missing" | "failed" }> {
   const query = authQuery(credentials, token);
   query.set("id", id);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
     response = await fetch(`${credentials.url}/rest/stream.view?${query}`, {
@@ -249,10 +250,13 @@ async function streamIds(link: repo.Link, ids: string[], range: string | null): 
   const credentials = credentialsOf(link);
   await requireReachable(credentials.url);
   let failed = false;
-  for (const id of ids) {
+  const deadline = Date.now() + 20_000;
+  for (const id of ids.slice(0, 8)) {
     let authFailed = true;
     for (const token of [true, false]) {
-      const result = await streamRequest(credentials, id, token, range);
+      const left = deadline - Date.now();
+      if (left <= 0) return failed ? fail(502, "musicServerRequestFailed") : fail(404, "musicServerNoMatch");
+      const result = await streamRequest(credentials, id, token, range, Math.min(15_000, left));
       if (result.kind === "audio") {
         const headers = new Headers({
           "Accept-Ranges": "bytes",
