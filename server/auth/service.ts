@@ -7,6 +7,7 @@ import { findById, type User } from "../users/repo";
 import { norm, rid } from "../util";
 import { pendingEmail } from "./email";
 import * as repo from "./repo";
+import type { OAuthLink } from "./oauth/repo";
 import { clearActAsCookie, sessionCookie } from "./session";
 import type { Me } from "../../shared/auth";
 import { isLocale, type Locale } from "../../shared/i18n/core";
@@ -95,9 +96,10 @@ export async function createAccount(
   email: string,
   passwordHash: string,
   locale: Locale,
-  emailVerified = false
+  emailVerified = false,
+  link?: OAuthLink
 ): Promise<User> {
-  const id = await repo.createUser(username, email, passwordHash, locale, emailVerified);
+  const id = await repo.createUser(username, email, passwordHash, locale, emailVerified, link);
   // an account named in ADMIN_USERS becomes staff the moment it exists
   await syncAdmins();
   return (await findById(id)) ?? fail(500, "somethingWentWrong");

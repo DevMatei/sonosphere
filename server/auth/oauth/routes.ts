@@ -109,7 +109,7 @@ router.get("/api/auth/oauth/:provider/callback", async (c) => {
     if (link && link.userId !== c.user.id) return failTo(c, "link", "taken");
     if (!link) {
       if (await repo.linkOf(c.user.id, p.id)) return failTo(c, "link", "already");
-      await repo.addLink(p.id, who.subject, c.user.id, who.name);
+      await repo.addLink({ provider: p.id, subject: who.subject, name: who.name }, c.user.id);
       if (p.id === "discord") syncRoles().catch((e) => console.error("Discord roles:", e));
     }
     return go(c, `/settings/account?linked=${p.id}`);
@@ -187,9 +187,13 @@ router.post<OAuthCreated>("/api/auth/oauth/complete", async (c) => {
     bad("providerAlreadyConnected", { provider: providerLabel(pd.provider) });
   }
   if (!(await takeJson<Pending>(key))) bad("signUpExpiredStartAgain");
+  const link = { provider: pd.provider, subject: pd.subject, name: pd.name };
   // the provider confirmed the address, so it counts as confirmed here
-  const u = await createAccount(username, pd.email, "", requestLocale(c.req), true);
-  await repo.addLink(pd.provider, pd.subject, u.id, pd.name);
+  const u = await createAccount(username, pd.email, "", requestLocale(c.req), true, link).catch(async (e) => {
+    // nothing was created, so the same sign-up can be tried again, perhaps with another username
+    await setJson(key, pd, PENDING_LIFE * 1000);
+    throw e;
+  });
   await creditInvite(c, u.id);
   if (pd.provider === "discord") syncRoles().catch((e) => console.error("Discord roles:", e));
   c.headers.append("Set-Cookie", cookie("oauth_ticket", "", 0));

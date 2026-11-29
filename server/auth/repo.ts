@@ -4,6 +4,7 @@ import { lockUsernameClaims, usernameUnavailable } from "../account/usernames";
 import { bad, ipOf } from "../http";
 import type { Locale } from "../../shared/i18n/core";
 import { notifications, reports, sessions, users } from "../db/schema";
+import { addLink, type OAuthLink } from "./oauth/repo";
 import { digest, first, norm, now } from "../util";
 import type { User } from "../users/repo";
 
@@ -46,7 +47,8 @@ export async function createUser(
   email: string,
   passwordHash: string,
   locale: Locale,
-  emailVerified = false
+  emailVerified = false,
+  link?: OAuthLink
 ): Promise<number> {
   return transact(async (tx) => {
     await lockUsernameClaims(tx);
@@ -64,6 +66,7 @@ export async function createUser(
       })
       .returning({ id: users.id });
     if (!row) throw new Error("The new account was not stored");
+    if (link) await addLink(link, row.id, tx);
     return row.id;
   });
 }

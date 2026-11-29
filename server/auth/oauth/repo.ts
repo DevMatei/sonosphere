@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db } from "../../db/client";
+import { db, type Conn } from "../../db/client";
 import { oauthAccounts } from "../../db/schema";
 import { first, now } from "../../util";
 
@@ -24,8 +24,9 @@ export const linkOf = (userId: number, provider: string): Promise<Link | null> =
 export const linksOf = (userId: number): Promise<Link[]> =>
   db.select().from(oauthAccounts).where(eq(oauthAccounts.userId, userId));
 
-export async function addLink(provider: string, subject: string, userId: number, name: string): Promise<void> {
-  await db.insert(oauthAccounts).values({ provider, subject, userId, name: name.slice(0, 100), createdAt: now() });
+export type OAuthLink = { provider: string; subject: string; name: string };
+export async function addLink({ provider, subject, name }: OAuthLink, userId: number, conn: Conn = db): Promise<void> {
+  await conn.insert(oauthAccounts).values({ provider, subject, userId, name: name.slice(0, 100), createdAt: now() });
 }
 export async function renameLink(provider: string, subject: string, name: string): Promise<void> {
   await db
