@@ -17,6 +17,8 @@ export type Filter = {
   attendee?: number;
   /** Events with one of this user's 50 most played artists on the bill. */
   fanOf?: number;
+  /** With `fanOf`, these artists count as favourites too. */
+  alsoFanOf?: number[];
   near?: { lat: number; lon: number; km: number };
   country?: string;
 };
@@ -57,10 +59,11 @@ function matching(f: Filter): SQL | undefined {
       .where(eq(userArtists.userId, f.fanOf))
       .orderBy(desc(userArtists.plays))
       .limit(50);
+    const extra = f.alsoFanOf?.length ? inArray(eventArtists.artistId, f.alsoFanOf) : undefined;
     const billed = db
       .select({ id: eventArtists.eventId })
       .from(eventArtists)
-      .where(inArray(eventArtists.artistId, favourites));
+      .where(or(inArray(eventArtists.artistId, favourites), extra));
     c.push(inArray(events.id, billed));
   }
   if (f.near) c.push(...nearby(f.near.lat, f.near.lon, f.near.km));

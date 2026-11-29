@@ -6,6 +6,7 @@ import { requireItem } from "../catalog/service";
 import { isDislikeKind } from "../recommend/dislikes";
 import { setDislike } from "../recommend/repo";
 import { feedback, recommendations } from "../recommend/service";
+import { listEvents } from "../events/repo";
 import { now } from "../util";
 import * as repo from "./repo";
 import {
@@ -100,10 +101,10 @@ router.get<Home>(
 router.get<Recommended>("/api/recommended", async (c) => {
   const u = need(c);
   const fb = await feedback(u.id);
-  const [{ artists, tracks }, events] = await Promise.all([
-    recommendations(u.id, u.id, 30, 30, fb),
-    repo.upcomingEvents(now(), u.id, 20),
-  ]);
+  const { artists, tracks } = await recommendations(u.id, u.id, 30, 30, fb);
+  // what they play most, or what is being recommended to them, is on the bill
+  const mine = { from: now(), fanOf: u.id, alsoFanOf: artists.map((a) => a.id) };
+  const events = await listEvents(mine, u.id, "asc", 20);
   const tops = await Promise.all(artists.slice(0, 18).map((a) => topAlbums({ artistId: a.id, global: true }, 1)));
   const albums: TopAlbum[] = tops.flatMap((t) => t.items).filter((a) => !fb.albums.has(a.id));
   return { artists, tracks, albums, events };
