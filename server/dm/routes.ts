@@ -89,7 +89,7 @@ router.get("/api/dm/link/picture/:id", async (c) => {
   const id = c.params[0] ?? "";
   if (!/^[0-9a-f]{32}$/.test(id)) missing("imageNotFound");
   const data = (await linkPicture(id)) ?? missing("imageNotFound");
-  return new Response(data, { headers: { "Content-Type": "image/webp", "Cache-Control": "private, max-age=86400" } });
+  return new Response(data, { headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-store" } });
 });
 
 export function startDm(): void {

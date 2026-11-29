@@ -240,6 +240,7 @@ router.get("/api/me/export", async (c) => {
     headers: {
       "Content-Type": csv ? "text/csv; charset=utf-8" : "application/json",
       "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "private, no-store",
     },
   });
 });

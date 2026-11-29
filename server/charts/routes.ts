@@ -248,7 +248,7 @@ router.get("/api/user/year-card", async (c) => {
     headers: {
       "Content-Type": "image/png",
       "Content-Disposition": `attachment; filename="${u.username}-${year}.png"`,
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "private, no-store",
     },
   });
 });
