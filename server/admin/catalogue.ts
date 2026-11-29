@@ -101,6 +101,26 @@ router.get<CatalogueDuplicates>("/api/admin/catalogue/duplicates", async (c) => 
   };
 });
 
+router.post("/api/admin/catalogue/artist-merge-state", async (c) => {
+  adminOnly(c);
+  const ids = c.body.ids;
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > 500 ||
+    ids.some((id) => !Number.isInteger(id) || id < 1 || id > 2147483647)
+  )
+    return bad("artistNotFound");
+  return repo.artistMergeState(ids);
+});
+
+router.get("/api/admin/catalogue/artist-move", async (c) => {
+  adminOnly(c);
+  const source = Number(c.q.get("source"));
+  if (!Number.isInteger(source) || source < 1 || source > 2147483647) bad("artistNotFound");
+  return { target: await repo.artistMove(source) };
+});
+
 router.post<CatalogueMerged>("/api/admin/catalogue/merge", async (c) => {
   const me = adminOnly(c);
   const kind = kindOf(c.body.kind);

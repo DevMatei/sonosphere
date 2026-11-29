@@ -275,6 +275,25 @@ async function recordMoveTx(tx: Tx, kind: Kind, src: number, dst: number): Promi
   await tx.insert(catalogueMoves).values({ kind, fromId: src, toId: dst, movedAt: now() });
 }
 
+export async function artistMove(source: number) {
+  const [move] = await db
+    .select({ target: catalogueMoves.toId })
+    .from(catalogueMoves)
+    .where(and(eq(catalogueMoves.kind, "artist"), eq(catalogueMoves.fromId, source)));
+  return move?.target ?? null;
+}
+
+export async function artistMergeState(ids: number[]) {
+  const [entries, moves] = await Promise.all([
+    db.select({ id: artists.id, name: artists.name }).from(artists).where(inArray(artists.id, ids)),
+    db
+      .select({ source: catalogueMoves.fromId, target: catalogueMoves.toId })
+      .from(catalogueMoves)
+      .where(and(eq(catalogueMoves.kind, "artist"), inArray(catalogueMoves.fromId, ids))),
+  ]);
+  return { entries, moves };
+}
+
 const atLeast = (column: AnyColumn, n: number) => sql`CASE WHEN ${column} < ${n} THEN ${n} ELSE ${column} END`;
 
 async function moveTrackPlaysTx(tx: Tx, moves: { id: number; twin: number }[], artistId: number) {
