@@ -1,0 +1,463 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Link } from "react-router-dom";
+import { clearSentDraft } from "../../composer";
+import { Ico } from "../../icons";
+import { locale, t } from "../../i18n";
+import { Button } from "../../kit";
+import { api, date, liveSend, mutate, userUrl } from "../../lib";
+import { BARE_URL } from "../../md";
+import { Avatar } from "../../ui/base";
+import { UserLabels } from "../../ui/user-labels";
+import { Username } from "../../ui/username";
+import type { BlockResult } from "../../../shared/blocks";
+import { DM_REACTIONS } from "../../../shared/dm";
+import type { DmClientMessage, DmLink, DmLinkPreview, DmUser } from "../../../shared/dm";
+import type { Msg } from "../../dm";
+
+const clock = (at: number) => new Date(at * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+const sameDay = (a: number, b: number) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function dayLabel(at: number) {
+  const now = Date.now() / 1000;
+  if (sameDay(at, now)) return t("messages.today");
+  if (sameDay(at, now - 86400)) return t("messages.yesterday");
+  return date(at);
+}
+
+export const setBlocked = (username: string, block: boolean) =>
+  api<BlockResult>("/block", { body: { username, block } });
+
+const MAX_COMPOSER_HEIGHT = 160;
+
+export function Composer({
+  onSend,
+  max,
+  typing,
+  placeholder,
+}: {
+  onSend: (body: string) => Promise<void>;
+  max: number;
+  typing?: DmClientMessage;
+  placeholder: string;
+}) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const busy = useRef(false);
+  const typed = useRef(0);
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  const send = async () => {
+    const draft = text;
+    const body = draft.trim();
+    if (!body || busy.current) return;
+    busy.current = true;
+    setSending(true);
+    try {
+      await onSend(body);
+      setText((current) => clearSentDraft(current, draft));
+      setError("");
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      busy.current = false;
+      setSending(false);
+      box.current?.focus();
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    send();
+  };
+
+  const key = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  };
+
+  const change = (value: string) => {
+    setText(value);
+    // Typing pings are throttled to one every two seconds.
+    if (typing && Date.now() - typed.current > 2000) {
+      typed.current = Date.now();
+      liveSend(typing);
+    }
+  };
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const h = el.scrollHeight + 2;
+    el.style.height = Math.min(MAX_COMPOSER_HEIGHT, h) + "px";
+    el.style.overflowY = h > MAX_COMPOSER_HEIGHT ? "auto" : "hidden";
+  }, [text]);
+
+  return (
+    <form className="dm-composer" onSubmit={submit} aria-busy={sending}>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dm-composer-row">
+        <textarea
+          ref={box}
+          className="native-input"
+          rows={1}
+          value={text}
+          maxLength={max}
+          placeholder={placeholder}
+          aria-label={t("messages.message")}
+          name="message"
+          autoFocus
+          onKeyDown={key}
+          onChange={(e) => change(e.target.value)}
+        />
+        <Button
+          kind="btn"
+          type="submit"
+          aria-label={t("messages.send")}
+          loading={sending}
+          disabled={!text.trim() || sending}
+        >
+          <Ico.Send />
+        </Button>
+      </div>
+      {text.length > max - 200 && (
+        <span className="muted small">{t("messages.charsLeft", { count: max - text.length })}</span>
+      )}
+    </form>
+  );
+}
+
+export function Head({ user, back, children }: { user: DmUser; back: string; children?: ReactNode }) {
+  return (
+    <header className="dm-head">
+      <Link to={back} className="dm-back" aria-label={t("messages.backToConversations")}>
+        <Ico.ChevLeft />
+      </Link>
+      <Link to={userUrl(user.username)} className="dm-who">
+        <Avatar user={user} size={36} plain />
+        <span>
+          <b>
+            <Username user={user} /> <UserLabels name={user.username} />
+          </b>
+          {user.realname && <span className="muted small">{user.realname}</span>}
+        </span>
+      </Link>
+      {children}
+    </header>
+  );
+}
+
+export const moreButton = () =>
+  ({
+    label: t("messages.moreActions"),
+    variant: "secondary",
+    className: "more-btn",
+    children: <Ico.More />,
+  }) as const;
+
+type Paged<M> = { messages: M[]; more: boolean };
+
+// Stick to the newest message, but hold the view still when earlier messages are prepended.
+export function useMessagePane<M extends { id: number }, T extends Paged<M>>(
+  path: string,
+  data: T | null,
+  settle: unknown
+) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const keep = useRef<number | null>(null);
+  const [older, setOlder] = useState(false);
+  const lastId = data?.messages.at(-1)?.id ?? 0;
+  const firstId = data?.messages[0]?.id ?? 0;
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (keep.current != null) {
+      el.scrollTop = el.scrollHeight - keep.current;
+      keep.current = null;
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [lastId, firstId, settle]);
+
+  const loadOlder = async () => {
+    if (older) return;
+    setOlder(true);
+    try {
+      const r = await api<T>(`${path}?before=${firstId}`);
+      const el = scroller.current;
+      if (el) keep.current = el.scrollHeight - el.scrollTop;
+      mutate<T>(path, (x) => {
+        const earlier = r.messages.filter((m) => !x.messages.some((y) => y.id === m.id));
+        return { ...x, messages: [...earlier, ...x.messages], more: r.more };
+      });
+    } finally {
+      setOlder(false);
+    }
+  };
+
+  return { scroller, older, loadOlder, lastId };
+}
+
+// Only mark read while the tab is actually visible.
+export function useMarkRead(unread: number, lastId: number, mark: () => void) {
+  useEffect(() => {
+    if (!unread) return;
+    const run = () => {
+      if (document.visibilityState === "visible") mark();
+    };
+    run();
+    document.addEventListener("visibilitychange", run);
+    return () => document.removeEventListener("visibilitychange", run);
+  }, [unread, lastId]);
+}
+
+function Reactions({
+  m,
+  myId,
+  who,
+  canReact,
+  onReact,
+}: {
+  m: Msg;
+  myId: number;
+  who: (id: number) => string;
+  canReact: boolean;
+  onReact: (emoji: string) => void;
+}) {
+  if (!m.reactions.length) return null;
+  return (
+    <div className="dm-reactions">
+      {m.reactions.map((r) => {
+        const names = r.users.map(who).join(", ");
+        return (
+          <button
+            type="button"
+            key={r.emoji}
+            className="dm-reaction"
+            title={names}
+            aria-label={`${r.emoji} ${names}`}
+            aria-pressed={r.users.includes(myId)}
+            disabled={!canReact}
+            onClick={() => onReact(r.emoji)}
+          >
+            <span aria-hidden>{r.emoji}</span>
+            {r.users.length > 1 && <span>{r.users.length}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const LINKS = new RegExp(`(${BARE_URL.source})`, "g");
+const OUT = { target: "_blank", rel: "noopener noreferrer nofollow ugc" } as const;
+
+function Linked({ text }: { text: string }) {
+  return text.split(LINKS).map((s, i) =>
+    i % 2 ? (
+      <a key={i} href={s} {...OUT}>
+        {s}
+      </a>
+    ) : (
+      s
+    )
+  );
+}
+
+const previews = new Map<string, Promise<DmLinkPreview | null>>();
+
+function previewOf(key: string): Promise<DmLinkPreview | null> {
+  let req = previews.get(key);
+  if (!req) {
+    req = api<DmLink>(`/dm/link?${key}`).then(
+      (r) => r.preview,
+      () => {
+        previews.delete(key);
+        return null;
+      }
+    );
+    previews.set(key, req);
+  }
+  return req;
+}
+
+function LinkCard({ where, url }: { where: string; url: string }) {
+  const [p, setP] = useState<DmLinkPreview | null>(null);
+  const [broken, setBroken] = useState(false);
+  const card = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    previewOf(`${where}&url=${encodeURIComponent(url)}`).then((v) => live && setP(v));
+    return () => {
+      live = false;
+    };
+  }, [where, url]);
+
+  // arriving after the messages, so keep the newest in view if that's where the reader was
+  useLayoutEffect(() => {
+    const el = card.current;
+    const pane = el?.closest(".dm-scroll");
+    if (!el || !pane) return;
+    if (pane.scrollHeight - pane.scrollTop - pane.clientHeight - el.offsetHeight < 120) {
+      pane.scrollTop = pane.scrollHeight;
+    }
+  }, [p]);
+
+  if (!p) return null;
+  return (
+    <a ref={card} className="dm-link" href={p.url} {...OUT}>
+      {p.image && !broken && (
+        <img src={`/api/dm/link/picture/${p.image}`} alt="" loading="lazy" onError={() => setBroken(true)} />
+      )}
+      <span className="dm-link-text">
+        {p.site && <span className="dm-link-site">{p.site}</span>}
+        <b>{p.title}</b>
+        {p.description && <span className="dm-link-desc">{p.description}</span>}
+      </span>
+    </a>
+  );
+}
+
+export function Bubble({
+  m,
+  mine,
+  myId,
+  who,
+  links,
+  open,
+  onToggle,
+  unsendable,
+  onUnsend,
+  onReport,
+  canReact,
+  onReact,
+}: {
+  m: Msg;
+  mine: boolean;
+  myId: number;
+  who: (id: number) => string;
+  links: string | null;
+  open: boolean;
+  onToggle: () => void;
+  unsendable: boolean;
+  onUnsend: () => void;
+  onReport: () => void;
+  canReact: boolean;
+  onReact: (emoji: string) => void;
+}) {
+  if (m.deleted) return <div className="dm-bubble gone">{t("messages.messageDeleted")}</div>;
+  let action = null;
+  if (!mine)
+    action = (
+      <Button kind="link small" type="button" onClick={onReport}>
+        {t("messages.report")}
+      </Button>
+    );
+  else if (unsendable)
+    action = (
+      <Button kind="link small" type="button" onClick={onUnsend}>
+        {t("messages.unsend")}
+      </Button>
+    );
+  const url = links ? BARE_URL.exec(m.body)?.[0] : undefined;
+  return (
+    <>
+      <div
+        role="button"
+        tabIndex={0}
+        className="dm-bubble"
+        title={clock(m.at)}
+        aria-expanded={open}
+        onClick={(e) => {
+          if (!(e.target instanceof Element && e.target.closest("a"))) onToggle();
+        }}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+          e.preventDefault();
+          onToggle();
+        }}
+      >
+        {links ? <Linked text={m.body} /> : m.body}
+      </div>
+      {links && url && <LinkCard where={links} url={url} />}
+      <Reactions m={m} myId={myId} who={who} canReact={canReact} onReact={onReact} />
+      {open && canReact && (
+        <div className="dm-picker" role="group" aria-label={t("messages.react")}>
+          {DM_REACTIONS.map((e) => {
+            const on = m.reactions.some((r) => r.emoji === e && r.users.includes(myId));
+            return (
+              <button type="button" key={e} aria-pressed={on} onClick={() => onReact(e)}>
+                {e}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {open && (
+        <div className="dm-meta muted small">
+          {clock(m.at)}
+          {action && (
+            <>
+              <span className="dm-dot" aria-hidden>
+                ·
+              </span>
+              {action}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+export const DayDivider = ({ prev, at }: { prev: Msg | undefined; at: number }) =>
+  !prev || !sameDay(prev.at, at) ? (
+    <div className="dm-day">
+      <span>{dayLabel(at)}</span>
+    </div>
+  ) : null;
+
+export function Older({ more, older, loadOlder }: { more: boolean; older: boolean; loadOlder: () => void }) {
+  if (!more) return null;
+  return (
+    <div className="dm-older">
+      <Button kind="link small" type="button" onClick={loadOlder}>
+        {older ? t("messages.loading") : t("messages.showEarlier")}
+      </Button>
+    </div>
+  );
+}
+
+export function Blocked({ name, onUnblock }: { name: string; onUnblock: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false);
+  const unblock = () => {
+    setBusy(true);
+    onUnblock().finally(() => setBusy(false));
+  };
+  return (
+    <p className="dm-closed muted">
+      {t("messages.blockedLine", { name })}{" "}
+      <Button kind="link" type="button" loading={busy} onClick={unblock}>
+        {t("messages.unblock")}
+      </Button>
+    </p>
+  );
+}
