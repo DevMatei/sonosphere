@@ -14,6 +14,7 @@ import {
   type ChartTitles,
 } from "../../shared/charts";
 import { counts, series, topArtists, topTracks } from "../listening/repo";
+import { exclusive } from "../kv";
 import { canSee, requireVisibleUser } from "../users/service";
 import { FOREVER } from "../listening/period";
 import { gather, type ChartItem } from "./data";
@@ -27,7 +28,6 @@ const CARD_SCRIPT = join(import.meta.dir, "year-card.ts");
 const FONTS = join(import.meta.dir, "../../node_modules/@fontsource-variable/source-sans-3/files");
 const TIME_LIMIT_MS = 45_000;
 const MAX_RUNNING = 2;
-const MAX_WAITING = 8;
 const MAX_TEXT = 200;
 const MAX_LIST = 2000;
 const MAX_GENRES = 10;
@@ -35,21 +35,18 @@ const MAX_GENRES = 10;
 const KINDS = ["albums", "artists"] as const;
 const TITLES: ChartTitles[] = ["titles", "plays", "none"];
 
-let running = 0;
-const waiting: (() => void)[] = [];
 const inFlight = new Set<number>();
+const SLOT_WAIT_MS = 60_000;
 
 async function slot<T>(job: () => Promise<T>): Promise<T> {
-  if (running >= MAX_RUNNING) {
-    if (waiting.length >= MAX_WAITING) throw new HttpError(503, "tooManyRequestsTryAgain", 30);
-    await new Promise<void>((resolve) => waiting.push(resolve));
-  }
-  running++;
-  try {
-    return await job();
-  } finally {
-    running--;
-    waiting.shift()?.();
+  const deadline = Date.now() + SLOT_WAIT_MS;
+  for (;;) {
+    for (let i = 0; i < MAX_RUNNING; i++) {
+      const result = await exclusive(`charts-slot:${i}`, TIME_LIMIT_MS * 3, job);
+      if (result !== null) return result;
+    }
+    if (Date.now() >= deadline) throw new HttpError(503, "tooManyRequestsTryAgain", 30);
+    await Bun.sleep(250);
   }
 }
 
