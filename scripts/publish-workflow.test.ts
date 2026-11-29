@@ -28,12 +28,14 @@ const [publish, ci, translate] = await Promise.all([
   readWorkflow("auto-translate"),
 ]);
 
-test("main pushes, including English copy changes, publish independently of Auto-translate after CI passes", () => {
+test("main pushes, including English copy changes, publish independently of Auto-translate after the CI gate passes", () => {
   expect(publish.on.push).toEqual({ branches: ["main"] });
-  expect(publish.jobs.check.needs).toBeUndefined();
+  expect(publish.jobs.gate.needs).toBeUndefined();
+  expect(publish.jobs.suites.needs).toBeUndefined();
   expect(publish.jobs.build.needs).toBeUndefined();
-  expect(publish.jobs.publish.needs).toEqual(["check", "build"]);
+  expect(publish.jobs.publish.needs).toEqual(["gate", "build"]);
   expect(publish.jobs.publish.if).toBeUndefined();
+  expect(publish.jobs.report).toMatchObject({ needs: "suites", if: "failure()" });
 
   const steps = publish.jobs.publish.steps ?? [];
   const tag = steps.findIndex((step) => step.run?.includes("docker buildx imagetools create"));
@@ -59,7 +61,18 @@ test("a successful Auto-translate follow-up passes its own SHA to the same publi
 
 test("pushes and translation follow-ups check out the same revision for CI and for the image", () => {
   const chosenRef = "${{ inputs.ref || github.sha }}";
-  expect(publish.jobs.check).toMatchObject({ uses: "./.github/workflows/ci.yml", with: { ref: chosenRef } });
+  expect(publish.jobs.gate).toMatchObject({
+    uses: "./.github/workflows/ci.yml",
+    with: { ref: chosenRef, suite: "gate" },
+  });
+  expect(publish.jobs.suites).toMatchObject({
+    uses: "./.github/workflows/ci.yml",
+    with: { ref: chosenRef, suite: "suites" },
+  });
+  expect(ci.jobs.check.if).toBe("inputs.suite != 'suites'");
+  for (const [name, job] of Object.entries(ci.jobs)) {
+    if (name !== "check") expect(job.if, name).toBe("inputs.suite != 'gate'");
+  }
   expect(ci.on.workflow_call).toBeDefined();
   expect(ci.jobs.check.steps?.[0]).toMatchObject({ uses: expect.stringMatching(/^actions\/checkout@/) });
   expect(ci.jobs.check.steps?.[0].with?.ref).toBe("${{ inputs.ref }}");
@@ -82,9 +95,10 @@ test("pushes and translation follow-ups check out the same revision for CI and f
 test("dev refs cannot reach production publishing through either workflow", () => {
   expect(publish.on.push?.branches).toEqual(["main"]);
   const mainOnly = "github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'";
-  expect(publish.jobs.check.if).toBe(mainOnly);
+  expect(publish.jobs.gate.if).toBe(mainOnly);
+  expect(publish.jobs.suites.if).toBe(mainOnly);
   expect(publish.jobs.build.if).toBe(mainOnly);
-  expect(publish.jobs.publish.needs).toEqual(["check", "build"]);
+  expect(publish.jobs.publish.needs).toEqual(["gate", "build"]);
   expect(publish.jobs.publish.if).toBeUndefined();
   expect(translate.on.push?.branches).toEqual(["main"]);
   expect(translate.jobs.translate.if).toBe("github.ref == 'refs/heads/main'");

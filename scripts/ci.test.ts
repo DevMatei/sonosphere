@@ -25,12 +25,13 @@ test("CI runs isolated tests on the Bun version used by every Docker stage", asy
   });
 });
 
-test("publish checks the same revision it builds and waits for CI to pass", async () => {
+test("publish checks the same revision it builds and waits for the CI gate", async () => {
   const revision = "${{ inputs.ref || github.sha }}";
   const publish = await workflow("publish");
   expect(publish).toMatchObject({
     jobs: {
-      check: { uses: "./.github/workflows/ci.yml", with: { ref: revision } },
+      gate: { uses: "./.github/workflows/ci.yml", with: { ref: revision, suite: "gate" } },
+      suites: { uses: "./.github/workflows/ci.yml", with: { ref: revision, suite: "suites" } },
       build: {
         steps: expect.arrayContaining([
           expect.objectContaining({
@@ -43,7 +44,7 @@ test("publish checks the same revision it builds and waits for CI to pass", asyn
         ]),
       },
       publish: {
-        needs: ["check", "build"],
+        needs: ["gate", "build"],
         steps: expect.arrayContaining([
           expect.objectContaining({
             env: expect.objectContaining({ SHA: revision }),

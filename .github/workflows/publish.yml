@@ -10,19 +10,52 @@ on:
       ref:
         required: true
         type: string
+    secrets:
+      DISCORD_WEBHOOK:
+        required: false
 
 permissions:
   contents: read
   packages: write
 
 jobs:
-  check:
+  # Only the fast checks block a deploy; the slower suites report to Discord if they fail.
+  gate:
     if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ inputs.ref || github.sha }}
+      suite: gate
+
+  suites:
+    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ inputs.ref || github.sha }}
+      suite: suites
+
+  report:
+    needs: suites
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post the failure to Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          SHA: ${{ inputs.ref || github.sha }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$WEBHOOK" ] || exit 0
+          jq -n --arg title "Tests failed after deploying ${SHA:0:7}" --arg run "$RUN" '{
+            username: "Sonosphere deploys",
+            allowed_mentions: { parse: [] },
+            embeds: [{ title: $title, color: 15548997, url: $run }]
+          }' | curl -s -o /dev/null --max-time 10 -H "content-type: application/json" -d @- "$WEBHOOK"
 
   build:
     if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
@@ -73,7 +106,7 @@ jobs:
           cache-to: type=gha
 
   publish:
-    needs: [check, build]
+    needs: [gate, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:

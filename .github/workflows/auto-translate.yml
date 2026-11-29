@@ -61,5 +61,7 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/publish.yml
+    secrets:
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
     with:
       ref: ${{ needs.translate.outputs.sha }}

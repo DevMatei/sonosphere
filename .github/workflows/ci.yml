@@ -13,16 +13,21 @@ on:
         description: Full commit SHA to test
         required: true
         type: string
+      suite:
+        description: "gate runs only what blocks a deploy, suites runs everything else; empty runs both"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ inputs.ref || github.ref }}
+  group: ci-${{ github.workflow }}-${{ inputs.suite }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
+    if: inputs.suite != 'suites'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -48,18 +53,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run check
-      - run: bun run build
-      - name: Frontend regressions
-        env:
-          CHROME_BIN: /usr/bin/google-chrome
-        run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" bun scripts/frontend-regressions.ts
       - run: bun run test:ci
-
-      - name: Deployment regressions
-        run: |
-          bash deploy/tests/deployer.sh
-          bash deploy/tests/database.sh
-          bun --no-env-file deploy/tests/replicas.ts
 
       - name: Migrations match the schema
         run: |
@@ -71,7 +65,44 @@ jobs:
 
       - run: bun audit --audit-level=high
 
+  frontend:
+    if: inputs.suite != 'gate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Frontend regressions
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" bun scripts/frontend-regressions.ts
+
+  deployment:
+    if: inputs.suite != 'gate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Deployment regressions
+        run: |
+          bash deploy/tests/deployer.sh
+          bash deploy/tests/database.sh
+          bun --no-env-file deploy/tests/replicas.ts
+
   postgres:
+    if: inputs.suite != 'gate'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -101,6 +132,7 @@ jobs:
           SONOSPHERE_TEST_POSTGRES: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_test
 
   background-jobs:
+    if: inputs.suite != 'gate'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     services:
@@ -143,6 +175,7 @@ jobs:
           BACKGROUND_TEST_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
 
   social-regressions:
+    if: inputs.suite != 'gate'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -172,6 +205,7 @@ jobs:
           SONOSPHERE_SOCIAL_TEST_URL: postgres://sonosphere:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_social_test
 
   catalog-regressions:
+    if: inputs.suite != 'gate'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     services:
@@ -200,6 +234,7 @@ jobs:
           CATALOG_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/son283_test
 
   database-load:
+    if: inputs.suite != 'gate'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -240,6 +275,7 @@ jobs:
           SONOSPHERE_PERF_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
 
   listening-regressions:
+    if: inputs.suite != 'gate'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -270,6 +306,7 @@ jobs:
           LISTENING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_listening_test
 
   auth-regression:
+    if: inputs.suite != 'gate'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -299,6 +336,7 @@ jobs:
           AUTH_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_auth_test
 
   browser:
+    if: inputs.suite != 'gate'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
