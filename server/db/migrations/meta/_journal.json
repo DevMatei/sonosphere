@@ -687,6 +687,13 @@
       "when": 1795988678230,
       "tag": "0097_reconcile_dev_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1795991882847,
+      "tag": "0098_bulk_scrobble_insert",
+      "breakpoints": true
     }
   ]
 }
