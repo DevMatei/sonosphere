@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { refuseBannedEmail } from "./ips";
 import { UNVERIFIED_DAYS } from "../../shared/auth";
 import { db, type Conn } from "../db/client";
@@ -212,6 +212,7 @@ export async function warnUnverified(): Promise<void> {
         or(isNull(users.purgeWarnedAt), lt(users.purgeWarnedAt, sql`${users.registeredAt} + ${FINAL_WARNING}`))
       )
     )
+    .orderBy(sql`${users.purgeWarnedAt} ASC NULLS FIRST`, asc(users.registeredAt))
     .limit(200);
   for (const u of due) {
     const deadline = u.registeredAt + UNVERIFIED_DAYS * DAY;
