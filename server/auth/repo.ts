@@ -78,7 +78,7 @@ export async function unreadCount(userId: number): Promise<number> {
     db
       .select({ c: count() })
       .from(notifications)
-      .where(and(eq(notifications.userId, userId), eq(notifications.read, false)))
+      .where(and(eq(notifications.userId, userId), sql`${notifications.read} = false`))
   );
   return row?.c ?? 0;
 }

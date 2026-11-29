@@ -1,0 +1,1 @@
+CREATE INDEX "notifications_unread_user" ON "notifications" USING btree ("user_id") WHERE "notifications"."read" = false;

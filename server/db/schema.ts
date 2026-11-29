@@ -838,7 +838,10 @@ export const notifications = pgTable(
     read: boolean().default(false).notNull(),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [index("notifications_user").on(table.userId, table.createdAt)]
+  (table) => [
+    index("notifications_user").on(table.userId, table.createdAt),
+    index("notifications_unread_user").on(table.userId).where(sql`${table.read} = false`),
+  ]
 );
 
 export const apiApps = pgTable("api_apps", {
