@@ -378,4 +378,6 @@ export default {
   showOlderVersions: "Pokaż starsze wersje",
   noRecommendationsYet:
     "Na razie nie mam żadnych propozycji. Słuchajcie dalej, a wkrótce pojawią się tu nowe propozycje.",
+  moveUp: "Przesuń {track} w górę",
+  moveDown: "Przesuń {track} w dół",
 } satisfies Translation<typeof en>;

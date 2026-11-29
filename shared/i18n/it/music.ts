@@ -350,4 +350,6 @@ export default {
     "Tutti gli articoli sono stati esclusi perché privi di immagini o contenenti contenuti per adulti, quindi la tabella risulterebbe vuota. Prova a disattivare quelle opzioni.",
   showOlderVersions: "Mostra le versioni precedenti",
   noRecommendationsYet: "Non ho ancora nulla da suggerire. Continua ad ascoltare: qui troverai presto nuovi brani.",
+  moveUp: "Sposta {track} verso l'alto",
+  moveDown: "Sposta {track} verso il basso",
 } satisfies Translation<typeof en>;

@@ -345,4 +345,6 @@ export default {
   showOlderVersions: "Tampilkan versi yang lebih lama",
   noRecommendationsYet:
     "Belum ada rekomendasi untuk saat ini. Tetap ikuti perkembangannya, dan rekomendasi baru akan muncul di sini.",
+  moveUp: "Pindahkan {track} ke atas",
+  moveDown: "Pindahkan {track} ke bawah",
 } satisfies Translation<typeof en>;

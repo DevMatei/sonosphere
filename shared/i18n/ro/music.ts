@@ -363,4 +363,6 @@ export default {
   showOlderVersions: "Afișează versiunile anterioare",
   noRecommendationsYet:
     "Deocamdată nu am nicio recomandare. Continuați să ascultați, iar aici vor apărea noi recomandări.",
+  moveUp: "Deplasează {track} în sus",
+  moveDown: "Deplasează {track} în jos",
 } satisfies Translation<typeof en>;

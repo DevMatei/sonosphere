@@ -359,4 +359,6 @@ export default {
     "Visi ieraksti tika izlaisti, jo trūka attēlu vai tajos bija pieaugušajiem paredzēts saturs, tāpēc tabula paliktu tukša. Pamēģiniet atspējot šīs opcijas.",
   showOlderVersions: "Rādīt vecākas versijas",
   noRecommendationsYet: "Vēl nav ko ieteikt. Turpiniet klausīties, un šeit parādīsies jauni ieteikumi.",
+  moveUp: "Pārvietot {track} uz augšu",
+  moveDown: "Pārvietot {track} uz leju",
 } satisfies Translation<typeof en>;

@@ -339,4 +339,6 @@ export default {
   showOlderVersions: "以前のバージョンを表示",
   noRecommendationsYet:
     "今のところ特におすすめはありません。引き続きチェックしていてください。新しいおすすめがここに表示されるようになります。",
+  moveUp: "{track}を上に移動",
+  moveDown: "{track}を下に移動",
 } satisfies Translation<typeof en>;

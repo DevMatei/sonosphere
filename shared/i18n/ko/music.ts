@@ -337,4 +337,6 @@ export default {
     "삽화가 없거나 성인용 콘텐츠가 포함되어 모든 항목이 건너뛴 상태라 차트가 비어 있습니다. 해당 옵션을 해제해 보세요.",
   showOlderVersions: "이전 버전 보기",
   noRecommendationsYet: "아직 추천할 만한 곡은 없습니다. 계속 들어보시면, 이곳에 새로운 추천곡이 올라올 것입니다.",
+  moveUp: "{track}을 위로 이동",
+  moveDown: "{track}을 아래로 이동",
 } satisfies Translation<typeof en>;
