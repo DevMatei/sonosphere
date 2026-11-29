@@ -1,16 +1,15 @@
 name: Publish image
 
-# The VPS deployer pulls ghcr.io/sonosphere-fm/sonosphere:<commit> once it exists. Auto-translate pushes with
-# GITHUB_TOKEN, which starts no workflows, so its commits are published when it finishes. Whatever triggered this,
-# the same commit is checked here before its image is published.
+# Auto-translate uses GITHUB_TOKEN, so it calls this workflow with the commit it pushed.
 on:
   push:
     branches:
       - main
-  workflow_run:
-    workflows: ["Auto-translate i18n"]
-    types: [completed]
-    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -22,34 +21,12 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'sonosphere-fm/sonosphere' && (github.event_name == 'push' || github.event.workflow_run.conclusion == 'success')
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 0
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run check
-      - run: bun run build
-      - run: bun test
-
-      - name: Migrations match the schema
-        run: |
-          bun run db:generate
-          if [ -n "$(git status --porcelain -- server/db/migrations)" ]; then
-            echo "server/db/schema.ts changed without a migration. Run bun run db:generate and commit it."
-            exit 1
-          fi
-
-      - run: bun audit --audit-level=high
+    if: github.repository == 'sonosphere-fm/sonosphere'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ inputs.ref || github.sha }}
 
   publish:
     needs: check
@@ -58,14 +35,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 50
           persist-credentials: false
 
       # Auto-translate commits translations for new English copy and publishes once it's done, so don't deploy twice.
       - name: Leave English copy changes to auto-translate
         id: copy
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && !inputs.ref
         env:
           BEFORE: ${{ github.event.before }}
         run: |

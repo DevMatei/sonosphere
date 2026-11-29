@@ -15,14 +15,16 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: auto-translate
-  cancel-in-progress: true
-
 jobs:
   translate:
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: auto-translate
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.sync.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
 
@@ -41,12 +43,23 @@ jobs:
       # Guard: translated files must still satisfy Translation<typeof en>.
       - run: bun run typecheck:locales
 
-      # Publish additions and removals together.
-      - run: |
-          git diff --quiet -- shared/i18n && exit 0
-          git config user.name sonosphere-bot
-          git config user.email sonosphere-bot@users.noreply.github.com
-          git add shared/i18n
-          git commit -m "sync translation keys"
-          git pull --rebase origin main
-          git push origin HEAD:main
+      - id: sync
+        run: |
+          if ! git diff --quiet -- shared/i18n; then
+            git config user.name sonosphere-bot
+            git config user.email sonosphere-bot@users.noreply.github.com
+            git add shared/i18n
+            git commit -m "sync translation keys"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: translate
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      ref: ${{ needs.translate.outputs.sha }}
