@@ -89,9 +89,21 @@ const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?
 const found = async (rows: PromiseLike<unknown[]>) => (await rows).length > 0;
 
 export const followerCount = (userId: number): Promise<number> =>
-  total(db.select({ c: count() }).from(follows).where(eq(follows.followeeId, userId)));
+  total(
+    db
+      .select({ c: count() })
+      .from(follows)
+      .innerJoin(users, eq(users.id, follows.followerId))
+      .where(and(eq(follows.followeeId, userId), eq(users.banned, false)))
+  );
 export const followingCount = (userId: number): Promise<number> =>
-  total(db.select({ c: count() }).from(follows).where(eq(follows.followerId, userId)));
+  total(
+    db
+      .select({ c: count() })
+      .from(follows)
+      .innerJoin(users, eq(users.id, follows.followeeId))
+      .where(and(eq(follows.followerId, userId), eq(users.banned, false)))
+  );
 export const isFollowing = (followerId: number, followeeId: number): Promise<boolean> =>
   found(
     db
@@ -127,7 +139,7 @@ const followingList = (userId: number) =>
     .select(publicCols)
     .from(follows)
     .innerJoin(users, eq(users.id, follows.followeeId))
-    .where(eq(follows.followerId, userId))
+    .where(and(eq(follows.followerId, userId), eq(users.banned, false)))
     .orderBy(desc(follows.createdAt))
     .$dynamic();
 const followerList = (userId: number) =>
@@ -135,7 +147,7 @@ const followerList = (userId: number) =>
     .select(publicCols)
     .from(follows)
     .innerJoin(users, eq(users.id, follows.followerId))
-    .where(eq(follows.followeeId, userId))
+    .where(and(eq(follows.followeeId, userId), eq(users.banned, false)))
     .orderBy(desc(follows.createdAt))
     .$dynamic();
 export const followingOf = (userId: number): Promise<PublicUser[]> => followingList(userId);

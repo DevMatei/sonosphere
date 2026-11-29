@@ -136,7 +136,7 @@ export const attendees = (eventId: number, status: Attendance): Promise<PublicUs
     .select(publicCols)
     .from(eventAttendance)
     .innerJoin(users, eq(users.id, eventAttendance.userId))
-    .where(and(eq(eventAttendance.eventId, eventId), eq(eventAttendance.status, status)))
+    .where(and(eq(eventAttendance.eventId, eventId), eq(eventAttendance.status, status), eq(users.banned, false)))
     .orderBy(desc(eventAttendance.createdAt))
     .limit(40);
 

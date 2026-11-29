@@ -1,7 +1,7 @@
 import { requireArtist, requireTag } from "../catalog/service";
 import { zoneFrom } from "../time";
 import { confirmed, need } from "../guards";
-import { bad, fail, oneOf, paging, Router } from "../http";
+import { bad, fail, missing, oneOf, paging, Router } from "../http";
 import { coarse, range } from "../listening/period";
 import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
@@ -9,7 +9,7 @@ import { notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
 import { artistLibrary, people, profile } from "./profile";
 import * as repo from "./repo";
-import { canSee, canSeeCharts, requireUser, requireVisibleUser } from "./service";
+import { canSee, canSeeCharts, hiddenFrom, requireUser, requireVisibleUser } from "./service";
 import { type Blasts, type ListeningStats, type Milestones, type Report, reportType } from "../../shared/listening";
 import type {
   FollowResult,
@@ -134,6 +134,7 @@ router.post<FollowResult>("/api/follow", async (c) => {
   await limit(u, `follow:${u.id}`, 100, 3600, "lotFollowsTryAgainWhile");
   const t = await requireUser(typeof c.body.username === "string" ? c.body.username : null);
   const follow = c.body.follow !== false;
+  if (follow && hiddenFrom(t, c.user)) missing("userNotFound");
   if (t.id === u.id) bad("cantFollowYourself");
   if (follow) confirmed(u);
   if (follow && (await repo.blockedEither(u.id, t.id))) fail(403, "cantFollowUser");
