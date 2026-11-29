@@ -170,6 +170,12 @@ export async function takeJson<T>(key: string): Promise<T | null> {
 }
 
 const memSets = new Map<string, Set<string>>();
+const SET_ADD = `
+local remaining = tonumber(ARGV[1]) - redis.call('SCARD', KEYS[1])
+for i = 2, #ARGV do
+  if remaining <= 0 then break end
+  remaining = remaining - redis.call('SADD', KEYS[1], ARGV[i])
+end`;
 
 /** Members beyond `cap` are dropped. */
 export async function setAdd(key: string, members: string[], cap: number): Promise<void> {
@@ -184,8 +190,7 @@ export async function setAdd(key: string, members: string[], cap: number): Promi
   }
   if (ready) await ready;
   try {
-    if (Number(await client.send("SCARD", [PREFIX + "s:" + key])) >= cap) return;
-    await client.send("SADD", [PREFIX + "s:" + key, ...members]);
+    await client.send("EVAL", [SET_ADD, "1", PREFIX + "s:" + key, String(cap), ...members]);
   } catch (e) {
     warn(e);
   }
@@ -261,6 +266,10 @@ export async function exclusive<T>(name: string, ttlMs: number, job: () => Promi
   if (closing) return null;
   const lock = await claim(name, ttlMs);
   if (!lock) return null;
+  if (closing) {
+    await lock.release();
+    return null;
+  }
   held.add(lock.release);
   const renewing = setInterval(lock.renew, ttlMs / 3);
   try {
