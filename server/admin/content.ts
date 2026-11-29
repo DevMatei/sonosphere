@@ -32,8 +32,9 @@ router.get<ContentList>("/api/admin/content", async (c) => {
     locked: c.q.get("locked") === "1",
   };
   if (kind === "shouts") {
+    const [rows, total] = await Promise.all([repo.shoutRows(filter, pg), repo.shoutCount(filter)]);
     const items: ShoutItem[] = [];
-    for (const s of await repo.shoutRows(filter, pg)) {
+    for (const s of rows) {
       items.push({
         id: s.id,
         body: s.body,
@@ -44,11 +45,12 @@ router.get<ContentList>("/api/admin/content", async (c) => {
         reports: s.reports,
       });
     }
-    return { items, total: await repo.shoutCount(filter), ...pg };
+    return { items, total, ...pg };
   }
   if (kind === "journals") {
+    const [rows, total] = await Promise.all([repo.journalRows(filter, pg), repo.journalCount(filter)]);
     const items: JournalItem[] = [];
-    for (const j of await repo.journalRows(filter, pg)) {
+    for (const j of rows) {
       items.push({
         id: j.id,
         title: j.title,
@@ -61,11 +63,12 @@ router.get<ContentList>("/api/admin/content", async (c) => {
         reports: j.reports,
       });
     }
-    return { items, total: await repo.journalCount(filter), ...pg };
+    return { items, total, ...pg };
   }
   if (kind === "wikis") {
+    const [rows, total] = await Promise.all([repo.wikiRows(filter, pg), repo.wikiCount(filter)]);
     const items: WikiItem[] = [];
-    for (const w of await repo.wikiRows(filter, pg)) {
+    for (const w of rows) {
       items.push({
         id: w.id,
         itemType: w.itemType,
@@ -80,7 +83,7 @@ router.get<ContentList>("/api/admin/content", async (c) => {
         reports: w.reports,
       });
     }
-    return { items, total: await repo.wikiCount(filter), ...pg };
+    return { items, total, ...pg };
   }
   return bad("unknownContentKind");
 });
