@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseImportFile } from "./file-import";
+import { MAX_IMPORT_FILE_BYTES } from "./import-zip";
 
 const extended = {
   ts: "2024-01-02T12:34:56.500Z",
@@ -150,6 +151,20 @@ test("preserves CSV and Last.fm JSON imports", async () => {
   );
   expect(await parseImportFile(csv)).toEqual({ kind: "scrobbles", rows: [row] });
   expect(await parseImportFile(lastfm)).toEqual({ kind: "loved", rows: [{ ...row, album: "" }] });
+});
+
+test("rejects oversized plain imports before reading them", async () => {
+  let read = false;
+  const file = {
+    name: "history.csv",
+    size: MAX_IMPORT_FILE_BYTES + 1,
+    text: async () => {
+      read = true;
+      return "";
+    },
+  } as File;
+  await expect(parseImportFile(file)).rejects.toThrow("too large");
+  expect(read).toBe(false);
 });
 
 test("keeps generic JSON with duration and its own timestamp", async () => {

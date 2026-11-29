@@ -189,7 +189,7 @@ export async function parseImportFile(file: File): Promise<ImportFile> {
   if (name.endsWith(".zip")) return parseZip(file);
 
   const spotify = spotifyFormat(name);
-  if (spotify && file.size > MAX_IMPORT_FILE_BYTES) throw new Error(t("player.importFileTooLarge"));
+  if (file.size > MAX_IMPORT_FILE_BYTES) throw new Error(t("player.importFileTooLarge"));
   const body = await file.text();
   const json = name.endsWith(".json") || /^\s*[[{]/.test(body) ? parseJson(body) : undefined;
   if (spotify || isSpotifyHistory(json)) {
