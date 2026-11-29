@@ -60,7 +60,7 @@ export const qs = (o: Record<string, string | number | boolean | null | undefine
   return s ? "?" + s : "";
 };
 
-// Every GET is cached by path. React keeps the old tree while the next one suspends, so views never drop
+// GET replies are cached by path. React keeps the old tree while the next one suspends, so views never drop
 // to a loading state.
 export type ApiError = Error & { status?: number };
 type Entry = {
@@ -75,6 +75,31 @@ type Entry = {
   subs: Set<() => void>;
 };
 const cache = new Map<string, Entry>();
+const idleLimit = 128;
+const idleTtl = 5 * 60_000;
+const idle = new Map<string, number>();
+let evictionTimer: ReturnType<typeof setTimeout> | undefined;
+
+function evictIdle() {
+  clearTimeout(evictionTimer);
+  evictionTimer = undefined;
+  const now = Date.now();
+  for (const [path, until] of idle) {
+    if (idle.size <= idleLimit && until > now) {
+      evictionTimer = setTimeout(evictIdle, until - now);
+      break;
+    }
+    idle.delete(path);
+    cache.delete(path);
+  }
+}
+
+function retainIdle(path: string, entry: Entry) {
+  if (entry.subs.size || entry.promise || cache.get(path) !== entry) return;
+  idle.delete(path);
+  idle.set(path, Date.now() + idleTtl);
+  evictIdle();
+}
 
 // Preloads the pictures a prefetched reply refers to, so the page arrives with its artwork.
 const seen = new Set<string>();
@@ -101,6 +126,7 @@ function load(path: string, preloadPictures = false): Entry {
   }
   const e = entry;
   if (e.promise) return e;
+  idle.delete(path);
   const gen = ++e.gen;
   const controller = new AbortController();
   e.controller = controller;
@@ -132,6 +158,7 @@ function load(path: string, preloadPictures = false): Entry {
         e.dirty = false;
         load(path);
       }
+      retainIdle(path, e);
     });
   e.promise = p;
   return e;
@@ -149,10 +176,13 @@ function stale(e: Entry) {
 export const prefetch = (path: string, options?: { artwork?: boolean }) => {
   const e = cache.get(path);
   if (!e || (!e.promise && Date.now() - e.at > 30000)) load(path, options?.artwork);
+  else retainIdle(path, e);
 };
 
 /** The viewer changed: drop data from the old viewer at once and refetch what is on screen. */
 export function invalidateAll() {
+  idle.clear();
+  evictIdle();
   for (const [path, e] of cache) {
     stale(e);
     e.data = undefined;
@@ -168,7 +198,10 @@ export function invalidate(path: string) {
   if (!e) return;
   stale(e);
   if (e.subs.size) load(path);
-  else cache.delete(path);
+  else {
+    idle.delete(path);
+    cache.delete(path);
+  }
 }
 
 /** Read a cached GET. `T` is the reply type from shared/. */
@@ -183,11 +216,14 @@ export function useApi<T>(path: string | null) {
     // since the last render; recreate it so subscribing can't throw.
     const e = cache.get(shown) ?? load(shown);
     e.subs.add(bump);
+    idle.delete(shown);
+    if (e !== entry) bump();
     scheduleSubscriptions();
     // Revisits show the cached copy at once, then refresh quietly unless it was just fetched on hover.
     if (!e.promise && Date.now() - e.at > 10000) load(shown);
     return () => {
       e.subs.delete(bump);
+      retainIdle(shown, e);
       scheduleSubscriptions();
     };
   }, [shown]);
@@ -362,7 +398,7 @@ export function refreshListening(name: string, change: ListeningEvent["change"] 
       const change = changes.get((url.searchParams.get("name") ?? "").toLowerCase());
       if (!change || !listeningPaths.test(url.pathname)) continue;
       if (change === "nowplaying" && !["/user", "/user/recent"].includes(url.pathname)) continue;
-      if (!entry.subs.size) cache.delete(path);
+      if (!entry.subs.size) invalidate(path);
       else if (entry.promise) entry.dirty = true;
       else load(path);
     }
