@@ -526,6 +526,13 @@
       "when": 1795977281713,
       "tag": "0074_spotify_playing_due",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795977283718,
+      "tag": "0075_sessions_user",
+      "breakpoints": true
     }
   ]
 }
