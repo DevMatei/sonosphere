@@ -33,7 +33,13 @@ export type ChartRequest = {
   censorAlbums: string;
 };
 
-type ChartShortage = "Hidden" | "NotEnough" | "NotEnoughReleaseYear" | "NotEnoughReleaseDecade" | "NotEnoughNonSingles";
+type ChartShortage =
+  | "Hidden"
+  | "NothingDrawn"
+  | "NotEnough"
+  | "NotEnoughReleaseYear"
+  | "NotEnoughReleaseDecade"
+  | "NotEnoughNonSingles";
 
 export type ChartReply =
   | {

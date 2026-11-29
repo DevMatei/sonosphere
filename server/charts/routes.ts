@@ -167,7 +167,7 @@ router.post<ChartReply>("/api/charts", async (c) => {
       if (found.status !== "Ok") return found;
       const size = cellSize(req.width, req.height);
       const words = await music(locale);
-      const { drawn, jpeg } = await draw<{ drawn: number; jpeg: string }>(SCRIPT, {
+      const { drawn, jpeg } = await draw<{ drawn: number[]; jpeg: string }>(SCRIPT, {
         width: req.width,
         height: req.height,
         cellSize: size,
@@ -179,13 +179,15 @@ router.post<ChartReply>("/api/charts", async (c) => {
         labels: { censored: format(locale, words.chartCensored!), noImage: format(locale, words.chartNoImage!) },
         cells: await cells(found.items, req, size, locale),
       });
+      // every item can be skipped for missing artwork or adult content, leaving a black image
+      if (!drawn.length) return { status: "NothingDrawn", amount: 0, extra: 0 };
       return {
         status: "Ok",
         image: jpeg,
         width: size * req.width,
         height: size * req.height,
-        drawn,
-        names: found.items.map((item) => ({ artist: item.artist, album: item.album })),
+        drawn: drawn.length,
+        names: drawn.map((i) => ({ artist: found.items[i]!.artist, album: found.items[i]!.album })),
       };
     });
   } finally {

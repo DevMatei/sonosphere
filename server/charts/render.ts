@@ -263,7 +263,8 @@ function addFadeTitle(
   ctx.shadowOffsetY = 0;
 }
 
-export async function render(job: RenderJob): Promise<{ jpeg: Buffer; drawn: number }> {
+/** `drawn` lists the indexes of the cells in the image, in the order they were placed. */
+export async function render(job: RenderJob): Promise<{ jpeg: Buffer; drawn: number[] }> {
   const size = job.cellSize;
   const scale = size / BASE_CELL_SIZE;
   const drawn: Drawn[] = job.cells.map((cell) => {
@@ -290,7 +291,8 @@ export async function render(job: RenderJob): Promise<{ jpeg: Buffer; drawn: num
   for (let i = 0; i < count; i++) {
     ctx.drawImage(ordered[i]!.canvas, (i % job.width) * size, Math.floor(i / job.width) * size);
   }
-  return { jpeg: await output.encode("jpeg", 90), drawn: count };
+  const placed = ordered.slice(0, count).map((d) => d.cell.index);
+  return { jpeg: await output.encode("jpeg", 90), drawn: placed };
 }
 
 if (import.meta.main) {

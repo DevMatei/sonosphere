@@ -66,6 +66,7 @@ function shortage(reply: Exclude<ChartReply, { status: "Ok" }>, req: ChartReques
   };
   return {
     Hidden: t("music.chartHidden"),
+    NothingDrawn: t("music.chartNothingDrawn"),
     NotEnough: t("music.chartNotEnough", params),
     NotEnoughReleaseYear: t("music.chartNotEnoughYear", params),
     NotEnoughReleaseDecade: t("music.chartNotEnoughDecade", params),

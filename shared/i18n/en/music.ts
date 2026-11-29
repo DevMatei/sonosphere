@@ -29,6 +29,8 @@ export default {
   chartNoImage: "No image",
   chartPlays: { one: "{count} play", other: "{count} plays" },
   chartHidden: "This user keeps their listening charts private.",
+  chartNothingDrawn:
+    "Every item was skipped for missing artwork or adult content, so the chart would be empty. Try turning those options off.",
   chartNotEnough:
     "Not enough items (found {amount}, need {needed}). Try another period or fewer skipped items; about {extra} extra items were requested.",
   chartNotEnoughYear: "Only {amount} releases match that year - {needed} are needed for a {size} chart.",
