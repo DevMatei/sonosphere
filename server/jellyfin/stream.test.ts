@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { fetchStream } from "./stream";
 
+const stream = (url: string, range: string | null) =>
+  fetchStream(url, range, (input, init) => globalThis.fetch(String(input), init));
+
 type FakeTimer = {
   delay: number | undefined;
   cleared: boolean;
@@ -46,7 +49,7 @@ test("clears the connection timeout once streaming headers arrive", async () => 
     });
   }) as typeof fetch;
 
-  const pending = fetchStream("https://jellyfin.test/audio", "bytes=0-");
+  const pending = stream("https://jellyfin.test/audio", "bytes=0-");
   expect(timers).toHaveLength(1);
   const [timer] = timers;
   expect(timer?.delay).toBe(15_000);
@@ -82,7 +85,7 @@ test("aborts a fetch that is still waiting for headers", async () => {
     });
   }) as typeof fetch;
 
-  const pending = fetchStream("https://jellyfin.test/audio", null);
+  const pending = stream("https://jellyfin.test/audio", null);
   const [timer] = timers;
   expect(timer?.delay).toBe(15_000);
   timer?.run();
@@ -97,7 +100,7 @@ test("clears the connection timeout when fetch rejects", async () => {
     throw new Error("offline");
   }) as unknown as typeof fetch;
 
-  await expect(fetchStream("https://jellyfin.test/audio", null)).rejects.toThrow("offline");
+  await expect(stream("https://jellyfin.test/audio", null)).rejects.toThrow("offline");
   expect(timers).toHaveLength(1);
   expect(timers[0]?.cleared).toBe(true);
 });

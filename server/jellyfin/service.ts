@@ -1,9 +1,10 @@
 import { asObject, clean, now, rid } from "../util";
-import { bad, fail, limit } from "../http";
+import { bad, fail, HttpError, limit } from "../http";
 import { seal, unseal } from "../seal";
 import * as repo from "./repo";
 import { parseServerUrl } from "../music/url";
 import { requireReachable } from "../music/reach";
+import { pinnedFetch } from "../music/pinned";
 import { cachedMatches, forgetMatches, rememberMatches } from "../music/matches";
 import { jellyfinAlbumUrl, pickJellyfin } from "../../shared/jellyfin";
 import { fetchStream } from "./stream";
@@ -25,14 +26,15 @@ async function login(
 ): Promise<{ token: string; userId: string }> {
   let response: Response;
   try {
-    response = await fetch(`${url}/Users/AuthenticateByName`, {
+    response = await pinnedFetch(`${url}/Users/AuthenticateByName`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: deviceHeader(deviceId) },
       body: JSON.stringify({ Username: username, Pw: password }),
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
-  } catch {
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
     return fail(502, "musicServerUnreachable");
   }
   if (response.status === 401 || response.status === 403) return fail(400, "musicServerAuthFailed");
@@ -46,7 +48,7 @@ async function login(
 
 async function publicInfo(url: string): Promise<{ name: string; version: string }> {
   try {
-    const response = await fetch(`${url}/System/Info/Public`, {
+    const response = await pinnedFetch(`${url}/System/Info/Public`, {
       redirect: "error",
       signal: AbortSignal.timeout(8000),
     });
@@ -55,7 +57,8 @@ async function publicInfo(url: string): Promise<{ name: string; version: string 
       name: typeof body?.ServerName === "string" && body.ServerName ? body.ServerName : "Jellyfin",
       version: typeof body?.Version === "string" ? body.Version : "",
     };
-  } catch {
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
     return { name: "Jellyfin", version: "" };
   }
 }
@@ -107,12 +110,13 @@ async function request(link: repo.Link, path: string): Promise<Response> {
   await requireReachable(link.url);
   const attempt = async (token: string) => {
     try {
-      return await fetch(`${link.url}${path}`, {
+      return await pinnedFetch(`${link.url}${path}`, {
         headers: { "X-Emby-Token": token },
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
-    } catch {
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
       return fail(502, "musicServerUnreachable");
     }
   };
@@ -177,7 +181,8 @@ export async function streamById(userId: number, id: string, range: string | nul
     const query = new URLSearchParams({ static: "true", api_key: token });
     try {
       return await fetchStream(`${link.url}/Audio/${encodeURIComponent(id)}/stream?${query}`, range);
-    } catch {
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
       return fail(502, "musicServerUnreachable");
     }
   };

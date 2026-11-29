@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { asObject, clean, now, rid } from "../util";
-import { bad, fail, limit } from "../http";
+import { bad, fail, HttpError, limit } from "../http";
 import { seal, unseal } from "../seal";
 import * as repo from "./repo";
 import { parseServerUrl } from "../music/url";
 import { requireReachable } from "../music/reach";
+import { pinnedFetch } from "../music/pinned";
 import { cachedMatches, forgetMatches, rememberMatches } from "../music/matches";
 import { albumWebUrl, pickSongs } from "../../shared/subsonic";
 import type { MusicMatch } from "../../shared/music-match";
@@ -67,11 +68,12 @@ async function attemptJson(
   for (const [key, value] of Object.entries(extra)) query.set(key, value);
   let response: Response;
   try {
-    response = await fetch(`${credentials.url}/rest/${method}.view?${query}`, {
+    response = await pinnedFetch(`${credentials.url}/rest/${method}.view?${query}`, {
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
-  } catch {
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
     return fail(502, "musicServerUnreachable");
   }
   const reply = asObject(asObject(await response.json().catch(() => null))?.["subsonic-response"]);
@@ -212,13 +214,14 @@ async function streamRequest(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
-    response = await fetch(`${credentials.url}/rest/stream.view?${query}`, {
+    response = await pinnedFetch(`${credentials.url}/rest/stream.view?${query}`, {
       headers: range ? { Range: range } : {},
       redirect: "error",
       signal: controller.signal,
     });
-  } catch {
+  } catch (e) {
     clearTimeout(timer);
+    if (e instanceof HttpError) throw e;
     return { kind: "failed" };
   }
   clearTimeout(timer);

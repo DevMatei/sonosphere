@@ -6,6 +6,8 @@ const MAX_URL = 500;
 
 export type ParsedServer = { ok: true; base: string; host: string } | { ok: false };
 export type HostCheck = "ok" | "unreachable" | "private";
+export type HostAddress = { address: string; family: 4 | 6 };
+export type ResolvedHost = { state: HostCheck; addresses: HostAddress[] };
 
 export function parseServerUrl(raw: unknown): ParsedServer {
   const input = clean(raw, MAX_URL);
@@ -21,23 +23,34 @@ export function parseServerUrl(raw: unknown): ParsedServer {
   return { ok: true, base: url.origin + path, host: url.hostname };
 }
 
-export async function checkHost(host: string): Promise<HostCheck> {
+export async function resolveHost(host: string): Promise<ResolvedHost> {
   const bare = host.replace(/^\[|\]$/g, "");
-  let addresses: string[];
-  if (isIP(bare)) {
-    addresses = [bare];
+  let addresses: HostAddress[];
+  const literal = isIP(bare);
+  if (literal) {
+    addresses = [{ address: bare, family: literal as 4 | 6 }];
   } else {
     try {
-      addresses = (await lookup(bare, { all: true, verbatim: true })).map((a) => a.address);
+      addresses = (await lookup(bare, { all: true, verbatim: true })).map((a) => ({
+        address: a.address,
+        family: a.family as 4 | 6,
+      }));
     } catch {
-      return "unreachable";
+      return { state: "unreachable", addresses: [] };
     }
   }
-  if (!addresses.length) return "unreachable";
-  const metadata = addresses.some((a) => a === "169.254.169.254" || a.toLowerCase() === "fd00:ec2::254");
-  if (metadata) return "private";
-  if (process.env.MUSIC_SERVER_ALLOW_PRIVATE === "1" || process.env.SUBSONIC_ALLOW_PRIVATE === "1") return "ok";
-  return addresses.some(isPrivateAddress) ? "private" : "ok";
+  if (!addresses.length) return { state: "unreachable", addresses: [] };
+  const metadata = addresses.some(
+    (a) => a.address === "169.254.169.254" || a.address.toLowerCase() === "fd00:ec2::254"
+  );
+  if (metadata) return { state: "private", addresses };
+  if (process.env.MUSIC_SERVER_ALLOW_PRIVATE === "1" || process.env.SUBSONIC_ALLOW_PRIVATE === "1")
+    return { state: "ok", addresses };
+  return { state: addresses.some((a) => isPrivateAddress(a.address)) ? "private" : "ok", addresses };
+}
+
+export async function checkHost(host: string): Promise<HostCheck> {
+  return (await resolveHost(host)).state;
 }
 
 export function isPrivateAddress(address: string): boolean {
