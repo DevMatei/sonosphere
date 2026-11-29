@@ -1,0 +1,1 @@
+CREATE INDEX "obsessions_user" ON "obsessions" USING btree ("user_id","created_at");

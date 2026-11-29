@@ -806,17 +806,21 @@ export const playlistTracks = pgTable("playlist_tracks", {
   addedAt: integer("added_at").notNull(),
 });
 
-export const obsessions = pgTable("obsessions", {
-  id: integer().primaryKey().generatedByDefaultAsIdentity(),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  trackId: integer("track_id")
-    .notNull()
-    .references(() => tracks.id, { onDelete: "cascade" }),
-  comment: text().default("").notNull(),
-  createdAt: integer("created_at").notNull(),
-});
+export const obsessions = pgTable(
+  "obsessions",
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackId: integer("track_id")
+      .notNull()
+      .references(() => tracks.id, { onDelete: "cascade" }),
+    comment: text().default("").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("obsessions_user").on(table.userId, table.createdAt)]
+);
 
 export const notifications = pgTable(
   "notifications",
