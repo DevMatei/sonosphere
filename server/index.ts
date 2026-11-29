@@ -33,7 +33,7 @@ import { startImports } from "./listening/imports";
 import { startMetadata } from "./metadata/service";
 import { startSearchSync } from "./search/sync";
 import { syncAdmins } from "./site/roles";
-import { pg } from "./db/client";
+import { pg, preflight } from "./db/client";
 import { readiness } from "./readiness";
 import { docsRoutes } from "./developer-docs";
 import { apiReferenceRoutes } from "./api-reference";
@@ -63,17 +63,19 @@ if (!production && process.env.IMPORT !== "0") {
   }
 }
 
-await ensureTallies();
-await syncAdmins();
-startDm();
-startTasteWorker();
-startSpotify();
-startDiscord();
-startPresence();
-startMetadata();
-startSearchSync();
-startEventSync();
-startImports();
+if (!preflight) {
+  await ensureTallies();
+  await syncAdmins();
+  startDm();
+  startTasteWorker();
+  startSpotify();
+  startDiscord();
+  startPresence();
+  startMetadata();
+  startSearchSync();
+  startEventSync();
+  startImports();
+}
 
 const app = production ? await appRoutes() : { "/*": (await import("../src/index.html")).default };
 
@@ -143,62 +145,64 @@ const server = Bun.serve<SocketData>({
   },
 });
 
-// intervals live on globalThis so hot reload replaces them instead of stacking
-const g = globalThis as {
-  __spinHousekeeping?: ReturnType<typeof setInterval>;
-  __spinFirstTidy?: ReturnType<typeof setTimeout>;
-};
-clearInterval(g.__spinHousekeeping);
-clearTimeout(g.__spinFirstTidy);
-const tidy = () => {
+if (!preflight) {
+  // intervals live on globalThis so hot reload replaces them instead of stacking
+  const g = globalThis as {
+    __spinHousekeeping?: ReturnType<typeof setInterval>;
+    __spinFirstTidy?: ReturnType<typeof setTimeout>;
+  };
+  clearInterval(g.__spinHousekeeping);
+  clearTimeout(g.__spinFirstTidy);
+  const tidy = () => {
+    syncCorrections().catch((e) => {
+      console.error(e);
+      Sentry.captureException(e);
+    });
+    const jobs = () =>
+      Promise.all([
+        dropStaleTokens(),
+        sweepUnused(),
+        dropExpiredEmailTokens(),
+        dropOldMailLog(),
+        purgeUnverified(),
+        warnUnverified(),
+        sendDigests(),
+        reviewProbation(),
+        dropOldIps(),
+        syncRoles(),
+        syncInviteCosmetics(),
+      ]);
+    exclusive("tidy", 5 * 60_000, jobs).catch((e) => {
+      console.error(e);
+      Sentry.captureException(e);
+    });
+  };
+  g.__spinHousekeeping = setInterval(tidy, 10 * 60 * 1000);
+  // deploys can come more often than the interval, so each boot also runs it once
+  g.__spinFirstTidy = setTimeout(tidy, 60_000);
+
+  const playing = globalThis as { __spinPlayingExpiry?: ReturnType<typeof setInterval> };
+  clearInterval(playing.__spinPlayingExpiry);
+  playing.__spinPlayingExpiry = setInterval(() => {
+    exclusive("nowplaying-expiry", 30_000, dropExpiredNowPlaying).catch((e) => {
+      console.error("now playing expiry:", e);
+      Sentry.captureException(e);
+    });
+  }, 30_000);
+
+  const m = globalThis as { __spinMail?: ReturnType<typeof setInterval> };
+  clearInterval(m.__spinMail);
+  m.__spinMail = setInterval(() => {
+    deliver().catch((e) => {
+      console.error("mail:", e);
+      Sentry.captureException(e);
+    });
+  }, 30_000);
   syncCorrections().catch((e) => {
     console.error(e);
     Sentry.captureException(e);
   });
-  const jobs = () =>
-    Promise.all([
-      dropStaleTokens(),
-      sweepUnused(),
-      dropExpiredEmailTokens(),
-      dropOldMailLog(),
-      purgeUnverified(),
-      warnUnverified(),
-      sendDigests(),
-      reviewProbation(),
-      dropOldIps(),
-      syncRoles(),
-      syncInviteCosmetics(),
-    ]);
-  exclusive("tidy", 5 * 60_000, jobs).catch((e) => {
-    console.error(e);
-    Sentry.captureException(e);
-  });
-};
-g.__spinHousekeeping = setInterval(tidy, 10 * 60 * 1000);
-// deploys can come more often than the interval, so each boot also runs it once
-g.__spinFirstTidy = setTimeout(tidy, 60_000);
-
-const playing = globalThis as { __spinPlayingExpiry?: ReturnType<typeof setInterval> };
-clearInterval(playing.__spinPlayingExpiry);
-playing.__spinPlayingExpiry = setInterval(() => {
-  exclusive("nowplaying-expiry", 30_000, dropExpiredNowPlaying).catch((e) => {
-    console.error("now playing expiry:", e);
-    Sentry.captureException(e);
-  });
-}, 30_000);
-
-const m = globalThis as { __spinMail?: ReturnType<typeof setInterval> };
-clearInterval(m.__spinMail);
-m.__spinMail = setInterval(() => {
-  deliver().catch((e) => {
-    console.error("mail:", e);
-    Sentry.captureException(e);
-  });
-}, 30_000);
-syncCorrections().catch((e) => {
-  console.error(e);
-  Sentry.captureException(e);
-});
+}
 
 // free job locks first (at most 2s) so another process can pick the jobs up at once
 process.once("SIGTERM", () => {

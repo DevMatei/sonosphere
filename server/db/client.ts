@@ -14,7 +14,9 @@ export const pg = (g.__spinPg ??= postgres(databaseUrl, {
   onnotice: () => {},
   types: { asNumber },
 }));
-if (process.env.MIGRATIONS === "check") await checkMigrations(databaseUrl);
+// A deploy's trial boot: its migrations are rolled back, so it must leave the data and background jobs alone.
+export const preflight = process.env.MIGRATIONS === "check";
+if (preflight) await checkMigrations(databaseUrl);
 else await applyMigrations(databaseUrl);
 
 export const db = drizzle(pg, { schema });
