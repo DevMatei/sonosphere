@@ -575,6 +575,13 @@
       "when": 1795977403636,
       "tag": "0081_event_artists_artist_event",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1795977958834,
+      "tag": "0082_lock_credited_tallies",
+      "breakpoints": true
     }
   ]
 }
