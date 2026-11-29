@@ -31,6 +31,8 @@ services:
     restart: unless-stopped
     network_mode: host
     env_file: /opt/spin/spin.env
+    environment:
+      READINESS_SOCKET: /tmp/sonosphere-ready.sock
     volumes: [/opt/spin/data:/data]
     stop_grace_period: 20s
     deploy:
@@ -39,12 +41,13 @@ services:
       postgres: { condition: service_healthy }
       valkey: { condition: service_healthy }
     healthcheck:
+      # The socket lives in each container's own filesystem, even with host networking.
       test:
         [
           CMD,
           bun,
           -e,
-          "fetch('http://127.0.0.1:3000/health/ready', { signal: AbortSignal.timeout(3000) }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+          "const unix = process.env.READINESS_SOCKET; if (!unix) process.exit(1); fetch('http://localhost/health/ready', { unix, signal: AbortSignal.timeout(3000) }).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
         ]
       interval: 10s
       timeout: 5s

@@ -35,7 +35,7 @@ import { startMetadata } from "./metadata/service";
 import { startSearchSync } from "./search/sync";
 import { syncAdmins } from "./site/roles";
 import { pg, preflight } from "./db/client";
-import { readiness } from "./readiness";
+import { readiness, serveReadinessSocket } from "./readiness";
 import { docsRoutes } from "./developer-docs";
 import { apiReferenceRoutes } from "./api-reference";
 import { OPENAPI_PATH } from "../shared/docs";
@@ -109,6 +109,7 @@ const secured = <T extends Record<string, unknown>>(routes: T): T =>
 
 // Above the largest real upload: a 20,000-row import chunk is a few MB and pictures stop at 8 MB.
 const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
+const checkReadiness = () => readiness(() => pg`SELECT 1`);
 
 const server = Bun.serve<SocketData>({
   port: Number(process.env.PORT) || 3000,
@@ -121,7 +122,7 @@ const server = Bun.serve<SocketData>({
     ...docsRoutes,
     ...apiReferenceRoutes(production),
     [OPENAPI_PATH]: openApiHandler([...listenBrainzOpenApi, ...publicPlayingOpenApi, ...compatOpenApi]),
-    "/health/ready": () => readiness(() => pg`SELECT 1`),
+    "/health/ready": checkReadiness,
     "/api/ws": (req: Request, srv: Server<SocketData>) => upgrade(req, srv),
     ...publicPlayingRoutes,
     "/api/diag": sentryTunnel,
@@ -146,6 +147,8 @@ const server = Bun.serve<SocketData>({
     },
   },
 });
+
+const readinessServer = serveReadinessSocket(process.env.READINESS_SOCKET, checkReadiness);
 
 if (!preflight) {
   // intervals live on globalThis so hot reload replaces them instead of stacking
@@ -208,6 +211,7 @@ if (!preflight) {
 
 // free job locks first (at most 2s) so another process can pick the jobs up at once
 process.once("SIGTERM", () => {
+  readinessServer?.stop(true);
   const forced = setTimeout(() => process.exit(0), 10_000);
   const freed = Promise.race([releaseAll().catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   const drained = setTimeout(() => server.stop(true), 2000);
