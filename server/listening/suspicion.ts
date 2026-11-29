@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import * as Sentry from "@sentry/bun";
-import { db } from "../db/client";
-import { albums, artists, listeningSuspicion, reports, tracks } from "../db/schema";
+import { db, transactRetry } from "../db/client";
+import { albums, artists, listeningSuspicion, reports, tracks, users } from "../db/schema";
 import { first, now } from "../util";
 import { listeningPairs } from "./evidence";
 import type { ListeningEvidence } from "../../shared/listening-evidence";
@@ -52,24 +52,30 @@ async function flag(userId: number, score: number, target: string | null, eviden
     "This is a weighted, decaying score, not a play count or proof of abuse." +
     (target ? ` Flagged plays were concentrated on ${target}.` : "");
   const snapshot = JSON.stringify({ listening: evidence });
-  const open = await first(
-    db
-      .select({ id: reports.id })
-      .from(reports)
-      .where(
-        and(
-          isNull(reports.reporterId),
-          eq(reports.reason, "listening"),
-          eq(reports.targetType, "user"),
-          eq(reports.targetId, userId),
-          eq(reports.status, "open")
+  await transactRetry(async (tx) => {
+    const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
+    if (!user) return;
+
+    const open = await first(
+      tx
+        .select({ id: reports.id })
+        .from(reports)
+        .where(
+          and(
+            isNull(reports.reporterId),
+            eq(reports.reason, "listening"),
+            eq(reports.targetType, "user"),
+            eq(reports.targetId, userId),
+            eq(reports.status, "open")
+          )
         )
-      )
-      .limit(1)
-  );
-  if (open) await db.update(reports).set({ detail, snapshot }).where(eq(reports.id, open.id));
-  else
-    await db.insert(reports).values({
+        .limit(1)
+    );
+    if (open) {
+      await tx.update(reports).set({ detail, snapshot }).where(eq(reports.id, open.id));
+      return;
+    }
+    await tx.insert(reports).values({
       reporterId: null,
       targetType: "user",
       targetId: userId,
@@ -78,6 +84,7 @@ async function flag(userId: number, score: number, target: string | null, eviden
       snapshot,
       createdAt: now(),
     });
+  });
 }
 
 /** Scores the scrobbles just recorded and flags the account once it has scored too much too quickly. */
