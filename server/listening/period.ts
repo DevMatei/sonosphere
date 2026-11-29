@@ -13,7 +13,12 @@ export function range(q: URLSearchParams): [number, number] {
   return [days ? now() - days * 86400 : 0, FOREVER];
 }
 
-// For listeners who hide recent plays, so stacking narrow windows can't rebuild their history.
+// For listeners who hide recent plays: a request may only see coarsened whole days, and never less than a week.
+const DAY = 86_400;
+const MIN_WINDOW = 7 * DAY;
 export function coarse([from, to]: [number, number]): [number, number] {
-  return [from - (from % 3600), to === FOREVER ? to : to - (to % 3600)];
+  const end = to === FOREVER ? to : Math.floor(to / DAY) * DAY;
+  let start = Math.floor(from / DAY) * DAY;
+  if (end !== FOREVER && end - start < MIN_WINDOW) start = end - MIN_WINDOW;
+  return [Math.max(0, start), end];
 }
