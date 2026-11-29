@@ -10,7 +10,6 @@ const HOURLY_LIMIT = 20;
 
 type NewReport = { type: string; id: number; reason: string; detail: string };
 
-// Updates the reporter's own open report of the same thing if there is one.
 export async function fileReport(reporter: Viewer, r: NewReport): Promise<void> {
   if (!oneOf(r.reason, REASONS)) bad("pickReason");
   const t = (await reportTarget(r.type, r.id)) ?? missing("contentNotFound");
@@ -22,9 +21,7 @@ export async function fileReport(reporter: Viewer, r: NewReport): Promise<void> 
   // the snapshot keeps what was reported readable after the content itself is gone
   const snapshot = JSON.stringify({ author: t.author, text: t.text.slice(0, 2000), where: t.where, link: t.link });
   const filing = { reason: r.reason, detail: r.detail, snapshot };
-  const mine = await repo.openReportBy(reporter.id, r.type, r.id);
-  if (mine) await repo.amendReport(mine, filing);
-  else await repo.addReport(reporter.id, r.type, r.id, filing);
+  await repo.fileReport(reporter.id, r.type, r.id, filing);
 }
 
 export async function suspend(

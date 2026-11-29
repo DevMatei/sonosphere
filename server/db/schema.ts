@@ -895,7 +895,12 @@ export const reports = pgTable(
     createdAt: integer("created_at").notNull(),
     resolutionNote: text("resolution_note").default("").notNull(),
   },
-  (table) => [index("reports_status").on(table.status, table.createdAt)]
+  (table) => [
+    index("reports_status").on(table.status, table.createdAt),
+    uniqueIndex("reports_open_by_reporter")
+      .on(table.reporterId, table.targetType, table.targetId)
+      .where(sql`${table.status} = 'open'`),
+  ]
 );
 
 export const journals = pgTable(
