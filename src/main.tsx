@@ -25,18 +25,7 @@ import { createRoot } from "react-dom/client";
 import { PageMetadata } from "./page-metadata";
 import * as Sentry from "@sentry/react";
 import { isStaleBuild, recoverAsset } from "./asset-recovery";
-import {
-  BrowserRouter,
-  Link,
-  Navigate,
-  NavigationType,
-  NavLink,
-  Route,
-  Routes,
-  UNSAFE_LocationContext as LocationContext,
-  useLocation,
-  useNavigate,
-} from "react-router-dom";
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   clock,
   api,
@@ -63,44 +52,73 @@ import { NotFound } from "./pages/notfound";
 import { Private } from "./pages/private";
 import { ImpersonationBanner, SiteBanner, VerifyBanner } from "./banner";
 
-const ArtistPage = lazy(() => import("./pages/music/artist").then((m) => ({ default: m.ArtistPage })));
-const AlbumPage = lazy(() => import("./pages/music/album").then((m) => ({ default: m.AlbumPage })));
-const TrackPage = lazy(() => import("./pages/music/track").then((m) => ({ default: m.TrackPage })));
-const Charts = lazy(() => import("./pages/music/charts").then((m) => ({ default: m.Charts })));
-const LeaderboardsPage = lazy(() => import("./pages/music/leaderboard").then((m) => ({ default: m.LeaderboardsPage })));
-const ChartMaker = lazy(() => import("./pages/music/chart-maker").then((m) => ({ default: m.ChartMaker })));
-const SearchPage = lazy(() => import("./pages/music/search").then((m) => ({ default: m.SearchPage })));
-const TagPage = lazy(() => import("./pages/music/tag").then((m) => ({ default: m.TagPage })));
-const UserPage = lazy(() => import("./pages/user/index").then((m) => ({ default: m.UserPage })));
-const MessagesPage = lazy(() => import("./pages/messages").then((m) => ({ default: m.MessagesPage })));
-const EventsPage = lazy(() => import("./pages/events").then((m) => ({ default: m.EventsPage })));
-const EventPage = lazy(() => import("./pages/events").then((m) => ({ default: m.EventPage })));
-const EventAdd = lazy(() => import("./pages/events").then((m) => ({ default: m.EventAdd })));
-const EventEdit = lazy(() => import("./pages/events").then((m) => ({ default: m.EventEdit })));
-const PlaylistPage = lazy(() => import("./pages/playlist").then((m) => ({ default: m.PlaylistPage })));
-const AuthPage = lazy(() => import("./pages/auth").then((m) => ({ default: m.AuthPage })));
-const OAuthJoinPage = lazy(() => import("./pages/auth").then((m) => ({ default: m.OAuthJoinPage })));
-const ForgotPage = lazy(() => import("./pages/auth").then((m) => ({ default: m.ForgotPage })));
-const ResetPage = lazy(() => import("./pages/auth").then((m) => ({ default: m.ResetPage })));
-const VerifyPage = lazy(() => import("./pages/auth").then((m) => ({ default: m.VerifyPage })));
-const Settings = lazy(() => import("./pages/settings").then((m) => ({ default: m.Settings })));
-const Inbox = lazy(() => import("./pages/inbox").then((m) => ({ default: m.Inbox })));
-const Recommended = lazy(() => import("./pages/recommended").then((m) => ({ default: m.Recommended })));
-const ImportPage = lazy(() => import("./pages/import").then((m) => ({ default: m.ImportPage })));
-const ScrobblePage = lazy(() => import("./pages/scrobble").then((m) => ({ default: m.ScrobblePage })));
-const Connect = lazy(() => import("./pages/connect").then((m) => ({ default: m.Connect })));
-const Onboarding = lazy(() => import("./pages/onboarding").then((m) => ({ default: m.Onboarding })));
-const Invites = lazy(() => import("./pages/invites").then((m) => ({ default: m.Invites })));
-const InviteLanding = lazy(() => import("./pages/invites").then((m) => ({ default: m.InviteLanding })));
-const Help = lazy(() => import("./pages/help").then((m) => ({ default: m.Help })));
-const Changelog = lazy(() => import("./pages/changelog").then((m) => ({ default: m.Changelog })));
-const Developers = lazy(() => import("./pages/developers").then((m) => ({ default: m.Developers })));
-const Terms = lazy(() => import("./pages/legal").then((m) => ({ default: m.Terms })));
-const PrivacyPolicy = lazy(() => import("./pages/legal").then((m) => ({ default: m.Privacy })));
-const Guidelines = lazy(() => import("./pages/legal").then((m) => ({ default: m.Guidelines })));
+const modules = {
+  artist: () => import("./pages/music/artist"),
+  album: () => import("./pages/music/album"),
+  track: () => import("./pages/music/track"),
+  charts: () => import("./pages/music/charts"),
+  leaderboards: () => import("./pages/music/leaderboard"),
+  chartMaker: () => import("./pages/music/chart-maker"),
+  search: () => import("./pages/music/search"),
+  tag: () => import("./pages/music/tag"),
+  user: () => import("./pages/user/index"),
+  messages: () => import("./pages/messages"),
+  events: () => import("./pages/events"),
+  playlist: () => import("./pages/playlist"),
+  auth: () => import("./pages/auth"),
+  settings: () => import("./pages/settings"),
+  inbox: () => import("./pages/inbox"),
+  recommended: () => import("./pages/recommended"),
+  importPage: () => import("./pages/import"),
+  scrobble: () => import("./pages/scrobble"),
+  connect: () => import("./pages/connect"),
+  onboarding: () => import("./pages/onboarding"),
+  invites: () => import("./pages/invites"),
+  help: () => import("./pages/help"),
+  changelog: () => import("./pages/changelog"),
+  developers: () => import("./pages/developers"),
+  legal: () => import("./pages/legal"),
+  admin: () => import("./admin/index"),
+};
+
+const ArtistPage = lazy(() => modules.artist().then((m) => ({ default: m.ArtistPage })));
+const AlbumPage = lazy(() => modules.album().then((m) => ({ default: m.AlbumPage })));
+const TrackPage = lazy(() => modules.track().then((m) => ({ default: m.TrackPage })));
+const Charts = lazy(() => modules.charts().then((m) => ({ default: m.Charts })));
+const LeaderboardsPage = lazy(() => modules.leaderboards().then((m) => ({ default: m.LeaderboardsPage })));
+const ChartMaker = lazy(() => modules.chartMaker().then((m) => ({ default: m.ChartMaker })));
+const SearchPage = lazy(() => modules.search().then((m) => ({ default: m.SearchPage })));
+const TagPage = lazy(() => modules.tag().then((m) => ({ default: m.TagPage })));
+const UserPage = lazy(() => modules.user().then((m) => ({ default: m.UserPage })));
+const MessagesPage = lazy(() => modules.messages().then((m) => ({ default: m.MessagesPage })));
+const EventsPage = lazy(() => modules.events().then((m) => ({ default: m.EventsPage })));
+const EventPage = lazy(() => modules.events().then((m) => ({ default: m.EventPage })));
+const EventAdd = lazy(() => modules.events().then((m) => ({ default: m.EventAdd })));
+const EventEdit = lazy(() => modules.events().then((m) => ({ default: m.EventEdit })));
+const PlaylistPage = lazy(() => modules.playlist().then((m) => ({ default: m.PlaylistPage })));
+const AuthPage = lazy(() => modules.auth().then((m) => ({ default: m.AuthPage })));
+const OAuthJoinPage = lazy(() => modules.auth().then((m) => ({ default: m.OAuthJoinPage })));
+const ForgotPage = lazy(() => modules.auth().then((m) => ({ default: m.ForgotPage })));
+const ResetPage = lazy(() => modules.auth().then((m) => ({ default: m.ResetPage })));
+const VerifyPage = lazy(() => modules.auth().then((m) => ({ default: m.VerifyPage })));
+const Settings = lazy(() => modules.settings().then((m) => ({ default: m.Settings })));
+const Inbox = lazy(() => modules.inbox().then((m) => ({ default: m.Inbox })));
+const Recommended = lazy(() => modules.recommended().then((m) => ({ default: m.Recommended })));
+const ImportPage = lazy(() => modules.importPage().then((m) => ({ default: m.ImportPage })));
+const ScrobblePage = lazy(() => modules.scrobble().then((m) => ({ default: m.ScrobblePage })));
+const Connect = lazy(() => modules.connect().then((m) => ({ default: m.Connect })));
+const Onboarding = lazy(() => modules.onboarding().then((m) => ({ default: m.Onboarding })));
+const Invites = lazy(() => modules.invites().then((m) => ({ default: m.Invites })));
+const InviteLanding = lazy(() => modules.invites().then((m) => ({ default: m.InviteLanding })));
+const Help = lazy(() => modules.help().then((m) => ({ default: m.Help })));
+const Changelog = lazy(() => modules.changelog().then((m) => ({ default: m.Changelog })));
+const Developers = lazy(() => modules.developers().then((m) => ({ default: m.Developers })));
+const Terms = lazy(() => modules.legal().then((m) => ({ default: m.Terms })));
+const PrivacyPolicy = lazy(() => modules.legal().then((m) => ({ default: m.Privacy })));
+const Guidelines = lazy(() => modules.legal().then((m) => ({ default: m.Guidelines })));
 
 const AccountMenu = lazy(() => import("./ui/account-menu"));
-const AdminPage = lazy(() => import("./admin/index").then(async (m) => (await m.ready, m)));
+const AdminPage = lazy(() => modules.admin().then(async (m) => (await m.ready, m)));
 
 function HeaderAnnouncement() {
   const { pathname } = useLocation();
@@ -434,6 +452,52 @@ function apiFor(pathname: string): string | null {
   return null;
 }
 
+const chunkSections: Record<string, () => Promise<unknown>> = {
+  charts: modules.charts,
+  leaderboards: modules.leaderboards,
+  music: modules.charts,
+  search: modules.search,
+  tag: modules.tag,
+  user: modules.user,
+  events: modules.events,
+  event: modules.events,
+  playlist: modules.playlist,
+  login: modules.auth,
+  join: modules.auth,
+  forgot: modules.auth,
+  reset: modules.auth,
+  verify: modules.auth,
+  settings: modules.settings,
+  moderation: modules.admin,
+  admin: modules.admin,
+  inbox: modules.inbox,
+  messages: modules.messages,
+  recommended: modules.recommended,
+  import: modules.importPage,
+  scrobble: modules.scrobble,
+  connect: modules.connect,
+  welcome: modules.onboarding,
+  invites: modules.invites,
+  invite: modules.invites,
+  help: modules.help,
+  changelog: modules.changelog,
+  developers: modules.developers,
+  terms: modules.legal,
+  privacy: modules.legal,
+  guidelines: modules.legal,
+};
+
+function chunkFor(pathname: string): (() => Promise<unknown>) | null {
+  const p = pathname.split("/").filter(Boolean);
+  if (!p.length) return null;
+  if (p[0] === "charts" && p[1] === "maker") return modules.chartMaker;
+  if (p[0] === "music" && p[1]) {
+    if (p[2] === "_" && p[3]) return modules.track;
+    return p[2] && !p[2].startsWith("+") ? modules.album : modules.artist;
+  }
+  return chunkSections[p[0]] ?? null;
+}
+
 // Keys must match the ones the tabs in src/pages/user/ build; a mismatch only costs a wasted request.
 function userTabApi(p: string[], sp: URLSearchParams, name: string): string[] {
   const page = Number(sp.get("page")) || 1;
@@ -502,7 +566,6 @@ function Staff() {
   return <AdminPage />;
 }
 
-/** Rendered once for real, and once more (unseen) for a link the pointer is resting on. */
 function Pages() {
   const U = (tab: ComponentProps<typeof UserPage>["tab"]) => <UserPage tab={tab} />;
   return (
@@ -720,7 +783,6 @@ function Pages() {
   );
 }
 
-// Pointing at a link renders its page out of sight, so its code and requests are under way before the click.
 const inApp = (e: Event) => {
   const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
   if (!a || a.origin !== location.origin || a.target || a.hasAttribute("download") || a.pathname.startsWith("/api/"))
@@ -728,37 +790,58 @@ const inApp = (e: Event) => {
   return a;
 };
 
-let ahead: (url: string) => void = () => {};
-
-function lookAheadAt(e: Event) {
-  const a = inApp(e);
-  if (!a) return;
-  const url = a.pathname + a.search;
-  for (const path of apisFor(url)) prefetch(path, { artwork: true });
-  ahead(url);
-}
-for (const type of ["mouseover", "touchstart", "focusin"]) {
-  document.addEventListener(type, lookAheadAt, { passive: true });
-}
-
-const never = new Promise<void>(() => {});
-// Suspends forever so the look-ahead render is never committed: no DOM, no effects.
-function Never(): null {
-  throw never;
-}
-
 function LookAhead() {
-  const [url, setUrl] = useState("");
   const here = useLocation();
   const nav = useNavigate();
+
   useEffect(() => {
-    ahead = setUrl;
-    return () => {
-      ahead = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending = "";
+    const cancel = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      pending = "";
     };
-  }, []);
-  useEffect(() => {
-    setUrl("");
+    const schedule = (e: Event) => {
+      const a = inApp(e);
+      if (!a) return;
+      const url = a.pathname + a.search;
+      if (url === here.pathname + here.search || url === pending) return;
+      cancel();
+      pending = url;
+      timer = setTimeout(() => {
+        timer = undefined;
+        pending = "";
+        const chunk = chunkFor(a.pathname);
+        if (chunk) chunk().catch(() => {});
+        const path = apiFor(a.pathname);
+        if (path) prefetch(path, { artwork: true });
+      }, 150);
+    };
+    const leave = (e: Event) => {
+      const a = inApp(e);
+      if (!a || a.pathname + a.search !== pending) return;
+      const to = (e as MouseEvent | FocusEvent).relatedTarget;
+      if (to instanceof Node && a.contains(to)) return;
+      cancel();
+    };
+    document.addEventListener("mouseover", schedule, { passive: true });
+    document.addEventListener("touchstart", schedule, { passive: true });
+    document.addEventListener("focusin", schedule, { passive: true });
+    document.addEventListener("mouseout", leave, { passive: true });
+    document.addEventListener("focusout", leave, { passive: true });
+    document.addEventListener("touchmove", cancel, { passive: true });
+    document.addEventListener("touchcancel", cancel, { passive: true });
+    return () => {
+      cancel();
+      document.removeEventListener("mouseover", schedule);
+      document.removeEventListener("touchstart", schedule);
+      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("mouseout", leave);
+      document.removeEventListener("focusout", leave);
+      document.removeEventListener("touchmove", cancel);
+      document.removeEventListener("touchcancel", cancel);
+    };
   }, [here.pathname, here.search]);
 
   // Navigate on press rather than release; the click that follows must not navigate a second time.
@@ -787,17 +870,7 @@ function LookAhead() {
     };
   }, [nav]);
 
-  if (!url || url === here.pathname + here.search) return null;
-  const at = new URL(url, location.origin);
-  const aheadLocation = { pathname: at.pathname, search: at.search, hash: "", state: null, key: "ahead" };
-  return (
-    <Suspense key={url} fallback={null}>
-      <LocationContext.Provider value={{ location: aheadLocation, navigationType: NavigationType.Pop }}>
-        <Pages />
-        <Never />
-      </LocationContext.Provider>
-    </Suspense>
-  );
+  return null;
 }
 
 for (const path of apisFor(location.pathname + location.search)) prefetch(path);
