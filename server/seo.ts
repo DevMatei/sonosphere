@@ -23,7 +23,8 @@ import { findJournal } from "./journals/repo";
 import { SITE_URL } from "./mail";
 import { findPlaylist } from "./playlists/repo";
 import { findByName } from "./users/repo";
-import { canSee } from "./users/service";
+import { canSee, canSeeCharts } from "./users/service";
+import { featureCatalog } from "../shared/i18n/features";
 
 export const landing = {
   "/": [
@@ -106,6 +107,8 @@ type Page = {
   index?: boolean;
   status?: number;
   schema?: Record<string, unknown>;
+  /** RSS feeds to announce, so readers that don't run scripts can find them. */
+  feeds?: { title: string; href: string }[];
 };
 const missing: Page = {
   title: TITLES.notFound,
@@ -308,6 +311,13 @@ async function lookup(url: URL): Promise<Page> {
       };
     }
     const subpage = second ? USER_TABS[canonicalTab]! : TITLES.profile;
+    const labels = featureCatalog("en");
+    const charts = canSeeCharts(user, null) ? (["artists", "albums", "tracks"] as const) : [];
+    const kinds = [...(["journal", "recent"] as const), ...charts];
+    const feeds = kinds.map((kind) => ({
+      title: `${user.username}: ${labels[kind]}`,
+      href: `/api/feeds/${encodeURIComponent(user.username)}/${kind}`,
+    }));
     const suffix = third
       ? libraryArtist
         ? `/music/${fourth}`
@@ -320,6 +330,7 @@ async function lookup(url: URL): Promise<Page> {
       index: !second,
       image: user.imageId,
       artwork: `${user.username}’s profile picture`,
+      feeds: second ? undefined : feeds,
     };
   }
   return missing;
@@ -370,6 +381,10 @@ export function seoHead(page: Page): string {
     meta("name", "robots", page.index ? "index, follow, max-image-preview:large" : "noindex, follow"),
     url && `<link rel="canonical" href="${escape(url)}" data-seo>`,
     docPage(page) && `<link rel="alternate" type="text/markdown" href="${escape(`${url}.md`)}" data-seo>`,
+    ...(page.feeds ?? []).map(
+      (f) =>
+        `<link rel="alternate" type="application/rss+xml" title="${escape(f.title)}" href="${escape(absolute(f.href))}" data-seo>`
+    ),
     ...Object.entries(og).flatMap(([key, value]) => (value ? [meta("property", `og:${key}`, value)] : [])),
     ...Object.entries(twitter).map(([key, value]) => meta("name", `twitter:${key}`, value)),
     page.index &&

@@ -1,5 +1,4 @@
 import { t } from "../i18n";
-import { useEffect } from "react";
 
 export function FeedLinks({ name, hidden, locked }: { name: string; hidden: boolean; locked: boolean }) {
   const kinds = [
@@ -14,20 +13,6 @@ export function FeedLinks({ name, hidden, locked }: { name: string; hidden: bool
     albums: "features.albums",
     tracks: "features.tracks",
   } as const;
-  useEffect(() => {
-    const links = kinds.map((kind) => {
-      const link = document.createElement("link");
-      link.rel = "alternate";
-      link.type = "application/rss+xml";
-      link.title = `${name}: ${t(labels[kind as keyof typeof labels])}`;
-      link.href = `/api/feeds/${encodeURIComponent(name)}/${kind}`;
-      document.head.append(link);
-      return link;
-    });
-    return () => {
-      for (const link of links) link.remove();
-    };
-  }, [name, hidden, locked]);
   return (
     <nav className="feed-links" aria-label={t("features.feeds")}>
       <span>{t("features.feeds")}</span>
