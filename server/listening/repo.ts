@@ -1395,6 +1395,65 @@ export async function topAlbums(s: Scope, limit = 50, offset = 0): Promise<TopLi
   return r;
 }
 
+/** Each artist's best albums in one pass, ranked and cut per artist. */
+export async function topAlbumsByArtist(artistIds: number[], limit = 4): Promise<Map<number, TopAlbum[]>> {
+  const byArtist = new Map<number, TopAlbum[]>();
+  if (!artistIds.length) return byArtist;
+  const s: Scope = { artistIds, global: true };
+  const x = tallies("albums", s);
+  const c = catalogued(albums, (ids) => inArray(albums.artistId, ids), x, s);
+  const pool = db.$with("album_pool").as(
+    db
+      .select({
+        artistId: albums.artistId,
+        ...albumCols,
+        playcount: c.playcount,
+        listeners: c.listeners,
+      })
+      .from(albums)
+      .innerJoin(artists, eq(artists.id, albums.artistId))
+      .leftJoin(x, eq(x.k, albums.id))
+      .where(c.where)
+  );
+  const ranked = db.$with("ranked_album_pool").as(
+    db
+      .select({
+        artistId: pool.artistId,
+        id: pool.id,
+        title: pool.title,
+        image: pool.image,
+        artist: pool.artist,
+        playcount: pool.playcount,
+        listeners: pool.listeners,
+        rank: sql<number>`row_number() OVER (
+          PARTITION BY ${pool.artistId}
+          ORDER BY ${pool.listeners} DESC, ${pool.playcount} DESC, ${pool.title}, ${pool.id}
+        )`.as("rank"),
+      })
+      .from(pool)
+  );
+  const rows = await db
+    .with(pool, ranked)
+    .select({
+      artistId: ranked.artistId,
+      id: ranked.id,
+      title: ranked.title,
+      image: ranked.image,
+      artist: ranked.artist,
+      playcount: ranked.playcount,
+      listeners: ranked.listeners,
+    })
+    .from(ranked)
+    .where(lte(ranked.rank, limit))
+    .orderBy(asc(ranked.artistId), asc(ranked.rank));
+  for (const { artistId, ...album } of wantBare("album", rows, (r) => r.id)) {
+    const list = byArtist.get(artistId);
+    if (list) list.push(album);
+    else byArtist.set(artistId, [album]);
+  }
+  return byArtist;
+}
+
 export async function topTracks(s: Scope, limit = 50, offset = 0): Promise<TopList<TopTrack>> {
   const r = await topTracksRows(s, limit, offset);
   wantCovers(r.items, (r) => r.id);
