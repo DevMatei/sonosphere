@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { asc, eq, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
-import { db, transact } from "../db/client";
+import { db, transact, type Tx } from "../db/client";
 import { mailLog, outbox } from "../db/schema";
 import { bump, exclusive, tryBump } from "../kv";
 import { now, rid } from "../util";
@@ -40,17 +40,18 @@ const DEV_DIR = join(env.DATA_DIR || "data", "mail");
 type Message = { to: string; subject: string; text: string; html: string };
 export type Mail = Message & { token: string };
 
-export async function send({ token, ...m }: Mail): Promise<void> {
-  await transact(async (tx) => {
-    const at = now();
-    await tx.insert(outbox).values({
-      ...m,
-      token,
-      nextAt: at,
-      createdAt: at,
-    });
-    await tx.insert(mailLog).values({ token, to: m.to, subject: m.subject, queuedAt: at });
-  });
+export async function enqueue(tx: Tx, { token, ...m }: Mail): Promise<void> {
+  const at = now();
+  await tx.insert(outbox).values({ ...m, token, nextAt: at, createdAt: at });
+  await tx.insert(mailLog).values({ token, to: m.to, subject: m.subject, queuedAt: at });
+}
+
+export async function send(mail: Mail): Promise<void> {
+  await transact((tx) => enqueue(tx, mail));
+  wakeDelivery();
+}
+
+export function wakeDelivery(): void {
   queueMicrotask(() => {
     deliver().catch((e) => {
       console.error("mail:", e);

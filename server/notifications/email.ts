@@ -1,10 +1,10 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, notInArray, notLike, or } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, transact } from "../db/client";
 import { notifications, users } from "../db/schema";
 import { unreadSince } from "../dm/repo";
 import { unreadSince as groupUnreadSince } from "../dm/groups.repo";
 import { attempt, refund } from "../kv";
-import { send, SITE_URL } from "../mail";
+import { enqueue, send, SITE_URL, wakeDelivery } from "../mail";
 import { digestMail, noticeMail, type NoticeLine } from "../mail/templates";
 import { findById, type User } from "../users/repo";
 import { tr, userLocale, type ServerKey } from "../i18n";
@@ -157,28 +157,28 @@ export async function sendDigests(): Promise<void> {
     .limit(200);
   for (const u of due) {
     const since = u.digestAt;
-    const [claimed] = await db
-      .update(users)
-      .set({ digestAt: t })
-      .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
-      .returning({ id: users.id });
-    // first pass after picking a digest: start counting from now
-    if (!claimed || since === null) continue;
     try {
-      await sendDigest(u, since, t);
+      // First pass after picking a digest: start counting from now.
+      const mail = since === null ? null : await buildDigest(u, since, t);
+      const queued = await transact(async (tx) => {
+        const [claimed] = await tx
+          .update(users)
+          .set({ digestAt: t })
+          .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
+          .returning({ id: users.id });
+        if (!claimed || !mail) return false;
+        await enqueue(tx, mail);
+        return true;
+      });
+      if (queued) wakeDelivery();
     } catch (e) {
-      // the window was never queued, so the next run covers it again
-      await db
-        .update(users)
-        .set({ digestAt: since })
-        .where(and(eq(users.id, u.id), eq(users.digestAt, t)));
       console.error(`digest (user ${u.id}):`, e);
       Sentry.captureException(e);
     }
   }
 }
 
-async function sendDigest(u: User, since: number, until: number) {
+async function buildDigest(u: User, since: number, until: number) {
   const locale = userLocale(u);
   const off = [...muted(u)];
   const unread = and(
@@ -217,5 +217,5 @@ async function sendDigest(u: User, since: number, until: number) {
   }
   if (!lines.length) return;
   const more = Math.max(0, lines.length - MAX_LINES) + unlisted;
-  await send(digestMail(locale, u.email, u.username, u.emailNotify === "weekly", lines.slice(0, MAX_LINES), more));
+  return digestMail(locale, u.email, u.username, u.emailNotify === "weekly", lines.slice(0, MAX_LINES), more);
 }
