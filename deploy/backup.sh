@@ -68,6 +68,14 @@ listing=$(s3 GET "?list-type=2") || { echo "offsite: listing failed"; exit 0; }
 remote=$(echo "$listing" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g')
 remote_mb=$(echo "$listing" | grep -o '<Size>[0-9]*</Size>' | sed 's/<[^>]*>//g' | awk '{ s += $1 } END { print int(s / 1048576) }')
 
+# Prune old offsite copies before the size cap check, so space freed here can let the new dump through.
+for f in $(echo "$remote" | grep -E '^spin-.*-(hourly|deploy)\.dump$' | expired 0 3); do
+  s3 DELETE "$f" -o /dev/null && echo "offsite: removed $f"
+done
+listing=$(s3 GET "?list-type=2") || { echo "offsite: listing failed"; exit 0; }
+remote=$(echo "$listing" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g')
+remote_mb=$(echo "$listing" | grep -o '<Size>[0-9]*</Size>' | sed 's/<[^>]*>//g' | awk '{ s += $1 } END { print int(s / 1048576) }')
+
 today=$(echo "$NAME" | cut -d- -f2)
 if [ "$LABEL" = hourly ] && echo "$remote" | grep -q -- "^spin-$today-.*-hourly\.dump$"; then
   :
@@ -75,12 +83,7 @@ elif [ "$remote_mb" -ge "$MAX_MB" ]; then
   echo "offsite: bucket is at ${remote_mb}MB (cap ${MAX_MB}MB), not uploading"
 elif s3 PUT "$NAME" -T "$OUT/$NAME" -o /dev/null; then
   echo "offsite: uploaded $NAME"
-  remote=$(printf '%s\n%s' "$remote" "$NAME")
 else
   echo "offsite: upload failed"
 fi
-
-for f in $(echo "$remote" | grep -E '^spin-.*-(hourly|deploy)\.dump$' | expired 0 3); do
-  s3 DELETE "$f" -o /dev/null && echo "offsite: removed $f"
-done
 exit 0
