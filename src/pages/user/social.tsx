@@ -216,7 +216,9 @@ export function Obsessions({ name, mine }: { name: string; mine: boolean }) {
 }
 
 export function Playlists({ name, mine }: { name: string; mine: boolean }) {
-  const q = useApi<UserPlaylists>(`/user/playlists${qs({ name })}`);
+  const [sp] = useSearchParams();
+  const page = Number(sp.get("page")) || 1;
+  const q = useApi<UserPlaylists>(`/user/playlists${qs({ name, page })}`);
   const nav = useNavigate();
   const [title, setTitle] = useState("");
   const act = useAction();
@@ -267,15 +269,18 @@ export function Playlists({ name, mine }: { name: string; mine: boolean }) {
       <Async q={q}>
         {(d) =>
           d.items.length ? (
-            <div className="cardgrid below" data-cols={6} style={sixCols}>
-              {d.items.map((p) => (
-                <Link className="mcard album" key={p.id} to={`/playlist/${p.id}`}>
-                  <Art image={p.image} />
-                  <strong>{p.title}</strong>
-                  <span>{t("user.trackCount", { count: p.trackCount })}</span>
-                </Link>
-              ))}
-            </div>
+            <>
+              <div className="cardgrid below" data-cols={6} style={sixCols}>
+                {d.items.map((p) => (
+                  <Link className="mcard album" key={p.id} to={`/playlist/${p.id}`}>
+                    <Art image={p.image} />
+                    <strong>{p.title}</strong>
+                    <span>{t("user.trackCount", { count: p.trackCount })}</span>
+                  </Link>
+                ))}
+              </div>
+              <Pager total={d.total} limit={d.limit} />
+            </>
           ) : (
             <Empty>{t("user.noPlaylists")}</Empty>
           )

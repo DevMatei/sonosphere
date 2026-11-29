@@ -50,7 +50,7 @@ type ModalProps = { track: Pick<TrackData, "id" | "title">; onClose: () => void 
 
 function AddToPlaylist({ track, onClose }: ModalProps) {
   const { me } = useAuth();
-  const q = useApi<UserPlaylists>(`/user/playlists${qs({ name: me!.username })}`);
+  const q = useApi<UserPlaylists>(`/user/playlists${qs({ name: me!.username, limit: 200 })}`);
   const [title, setTitle] = useState("");
   const act = useAction();
 

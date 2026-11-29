@@ -1,6 +1,6 @@
 import { requestLocale, tr } from "../i18n";
 import { confirmed, need, poster } from "../guards";
-import { bad, missing, oneOf, Router, throttle } from "../http";
+import { bad, missing, oneOf, paging, Router, throttle } from "../http";
 import { hiddenFrom, requireVisibleUser } from "../users/service";
 import { clean } from "../util";
 import * as repo from "./repo";
@@ -18,7 +18,12 @@ export const router = new Router();
 
 router.get<UserPlaylists>("/api/user/playlists", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
-  return { items: await repo.playlistsOf(u.id) };
+  const pg = paging(c.q, 50, 200);
+  return {
+    items: await repo.playlistsOf(u.id, pg.limit, pg.offset),
+    total: await repo.playlistCount(u.id),
+    limit: pg.limit,
+  };
 });
 
 router.get<PlaylistPage>("/api/playlist/:id", async (c) => {

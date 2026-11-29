@@ -801,27 +801,35 @@ export const eventAttendance = pgTable(
   ]
 );
 
-export const playlists = pgTable("playlists", {
-  id: integer().primaryKey().generatedByDefaultAsIdentity(),
-  userId: integer("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  title: text().notNull(),
-  description: text().default("").notNull(),
-  createdAt: integer("created_at").notNull(),
-});
+export const playlists = pgTable(
+  "playlists",
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    description: text().default("").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("playlists_user").on(table.userId, table.createdAt)]
+);
 
-export const playlistTracks = pgTable("playlist_tracks", {
-  id: integer().primaryKey().generatedByDefaultAsIdentity(),
-  playlistId: integer("playlist_id")
-    .notNull()
-    .references(() => playlists.id, { onDelete: "cascade" }),
-  trackId: integer("track_id")
-    .notNull()
-    .references(() => tracks.id, { onDelete: "cascade" }),
-  position: integer().notNull(),
-  addedAt: integer("added_at").notNull(),
-});
+export const playlistTracks = pgTable(
+  "playlist_tracks",
+  {
+    id: integer().primaryKey().generatedByDefaultAsIdentity(),
+    playlistId: integer("playlist_id")
+      .notNull()
+      .references(() => playlists.id, { onDelete: "cascade" }),
+    trackId: integer("track_id")
+      .notNull()
+      .references(() => tracks.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+    addedAt: integer("added_at").notNull(),
+  },
+  (table) => [index("playlist_tracks_order").on(table.playlistId, table.position)]
+);
 
 export const obsessions = pgTable(
   "obsessions",

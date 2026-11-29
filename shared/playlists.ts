@@ -6,7 +6,7 @@ export type PlaylistCard = {
   trackCount: number;
   image: string | null;
 };
-export type UserPlaylists = { items: PlaylistCard[] };
+export type UserPlaylists = { items: PlaylistCard[]; total: number; limit: number };
 
 export type PlaylistTrack = {
   entryId: number;

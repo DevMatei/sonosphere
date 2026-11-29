@@ -610,6 +610,13 @@
       "when": 1795988303812,
       "tag": "0086_subsonic_token_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1795988591137,
+      "tag": "0087_playlist_indexes",
+      "breakpoints": true
     }
   ]
 }
