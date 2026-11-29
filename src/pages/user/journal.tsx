@@ -138,24 +138,78 @@ export function JournalPost({ name, id, mine }: { name: string; id: number; mine
   );
 }
 
+type Draft = { title: string; body: string };
+
+// Unsaved work is kept on this device, so a reload or a closed tab doesn't lose a long post.
+function readDraft(key: string): Draft | null {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(key) || "null");
+    if (
+      v &&
+      typeof v === "object" &&
+      "title" in v &&
+      "body" in v &&
+      typeof v.title === "string" &&
+      typeof v.body === "string"
+    )
+      return { title: v.title, body: v.body };
+  } catch {}
+  return null;
+}
+
 export function JournalEditor({ name, id }: { name: string; id?: number }) {
   const q = useApi<JournalPostData>(id ? `/journal/${id}` : null);
   const nav = useNavigate();
   const base = `${userUrl(name)}/journal`;
-  const [f, setF] = useState<{ title: string; body: string } | null>(id ? null : { title: "", body: "" });
+  const draftKey = `spin.journal.draft:${name}:${id ?? "new"}`;
+  const [saved, setSaved] = useState<Draft | null>(id ? null : { title: "", body: "" });
+  const [f, setF] = useState<Draft | null>(null);
+  const [restored, setRestored] = useState(false);
   const act = useAction();
 
   useEffect(() => {
-    if (id && q.data && !f) setF({ title: q.data.title, body: q.data.body });
+    if (id && q.data && !saved) setSaved({ title: q.data.title, body: q.data.body });
   }, [q.data]);
+  useEffect(() => {
+    if (!saved || f) return;
+    const draft = readDraft(draftKey);
+    const differs = draft && (draft.title !== saved.title || draft.body !== saved.body);
+    setRestored(!!differs);
+    setF(differs ? draft : saved);
+  }, [saved]);
+  const dirty = !!f && !!saved && (f.title !== saved.title || f.body !== saved.body);
+  useEffect(() => {
+    if (!f) return;
+    try {
+      if (dirty) localStorage.setItem(draftKey, JSON.stringify(f));
+      else localStorage.removeItem(draftKey);
+    } catch {}
+  }, [f]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   if (id && q.error) return <Empty>{t("user.postMissing")}</Empty>;
-  if (!f) return null;
+  if (!f || !saved) return null;
 
+  const forget = () => {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {}
+  };
+  const discard = () => {
+    forget();
+    setRestored(false);
+    setF(saved);
+  };
   const save = (e: FormEvent) => {
     e.preventDefault();
     act.run(async () => {
       const r = await api<JournalSaved>(id ? `/journal/${id}` : "/journal", { method: id ? "PATCH" : "POST", body: f });
+      forget();
       invalidateAll();
       nav(`${base}/${r.id}`);
     });
@@ -164,6 +218,14 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
   return (
     <form className="form narrow-col journal-form" onSubmit={save}>
       <h2>{id ? t("user.editPost") : t("user.newJournalPost")}</h2>
+      {restored && (
+        <p className="muted small" role="status">
+          {t("user.draftRestored")}{" "}
+          <Button type="button" kind="link small" onClick={discard}>
+            {t("user.discardDraft")}
+          </Button>
+        </p>
+      )}
       <label>
         {t("user.title")}
         <Input
@@ -189,7 +251,7 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
         <Button kind="btn" loading={act.busy}>
           {id ? t("user.saveChanges") : t("user.publish")}
         </Button>
-        <Button kind="btn ghost" href={id ? `${base}/${id}` : base}>
+        <Button kind="btn ghost" href={id ? `${base}/${id}` : base} onClick={forget}>
           {t("user.cancel")}
         </Button>
       </div>

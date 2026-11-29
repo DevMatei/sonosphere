@@ -113,6 +113,8 @@ export default {
   title: "Title",
   post: "Post",
   saveChanges: "Save changes",
+  draftRestored: "We brought back the changes you hadn't saved.",
+  discardDraft: "Discard them",
   publish: "Publish",
   cancel: "Cancel",
 
