@@ -1130,25 +1130,68 @@ export async function loveTracks(
   });
 }
 
-export const exportScrobbles = (userId: number): Promise<ExportRow[]> =>
-  db
-    .select({ artist: artists.name, album: albums.title, track: tracks.title, timestamp: scrobbles.playedAt })
-    .from(scrobbles)
-    .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
-    .innerJoin(artists, eq(artists.id, scrobbles.artistId))
-    .leftJoin(albums, eq(albums.id, scrobbles.albumId))
-    .where(eq(scrobbles.userId, userId))
-    .orderBy(desc(scrobbles.playedAt));
+const EXPORT_BATCH = 5000;
 
-export const exportLoved = (userId: number): Promise<ExportRow[]> =>
-  db
-    .select({ artist: artists.name, album: albums.title, track: tracks.title, timestamp: lovedTracks.createdAt })
-    .from(lovedTracks)
-    .innerJoin(tracks, eq(tracks.id, lovedTracks.trackId))
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .where(eq(lovedTracks.userId, userId))
-    .orderBy(desc(lovedTracks.createdAt));
+// Histories can be millions of rows, so exports are read in batches, newest first, by (time, id).
+export async function* exportScrobbles(userId: number): AsyncGenerator<ExportRow[]> {
+  let after: { at: number; id: number } | null = null;
+  for (;;) {
+    const rows: (ExportRow & { id: number })[] = await db
+      .select({
+        artist: artists.name,
+        album: albums.title,
+        track: tracks.title,
+        timestamp: scrobbles.playedAt,
+        id: scrobbles.id,
+      })
+      .from(scrobbles)
+      .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
+      .innerJoin(artists, eq(artists.id, scrobbles.artistId))
+      .leftJoin(albums, eq(albums.id, scrobbles.albumId))
+      .where(
+        and(
+          eq(scrobbles.userId, userId),
+          after ? sql`(${scrobbles.playedAt}, ${scrobbles.id}) < (${after.at}, ${after.id})` : undefined
+        )
+      )
+      .orderBy(desc(scrobbles.playedAt), desc(scrobbles.id))
+      .limit(EXPORT_BATCH);
+    if (rows.length) yield rows.map(({ id: _, ...r }) => r);
+    if (rows.length < EXPORT_BATCH) return;
+    const last = rows.at(-1)!;
+    after = { at: last.timestamp, id: last.id };
+  }
+}
+
+export async function* exportLoved(userId: number): AsyncGenerator<ExportRow[]> {
+  let after: { at: number; id: number } | null = null;
+  for (;;) {
+    const rows: (ExportRow & { id: number })[] = await db
+      .select({
+        artist: artists.name,
+        album: albums.title,
+        track: tracks.title,
+        timestamp: lovedTracks.createdAt,
+        id: lovedTracks.trackId,
+      })
+      .from(lovedTracks)
+      .innerJoin(tracks, eq(tracks.id, lovedTracks.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .leftJoin(albums, eq(albums.id, tracks.albumId))
+      .where(
+        and(
+          eq(lovedTracks.userId, userId),
+          after ? sql`(${lovedTracks.createdAt}, ${lovedTracks.trackId}) < (${after.at}, ${after.id})` : undefined
+        )
+      )
+      .orderBy(desc(lovedTracks.createdAt), desc(lovedTracks.trackId))
+      .limit(EXPORT_BATCH);
+    if (rows.length) yield rows.map(({ id: _, ...r }) => r);
+    if (rows.length < EXPORT_BATCH) return;
+    const last = rows.at(-1)!;
+    after = { at: last.timestamp, id: last.id };
+  }
+}
 
 export async function dropExpiredNowPlaying(): Promise<void> {
   const expired = await db.delete(playing).where(lt(playing.expiresAt, now())).returning({ userId: playing.userId });

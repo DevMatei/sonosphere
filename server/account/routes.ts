@@ -17,6 +17,7 @@ import { clearActAsCookie } from "../auth/session";
 import { isAdmin } from "../site/roles";
 import { audit, auditTx } from "../site/audit";
 import { deleteAllScrobbles, exportLoved, exportScrobbles } from "../listening/repo";
+import type { ExportRow } from "../../shared/listening";
 import { findById } from "../users/repo";
 import { EMAIL_KINDS, EMAIL_MODES } from "../../shared/notifications";
 import { clean, now } from "../util";
@@ -199,20 +200,37 @@ router.post<ScrobblesCleared>("/api/me/clear-scrobbles", async (c) => {
   return { deleted };
 });
 
+const CSV_HEAD = "artist,album,track,timestamp";
+
 router.get("/api/me/export", async (c) => {
   const u = need(c);
   await throttle(`export:${u.id}`, 10, 3600, "tooManyDataDownloads");
   const loved = c.q.get("what") === "loved";
   const csv = c.q.get("format") === "csv";
-  const rows = loved ? await exportLoved(u.id) : await exportScrobbles(u.id);
+  const batches = loved ? exportLoved(u.id) : exportScrobbles(u.id);
   const quoted = (v: string | number | null) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  let body: string;
-  if (csv) {
-    const lines = rows.map((r) => [r.artist, r.album, r.track, r.timestamp].map(quoted).join(","));
-    body = "artist,album,track,timestamp\n" + lines.join("\n");
-  } else {
-    body = JSON.stringify(rows, null, 1);
-  }
+  const line = (r: ExportRow) =>
+    csv ? [r.artist, r.album, r.track, r.timestamp].map(quoted).join(",") : JSON.stringify(r);
+  // streamed a batch at a time, so a large history never sits in memory whole
+  let started = false;
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(out) {
+      const next = await batches.next();
+      if (next.done) {
+        const tail = csv ? (started ? "\n" : `${CSV_HEAD}\n`) : started ? "\n]\n" : "[]\n";
+        out.enqueue(encoder.encode(tail));
+        out.close();
+        return;
+      }
+      const head = csv ? (started ? "\n" : `${CSV_HEAD}\n`) : started ? ",\n" : "[\n";
+      started = true;
+      out.enqueue(encoder.encode(head + next.value.map(line).join(csv ? "\n" : ",\n")));
+    },
+    async cancel() {
+      await batches.return(undefined);
+    },
+  });
   const filename = `${u.username}-${loved ? "loved" : "scrobbles"}.${csv ? "csv" : "json"}`;
   return new Response(body, {
     headers: {
