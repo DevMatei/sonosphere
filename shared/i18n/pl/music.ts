@@ -372,4 +372,5 @@ export default {
   leaderTopArtist: "Najlepszy artysta",
   leaderShare: "Udział ich sztuk teatralnych",
   leaderLovesCol: "Ulubione utwory",
+  featuring: "gościnnie:",
 } satisfies Translation<typeof en>;

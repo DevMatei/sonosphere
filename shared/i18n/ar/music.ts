@@ -414,4 +414,5 @@ export default {
   leaderTopArtist: "أبرز الفنانين",
   leaderShare: "نسبة مسرحياتهم",
   leaderLovesCol: "الأغاني المفضلة",
+  featuring: "بمشاركة",
 } satisfies Translation<typeof en>;

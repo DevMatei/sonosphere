@@ -343,4 +343,5 @@ export default {
   leaderTopArtist: "אמן מוביל",
   leaderShare: "חלקן של ההצגות שלהם",
   leaderLovesCol: "שירים אהובים",
+  featuring: "בהשתתפות:",
 } satisfies Translation<typeof en>;

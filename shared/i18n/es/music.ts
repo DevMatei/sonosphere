@@ -343,4 +343,5 @@ export default {
   leaderTopArtist: "Artista destacado",
   leaderShare: "Porcentaje de sus obras",
   leaderLovesCol: "Canciones favoritas",
+  featuring: "con la participación de",
 } satisfies Translation<typeof en>;

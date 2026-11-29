@@ -333,4 +333,5 @@ export default {
   leaderTopArtist: "トップアーティスト",
   leaderShare: "彼らの演目の割合",
   leaderLovesCol: "お気に入りの曲",
+  featuring: "feat.",
 } satisfies Translation<typeof en>;

@@ -340,4 +340,5 @@ export default {
   leaderTopArtist: "Toppartist",
   leaderShare: "Andel av deras pjäser",
   leaderLovesCol: "Favoritlåtar",
+  featuring: "med",
 } satisfies Translation<typeof en>;

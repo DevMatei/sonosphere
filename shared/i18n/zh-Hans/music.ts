@@ -331,4 +331,5 @@ export default {
   leaderTopArtist: "顶级艺人",
   leaderShare: "其剧目的占比",
   leaderLovesCol: "喜欢的歌曲",
+  featuring: "feat.",
 } satisfies Translation<typeof en>;

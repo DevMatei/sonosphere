@@ -339,4 +339,5 @@ export default {
   leaderTopArtist: "Artis papan atas",
   leaderShare: "Persentase dari pertunjukan mereka",
   leaderLovesCol: "Lagu-lagu favorit",
+  featuring: "feat.",
 } satisfies Translation<typeof en>;

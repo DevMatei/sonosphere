@@ -332,4 +332,5 @@ export default {
   leaderTopArtist: "최고의 아티스트",
   leaderShare: "연극 작품 중 차지하는 비중",
   leaderLovesCol: "좋아하는 곡들",
+  featuring: "feat.",
 } satisfies Translation<typeof en>;

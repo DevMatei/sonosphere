@@ -354,4 +354,5 @@ export default {
   leaderTopArtist: "Vadošais mākslinieks",
   leaderShare: "To lugu īpatsvars",
   leaderLovesCol: "Iemīļotās dziesmas",
+  featuring: "kopā ar",
 } satisfies Translation<typeof en>;

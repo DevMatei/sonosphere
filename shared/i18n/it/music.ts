@@ -345,4 +345,5 @@ export default {
   leaderTopArtist: "Artista di punta",
   leaderShare: "Percentuale delle loro opere teatrali",
   leaderLovesCol: "Brani preferiti",
+  featuring: "con la partecipazione di",
 } satisfies Translation<typeof en>;

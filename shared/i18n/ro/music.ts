@@ -357,4 +357,5 @@ export default {
   leaderTopArtist: "Artist de top",
   leaderShare: "Proporția pieselor lor",
   leaderLovesCol: "Melodii preferate",
+  featuring: "cu participarea lui",
 } satisfies Translation<typeof en>;

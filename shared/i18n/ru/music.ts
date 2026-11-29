@@ -376,4 +376,5 @@ export default {
   leaderTopArtist: "Лучший артист",
   leaderShare: "Доля их пьес",
   leaderLovesCol: "Понравившиеся треки",
+  featuring: "при участии",
 } satisfies Translation<typeof en>;

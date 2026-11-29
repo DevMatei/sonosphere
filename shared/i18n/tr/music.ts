@@ -339,4 +339,5 @@ export default {
   leaderTopArtist: "En iyi sanatçı",
   leaderShare: "Oyunlarının payı",
   leaderLovesCol: "Beğenilen şarkılar",
+  featuring: "feat.",
 } satisfies Translation<typeof en>;
