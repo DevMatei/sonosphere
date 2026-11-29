@@ -22,13 +22,6 @@ type Attempt =
   | { kind: "missing" }
   | { kind: "failed" };
 
-const authModes = new Map<number, boolean>();
-
-function forget(userId: number): void {
-  forgetMatches("subsonic", userId);
-  authModes.delete(userId);
-}
-
 function credentialsOf(link: repo.Link): Credentials {
   const password = unseal(link.password);
   if (password === null) return fail(400, "musicServerAuthFailed");
@@ -99,6 +92,7 @@ async function jsonCall(
     const second = await attemptJson(credentials, method, extra, false);
     if (second.kind === "ok") return { body: second.body, token: false };
     if (second.kind === "auth") return fail(400, "musicServerAuthFailed");
+    if (second.kind === "missing") return { body: {}, token: false };
   }
   if (first.kind === "missing") return { body: {}, token: true };
   return fail(502, "musicServerRequestFailed");
@@ -128,16 +122,16 @@ export async function connect(userId: number, input: SubsonicConnectBody): Promi
   if (!server.ok) return bad("invalidMusicServerUrl");
   const username = clean(input.username, 100);
   if (!username || !input.password) return bad("musicServerCredentialsRequired");
-  const { token, ...info } = await verify(server.base, username, input.password);
+  const { token: tokenAuth, ...info } = await verify(server.base, username, input.password);
   await repo.saveLink(userId, {
     url: server.base,
     username,
     password: seal(input.password),
     ...info,
+    tokenAuth,
     createdAt: now(),
   });
-  forget(userId);
-  authModes.set(userId, token);
+  forgetMatches("subsonic", userId);
   return status(userId);
 }
 
@@ -156,7 +150,7 @@ export async function status(userId: number): Promise<SubsonicStatus> {
 
 export async function disconnect(userId: number): Promise<void> {
   await repo.removeLink(userId);
-  forget(userId);
+  forgetMatches("subsonic", userId);
 }
 
 export async function auth(userId: number): Promise<SubsonicAuth> {
@@ -170,7 +164,7 @@ export async function auth(userId: number): Promise<SubsonicAuth> {
     name: link.name,
     token: query.get("t") ?? "",
     salt: query.get("s") ?? "",
-    direct: authModes.get(userId) !== false,
+    direct: link.tokenAuth,
   };
 }
 
@@ -184,7 +178,7 @@ async function search(link: repo.Link, artist: string, track: string): Promise<M
     albumCount: "0",
     songCount: "20",
   });
-  authModes.set(link.userId, token);
+  if (token !== link.tokenAuth) await repo.setTokenAuth(link.userId, token);
   const songs = pickSongs(asObject(body.searchResult3)?.song, artist, track);
   rememberMatches("subsonic", link.userId, artist, track, songs);
   return songs;

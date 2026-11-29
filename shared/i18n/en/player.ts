@@ -33,6 +33,7 @@ export default {
   lastfmEmpty: "There is nothing to import from this Last.fm profile.",
   lastfmNoSize: "Last.fm didn't report the size of this history. Try again.",
   historyTooBig: "This history exceeds the {max}-track import limit.",
+  importStatusFailed: "Sonosphere couldn't check for an import in progress.",
   uploadFailed: "Sonosphere couldn't start the upload. Try again.",
   lastfmPageSize: "Last.fm changed the page size during the download. Try again.",
   lastfmChanged: "Last.fm's history changed during the download. Try again.",

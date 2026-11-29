@@ -830,6 +830,7 @@ function Conversation({ id, back }: { id: number; back: string }) {
           </p>
         )}
         <Composer
+          key={other.id}
           onSend={send}
           max={d.max}
           typing={typingPing}
@@ -1029,7 +1030,7 @@ function GroupConversation({ id }: { id: number }) {
       </header>
       {info ? (
         <div className="dm-scroll" key="info">
-          <GroupInfo d={d} onDone={() => setInfo(false)} />
+          <GroupInfo key={d.group.id} d={d} onDone={() => setInfo(false)} />
         </div>
       ) : (
         <div className="dm-scroll" ref={scroller}>
@@ -1088,6 +1089,7 @@ function GroupConversation({ id }: { id: number }) {
       {!info &&
         (d.can ? (
           <Composer
+            key={id}
             onSend={send}
             max={d.max}
             typing={{ t: "typing", group: id }}
@@ -1450,9 +1452,9 @@ function NewConversation({ name }: { name: string }) {
       {d.blocked && <Blocked name={username} onUnblock={unblock} />}
       {d.can &&
         (d.human ? (
-          <HumanComposer onSend={send} name={username} />
+          <HumanComposer key={username} onSend={send} name={username} />
         ) : (
-          <Composer onSend={send} max={2000} placeholder={t("messages.messageTo", { name: username })} />
+          <Composer key={username} onSend={send} max={2000} placeholder={t("messages.messageTo", { name: username })} />
         ))}
     </>
   );

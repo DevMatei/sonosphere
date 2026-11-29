@@ -166,7 +166,8 @@ async function lastfmStep(j: Job) {
         track: t.name ?? "",
         album: text(t.album),
         timestamp: Number(t.date!.uts),
-      }));
+      }))
+      .slice(0, IMPORT_MAX - j.done);
     const accepted = rows.length ? (await scrobbleMany(j.userId, rows, "import")).filter((r) => r.accepted).length : 0;
     const pages = Number(p?.["@attr"]?.totalPages) || 0;
     const total = Math.min(IMPORT_MAX, Number(p?.["@attr"]?.total) || j.total);

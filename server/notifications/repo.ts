@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
 import { blocks, notifications, users } from "../db/schema";
@@ -35,6 +35,22 @@ export async function notify(userId: number, type: string, actorId: number, data
   }
   await mailNotice(userId, type, actorId, data as Record<string, unknown>);
 }
+
+export const notifiedSince = async (userId: number, type: string, actorId: number, since: number): Promise<boolean> =>
+  !!(await first(
+    db
+      .select({ one: sql`1` })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.userId, userId),
+          eq(notifications.type, type),
+          eq(notifications.actorId, actorId),
+          gte(notifications.createdAt, since)
+        )
+      )
+      .limit(1)
+  ));
 
 type NotificationRow = Omit<UserAppearance, "usernameFont"> & { usernameFont: string | null } & {
   id: number;

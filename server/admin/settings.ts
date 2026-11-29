@@ -1,4 +1,4 @@
-import { Router, bad } from "../http";
+import { Router, bad, bool } from "../http";
 import { adminOnly } from "../guards";
 import { audit } from "../site/audit";
 import { saveSettings, settings, type Settings } from "../site/settings";
@@ -20,7 +20,7 @@ router.post<AdminSettings>("/api/admin/settings", async (c) => {
   const b = c.body;
   const cur = await settings();
   const next: Partial<Settings> = {};
-  if (b.registrationsOpen !== undefined) next.registrationsOpen = !!b.registrationsOpen;
+  if (b.registrationsOpen !== undefined) next.registrationsOpen = bool(b.registrationsOpen, cur.registrationsOpen);
   if (b.announcement !== undefined)
     next.announcement = String(b.announcement).trim().replace(/\s+/g, " ").slice(0, 500);
   if (b.announcementTone !== undefined) next.announcementTone = b.announcementTone === "warning" ? "warning" : "info";

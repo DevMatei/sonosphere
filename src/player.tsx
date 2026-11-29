@@ -232,6 +232,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const run = useRef({ token: 0, listened: 0, startedAt: 0, nextTry: 0 });
   const [order, setOrder] = useState<PlaybackSource[]>(me?.playbackOrder ?? [...PLAYBACK_SOURCES]);
   const orderRef = useRef(order);
+  const orderSave = useRef({ chain: Promise.resolve(), n: 0 });
   orderRef.current = order;
   const [available, setAvailable] = useState<Availability>({
     youtube: true,
@@ -657,12 +658,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!meRef.current || next.join() === previous.join()) return;
     orderRef.current = next;
     setOrder(next);
-    api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
-      .then((r) => setMe(r.user))
-      .catch(() => {
-        orderRef.current = previous;
-        setOrder(previous);
-      });
+    // saved one at a time, and only the newest reply touches what is shown
+    const n = ++orderSave.current.n;
+    orderSave.current.chain = orderSave.current.chain.then(() =>
+      api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
+        .then((r) => {
+          if (n === orderSave.current.n) setMe(r.user);
+        })
+        .catch(() => {
+          if (n !== orderSave.current.n) return;
+          orderRef.current = previous;
+          setOrder(previous);
+        })
+    );
     const s = ref.current;
     const first = (o: PlaybackSource[]) => usable(o, availableRef.current)[0];
     if (s.index >= 0 && first(next) !== first(previous))

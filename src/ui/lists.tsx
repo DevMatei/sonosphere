@@ -1,5 +1,5 @@
 import { Ico } from "../icons";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "../kit";
 import { Link, useNavigate } from "react-router-dom";
 import { ago, albumUrl, api, artistUrl, dateTime, dur, num, tagUrl, trackUrl, useAuth, userUrl } from "../lib";
@@ -439,12 +439,17 @@ function recWhyText(kind: keyof typeof REC_KIND, artist: string, similar: ReactN
 
 export function Dismiss({ kind, id }: { kind: DislikeKind; id: number }) {
   const [on, setOn] = useState(false);
+  const pending = useRef(false);
   const toggle = async () => {
+    if (pending.current) return;
+    pending.current = true;
     setOn(!on);
     try {
       await api("/recommended/dismiss", { body: { kind, id, dismissed: !on } });
     } catch {
       setOn(on);
+    } finally {
+      pending.current = false;
     }
   };
   const label = on ? t("user.undoNotInterested") : t("user.notInterested");
@@ -557,16 +562,23 @@ export function FollowButton({
   const { me } = useAuth();
   const nav = useNavigate();
   const [on, setOn] = useState(following);
+  const pending = useRef(false);
   useEffect(() => setOn(following), [following]);
   if (me?.username === username) return null;
   const toggle = () => {
     if (!me) return nav("/login");
+    if (pending.current) return;
+    pending.current = true;
     const next = !on;
     setOn(next);
-    api<FollowResult>("/follow", { body: { username, follow: next } }).then(
-      () => onChange?.(next),
-      () => setOn(!next)
-    );
+    api<FollowResult>("/follow", { body: { username, follow: next } })
+      .then(
+        () => onChange?.(next),
+        () => setOn(!next)
+      )
+      .finally(() => {
+        pending.current = false;
+      });
   };
   return (
     <Button kind={on ? "btn ghost" : "btn"} onClick={toggle}>

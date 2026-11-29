@@ -10,8 +10,8 @@ import {
 } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { Button as AButton } from "@astryxdesign/core/Button";
-import { TextInput, type TextInputType } from "@astryxdesign/core/TextInput";
-import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput, type TextInputProps, type TextInputType } from "@astryxdesign/core/TextInput";
+import { TextArea, type TextAreaProps } from "@astryxdesign/core/TextArea";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Selector, SelectorOption, type SelectorOptionData } from "@astryxdesign/core/Selector";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -94,17 +94,23 @@ export function Input({
   required,
   minLength,
   maxLength,
+  size,
+  autoCapitalize,
   ...rest
 }: InputProps) {
   const label = rest["aria-label"] || placeholder || name || t("common.field");
   if (type === "checkbox") {
     return (
       <CheckboxInput
+        {...rest}
         label={label}
         isLabelHidden
         value={!!checked}
         onChange={(_, e) => onChange?.(e)}
         isDisabled={disabled}
+        isReadOnly={rest.readOnly}
+        isRequired={required}
+        htmlName={name}
       />
     );
   }
@@ -124,6 +130,8 @@ export function Input({
         required={required}
         minLength={minLength}
         maxLength={maxLength}
+        size={size}
+        autoCapitalize={autoCapitalize}
       />
     );
   }
@@ -132,7 +140,7 @@ export function Input({
   return (
     <TextInput
       {...constraints}
-      aria-label={rest["aria-label"]}
+      {...rest}
       ref={ref}
       type={type}
       label={label}
@@ -142,6 +150,9 @@ export function Input({
       placeholder={placeholder}
       isDisabled={disabled}
       hasAutoFocus={autoFocus}
+      autoCapitalize={autoCapitalize as TextInputProps["autoCapitalize"]}
+      isReadOnly={rest.readOnly}
+      isRequired={required}
       htmlName={name}
       autoComplete={autoComplete}
       containerClassName={"field " + (className || "")}
@@ -198,10 +209,12 @@ export function Textarea({
   maxLength,
   name,
   className,
+  autoCapitalize,
   ...rest
 }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <TextArea
+      {...rest}
       label={rest["aria-label"] || placeholder || name || t("common.text")}
       isLabelHidden
       value={String(value ?? "")}
@@ -210,6 +223,9 @@ export function Textarea({
       isDisabled={disabled}
       hasAutoFocus={autoFocus}
       rows={rows}
+      autoCapitalize={autoCapitalize as TextAreaProps["autoCapitalize"]}
+      isReadOnly={rest.readOnly}
+      isRequired={rest.required}
       htmlMaxLength={maxLength}
       htmlName={name}
       containerClassName={"field " + (className || "")}

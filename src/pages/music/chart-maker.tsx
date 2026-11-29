@@ -130,6 +130,7 @@ export function ChartMaker() {
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const fail = (message: string) => {
+    setChart(null);
     setError(true);
     setStatus(message);
   };

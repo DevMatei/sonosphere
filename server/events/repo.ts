@@ -33,9 +33,16 @@ export type Filter = {
 function nearby(lat: number, lon: number, km: number): SQL[] {
   const dLat = km / 111;
   const dLon = km / (111 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)));
+  const [west, east] = [lon - dLon, lon + dLon];
+  // a box past ±180 wraps around to the other side of the antimeridian
+  let lonBox: SQL;
+  if (west < -180) lonBox = sql`(${events.lon} >= ${west + 360} OR ${events.lon} <= ${east})`;
+  else if (east > 180) lonBox = sql`(${events.lon} >= ${west} OR ${events.lon} <= ${east - 360})`;
+  else lonBox = sql`${events.lon} BETWEEN ${west} AND ${east}`;
   // a cheap bounding box first, then the great-circle distance
   return [
-    sql`${events.lat} BETWEEN ${lat - dLat} AND ${lat + dLat} AND ${events.lon} BETWEEN ${lon - dLon} AND ${lon + dLon}`,
+    sql`${events.lat} BETWEEN ${lat - dLat} AND ${lat + dLat}`,
+    ...(dLon < 180 ? [lonBox] : []),
     sql`6371 * 2 * asin(sqrt(power(sin(radians(${events.lat} - ${lat}) / 2), 2)
       + cos(radians(${lat})) * cos(radians(${events.lat})) * power(sin(radians(${events.lon} - ${lon}) / 2), 2))) <= ${km}`,
   ];
@@ -117,7 +124,7 @@ export async function listEvents(
     .from(events)
     .leftJoin(users, eq(users.id, events.creatorId))
     .where(matching(f))
-    .orderBy(order === "asc" ? asc(events.startsAt) : desc(events.startsAt))
+    .orderBy(...(order === "asc" ? [asc(events.startsAt), asc(events.id)] : [desc(events.startsAt), desc(events.id)]))
     .limit(limit)
     .offset(offset);
   if (!rows.length) return [];

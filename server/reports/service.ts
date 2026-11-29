@@ -19,7 +19,7 @@ export async function fileReport(reporter: Viewer, r: NewReport): Promise<void> 
   const filed = await repo.filedSince(reporter.id, now() - 3600);
   if (filed >= HOURLY_LIMIT) fail(429, "thatsLotReportsHourTry");
   // the snapshot keeps what was reported readable after the content itself is gone
-  const snapshot = JSON.stringify({ author: t.author, text: t.text.slice(0, 2000), where: t.where, link: t.link });
+  const snapshot = JSON.stringify({ author: t.author, text: t.text, whole: true, where: t.where, link: t.link });
   const filing = { reason: r.reason, detail: r.detail, snapshot };
   await repo.fileReport(reporter.id, r.type, r.id, filing);
 }

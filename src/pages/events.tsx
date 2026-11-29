@@ -1,5 +1,5 @@
 import { Ico } from "../icons";
-import { lazy, useState, type ChangeEvent, type FormEvent } from "react";
+import { lazy, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button, Input, Select, Textarea, useConfirm } from "../kit";
 import { Markdown } from "../md";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -106,6 +106,7 @@ export function EventsPage() {
   const [mine, setMine] = useParam("mine");
   const [term, setTerm] = useParam("q");
   const [text, setText] = useState(term);
+  useEffect(() => setText(term), [term]);
   const [saved, setSaved] = useState(storedPlace);
   // a place in the link wins, then one picked before on this device, then the connection's
   const picked = sp.get("country") ? { country: sp.get("country")!, city: sp.get("city") || "" } : saved;
@@ -222,9 +223,13 @@ export function EventPage() {
   const c = useConfirm();
   useTitle(q.data?.title);
 
+  const attending = useAction();
   const attend = (status: Attendance | null) => {
     if (!me) return nav("/login");
-    api<AttendResult>(`/event/${id}/attend`, { body: { status } }).then(q.reload);
+    attending.run(async () => {
+      await api<AttendResult>(`/event/${id}/attend`, { body: { status } });
+      q.reload();
+    });
   };
 
   const askDelete = () =>
@@ -260,7 +265,11 @@ export function EventPage() {
               }
               actions={
                 <>
-                  <Button kind={going ? "btn" : "btn ghost"} onClick={() => attend(going ? null : "going")}>
+                  <Button
+                    kind={going ? "btn" : "btn ghost"}
+                    loading={attending.busy}
+                    onClick={() => attend(going ? null : "going")}
+                  >
                     {going ? (
                       <>
                         <Ico.Check /> {t("events.going")}
@@ -271,6 +280,7 @@ export function EventPage() {
                   </Button>
                   <Button
                     kind={interested ? "btn" : "btn ghost"}
+                    loading={attending.busy}
                     onClick={() => attend(interested ? null : "interested")}
                   >
                     {interested ? (
@@ -297,6 +307,7 @@ export function EventPage() {
               }
             />
             <div className="wrap page">
+              {attending.note}
               <div className="cols">
                 <div className="main">
                   <Section title={t("events.lineup")}>

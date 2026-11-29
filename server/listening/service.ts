@@ -217,9 +217,9 @@ export async function report(userId: number, type: ReportType, offset: number, z
   }
   const cur: repo.Scope = { userId, from: start, to: end, viewerId };
   const prev: repo.Scope = { userId, from: prevStart, to: start };
-  const bucketRows = await repo.series(cur, type === "year" || type === "all" ? "month" : "day", clockOf(z));
+  const bucketRows = await repo.series(cur, type === "year" || type === "all" ? "month" : "day", await clockOf(z));
   const buckets = new Map(bucketRows.map((r) => [String(r.k), r.c]));
-  const hourRows = await repo.series(cur, "hour", clockOf(z));
+  const hourRows = await repo.series(cur, "hour", await clockOf(z));
   const hours = new Map(hourRows.map((r) => [Number(r.k), r.c]));
   const fresh = await repo.newArtists(userId, start, end);
   return {
@@ -248,7 +248,7 @@ export async function currentStreak(userId: number, z: Zone): Promise<number> {
   const oldestSpan = first ? Math.ceil((now() - first) / 86_400) + 2 : 64;
   // most streaks are short, so look back a little and widen only while the run reaches the window's edge
   for (let span = 64; ; span *= 4) {
-    const rows = await repo.series({ userId, from: now() - span * 86400 }, "day", clockOf(z));
+    const rows = await repo.series({ userId, from: now() - span * 86400 }, "day", await clockOf(z));
     const dates = rows.map((r) => String(r.k));
     const latest = dates.at(-1);
     if (!latest || daysBetween(latest, today) > 1) return 0;
@@ -262,7 +262,7 @@ export async function stats(userId: number, offset: number, z: Zone, viewerId = 
   const localNow = localDay(z);
   const today = localNow.toISOString().slice(0, 10);
   const year = localNow.getUTCFullYear() - offset;
-  const all = (await repo.series({ userId, viewerId }, "day", clockOf(z))).map((r) => ({
+  const all = (await repo.series({ userId, viewerId }, "day", await clockOf(z))).map((r) => ({
     date: String(r.k),
     count: r.c,
   }));

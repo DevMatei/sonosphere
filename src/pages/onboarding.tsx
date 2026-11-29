@@ -239,7 +239,7 @@ function Card({
 type Transfer = { label: string; done: number; total: number };
 
 function useImporter(onStart: () => void) {
-  const [job, setJob] = useImportJob();
+  const [job, setJob, statusNote] = useImportJob();
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [started, setStarted] = useState(false);
   const action = useAction();
@@ -307,7 +307,7 @@ function useImporter(onStart: () => void) {
     }
   };
 
-  return { job, transfer, started, busy, action, fromLastfm, fromFile };
+  return { job, statusNote, transfer, started, busy, action, fromLastfm, fromFile };
 }
 
 function ImportStatus({
@@ -506,6 +506,7 @@ export function Onboarding() {
             onLastfm={importer.fromLastfm}
             onFile={importer.fromFile}
           />
+          {importer.statusNote}
           {importer.action.note}
         </Rise>
         <Rise i={3} className="ob-actions">

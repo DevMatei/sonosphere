@@ -12,11 +12,34 @@ export const active = (j: ImportJob | null | undefined) => !!j && ["uploading", 
 
 // Polls every two seconds while an import is running on the server.
 export function useImportJob() {
-  const [job, setJob] = useState<ImportJob | null | undefined>(undefined);
-  const load = () =>
+  const [job, setShown] = useState<ImportJob | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const seq = useRef(0);
+  const polling = useRef(false);
+  // a reply that started before a newer state was shown is dropped
+  const setJob = (next: ImportJob | null) => {
+    seq.current++;
+    setShown(next);
+  };
+  const load = () => {
+    if (polling.current) return;
+    polling.current = true;
+    const n = ++seq.current;
     api<ImportState>("/import")
-      .then((r) => setJob(r.job))
-      .catch(() => setJob((current) => (current === undefined ? null : current)));
+      .then(
+        (r) => {
+          if (n !== seq.current) return;
+          setShown(r.job);
+          setFailed(false);
+        },
+        () => {
+          if (n === seq.current) setFailed(true);
+        }
+      )
+      .finally(() => {
+        polling.current = false;
+      });
+  };
   useEffect(() => {
     load();
   }, []);
@@ -25,7 +48,16 @@ export function useImportJob() {
     const t = setInterval(load, 2000);
     return () => clearInterval(t);
   }, [job?.status, job?.id]);
-  return [job, setJob] as const;
+  const note =
+    failed && job === undefined ? (
+      <p className="form-error" role="alert">
+        {t("player.importStatusFailed")}{" "}
+        <Button kind="link" type="button" onClick={load}>
+          {t("common.tryAgain")}
+        </Button>
+      </p>
+    ) : null;
+  return [job, setJob, note] as const;
 }
 
 function importSource(job: ImportJob) {
@@ -109,7 +141,7 @@ function ImportProgress({ job, onCancel }: { job: ImportJob; onCancel: () => voi
 
 export function ImportPage() {
   useTitle(TITLES.import);
-  const [job, setJob] = useImportJob();
+  const [job, setJob, statusNote] = useImportJob();
   const [username, setUsername] = useState("");
   const [kind, setKind] = useState<LastfmKind>("both");
   const [download, setDownload] = useState<{ done: number; total: number } | null>(null);
@@ -125,7 +157,8 @@ export function ImportPage() {
   const rows = parsed?.rows;
   const fromUser = parsed?.username;
   const items = (count: number) => countOf(what === "loved", count);
-  const busy = job === undefined || active(job) || !!download || imp.busy;
+  const [parsing, setParsing] = useState(false);
+  const busy = job === undefined || active(job) || !!download || imp.busy || parsing;
 
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
@@ -161,14 +194,18 @@ export function ImportPage() {
 
   const pick = (file?: File) => {
     if (!file) return;
-    imp.run(async () => {
-      setFileName(file.name);
-      setParsed(null);
-      setProgress("");
-      const data = await parseImportFile(file);
-      setWhat(data.kind);
-      setParsed(data);
-    });
+    // disables the picker before another file can be chosen
+    setParsing(true);
+    imp
+      .run(async () => {
+        setFileName(file.name);
+        setParsed(null);
+        setProgress("");
+        const data = await parseImportFile(file);
+        setWhat(data.kind);
+        setParsed(data);
+      })
+      .finally(() => setParsing(false));
   };
 
   // Rows go up in chunks; once all are there the server takes over and the page can be closed.
@@ -201,6 +238,7 @@ export function ImportPage() {
       <div className="mx-auto max-w-[700px]">
         <h1 className="page-title">{t("player.importTitle")}</h1>
         <div className="import-status">
+          {statusNote}
           {job && !download && (
             <ImportProgress
               job={job}

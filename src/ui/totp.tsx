@@ -1,10 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { Button, Input } from "../kit";
 import { api, useApi, useAuth } from "../lib";
-import { t } from "../i18n";
+import { Link } from "react-router-dom";
+import { t, tx } from "../i18n";
 import { Async, Section, useAction } from "./base";
 import type { Ok, Session } from "../../shared/auth";
 import type { TotpRecovery, TotpSetup, TotpStatus } from "../../shared/totp";
+
+export const PasswordToConfirm = () => (
+  <p className="muted">
+    {tx("settings.passwordToConfirm", { account: <Link to="/settings/account">{t("settings.tabAccount")}</Link> })}
+  </p>
+);
 
 function CodeField({
   code,
@@ -102,12 +109,13 @@ function TotpControls({ status, reload }: { status: TotpStatus; reload: () => vo
           run(status.enabled ? "recovery" : setup ? "enable" : "setup");
         }}
       >
-        {!status.enabled && !setup && (
+        {!status.enabled && !setup && !me!.hasPassword && <PasswordToConfirm />}
+        {!status.enabled && !setup && me!.hasPassword && (
           <label>
-            {me!.hasPassword ? t("settings.currentPassword") : t("auth.username")}
+            {t("settings.currentPassword")}
             <Input
-              type={me!.hasPassword ? "password" : "text"}
-              autoComplete={me!.hasPassword ? "current-password" : "username"}
+              type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -129,7 +137,7 @@ function TotpControls({ status, reload }: { status: TotpStatus; reload: () => vo
         {(status.enabled || setup) && <CodeField code={code} onChange={setCode} />}
         {act.note}
         <div className="row">
-          <Button kind="btn" loading={act.busy}>
+          <Button kind="btn" loading={act.busy} disabled={!status.enabled && !setup && !me!.hasPassword}>
             {t(status.enabled ? "features.regenerate" : "features.enable")}
           </Button>
           {status.enabled && (

@@ -119,7 +119,7 @@ export class Router {
       // NaN or an out-of-range number reaches Postgres as a bad value: the input was wrong
       const pgCode = (e as { cause?: { code?: string } })?.cause?.code;
       if (pgCode === "22P02" || pgCode === "22003") e = new HttpError(400, "invalidNumber");
-      if (pgCode === "22021") e = new HttpError(400, "invalidText");
+      if (pgCode === "22021" || e instanceof URIError) e = new HttpError(400, "invalidText");
       const status = e instanceof HttpError ? e.status : 500;
       if (status === 500) console.error(e);
       if (e instanceof HttpError && e.retryAfter) headers.set("Retry-After", String(e.retryAfter));
@@ -268,6 +268,10 @@ export const int = (v: unknown): number | null => {
   else if (typeof v === "string" && v.trim() !== "") n = Number(v);
   return Number.isInteger(n) ? n : null;
 };
+
+/** An omitted field keeps `current`; anything but a real boolean is refused. */
+export const bool = (v: unknown, current: boolean): boolean =>
+  v === undefined ? current : typeof v === "boolean" ? v : bad("invalidBoolean");
 
 export const oneOf = <T extends string>(v: unknown, allowed: readonly T[]): T | null =>
   typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : null;

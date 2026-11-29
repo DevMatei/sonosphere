@@ -89,6 +89,18 @@ export async function refundAttempt(key: string): Promise<void> {
   }
 }
 
+/** Gives back the latest attempt, for work that failed before it happened. */
+export async function refund(key: string): Promise<void> {
+  memWindows.get(key)?.pop();
+  if (!client) return;
+  if (ready) await ready;
+  try {
+    await client.send("ZPOPMAX", [PREFIX + "rl:" + key]);
+  } catch (e) {
+    warn(e);
+  }
+}
+
 // Increment and expiry travel together, and a counter left without one by an old failure is repaired.
 const COUNTER = `
 local n = redis.call('INCRBY', KEYS[1], ARGV[1])
@@ -208,6 +220,8 @@ return n`;
 const memSets = new Map<string, Set<string>>();
 
 /** Members beyond `cap` are dropped. */
+// adds members one by one until the set holds `cap`, in one step so concurrent callers cannot overshoot
+
 export async function setAdd(key: string, members: string[], cap: number): Promise<void> {
   if (!members.length) return;
   if (!client) {

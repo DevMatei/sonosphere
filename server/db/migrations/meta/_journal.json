@@ -659,6 +659,20 @@
       "when": 1795987990975,
       "tag": "0093_search_trigram_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1795988043624,
+      "tag": "0094_mail_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1795988303812,
+      "tag": "0095_subsonic_token_auth",
+      "breakpoints": true
     }
   ]
 }

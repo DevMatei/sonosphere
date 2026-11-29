@@ -12,7 +12,8 @@ import { profileLinks } from "../../shared/profile-links";
 import { PLAYBACK_SOURCES } from "../../shared/playback";
 import { isUsernameFont } from "../../shared/username-fonts";
 import { profileColors } from "./profile-accent";
-import { bad, fail, limit, missing, oneOf, Router, throttle, tokenOf } from "../http";
+import { listeningChanged } from "../realtime";
+import { bad, bool, fail, limit, missing, oneOf, Router, throttle, tokenOf } from "../http";
 import { clearActAsCookie } from "../auth/session";
 import { isAdmin } from "../site/roles";
 import { audit, auditTx } from "../site/audit";
@@ -124,10 +125,10 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
     about,
     country,
     profileLinks: links,
-    hideRecent: !!(b.hideRecent ?? u.hideRecent),
-    privateListening: !!(b.privateListening ?? u.privateListening),
-    shoutsEnabled: !!(b.shoutsEnabled ?? u.shoutsEnabled),
-    notifyPopups: !!(b.notifyPopups ?? u.notifyPopups),
+    hideRecent: bool(b.hideRecent, u.hideRecent),
+    privateListening: bool(b.privateListening, u.privateListening),
+    shoutsEnabled: bool(b.shoutsEnabled, u.shoutsEnabled),
+    notifyPopups: bool(b.notifyPopups, u.notifyPopups),
     ...(dmPolicy && { dmPolicy }),
     // a digest starts counting from when it was picked, so the first one doesn't cover everything before
     ...(emailNotify && { emailNotify, ...(emailNotify !== u.emailNotify && { digestAt: now() }) }),
@@ -201,6 +202,7 @@ router.post<ScrobblesCleared>("/api/me/clear-scrobbles", async (c) => {
           })
       : undefined
   );
+  listeningChanged(u.id, "scrobbles");
   return { deleted };
 });
 
@@ -212,7 +214,11 @@ router.get("/api/me/export", async (c) => {
   const loved = c.q.get("what") === "loved";
   const csv = c.q.get("format") === "csv";
   const batches = loved ? exportLoved(u.id) : exportScrobbles(u.id);
-  const quoted = (v: string | number | null) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  // a leading = + - @ or control character would make a spreadsheet evaluate the cell
+  const quoted = (v: string | number | null) => {
+    const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v ?? "");
+    return `"${s.replace(/"/g, '""')}"`;
+  };
   const line = (r: ExportRow) =>
     csv ? [r.artist, r.album, r.track, r.timestamp].map(quoted).join(",") : JSON.stringify(r);
   // streamed a batch at a time, so a large history never sits in memory whole

@@ -67,36 +67,26 @@ async function getToken(owner: string): Promise<string | null> {
   return promise;
 }
 
-let sdk: Promise<Sdk> | null = null;
-function loadSdk(): Promise<Sdk> {
-  if (sdk) return sdk;
-  const p = new Promise<Sdk>((resolve, reject) => {
+let sdk: Promise<Sdk | null> | null = null;
+// a script that fails or never calls back is removed, so the next attempt loads it afresh
+const loadSdk = () =>
+  (sdk ??= new Promise<Sdk | null>((resolve) => {
     if (window.Spotify) return resolve(window.Spotify);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const fail = () => {
+    const s = document.createElement("script");
+    const give = (S: Sdk | null) => {
       clearTimeout(timer);
-      sdk = null;
-      window.onSpotifyWebPlaybackSDKReady = undefined;
-      script.remove();
-      reject(new Error("Spotify SDK failed to load"));
+      if (!S) {
+        s.remove();
+        sdk = null;
+      }
+      resolve(S);
     };
-    const script = document.createElement("script");
-    script.src = "https://sdk.scdn.co/spotify-player.js";
-    script.onerror = fail;
-    timer = setTimeout(fail, 10_000);
-    window.onSpotifyWebPlaybackSDKReady = () => {
-      if (!window.Spotify) return;
-      clearTimeout(timer);
-      window.onSpotifyWebPlaybackSDKReady = undefined;
-      resolve(window.Spotify);
-    };
-    document.head.appendChild(script);
-  });
-  sdk = p;
-  return p;
-}
-const within = <T>(p: Promise<T>, ms: number) =>
-  Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+    const timer = setTimeout(() => give(null), 10_000);
+    window.onSpotifyWebPlaybackSDKReady = () => give(window.Spotify ?? null);
+    s.onerror = () => give(null);
+    s.src = "https://sdk.scdn.co/spotify-player.js";
+    document.head.appendChild(s);
+  }));
 
 type Found = { uri: string; id: string; art: string | null };
 export type SpotifyOut = {
@@ -142,7 +132,7 @@ export async function openSpotify(on: {
   failed: () => void;
 }): Promise<SpotifyOut | null> {
   if (!(await getToken(on.owner))) return null;
-  const S = await within(loadSdk(), 10_000);
+  const S = await loadSdk();
   if (!S) return null;
   const getOAuthToken = (cb: (t: string) => void) => {
     getToken(on.owner).then((t) => {

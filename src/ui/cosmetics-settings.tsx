@@ -186,8 +186,8 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
                             "--swatch": COSMETIC_COLORS[color] ?? "#888",
                           } as CSSProperties
                         }
-                        aria-label={color}
-                        title={color}
+                        aria-label={t(`settings.${color}` as MessageKey)}
+                        title={t(`settings.${color}` as MessageKey)}
                         aria-pressed={eq.options.color === color}
                         disabled={act.busy}
                         onClick={() => save({ slot, id: c.id, color })}

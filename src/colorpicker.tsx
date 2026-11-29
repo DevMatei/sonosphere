@@ -170,6 +170,9 @@ export function ColorPicker({
         tabIndex={0}
         role="slider"
         aria-label={t("common.saturationBrightness")}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(hsv.s * 100)}
         aria-valuetext={t("common.saturationBrightnessValue", {
           saturation: Math.round(hsv.s * 100),
           brightness: Math.round(hsv.v * 100),

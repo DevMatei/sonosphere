@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+import { db } from "./db/client";
 export function validZone(zone: unknown): string | null {
   if (typeof zone !== "string" || !zone || zone.length > 64) return null;
   try {
@@ -25,10 +27,11 @@ function offsetMs(at: number, zone: string): number {
 /** Unix seconds for a wall-clock "YYYY-MM-DD" and "HH:MM" in `zone` (UTC when null); null if unparseable. */
 export function wallTime(date: string, time: string, zone: string | null): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const hm = /^(\d{1,2}):(\d{2})/.exec(time);
-  if (!m || !hm) return null;
+  const hm = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(time);
+  if (!m || !hm || +hm[1]! > 23 || +hm[2]! > 59) return null;
   const naive = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +hm[1]!, +hm[2]!);
-  if (!Number.isFinite(naive)) return null;
+  // Date.UTC rolls February 31 over into March
+  if (!Number.isFinite(naive) || new Date(naive).toISOString().slice(0, 10) !== date) return null;
   if (!zone) return naive / 1000;
   // the offset at the guess can differ from the offset at the answer across a DST change
   let at = naive - offsetMs(naive, zone);
@@ -63,5 +66,18 @@ export function midnight(z: Zone, y: number, m: number, d: number): number {
   return wallTime(new Date(day * 1000).toISOString().slice(0, 10), "00:00", z.name) ?? day;
 }
 
+// Postgres's tzdata can lack legacy aliases that ICU accepts, such as Asia/Calcutta
+let pgZones: Promise<Set<string>> | undefined;
+const knownToPostgres = () =>
+  (pgZones ??= db
+    .execute<{ name: string }>(sql`SELECT name FROM pg_timezone_names`)
+    .then((rows) => new Set(rows.map((r) => r.name)))
+    .catch((e) => {
+      pgZones = undefined;
+      throw e;
+    }));
+
 /** What time buckets need: the zone's name, so each date gets its own offset, or a fixed offset in seconds. */
-export const clockOf = (z: Zone): string | number => z.name ?? z.minutes * 60;
+export async function clockOf(z: Zone): Promise<string | number> {
+  return z.name && (await knownToPostgres()).has(z.name) ? z.name : z.minutes * 60;
+}

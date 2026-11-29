@@ -1,0 +1,1 @@
+ALTER TABLE "subsonic_links" ADD COLUMN "token_auth" boolean DEFAULT true NOT NULL;

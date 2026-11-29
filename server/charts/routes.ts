@@ -204,7 +204,7 @@ router.get("/api/user/year-card", async (c) => {
   const { png } = await slot(async () => {
     const [total, days, artists, tracks, words] = await Promise.all([
       counts(scope),
-      series(scope, "day", clockOf(z)),
+      series(scope, "day", await clockOf(z)),
       topArtists(scope, 5),
       topTracks(scope, 5),
       music(locale),
