@@ -1,3 +1,4 @@
+import type { Paging } from "./users";
 export type Notification = {
   id: number;
   type: string;
@@ -6,7 +7,7 @@ export type Notification = {
   createdAt: number;
   actor: UserAppearance & { username: string | null; image: string | null };
 };
-export type Notifications = { items: Notification[] };
+export type Notifications = { items: Notification[]; total: number } & Paging;
 export type NotificationEvent = { t: "notification"; notification: Notification; unread: number };
 export const EMAIL_KINDS = [
   ["follow", "Someone follows you"],

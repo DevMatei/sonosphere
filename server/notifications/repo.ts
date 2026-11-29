@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
 import { blocks, notifications, users } from "../db/schema";
@@ -69,8 +69,14 @@ const rows = () =>
     .leftJoin(owners, eq(owners.id, ownerJoin))
     .$dynamic();
 
-export const latestFor = (userId: number, limit = 100): Promise<NotificationRow[]> =>
-  rows().where(eq(notifications.userId, userId)).orderBy(desc(notifications.createdAt)).limit(limit);
+export const latestFor = (userId: number, limit: number, offset: number): Promise<NotificationRow[]> =>
+  rows()
+    .where(eq(notifications.userId, userId))
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .limit(limit)
+    .offset(offset);
+
+export const countFor = (userId: number): Promise<number> => db.$count(notifications, eq(notifications.userId, userId));
 
 function details(json: string): Record<string, unknown> {
   const v: unknown = JSON.parse(json);
@@ -86,6 +92,10 @@ export const shape = (n: NotificationRow): Notification => ({
   actor: { ...userAppearance(n), username: n.username, image: n.image },
 });
 
-export async function markAllRead(userId: number): Promise<void> {
-  await db.update(notifications).set({ read: true }).where(eq(notifications.userId, userId));
+export async function markRead(userId: number, ids: number[]): Promise<void> {
+  if (!ids.length) return;
+  await db
+    .update(notifications)
+    .set({ read: true })
+    .where(and(eq(notifications.userId, userId), inArray(notifications.id, ids)));
 }

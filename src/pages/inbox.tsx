@@ -1,19 +1,21 @@
 import { useEffect } from "react";
-import { ago, api, useApi, useAuth, useTitle } from "../lib";
+import { useSearchParams } from "react-router-dom";
+import { ago, api, qs, useApi, useAuth, useTitle } from "../lib";
 import type { Notifications, NotificationsRead } from "../../shared/notifications";
-import { Async, Avatar, Empty } from "../ui/base";
+import { Async, Avatar, Empty, Pager } from "../ui/base";
 import { NoticeText } from "../ui/notice";
 import { t } from "../i18n";
 
 export function Inbox() {
-  const q = useApi<Notifications>("/notifications");
+  const [sp] = useSearchParams();
+  const page = Number(sp.get("page")) || 1;
+  const q = useApi<Notifications>(`/notifications${qs({ page })}`);
   const { me, refresh } = useAuth();
   useTitle(t("messages.inbox"));
 
   useEffect(() => {
-    if (q.data?.items.some((n) => !n.read)) {
-      api<NotificationsRead>("/notifications/read", { body: {} }).then(refresh);
-    }
+    const unread = q.data?.items.filter((n) => !n.read).map((n) => n.id) ?? [];
+    if (unread.length) api<NotificationsRead>("/notifications/read", { body: { ids: unread } }).then(refresh);
   }, [q.data]);
 
   return (
@@ -22,21 +24,24 @@ export function Inbox() {
       <Async q={q}>
         {(d) =>
           d.items.length ? (
-            <ul className="feed">
-              {d.items.map((n) => (
-                <li key={n.id} className={n.read ? "" : "unread"}>
-                  {n.actor.username ? (
-                    <Avatar user={{ username: n.actor.username, image: n.actor.image }} />
-                  ) : (
-                    <span className="avatar" />
-                  )}
-                  <div className="grow">
-                    <NoticeText n={n} me={me!.username} />
-                  </div>
-                  <span className="muted small nowrap">{ago(n.createdAt)}</span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="feed">
+                {d.items.map((n) => (
+                  <li key={n.id} className={n.read ? "" : "unread"}>
+                    {n.actor.username ? (
+                      <Avatar user={{ username: n.actor.username, image: n.actor.image }} />
+                    ) : (
+                      <span className="avatar" />
+                    )}
+                    <div className="grow">
+                      <NoticeText n={n} me={me!.username} />
+                    </div>
+                    <span className="muted small nowrap">{ago(n.createdAt)}</span>
+                  </li>
+                ))}
+              </ul>
+              <Pager total={d.total} limit={d.limit} />
+            </>
           ) : (
             <Empty>{t("messages.inboxEmpty")}</Empty>
           )
