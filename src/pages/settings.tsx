@@ -9,7 +9,7 @@ import { ProfileStyleSettings } from "../ui/profile-style-settings";
 import { Username } from "../ui/username";
 import { CopyField, selectContents } from "../ui/copy-field";
 import { YourInvites } from "./invites";
-import type { InviteBoard } from "../../shared/invites";
+import type { InviteMine } from "../../shared/invites";
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ago, api, copyText, date, imageUrl, invalidateAll, useApi, useAuth, useTitle, type Ok } from "../lib";
 import type { ProfileEdit, ProfileSaved, ScrobblesCleared } from "../../shared/account";
@@ -94,11 +94,11 @@ export function Settings() {
 }
 
 function InviteSettings() {
-  const q = useApi<InviteBoard>("/invites");
-  if (!q.data?.mine) return null;
+  const q = useApi<InviteMine>("/invites/mine");
+  if (!q.data) return null;
   return (
     <Section title={t("user.invitesTitle")} more="/invites" moreLabel={t("user.topInviters")}>
-      <YourInvites link={q.data.mine.link} invited={q.data.mine.invited} />
+      <YourInvites link={q.data.link} invited={q.data.invited} />
     </Section>
   );
 }
