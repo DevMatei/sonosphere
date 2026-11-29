@@ -150,4 +150,5 @@ export default {
   cancel: "Avbryt",
   previousReplies: "Tidigare svar",
   moreReplies: "Fler svar",
+  notifyPageReply: "{actor} svarade på ditt inlägg på {page}",
 } satisfies Translation<typeof en>;

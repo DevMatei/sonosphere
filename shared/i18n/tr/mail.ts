@@ -107,4 +107,6 @@ export default {
   seeRequest: "İsteğe bak",
   messageSent: "{from} sana bir mesaj gönderdi",
   readIt: "Oku",
+  pageReply: "{who}, {title}'deki gönderinize yanıt verdi",
+  pageReplyBySomeone: "{title}'daki gönderinize biri yanıt verdi",
 } satisfies Translation<typeof en>;

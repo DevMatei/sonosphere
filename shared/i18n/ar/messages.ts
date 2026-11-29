@@ -167,4 +167,5 @@ export default {
   cancel: "إلغاء",
   previousReplies: "الردود السابقة",
   moreReplies: "المزيد من الردود",
+  notifyPageReply: "{actor} رد على منشورك على {page}",
 } satisfies Translation<typeof en>;

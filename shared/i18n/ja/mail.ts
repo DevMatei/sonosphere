@@ -102,4 +102,6 @@ export default {
   seeRequest: "リクエストを見る",
   messageSent: "{from} さんからメッセージが届きました",
   readIt: "読む",
+  pageReply: "{who}さんが{title}へのあなたの投稿に返信しました",
+  pageReplyBySomeone: "{title}にあるあなたの投稿に、誰かが返信しました。",
 } satisfies Translation<typeof en>;

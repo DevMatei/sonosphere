@@ -150,4 +150,5 @@ export default {
   cancel: "Cancelar",
   previousReplies: "Respuestas anteriores",
   moreReplies: "Más respuestas",
+  notifyPageReply: "{actor} ha respondido a tu publicación en {page}",
 } satisfies Translation<typeof en>;

@@ -118,4 +118,6 @@ export default {
   seeRequest: "Zobacz prośbę",
   messageSent: "{from} wysyła ci wiadomość",
   readIt: "Przeczytaj",
+  pageReply: "{who} odpowiedział na Twój post na {title}",
+  pageReplyBySomeone: "Ktoś odpowiedział na Twój post na {title}",
 } satisfies Translation<typeof en>;

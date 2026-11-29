@@ -104,4 +104,6 @@ export default {
   seeRequest: "Lihat permintaan",
   messageSent: "{from} mengirim pesan kepadamu",
   readIt: "Baca",
+  pageReply: "{who} membalas postingan Anda di {title}",
+  pageReplyBySomeone: "Seseorang telah membalas postingan Anda di {title}",
 } satisfies Translation<typeof en>;

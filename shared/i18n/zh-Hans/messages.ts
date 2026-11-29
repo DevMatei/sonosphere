@@ -139,4 +139,5 @@ export default {
   cancel: "取消",
   previousReplies: "之前的回复",
   moreReplies: "更多回复",
+  notifyPageReply: "{actor} 回复了您在 {page} 上的帖子",
 } satisfies Translation<typeof en>;

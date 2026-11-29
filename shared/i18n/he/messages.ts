@@ -143,4 +143,5 @@ export default {
   cancel: "ביטול",
   previousReplies: "תשובות קודמות",
   moreReplies: "תשובות נוספות",
+  notifyPageReply: "{actor} הגיב להודעה שלך ב-{page}",
 } satisfies Translation<typeof en>;

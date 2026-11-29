@@ -107,4 +107,6 @@ export default {
   seeRequest: "Voir la demande",
   messageSent: "{from} t’a envoyé un message",
   readIt: "Le lire",
+  pageReply: "{who} a répondu à votre message sur {title}",
+  pageReplyBySomeone: "Quelqu'un a répondu à votre message sur {title}",
 } satisfies Translation<typeof en>;

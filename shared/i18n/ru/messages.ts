@@ -163,4 +163,5 @@ export default {
   cancel: "Отмена",
   previousReplies: "Предыдущие ответы",
   moreReplies: "Ещё ответы",
+  notifyPageReply: "{actor} ответил на ваше сообщение на {page}",
 } satisfies Translation<typeof en>;

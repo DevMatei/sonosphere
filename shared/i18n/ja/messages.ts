@@ -148,4 +148,5 @@ export default {
   cancel: "キャンセル",
   previousReplies: "以前の返信",
   moreReplies: "さらに返信を表示",
+  notifyPageReply: "{actor}さんが{page}へのあなたの投稿に返信しました",
 } satisfies Translation<typeof en>;

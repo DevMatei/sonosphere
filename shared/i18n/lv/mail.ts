@@ -110,4 +110,6 @@ export default {
   seeRequest: "Skatīt pieprasījumu",
   messageSent: "{from} nosūtīja tev ziņu",
   readIt: "Lasīt",
+  pageReply: "{who} atbildēja uz tavu ierakstu par {title}",
+  pageReplyBySomeone: "Kāds atbildēja uz tavu ierakstu {title}",
 } satisfies Translation<typeof en>;

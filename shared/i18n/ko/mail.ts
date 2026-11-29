@@ -99,4 +99,6 @@ export default {
   seeRequest: "요청 보기",
   messageSent: "{from} 님이 메시지를 보냈어요",
   readIt: "읽기",
+  pageReply: "{who}가 {title}에 올린 귀하의 게시글에 답글을 달았습니다.",
+  pageReplyBySomeone: "누군가 {title}에 올라온 귀하의 게시물에 댓글을 달았습니다.",
 } satisfies Translation<typeof en>;

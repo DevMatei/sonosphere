@@ -112,4 +112,6 @@ export default {
   seeRequest: "Vezi cererea",
   messageSent: "{from} ți-a trimis un mesaj",
   readIt: "Citește-l",
+  pageReply: "{who} ți-a răspuns la postarea de pe {title}",
+  pageReplyBySomeone: "Cineva a răspuns la postarea ta de pe {title}",
 } satisfies Translation<typeof en>;

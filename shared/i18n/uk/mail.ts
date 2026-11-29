@@ -117,4 +117,6 @@ export default {
   seeRequest: "Переглянути запит",
   messageSent: "{from} надіслав тобі повідомлення",
   readIt: "Прочитати",
+  pageReply: "{who} відповів на ваш допис на {title}",
+  pageReplyBySomeone: "Хтось відповів на ваш допис у {title}",
 } satisfies Translation<typeof en>;

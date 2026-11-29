@@ -90,4 +90,6 @@ export default {
   seeRequest: "查看请求",
   messageSent: "{from} 给你发了一条消息",
   readIt: "去看看",
+  pageReply: "{who} 回复了您在 {title} 上的帖子",
+  pageReplyBySomeone: "有人在 {title} 上回复了你的帖子",
 } satisfies Translation<typeof en>;

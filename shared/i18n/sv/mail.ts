@@ -105,4 +105,6 @@ export default {
   seeRequest: "Se förfrågan",
   messageSent: "{from} skickade ett meddelande till dig",
   readIt: "Läs det",
+  pageReply: "{who} svarade på ditt inlägg på {title}",
+  pageReplyBySomeone: "Någon har svarat på ditt inlägg på {title}",
 } satisfies Translation<typeof en>;

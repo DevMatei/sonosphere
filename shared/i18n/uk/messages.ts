@@ -160,4 +160,5 @@ export default {
   cancel: "Скасувати",
   previousReplies: "Попередні відповіді",
   moreReplies: "Більше відповідей",
+  notifyPageReply: "{actor} відповів на ваш допис на {page}",
 } satisfies Translation<typeof en>;

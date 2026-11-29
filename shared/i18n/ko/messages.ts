@@ -147,4 +147,5 @@ export default {
   cancel: "취소",
   previousReplies: "이전 답글",
   moreReplies: "답글 더 보기",
+  notifyPageReply: "{actor}가 {page}에 올린 귀하의 게시글에 답글을 달았습니다.",
 } satisfies Translation<typeof en>;

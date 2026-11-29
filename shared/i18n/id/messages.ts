@@ -152,4 +152,5 @@ export default {
   cancel: "Batal",
   previousReplies: "Balasan sebelumnya",
   moreReplies: "Balasan lainnya",
+  notifyPageReply: "{actor} membalas postingan Anda di {page}",
 } satisfies Translation<typeof en>;

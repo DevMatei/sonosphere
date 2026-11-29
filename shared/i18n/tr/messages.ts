@@ -151,4 +151,5 @@ export default {
   cancel: "İptal",
   previousReplies: "Önceki yanıtlar",
   moreReplies: "Daha fazla yanıt",
+  notifyPageReply: "{actor}, {page}'deki gönderinize yanıt verdi",
 } satisfies Translation<typeof en>;

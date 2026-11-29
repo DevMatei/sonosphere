@@ -104,4 +104,6 @@ export default {
   seeRequest: "Ver o pedido",
   messageSent: "{from} te enviou uma mensagem",
   readIt: "Ler",
+  pageReply: "{who} respondeu à sua postagem em {title}",
+  pageReplyBySomeone: "Alguém respondeu à sua postagem em {title}",
 } satisfies Translation<typeof en>;

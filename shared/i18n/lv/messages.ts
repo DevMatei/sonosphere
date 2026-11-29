@@ -153,4 +153,5 @@ export default {
   cancel: "Atcelt",
   previousReplies: "Iepriekšējās atbildes",
   moreReplies: "Vairāk atbilžu",
+  notifyPageReply: "{actor} atbildēja uz tavu ierakstu par {page}",
 } satisfies Translation<typeof en>;

@@ -124,4 +124,6 @@ export default {
   seeRequest: "عرض الطلب",
   messageSent: "أرسل لك {from} رسالة",
   readIt: "اقرأها",
+  pageReply: "{who} رد على منشورك على {title}",
+  pageReplyBySomeone: "رد أحدهم على منشورك على {title}",
 } satisfies Translation<typeof en>;

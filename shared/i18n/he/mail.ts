@@ -107,4 +107,6 @@ export default {
   seeRequest: "לבקשה",
   messageSent: "{from} שלח לך הודעה",
   readIt: "לקריאה",
+  pageReply: "{who} הגיב להודעה שלך ב-{title}",
+  pageReplyBySomeone: "מישהו הגיב להודעה שלך ב-{title}",
 } satisfies Translation<typeof en>;

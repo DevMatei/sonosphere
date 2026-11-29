@@ -118,4 +118,6 @@ export default {
   seeRequest: "Посмотреть запрос",
   messageSent: "{from} пишет тебе",
   readIt: "Прочитать",
+  pageReply: "{who} ответил на ваше сообщение на {title}",
+  pageReplyBySomeone: "Кто-то ответил на ваш пост в {title}",
 } satisfies Translation<typeof en>;
