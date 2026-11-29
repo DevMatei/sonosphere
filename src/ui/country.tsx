@@ -269,7 +269,9 @@ export function CountryInput({
     .map((c) => ({ key: c.code, label: c.local, count: counts.get(c.code) ?? 0, icon: <Flag code={c.code} /> }));
   const type = (v: string) => {
     setText(v);
-    if (!v.trim()) onChange("");
+    const c = codeOf(v);
+    if (c) onChange(countryNameOf(c));
+    else if (!v.trim()) onChange("");
   };
   const pick = (r: Row) => {
     setText(r.label);
