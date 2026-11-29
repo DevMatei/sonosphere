@@ -358,6 +358,7 @@ export default {
   invalidRange: "Invalid range: {range}",
   importTooBig: "An import can hold up to {count} rows. Split the file and import it in parts.",
   chunkWrongSize: "Chunk {n} should hold {want} rows",
+  importChunkConflict: "Chunk {n} was already uploaded with different rows",
   postTooLong: "Posts can be at most {max} characters",
   notEnoughMusicForStation: "There isn't enough music to start this station yet",
   tooManyWikiEdits: "That is a lot of wiki edits. Take a break and come back in a while.",

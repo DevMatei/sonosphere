@@ -38,12 +38,6 @@ const shown = (j: Job): ImportJob => ({
   updatedAt: j.updatedAt,
 });
 
-const save = (id: number, set: Partial<Job>) =>
-  db
-    .update(importJobs)
-    .set({ ...set, updatedAt: now() })
-    .where(eq(importJobs.id, id));
-
 /** Saves progress, unless the import was cancelled meanwhile. */
 const advance = (id: number, set: Partial<Job>, conn: Conn = db) =>
   conn
@@ -325,12 +319,28 @@ router.post<{ ok: true }>("/api/import/:id/chunk", async (c) => {
   const want = n === chunks - 1 ? j.total - n! * IMPORT_CHUNK : IMPORT_CHUNK;
   if (list.length !== want) bad("chunkWrongSize", { n: String(n), want });
   // unreadable rows stay as gaps so the counts still line up; they are skipped when filed
-  const rows = list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" });
-  await db
-    .insert(importChunks)
-    .values({ jobId: j.id, n: n!, rows: JSON.stringify(rows) })
-    .onConflictDoNothing();
-  await save(j.id, {});
+  const rows = JSON.stringify(list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" }));
+  await transact(async (tx) => {
+    const [uploading] = await tx
+      .update(importJobs)
+      .set({ updatedAt: now() })
+      .where(and(eq(importJobs.id, j.id), eq(importJobs.status, "uploading")))
+      .returning({ id: importJobs.id });
+    if (!uploading) bad("importIsntTakingUploads");
+
+    const [inserted] = await tx
+      .insert(importChunks)
+      .values({ jobId: j.id, n: n!, rows })
+      .onConflictDoNothing()
+      .returning({ n: importChunks.n });
+    if (inserted) return;
+
+    const [existing] = await tx
+      .select({ rows: importChunks.rows })
+      .from(importChunks)
+      .where(and(eq(importChunks.jobId, j.id), eq(importChunks.n, n!)));
+    if (existing?.rows !== rows) fail(409, "importChunkConflict", { n: String(n) });
+  });
   return { ok: true };
 });
 
