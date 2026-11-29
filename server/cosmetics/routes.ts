@@ -3,7 +3,7 @@ import { COSMETICS, COSMETIC_SLOTS, type CosmeticsState } from "../../shared/cos
 import { db, transact } from "../db/client";
 import { cosmetics, userCosmetics, userEquipped, users } from "../db/schema";
 import { auditTx } from "../site/audit";
-import { seedCatalog } from "./catalog";
+import { inviteGrant, seedCatalog } from "./catalog";
 import { adminOnly, need } from "../guards";
 import { bad, missing, Router } from "../http";
 import { now } from "../util";
@@ -94,7 +94,7 @@ router.post("/api/admin/cosmetics", async (c) => {
     .slice(0, 500);
   await transact(async (tx) => {
     await seedCatalog(tx);
-    await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("update");
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("no key update");
     const owned = await tx.select().from(userCosmetics).where(eq(userCosmetics.userId, user.id));
     const ownedIds = new Set(owned.map((item) => item.cosmeticId));
     const selected = new Set(ids as string[]);
@@ -104,12 +104,17 @@ router.post("/api/admin/cosmetics", async (c) => {
         : [...selected];
     for (const id of changes) {
       const change = action === "apply" ? (selected.has(id) ? "grant" : "revoke") : action;
-      if (change === "grant")
+      if (change === "grant") {
+        const grant = { grantedAt: now(), grantedBy: c.actor?.id ?? admin.id, note };
         await tx
           .insert(userCosmetics)
-          .values({ userId: user.id, cosmeticId: id, grantedAt: now(), grantedBy: c.actor?.id ?? admin.id, note })
-          .onConflictDoNothing();
-      else {
+          .values({ userId: user.id, cosmeticId: id, ...grant })
+          .onConflictDoUpdate({
+            target: [userCosmetics.userId, userCosmetics.cosmeticId],
+            set: grant,
+            setWhere: inviteGrant,
+          });
+      } else {
         await tx.delete(userEquipped).where(and(eq(userEquipped.userId, user.id), eq(userEquipped.cosmeticId, id)));
         await tx.delete(userCosmetics).where(and(eq(userCosmetics.userId, user.id), eq(userCosmetics.cosmeticId, id)));
       }
