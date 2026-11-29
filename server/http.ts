@@ -8,6 +8,7 @@ import { isStaff } from "./site/roles";
 import { audit } from "./site/audit";
 import { requestLocale, tr, type ErrorKey } from "./i18n";
 import type { Params } from "../shared/i18n/core";
+import { compilePath, RouteIndex } from "./route-index";
 
 /** The message is a key in the errors catalog, shown in the language of whoever made the request. */
 export class HttpError extends Error {
@@ -47,17 +48,19 @@ type Options = {
   jsonOnly?: boolean;
 };
 
+type Route = { method: Method; re: RegExp; key: string; fn: Handler; jsonOnly: boolean; edgeMaxAge?: number };
+
 export class Router {
-  private routes: { method: Method; re: RegExp; fn: Handler; jsonOnly: boolean; edgeMaxAge?: number }[] = [];
+  private index = new RouteIndex<Route>();
   constructor(private opts: Options = {}) {}
 
   /** `:name` segments in the path arrive in order as c.params. */
   on<R>(method: Method, path: string, fn: Handler<R>, options?: { edgeMaxAge?: number }) {
-    const pattern = (this.opts.prefix ?? "") + path.replace(/:\w+/g, "([^/]+)");
-    this.routes.push({ method, re: new RegExp(`^${pattern}$`), fn, jsonOnly: !!this.opts.jsonOnly, ...options });
+    const { re, key } = compilePath(path, this.opts.prefix);
+    this.index.add({ method, re, key, fn, jsonOnly: !!this.opts.jsonOnly, ...options });
   }
   include(...others: Router[]) {
-    for (const o of others) this.routes.push(...o.routes);
+    for (const o of others) this.index.include(o.index);
     return this;
   }
   get<R>(path: string, fn: Handler<R>, options?: { edgeMaxAge?: number }) {
@@ -80,8 +83,7 @@ export class Router {
       if (req.method !== "GET" && crossSite(req, url)) fail(403, "crossSiteRefused");
       const { user, actor } = await viewerOf(req);
       await budget(req, url, user);
-      for (const r of this.routes) {
-        if (r.method !== req.method) continue;
+      for (const r of this.index.candidates(req.method, url.pathname)) {
         const m = r.re.exec(url.pathname);
         if (!m) continue;
         // the body and query are left out: they can carry passwords and tokens
