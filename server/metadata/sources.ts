@@ -581,14 +581,18 @@ export async function lastfmCall(
   params: Record<string, string>,
   timeoutMs = 15_000
 ): Promise<{ status: number; body: Json | null } | null> {
+  // One overall deadline: a blackholed key must not spend the full timeout before the next is tried.
+  const deadline = Date.now() + timeoutMs;
   for (const [i, key] of LASTFM_KEYS.entries()) {
     if (await getJson<number>(keyRest(i))) continue;
+    const left = deadline - Date.now();
+    if (left <= 0) break;
     const q = new URLSearchParams({ ...params, api_key: key, format: "json" });
     let res: Response | null = null;
     try {
       res = await fetch(`https://ws.audioscrobbler.com/2.0/?${q}`, {
         headers: { "User-Agent": agent() },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(Math.min(left, 3_000)),
       });
     } catch {}
     const body = res ? asObject(await res.json().catch(() => null)) : null;
