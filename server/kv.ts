@@ -75,6 +75,13 @@ export async function attempt(key: string, max: number, ms: number): Promise<boo
   }
 }
 
+// Increment and expiry travel together, and a counter left without one by an old failure is repaired.
+const COUNTER = `
+local n = redis.call('INCRBY', KEYS[1], ARGV[1])
+if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
+return n
+`;
+
 const memCounts = new Map<string, { n: number; until: number }>();
 
 function bumpLocal(key: string, by: number, ttlMs: number) {
@@ -96,9 +103,8 @@ export async function bump(key: string, by: number, ttlMs: number): Promise<numb
   if (!client) return bumpLocal(key, by, ttlMs);
   if (ready) await ready;
   try {
-    const n = Number(await client.send("INCRBY", [PREFIX + "n:" + key, String(by)]));
-    if (n === by) await client.send("PEXPIRE", [PREFIX + "n:" + key, String(Math.ceil(ttlMs))]);
-    return n;
+    const args = [COUNTER, "1", PREFIX + "n:" + key, String(by), String(Math.ceil(ttlMs))];
+    return Number(await client.send("EVAL", args));
   } catch (e) {
     warn(e);
     return bumpLocal(key, by, ttlMs);
