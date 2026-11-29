@@ -258,8 +258,6 @@ async function ticketmasterTick() {
   const found = await ticketmaster(next.name);
   // rate limited or down: try the same artist next time
   if (!found) return;
-  const kept = Object.fromEntries(Object.entries(asked).filter(([, at]) => at > t - 3 * 86400));
-  await setJson("tm-asked", { ...kept, [next.id]: t }, 4 * 86400_000);
   const added: number[] = [];
   for (const e of found.events) added.push(...(await upsert(e)));
   // A partial page set can't prove an event is gone; leave the stored ones alone until a complete sync.
@@ -293,6 +291,8 @@ async function ticketmasterTick() {
       if (soloGone.length) await tx.delete(events).where(inArray(events.id, soloGone));
     });
   }
+  const kept = Object.fromEntries(Object.entries(asked).filter(([, at]) => at > t - 3 * 86400));
+  await setJson("tm-asked", { ...kept, [next.id]: t }, 4 * 86400_000);
   want("artist", [...new Set(added)]);
 }
 
