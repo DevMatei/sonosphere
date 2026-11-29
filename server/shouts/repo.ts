@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { db, transact, type Conn } from "../db/client";
 import { blocks, events, shouts, users } from "../db/schema";
 import { missing } from "../http";
@@ -9,12 +9,26 @@ import { deleteShoutTx } from "./delete";
 
 export type ShoutRow = typeof shouts.$inferSelect;
 
+function blockedBy(viewerId: number) {
+  return db.select({ id: blocks.blockedId }).from(blocks).where(eq(blocks.blockerId, viewerId));
+}
+
 function visible(type: string, id: number, viewerId: number) {
-  const blocked = db.select({ id: blocks.blockedId }).from(blocks).where(eq(blocks.blockerId, viewerId));
-  return and(eq(shouts.targetType, type), eq(shouts.targetId, id), notInArray(shouts.authorId, blocked));
+  return and(eq(shouts.targetType, type), eq(shouts.targetId, id), notInArray(shouts.authorId, blockedBy(viewerId)));
 }
 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
+
+async function replyCounts(parentIds: number[], viewerId: number): Promise<Map<number, number>> {
+  const rows = await db
+    .select({ id: shouts.parentId, c: count() })
+    .from(shouts)
+    .where(and(inArray(shouts.parentId, parentIds), notInArray(shouts.authorId, blockedBy(viewerId))))
+    .groupBy(shouts.parentId);
+  const counts = new Map<number, number>();
+  for (const row of rows) if (row.id !== null) counts.set(row.id, row.c);
+  return counts;
+}
 
 export async function listShouts(
   type: string,
@@ -33,7 +47,6 @@ export async function listShouts(
       parentId: shouts.parentId,
       deleted: shouts.deleted,
       ...publicCols,
-      replyCount: sql<number>`(select count(*)::int from shouts replies where replies.parent_id = ${shouts.id} and not exists (select 1 from blocks where blocker_id = ${viewerId} and blocked_id = replies.author_id))`,
     })
     .from(shouts)
     .innerJoin(users, eq(users.id, shouts.authorId))
@@ -46,6 +59,11 @@ export async function listShouts(
     )
     .limit(limit)
     .offset(offset);
+  if (rows.length === 0) return [];
+  const counts = await replyCounts(
+    rows.map((r) => r.shoutId),
+    viewerId
+  );
   return rows.map((r) => ({
     id: r.shoutId,
     body: r.deleted ? "" : r.body,
@@ -54,7 +72,7 @@ export async function listShouts(
     author: publicUser(r),
     parentId: r.parentId,
     deleted: r.deleted,
-    replyCount: r.replyCount,
+    replyCount: counts.get(r.shoutId) ?? 0,
   }));
 }
 
