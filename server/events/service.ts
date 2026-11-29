@@ -25,7 +25,9 @@ function parseEvent(b: Body) {
   const givenCountry = clean(b.country, 80);
   const country = givenCountry && (countryName(givenCountry) || bad("pickCountryFromList"));
   const timezone = validZone(b.timezone) ?? bad("pickEventTimezone");
-  const [day = "", time = ""] = typeof b.when === "string" ? b.when.split("T") : [];
+  const parts = typeof b.when === "string" ? b.when.split("T", 3) : [];
+  if (parts.length !== 2) bad("venueCityDateRequired");
+  const [day, time] = parts;
   const startsAt = wallTime(day, time, timezone) ?? bad("venueCityDateRequired");
   const given: unknown[] = Array.isArray(b.artists) ? b.artists : String(b.artists || "").split(",");
   const artists = given
