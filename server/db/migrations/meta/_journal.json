@@ -694,6 +694,13 @@
       "when": 1795991421208,
       "tag": "0098_blocks_blocked",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1795993145653,
+      "tag": "0099_elite_alex_power",
+      "breakpoints": true
     }
   ]
 }

@@ -1139,7 +1139,10 @@ export const auditLog = pgTable(
     data: text().default("{}").notNull(),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [index("audit_subject").on(table.subjectId, table.createdAt), index("audit_time").on(table.createdAt)]
+  (table) => [
+    index("audit_subject").on(table.subjectId, table.createdAt),
+    index("audit_time").on(table.createdAt.desc(), table.id.desc()),
+  ]
 );
 
 export const modNotes = pgTable(
