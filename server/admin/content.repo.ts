@@ -163,16 +163,6 @@ export async function topVersion(type: string, id: number): Promise<number> {
   return row?.v ?? 0;
 }
 
-export async function addWikiVersion(
-  type: string,
-  id: number,
-  content: string,
-  authorId: number,
-  version: number
-): Promise<void> {
-  await db.insert(wikis).values({ itemType: type, itemId: id, content, authorId, version, createdAt: now() });
-}
-
 export async function lockWiki(type: string, id: number, by: number, reason: string): Promise<void> {
   const lock = { lockedBy: by, reason, createdAt: now() };
   await db

@@ -1,7 +1,7 @@
-import { Router, bad, missing } from "../http";
+import { Router, bad, fail, missing } from "../http";
 import { staff } from "../guards";
 import { audit } from "../site/audit";
-import { wikiLock } from "../wiki/repo";
+import { addWikiVersion, wikiLock } from "../wiki/repo";
 import { note, paging } from "./common";
 import { pageOf, reportTarget } from "../moderation/repo";
 import * as repo from "./content.repo";
@@ -131,7 +131,7 @@ router.post<WikiReverted>("/api/admin/wiki/revert", async (c) => {
   const page = await wikiPage(w.itemType, w.itemId);
   const top = await repo.topVersion(w.itemType, w.itemId);
   if (top === w.version) bad("thatsAlreadyCurrentVersion");
-  await repo.addWikiVersion(w.itemType, w.itemId, w.content, me.id, top + 1);
+  if (!(await addWikiVersion(w.itemType, w.itemId, w.content, me.id, top))) fail(409, "wikiChangedWhileEditing");
   await audit(me, {
     action: "wiki.revert",
     targetType: w.itemType,

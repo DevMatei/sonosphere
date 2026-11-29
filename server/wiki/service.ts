@@ -3,12 +3,19 @@ import { isStaff } from "../site/roles";
 import type { WikiVersion } from "../../shared/wiki";
 import * as repo from "./repo";
 
-export async function edit(author: Viewer, type: string, id: number, text: unknown): Promise<WikiVersion | null> {
+export async function edit(
+  author: Viewer,
+  type: string,
+  id: number,
+  text: unknown,
+  base: unknown
+): Promise<WikiVersion | null> {
   const content = String(text || "")
     .trim()
     .slice(0, 20000);
   if (content.length < 10) bad("wikiTextNeedsLeast10");
+  if (!Number.isInteger(base) || (base as number) < 0) bad("wikiBaseVersionRequired");
   if (!isStaff(author) && (await repo.wikiLock(type, id))) fail(403, "wikiLockedByModerator");
-  await repo.addWikiVersion(type, id, content, author.id);
+  if (!(await repo.addWikiVersion(type, id, content, author.id, base as number))) fail(409, "wikiChangedWhileEditing");
   return repo.latestWiki(type, id);
 }

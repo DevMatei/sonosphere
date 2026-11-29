@@ -563,7 +563,7 @@ export const wikis = pgTable(
     tagRef: kindRef("item_type", "item_id", "tag", () => tags.id),
   },
   (table) => [
-    index("wikis_item").on(table.itemType, table.itemId, table.version),
+    uniqueIndex("wikis_item").on(table.itemType, table.itemId, table.version),
     ...kindIndexes("wikis", {
       artist: table.artistRef,
       album: table.albumRef,

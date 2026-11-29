@@ -57,13 +57,25 @@ export async function wikiHistory(type: string, id: number, limit = 50): Promise
     .limit(limit);
 }
 
-export async function addWikiVersion(type: string, id: number, content: string, authorId: number): Promise<void> {
-  await transact(async (tx) => {
+/** False when `base` is given and a newer version than it was saved meanwhile. */
+export async function addWikiVersion(
+  type: string,
+  id: number,
+  content: string,
+  authorId: number,
+  base?: number
+): Promise<boolean> {
+  return transact(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(727003, hashtext(${type} || ':' || ${id}))`);
     const [row] = await tx
-      .select({ v: sql<number>`COALESCE(MAX(${wikis.version}), 0) + 1` })
+      .select({ v: sql<number>`COALESCE(MAX(${wikis.version}), 0)` })
       .from(wikis)
       .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id)));
-    const next = row?.v ?? 1;
-    await tx.insert(wikis).values({ itemType: type, itemId: id, content, authorId, version: next, createdAt: now() });
+    const top = Number(row?.v ?? 0);
+    if (base !== undefined && base !== top) return false;
+    await tx
+      .insert(wikis)
+      .values({ itemType: type, itemId: id, content, authorId, version: top + 1, createdAt: now() });
+    return true;
   });
 }

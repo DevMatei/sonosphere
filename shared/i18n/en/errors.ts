@@ -306,6 +306,9 @@ export default {
   artistAndTrackRequiredLower: "artist and track are required",
   wikiTextNeedsLeast10: "Wiki text needs at least 10 characters",
   wikiLockedByModerator: "This wiki is locked by a moderator",
+  wikiBaseVersionRequired: "Say which wiki version the edit started from",
+  wikiChangedWhileEditing:
+    "Someone saved a newer version while you were editing. Check it in the history, then save again to replace it.",
   passwordIncorrect: "Password is incorrect",
   notYourUsername: "That isn't your username",
   artistNameClash: "There's already an artist called “{name}”. Merge the two instead (#{id}).",

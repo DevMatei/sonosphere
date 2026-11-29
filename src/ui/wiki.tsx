@@ -4,7 +4,7 @@ import { t, tx } from "../i18n";
 import { Button } from "../kit";
 import { Markdown, MdEditor, plainMd } from "../md";
 import { Link } from "react-router-dom";
-import { api, date, qs, useApi, useAuth, userUrl } from "../lib";
+import { api, date, qs, useApi, useAuth, userUrl, type ApiError } from "../lib";
 import { Empty, Async, useAction } from "./base";
 import { ReportButton } from "./shoutbox";
 import type { ItemType } from "../../shared/catalog";
@@ -47,6 +47,7 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
   const q = useApi<WikiHistory>(`/wiki${qs({ type, id })}`);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
+  const [base, setBase] = useState(0);
   const [shown, setShown] = useState<number | null>(null);
   const act = useAction();
   return (
@@ -56,7 +57,17 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
         const save = (e: FormEvent) => {
           e.preventDefault();
           act.run(async () => {
-            await api<WikiSaved>("/wiki", { body: { type, id, content: text } });
+            try {
+              await api<WikiSaved>("/wiki", { body: { type, id, content: text, base } });
+            } catch (err) {
+              // A newer version landed meanwhile: show it in the history, and let a second save replace it knowingly.
+              if ((err as ApiError).status === 409) {
+                const fresh = await api<WikiHistory>(`/wiki${qs({ type, id })}`);
+                setBase(fresh.versions[0]?.version ?? 0);
+                q.reload();
+              }
+              throw err;
+            }
             setEditing(false);
             setShown(null);
             q.reload();
@@ -64,6 +75,7 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
         };
         const edit = () => {
           setText(current?.content || "");
+          setBase(versions[0]?.version ?? 0);
           setEditing(true);
         };
         return (
@@ -85,7 +97,7 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
                   {act.note}
                   <div className="row">
                     <Button kind="btn" loading={act.busy}>
-                      {t("music.saveVersion", { version: versions.length ? versions[0].version + 1 : 1 })}
+                      {t("music.saveVersion", { version: (versions[0]?.version ?? 0) + 1 })}
                     </Button>
                     <Button type="button" kind="btn ghost" onClick={() => setEditing(false)}>
                       {t("music.cancel")}
