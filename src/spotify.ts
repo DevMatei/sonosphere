@@ -68,16 +68,33 @@ async function getToken(owner: string): Promise<string | null> {
 }
 
 let sdk: Promise<Sdk> | null = null;
-const loadSdk = () =>
-  (sdk ??= new Promise((resolve) => {
+function loadSdk(): Promise<Sdk> {
+  if (sdk) return sdk;
+  const p = new Promise<Sdk>((resolve, reject) => {
     if (window.Spotify) return resolve(window.Spotify);
-    window.onSpotifyWebPlaybackSDKReady = () => {
-      if (window.Spotify) resolve(window.Spotify);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fail = () => {
+      clearTimeout(timer);
+      sdk = null;
+      window.onSpotifyWebPlaybackSDKReady = undefined;
+      script.remove();
+      reject(new Error("Spotify SDK failed to load"));
     };
-    const s = document.createElement("script");
-    s.src = "https://sdk.scdn.co/spotify-player.js";
-    document.head.appendChild(s);
-  }));
+    const script = document.createElement("script");
+    script.src = "https://sdk.scdn.co/spotify-player.js";
+    script.onerror = fail;
+    timer = setTimeout(fail, 10_000);
+    window.onSpotifyWebPlaybackSDKReady = () => {
+      if (!window.Spotify) return;
+      clearTimeout(timer);
+      window.onSpotifyWebPlaybackSDKReady = undefined;
+      resolve(window.Spotify);
+    };
+    document.head.appendChild(script);
+  });
+  sdk = p;
+  return p;
+}
 const within = <T>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 
