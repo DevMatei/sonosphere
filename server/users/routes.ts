@@ -45,8 +45,10 @@ router.get<UserRecent>("/api/user/recent", async (c) => {
   if (!canSee(u, c.user)) return { items: [], total: 0, hidden: true, ...pg };
   const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id };
   if (c.q.get("artist")) scope.artistId = (await requireArtist(c.q.get("artist"))).id;
-  const plays = await listening.recent(scope, pg.limit, pg.offset);
-  const nowPlaying = pg.page === 1 && !from ? await listening.nowPlaying(u.id, c.user?.id) : null;
+  const [plays, nowPlaying] = await Promise.all([
+    listening.recent(scope, pg.limit, pg.offset),
+    pg.page === 1 && !from ? listening.nowPlaying(u.id, c.user?.id) : null,
+  ]);
   return { ...plays, nowPlaying, ...pg };
 });
 
