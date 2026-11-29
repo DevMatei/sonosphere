@@ -19,35 +19,93 @@ import { publicCols } from "../users/repo";
 import type { Dashboard, DayCount } from "../../shared/admin";
 
 const DAY = 86400;
+const TOTALS_TTL = 60;
 
-export async function totals(t: number): Promise<Dashboard["totals"]> {
+type Totals = Dashboard["totals"];
+
+// Staff reopen the dashboard repeatedly, and whole-table counts only need to be roughly current.
+let cached: { at: number; pending: Promise<Totals> } | null = null;
+
+export function totals(t: number): Promise<Totals> {
+  if (cached && t - cached.at < TOTALS_TTL) return cached.pending;
+  const entry = { at: t, pending: loadTotals(t) };
+  cached = entry;
+  entry.pending.catch(() => {
+    if (cached === entry) cached = null;
+  });
+  return entry.pending;
+}
+
+async function loadTotals(t: number): Promise<Totals> {
   const week = t - 7 * DAY;
   const staffOnly = and(eq(users.isAdmin, true), eq(users.banned, false));
-  const active = await db
-    .select({ c: countDistinct(scrobbles.userId) })
-    .from(scrobbles)
-    .where(gte(scrobbles.playedAt, week));
+  const [
+    active,
+    usersTotal,
+    newUsers7,
+    newUsers30,
+    scrobblesTotal,
+    scrobbles7,
+    openReports,
+    openFlags,
+    reports7,
+    suspended,
+    banned,
+    admins,
+    moderators,
+    shouts7,
+    journals7,
+    wikis7,
+    artistsTotal,
+    albumsTotal,
+    tracksTotal,
+    lockedWikis,
+  ] = await Promise.all([
+    db
+      .select({ c: countDistinct(scrobbles.userId) })
+      .from(scrobbles)
+      .where(gte(scrobbles.playedAt, week)),
+    db.$count(users),
+    db.$count(users, gte(users.registeredAt, week)),
+    db.$count(users, gte(users.registeredAt, t - 30 * DAY)),
+    db.$count(scrobbles),
+    db.$count(scrobbles, gte(scrobbles.playedAt, week)),
+    db.$count(reports, eq(reports.status, "open")),
+    db.$count(dmFlags, isNull(dmFlags.resolvedAt)),
+    db.$count(reports, gte(reports.createdAt, week)),
+    db.$count(users, and(eq(users.suspended, true), eq(users.banned, false))),
+    db.$count(users, eq(users.banned, true)),
+    db.$count(users, and(staffOnly, ne(users.role, "moderator"))),
+    db.$count(users, and(staffOnly, eq(users.role, "moderator"))),
+    db.$count(shouts, gte(shouts.createdAt, week)),
+    db.$count(journals, gte(journals.createdAt, week)),
+    db.$count(wikis, gte(wikis.createdAt, week)),
+    db.$count(artists),
+    db.$count(albums),
+    db.$count(tracks),
+    db.$count(wikiLocks),
+  ]);
   return {
-    users: await db.$count(users),
-    newUsers7: await db.$count(users, gte(users.registeredAt, week)),
-    newUsers30: await db.$count(users, gte(users.registeredAt, t - 30 * DAY)),
+    users: usersTotal,
+    newUsers7,
+    newUsers30,
     active7: active[0]?.c ?? 0,
-    scrobbles: await db.$count(scrobbles),
-    scrobbles7: await db.$count(scrobbles, gte(scrobbles.playedAt, week)),
-    openReports: await db.$count(reports, eq(reports.status, "open")),
-    openFlags: await db.$count(dmFlags, isNull(dmFlags.resolvedAt)),
-    reports7: await db.$count(reports, gte(reports.createdAt, week)),
-    suspended: await db.$count(users, and(eq(users.suspended, true), eq(users.banned, false))),
-    banned: await db.$count(users, eq(users.banned, true)),
-    admins: await db.$count(users, and(staffOnly, ne(users.role, "moderator"))),
-    moderators: await db.$count(users, and(staffOnly, eq(users.role, "moderator"))),
-    shouts7: await db.$count(shouts, gte(shouts.createdAt, week)),
-    journals7: await db.$count(journals, gte(journals.createdAt, week)),
-    wikis7: await db.$count(wikis, gte(wikis.createdAt, week)),
-    artists: await db.$count(artists),
-    albums: await db.$count(albums),
-    tracks: await db.$count(tracks),
-    lockedWikis: await db.$count(wikiLocks),
+    scrobbles: scrobblesTotal,
+    scrobbles7,
+    openReports,
+    openFlags,
+    reports7,
+    suspended,
+    banned,
+    admins,
+    moderators,
+    shouts7,
+    journals7,
+    wikis7,
+    artists: artistsTotal,
+    albums: albumsTotal,
+    tracks: tracksTotal,
+    lockedWikis,
   };
 }
 
