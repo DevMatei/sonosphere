@@ -63,7 +63,8 @@ export const hashPassword = (password: string): Promise<string> =>
 export const loginKey = (ip: string, ident: string, account: User | null) =>
   `login-id:${account ? account.id : `as:${norm(ident)}`}:${ip}`;
 export { confirmedBy, passwordMatches } from "./password";
-export const validEmail = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+export const validEmail = (email: string) =>
+  /^[^@\s\u0000-\u001f\u007f]+@[^@\s\u0000-\u001f\u007f]+\.[^@\s\u0000-\u001f\u007f]+$/.test(email);
 
 export async function startSession(headers: Headers, userId: number, req?: Request): Promise<void> {
   const token = rid(24);

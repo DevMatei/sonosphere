@@ -119,6 +119,7 @@ export class Router {
       // NaN or an out-of-range number reaches Postgres as a bad value: the input was wrong
       const pgCode = (e as { cause?: { code?: string } })?.cause?.code;
       if (pgCode === "22P02" || pgCode === "22003") e = new HttpError(400, "invalidNumber");
+      if (pgCode === "22021") e = new HttpError(400, "invalidText");
       const status = e instanceof HttpError ? e.status : 500;
       if (status === 500) console.error(e);
       if (e instanceof HttpError && e.retryAfter) headers.set("Retry-After", String(e.retryAfter));

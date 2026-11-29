@@ -4,6 +4,7 @@ export const norm = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " 
 export const clean = (s: unknown, max = 255) =>
   String(s ?? "")
     .normalize("NFC")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .replace(/\s+/g, " ")
     .slice(0, max);
