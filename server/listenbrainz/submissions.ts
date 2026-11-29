@@ -140,7 +140,7 @@ export async function writeSubmission(
   const pairs: { mbid: string; trackId: number }[] = [];
   for (const [i, result] of results.entries()) {
     const mbid = submission.listens[i]!.mbid;
-    if (result.accepted && mbid) pairs.push({ mbid, trackId: result.trackId });
+    if (result.trackId && mbid) pairs.push({ mbid, trackId: result.trackId });
   }
   await store.saveRecordingMbids(pairs);
 }

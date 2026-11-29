@@ -176,6 +176,13 @@ test("writes accepted recording MBIDs and uses the supplied source", async () =>
   expect(calls.mbids).toEqual([[{ mbid: RECORDING_MBID, trackId: 3 }]]);
 });
 
+test("a duplicate play still stores its recording MBID mapping", async () => {
+  const submission = parseSubmission({ listen_type: "single", payload: [listen()] }, { at: AT });
+  const { calls, store } = fakeStore([{ accepted: false, reason: "duplicateScrobble", trackId: 9 }]);
+  await writeSubmission(7, submission, "relay", store);
+  expect(calls.mbids).toEqual([[{ mbid: RECORDING_MBID, trackId: 9 }]]);
+});
+
 test("playing_now saves the recording MBID for the resolved local track", async () => {
   const playing = listen();
   delete (playing as { listened_at?: number }).listened_at;

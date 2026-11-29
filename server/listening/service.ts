@@ -100,7 +100,11 @@ export async function scrobbleMany(
   source = "web",
   locale: Locale = "en"
 ): Promise<ScrobbleResult[]> {
-  const refused = (key: ErrorKey) => ({ accepted: false as const, reason: tr(locale, `errors.${key}`) });
+  const refused = (key: ErrorKey, trackId?: number) => ({
+    accepted: false as const,
+    reason: tr(locale, `errors.${key}`),
+    trackId,
+  });
   const checked = [];
   const prepared = new Map<string, TrackNames | null>();
   for (const input of inputs) {
@@ -128,20 +132,20 @@ export async function scrobbleMany(
     checked.filter((c) => "playedAt" in c),
     source
   );
-  if (filed.some(Boolean)) listeningChanged(userId, "scrobbles");
+  if (filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
   if (source !== "import") {
     const plays = checked.filter((c) => "playedAt" in c);
     await weigh(
       userId,
-      filed.flatMap((r, j) => (r ? [{ id: r.id, playedAt: plays[j]!.playedAt }] : []))
+      filed.flatMap((r, j) => (r.inserted ? [{ id: r.id!, playedAt: plays[j]!.playedAt }] : []))
     );
   }
   let i = 0;
   return checked.map((c) => {
     if (!("playedAt" in c)) return c;
-    const r = filed[i++];
-    if (!r) return refused("duplicateScrobble");
-    return { accepted: true as const, id: r.id, artistId: r.artistId, trackId: r.trackId, albumId: r.albumId };
+    const r = filed[i++]!;
+    if (!r.inserted) return refused("duplicateScrobble", r.trackId);
+    return { accepted: true as const, id: r.id!, artistId: r.artistId, trackId: r.trackId, albumId: r.albumId };
   });
 }
 
@@ -383,10 +387,9 @@ export async function importListenBrainz(
     const results = await scrobbleMany(userId, plays, "import");
     const pairs: { mbid: string; trackId: number }[] = [];
     for (const [i, r] of results.entries()) {
-      if (!r.accepted) continue;
       const play = plays[i]!;
-      latest = Math.max(latest, play.timestamp ?? 0);
-      if (play.recordingMbid) pairs.push({ mbid: play.recordingMbid, trackId: r.trackId });
+      if (r.accepted) latest = Math.max(latest, play.timestamp ?? 0);
+      if (r.trackId && play.recordingMbid) pairs.push({ mbid: play.recordingMbid, trackId: r.trackId });
     }
     await saveRecordingMbids(pairs);
     accepted += results.filter((r) => r.accepted).length;

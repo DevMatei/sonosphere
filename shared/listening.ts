@@ -117,7 +117,7 @@ export function streaks(dates: string[]): { longest: Streak; last: number } {
 export const daysBetween = (from: string, to: string) => dayNumber(to) - dayNumber(from);
 
 export type ScrobbleResult =
-  | { accepted: false; reason: string }
+  | { accepted: false; reason: string; trackId?: number }
   | { accepted: true; id: number; artistId: number; trackId: number; albumId: number | null };
 
 export type ScrobbleResponse = {

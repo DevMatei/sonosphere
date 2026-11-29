@@ -770,7 +770,7 @@ export async function clearNowPlaying(userId: number, trackId?: number): Promise
 }
 
 type NewScrobble = TrackNames & { playedAt: number };
-type Scrobbled = TrackRef & { id: number };
+type Filed = TrackRef & { id: number | null; inserted: boolean };
 
 export async function firstPlayedAt(userId: number): Promise<number | null> {
   const [row] = await db
@@ -783,11 +783,7 @@ export async function firstPlayedAt(userId: number): Promise<number | null> {
 }
 
 /** One entry per play, in order: where it was filed, or null when that play was already recorded. */
-export async function recordScrobbles(
-  userId: number,
-  plays: NewScrobble[],
-  source: string
-): Promise<(Scrobbled | null)[]> {
+export async function recordScrobbles(userId: number, plays: NewScrobble[], source: string): Promise<Filed[]> {
   return transactRetry(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
     const refs: TrackRef[] = [];
@@ -803,7 +799,7 @@ export async function recordScrobbles(
       }
       refs.push(ref);
     }
-    const out: (Scrobbled | null)[] = [];
+    const out: Filed[] = [];
     // Bound parameters and lock duration per statement while keeping the whole input transaction atomic.
     for (let offset = 0; offset < plays.length; offset += 500) {
       const batch = plays.slice(offset, offset + 500);
@@ -826,8 +822,8 @@ export async function recordScrobbles(
       for (let i = 0; i < batch.length; i++) {
         const ref = refs[offset + i]!;
         const key = `${ref.trackId}:${batch[i]!.playedAt}`;
-        const id = inserted.get(key);
-        out.push(id === undefined ? null : { id, ...ref });
+        const id = inserted.get(key) ?? null;
+        out.push({ id, inserted: id !== null, ...ref });
         inserted.delete(key); // Only the first occurrence of a duplicate input is accepted.
       }
     }
