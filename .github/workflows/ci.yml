@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - dev
   workflow_call:
     inputs:
       ref:
@@ -82,7 +83,7 @@ jobs:
         ports:
           - 5432/tcp
         options: >-
-          --health-cmd 'pg_isready -U sonosphere_test -d sonosphere_test'
+          --health-cmd "pg_isready -h 127.0.0.1 -U sonosphere_test -d sonosphere_test"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
@@ -209,7 +210,7 @@ jobs:
         ports:
           - 5432/tcp
         options: >-
-          --health-cmd 'pg_isready -U postgres -d sonosphere_perf'
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d sonosphere_perf"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
@@ -218,7 +219,7 @@ jobs:
         ports:
           - 6379/tcp
         options: >-
-          --health-cmd 'valkey-cli ping'
+          --health-cmd "valkey-cli ping"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
@@ -297,7 +298,7 @@ jobs:
           AUTH_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_auth_test
 
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
