@@ -25,7 +25,7 @@ import {
   shouts,
   spotifyLinks,
   taggings,
-  userArtists,
+  userTracks,
   users,
   wikis,
 } from "../db/schema";
@@ -148,9 +148,9 @@ export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; to
 export async function contentCounts(id: number): Promise<{ scrobbles: number; shouts: number; journals: number }> {
   const plays = await first(
     db
-      .select({ c: sql<number>`COALESCE(SUM(${userArtists.plays}), 0)` })
-      .from(userArtists)
-      .where(eq(userArtists.userId, id))
+      .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
+      .from(userTracks)
+      .where(eq(userTracks.userId, id))
   );
   return {
     scrobbles: plays?.c ?? 0,

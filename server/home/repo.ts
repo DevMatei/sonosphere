@@ -153,7 +153,6 @@ function perListener(from: number) {
   const byArtist = db
     .select({
       userId: userArtists.userId,
-      plays: sql<number>`SUM(${userArtists.plays})`.mapWith(Number).as("plays"),
       artists: count().as("artists"),
     })
     .from(userArtists)
@@ -162,6 +161,7 @@ function perListener(from: number) {
   const byTrack = db
     .select({
       userId: userTracks.userId,
+      plays: sql<number>`SUM(${userTracks.plays})`.mapWith(Number).as("plays"),
       seconds: sql<number>`SUM(${userTracks.plays} * ${length})`.mapWith(Number).as("seconds"),
     })
     .from(userTracks)
@@ -171,7 +171,7 @@ function perListener(from: number) {
   return db
     .select({
       userId: byArtist.userId,
-      plays: byArtist.plays,
+      plays: sql<number>`COALESCE(${byTrack.plays}, 0)`.mapWith(Number).as("plays"),
       artists: byArtist.artists,
       seconds: sql<number>`COALESCE(${byTrack.seconds}, 0)`.mapWith(Number).as("seconds"),
     })

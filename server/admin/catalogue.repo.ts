@@ -38,6 +38,7 @@ import {
   similarArtists,
   taggings,
   tags,
+  trackArtists,
   tracks,
   userAlbums,
   userArtists,
@@ -282,6 +283,20 @@ async function mergeTrackTx(tx: Tx, src: number, dst: number): Promise<void> {
   const lv = alias(lovedTracks, "lv");
   const at = alias(albumTracks, "at");
 
+  await tx
+    .insert(trackArtists)
+    .select(
+      tx
+        .select({
+          trackId: sql<number>`${dst}`.as("track_id"),
+          artistId: trackArtists.artistId,
+          position: trackArtists.position,
+        })
+        .from(trackArtists)
+        .where(and(eq(trackArtists.trackId, src), ne(trackArtists.artistId, d.artistId)))
+    )
+    .onConflictDoNothing();
+
   // a play already on the destination (same listener, same second) is a duplicate and is dropped
   const dupPlay = tx
     .select({ one })
@@ -369,7 +384,7 @@ async function mergeAlbumTx(tx: Tx, src: number, dst: number): Promise<void> {
 }
 
 // Albums and tracks the target already has under the same title are merged; the rest move over as they are.
-async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{ merged: number; moved: number }> {
+export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{ merged: number; moved: number }> {
   const [s] = await tx.select().from(artists).where(eq(artists.id, src));
   let merged = 0;
   let moved = 0;
@@ -414,6 +429,21 @@ async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{ merged
   }
 
   await tx.update(scrobbles).set({ artistId: dst }).where(eq(scrobbles.artistId, src));
+
+  const ta = alias(trackArtists, "ta");
+  const dupCredit = tx
+    .select({ one })
+    .from(ta)
+    .where(and(eq(ta.trackId, trackArtists.trackId), eq(ta.artistId, dst)));
+  const leads = tx
+    .select({ one })
+    .from(tracks)
+    .where(and(eq(tracks.id, trackArtists.trackId), eq(tracks.artistId, dst)));
+  await tx
+    .update(trackArtists)
+    .set({ artistId: dst })
+    .where(and(eq(trackArtists.artistId, src), notExists(dupCredit), notExists(leads)));
+  await tx.delete(trackArtists).where(eq(trackArtists.artistId, src));
 
   const o = alias(similarArtists, "o");
   const ea = alias(eventArtists, "ea");

@@ -1,4 +1,5 @@
 import { findItem, resolveTrack, type TrackNames, type TrackRef } from "../catalog/repo";
+import { billing } from "../catalog/billing";
 import { correct } from "../corrections/service";
 import { bad } from "../http";
 import { tr, type ErrorKey } from "../i18n";
@@ -7,6 +8,7 @@ import { saveRecordingMbids, tracksOfRecordings } from "../listenbrainz/repo";
 import { clean, norm, now } from "../util";
 import * as Sentry from "@sentry/bun";
 import * as mbdb from "../metadata/mbdb";
+import { coverNowPlaying } from "../metadata/service";
 import * as repo from "./repo";
 import { listeningChanged } from "../realtime";
 import { weigh } from "./suspicion";
@@ -76,9 +78,10 @@ export async function names(input: ScrobbleInput): Promise<TrackNames | null> {
   const moved = await unscramble(artist, track);
   if (moved) ({ artist, track } = moved);
   const fixed = correct(artist, track, clean(input.album));
+  const billed = await billing(fixed.artist, fixed.track);
   // the id was for the name as sent
-  const artistMbid = norm(fixed.artist) === norm(sent) ? input.artistMbid : null;
-  return { ...fixed, duration: Number(input.duration) || 0, artistMbid };
+  const artistMbid = norm(billed.artist) === norm(sent) ? input.artistMbid : null;
+  return { ...fixed, ...billed, duration: Number(input.duration) || 0, artistMbid };
 }
 
 export async function resolve(input: ScrobbleInput): Promise<TrackRef | null> {
@@ -146,6 +149,7 @@ export async function setNowPlaying(userId: number, input: ScrobbleInput): Promi
   const seconds = (sent > 0 && sent <= 86400 && sent) || (await findItem("track", ref.trackId))?.duration || 240;
   await repo.saveNowPlaying(userId, ref, seconds);
   listeningChanged(userId, "nowplaying");
+  coverNowPlaying(userId, ref.trackId);
   return ref;
 }
 

@@ -112,6 +112,7 @@ export async function trackPage(t: repo.TrackWithArtist, viewerId: number): Prom
     id: t.id,
     title: t.title,
     artist: t.artist,
+    guests: await repo.guestsOn(t.id),
     duration: t.duration,
     album: album?.title ?? null,
     image: album?.imageId ?? null,

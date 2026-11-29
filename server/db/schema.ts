@@ -409,6 +409,24 @@ export const recordingMbids = pgTable(
   (table) => [index("recording_mbids_track").on(table.trackId)]
 );
 
+// the other artists credited on a track ("feat. Camellia", "& Ecco2K"); the first one stays on the track itself
+export const trackArtists = pgTable(
+  "track_artists",
+  {
+    trackId: integer("track_id")
+      .notNull()
+      .references(() => tracks.id, { onDelete: "cascade" }),
+    artistId: integer("artist_id")
+      .notNull()
+      .references(() => artists.id, { onDelete: "cascade" }),
+    position: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.trackId, table.artistId], name: "track_artists_track_id_artist_id_pk" }),
+    index("track_artists_artist").on(table.artistId),
+  ]
+);
+
 export const albumTracks = pgTable(
   "album_tracks",
   {

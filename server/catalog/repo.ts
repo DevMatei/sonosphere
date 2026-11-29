@@ -29,6 +29,7 @@ import {
   recordingMbids,
   tags,
   tracks,
+  trackArtists,
   userAlbums,
   userArtists,
   userTracks,
@@ -303,11 +304,24 @@ export type TrackNames = {
   album?: string;
   duration?: number;
   artistMbid?: string | null;
+  /** The other artists credited, after the first. */
+  guests?: string[];
 };
 /** `albumId` falls back to the album the track is already known to be on. */
 export type TrackRef = { artistId: number; trackId: number; albumId: number | null };
 
 export type ResolutionCache = { artists: Map<string, number>; albums: Map<string, number> };
+
+async function creditTx(tx: Tx, trackId: number, lead: number, guests: string[], cache?: ResolutionCache) {
+  const rows = [];
+  for (const [i, name] of guests.entries()) {
+    const key = `${norm(name)}\n`;
+    const artistId = cache?.artists.get(key) ?? (await getOrCreateArtistTx(tx, name));
+    cache?.artists.set(key, artistId);
+    if (artistId !== lead) rows.push({ trackId, artistId, position: i + 1 });
+  }
+  if (rows.length) await tx.insert(trackArtists).values(rows).onConflictDoNothing();
+}
 
 export async function resolveTrackTx(tx: Tx, names: TrackNames, cache?: ResolutionCache): Promise<TrackRef> {
   const artistKey = `${norm(names.artist)}\n${names.artistMbid ?? ""}`;
@@ -320,6 +334,7 @@ export async function resolveTrackTx(tx: Tx, names: TrackNames, cache?: Resoluti
     cache?.albums.set(albumKey, albumId);
   }
   const trackId = await getOrCreateTrackTx(tx, artistId, names.track, names.duration ?? 0, albumId);
+  await creditTx(tx, trackId, artistId, names.guests ?? [], cache);
   if (albumId !== null) return { artistId, trackId, albumId };
   const [known] = await tx.select({ albumId: tracks.albumId }).from(tracks).where(eq(tracks.id, trackId));
   return { artistId, trackId, albumId: known?.albumId ?? null };
@@ -483,6 +498,16 @@ export const trackPlaysBy = (trackId: number, userId: number): Promise<number> =
       .from(userTracks)
       .where(and(eq(userTracks.trackId, trackId), eq(userTracks.userId, userId)))
   );
+
+export async function guestsOn(trackId: number): Promise<string[]> {
+  const rows = await db
+    .select({ name: artists.name })
+    .from(trackArtists)
+    .innerJoin(artists, eq(artists.id, trackArtists.artistId))
+    .where(eq(trackArtists.trackId, trackId))
+    .orderBy(trackArtists.position, artists.name);
+  return rows.map((r) => r.name);
+}
 
 export const hasLoved = async (userId: number, trackId: number): Promise<boolean> => {
   const row = await first(

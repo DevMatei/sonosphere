@@ -435,6 +435,20 @@
       "when": 1795765303917,
       "tag": "0061_chubby_harrier",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795955013692,
+      "tag": "0062_acoustic_stick",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795955014314,
+      "tag": "0063_credited_tallies",
+      "breakpoints": true
     }
   ]
 }

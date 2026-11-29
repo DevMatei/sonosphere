@@ -128,9 +128,9 @@ export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> 
 
 export function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
   const plays = db
-    .select({ c: sql<number>`COALESCE(SUM(${userArtists.plays}), 0)` })
-    .from(userArtists)
-    .where(eq(userArtists.userId, users.id));
+    .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
+    .from(userTracks)
+    .where(eq(userTracks.userId, users.id));
   // private listeners appear without their play count
   const playcount = sql<number>`(CASE WHEN ${users.privateListening} THEN 0 ELSE (${plays}) END)`.as("playcount");
   const named = or(matches(users.usernameNorm, like(term)), matches(sql`lower(${users.realname})`, like(term)));

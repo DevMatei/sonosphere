@@ -13,8 +13,9 @@ import {
   scrobbles,
   taggings,
   tags,
+  trackArtists,
   tracks,
-  userArtists,
+  userTracks,
   users,
 } from "../db/schema";
 import { first, norm, now } from "../util";
@@ -147,10 +148,10 @@ export const followerPage = (userId: number, limit: number, offset: number): Pro
 export async function playcounts(ids: number[]): Promise<Map<number, number>> {
   if (!ids.length) return new Map();
   const rows = await db
-    .select({ id: userArtists.userId, c: sql<number>`COALESCE(SUM(${userArtists.plays}), 0)`.mapWith(Number) })
-    .from(userArtists)
-    .where(inArray(userArtists.userId, ids))
-    .groupBy(userArtists.userId);
+    .select({ id: userTracks.userId, c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)`.mapWith(Number) })
+    .from(userTracks)
+    .where(inArray(userTracks.userId, ids))
+    .groupBy(userTracks.userId);
   return new Map(rows.map((r) => [r.id, r.c]));
 }
 
@@ -193,11 +194,20 @@ export async function lastTracks(ids: number[]): Promise<Map<number, LastTrack>>
 }
 
 export async function firstPlay(userId: number, artistId: number): Promise<number | null> {
+  const credited = db
+    .select({ id: trackArtists.trackId })
+    .from(trackArtists)
+    .where(eq(trackArtists.artistId, artistId));
   const row = await first(
     db
       .select({ t: min(scrobbles.playedAt) })
       .from(scrobbles)
-      .where(and(eq(scrobbles.userId, userId), eq(scrobbles.artistId, artistId)))
+      .where(
+        and(
+          eq(scrobbles.userId, userId),
+          or(eq(scrobbles.artistId, artistId), sql`${scrobbles.trackId} = ANY(ARRAY${credited})`)
+        )
+      )
   );
   return row?.t ?? null;
 }

@@ -252,6 +252,7 @@ export default {
   setEarworm: "Set earworm",
   scrobbled: "Scrobbled.",
   fromTheAlbum: "From the album",
+  featuring: "feat.",
   playTrack: "Play track",
   openIn: "Open in",
   addToPlaylist: "Add to playlist",

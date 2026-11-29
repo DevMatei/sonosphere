@@ -49,6 +49,15 @@ export async function artist(name: string): Promise<MbArtist | null> {
   return r ? { mbid: r.mbid, name: tidy(shownName(r.name, r.alias, name)) } : null;
 }
 
+/** The names MusicBrainz has an artist or artist alias for. */
+export async function knownArtists(names: string[]): Promise<Set<string>> {
+  const rows = await db()<{ name: string }[]>`
+    SELECT n AS name FROM unnest(${names}::text[]) AS n
+    WHERE mbkey(n) <> '' AND (EXISTS (SELECT 1 FROM artist WHERE key = mbkey(n))
+      OR EXISTS (SELECT 1 FROM artist_alias WHERE key = mbkey(n)))`;
+  return new Set(rows.map((r) => r.name));
+}
+
 export type Credit = { mbid: string; name: string };
 
 /** The first credited artist of each recording MusicBrainz has, by recording id. */

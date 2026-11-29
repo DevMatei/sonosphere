@@ -128,6 +128,8 @@ export type TrackPage = {
   id: number;
   title: string;
   artist: string;
+  /** The other artists credited on it. */
+  guests: string[];
   duration: number;
   album: string | null;
   image: string | null;
