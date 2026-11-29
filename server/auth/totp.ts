@@ -2,7 +2,7 @@ import { and, eq, lt, ne } from "drizzle-orm";
 import { db, transact } from "../db/client";
 import { sessions, userTotp } from "../db/schema";
 import { fail, type Ctx } from "../http";
-import { getJson, setJson, takeJson } from "../kv";
+import { getJson, takeJson, trySetJson } from "../kv";
 import { seal, unseal } from "../seal";
 import { digest, rid } from "../util";
 import type { User } from "../users/repo";
@@ -25,11 +25,12 @@ export async function finishLogin(c: Ctx, u: User, next = "/"): Promise<LoginRes
   const factor = await factorOf(u.id);
   if (factor) {
     const token = rid(24);
-    await setJson(
+    const saved = await trySetJson(
       keyOf(token),
       { userId: u.id, passwordHash: u.passwordHash, secret: factor.secret, next },
       LIFE * 1000
     );
+    if (!saved) fail(503, "authTemporarilyUnavailable");
     c.headers.append("Set-Cookie", cookie(token));
     return { twoFactor: true };
   }

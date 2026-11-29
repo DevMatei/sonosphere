@@ -3,9 +3,9 @@
 import { recordChange } from "../../account/history";
 import { need, owner } from "../../guards";
 import { isStaff } from "../../site/roles";
-import { bad, ipOf, limit, Router, type Ctx, type Viewer } from "../../http";
+import { bad, fail, ipOf, limit, Router, type Ctx, type Viewer } from "../../http";
 import { requestLocale } from "../../i18n";
-import { getJson, setJson, takeJson } from "../../kv";
+import { getJson, setJson, takeJson, trySetJson } from "../../kv";
 import { SITE_URL } from "../../mail";
 import { hexCookie, SECURE } from "../session";
 import { findById } from "../../users/repo";
@@ -60,7 +60,9 @@ router.get("/api/auth/oauth/:provider/start", async (c) => {
   const state = rid(16);
   const verifier = p.pkce ? rid(32) : "";
   const saved: State = { provider: p.id, intent, userId: c.user?.id ?? 0, next: safeNext(c.q.get("next")), verifier };
-  await setJson(`oauth:state:${digest(state)}`, saved, STATE_LIFE * 1000);
+  if (!(await trySetJson(`oauth:state:${digest(state)}`, saved, STATE_LIFE * 1000))) {
+    fail(503, "authTemporarilyUnavailable");
+  }
   c.headers.append("Set-Cookie", cookie("oauth_state", state, STATE_LIFE));
   const u = new URL(p.authorizeUrl);
   u.search = new URLSearchParams({
@@ -131,7 +133,9 @@ router.get("/api/auth/oauth/:provider/callback", async (c) => {
   // a new account picks a username first; the pending sign-up is keyed by a one-time cookie
   const ticket = rid(16);
   const pending: Pending = { provider: p.id, subject: who.subject, name: who.name, email: who.email, next: st.next };
-  await setJson(`oauth:pending:${digest(ticket)}`, pending, PENDING_LIFE * 1000);
+  if (!(await trySetJson(`oauth:pending:${digest(ticket)}`, pending, PENDING_LIFE * 1000))) {
+    fail(503, "authTemporarilyUnavailable");
+  }
   c.headers.append("Set-Cookie", cookie("oauth_ticket", ticket, PENDING_LIFE));
   return go(c, "/join/oauth");
 });

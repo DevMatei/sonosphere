@@ -128,16 +128,21 @@ export async function getJson<T>(key: string): Promise<T | null> {
 }
 
 export async function setJson(key: string, value: unknown, ttlMs: number): Promise<void> {
+  await trySetJson(key, value, ttlMs);
+}
+
+export async function trySetJson(key: string, value: unknown, ttlMs: number): Promise<boolean> {
   const raw = JSON.stringify(value);
   if (!client) {
     memory.set(key, { v: raw, until: Date.now() + ttlMs });
-    return;
+    return true;
   }
   if (ready) await ready;
   try {
-    await client.send("SET", [PREFIX + key, raw, "PX", String(Math.ceil(ttlMs))]);
+    return (await client.send("SET", [PREFIX + key, raw, "PX", String(Math.ceil(ttlMs))])) === "OK";
   } catch (e) {
     warn(e);
+    return false;
   }
 }
 

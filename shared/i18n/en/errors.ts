@@ -1,5 +1,6 @@
 export default {
   somethingWentWrong: "Something went wrong",
+  authTemporarilyUnavailable: "Authentication is temporarily unavailable. Try again in a moment.",
   notFound: "Not found",
   crossSiteRefused: "Cross-site request refused",
   invalidNumber: "Invalid number",
