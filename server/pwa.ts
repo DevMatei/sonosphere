@@ -1,5 +1,5 @@
 import { createCanvas } from "@napi-rs/canvas";
-import { acceptLanguage, RTL, type Locale } from "../shared/i18n/core";
+import { acceptLanguage, isLocale, RTL, type Locale } from "../shared/i18n/core";
 import { xml } from "./feeds/xml";
 
 const offlineText: Record<Locale, [string, string]> = {
@@ -56,8 +56,10 @@ function icon(size: number, maskable = false): Uint8Array<ArrayBuffer> {
   return png;
 }
 
+// The installed app asks for the language picked on the site, which can differ from the browser's.
 async function offline(req: Request): Promise<Response> {
-  const locale = acceptLanguage(req.headers.get("accept-language"));
+  const picked = new URL(req.url).searchParams.get("lang");
+  const locale = isLocale(picked) ? picked : acceptLanguage(req.headers.get("accept-language"));
   const [title, message] = offlineText[locale];
   const { default: common } = await import(`../shared/i18n/${locale}/common.ts`);
   const html = `<!doctype html>

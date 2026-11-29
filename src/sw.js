@@ -13,6 +13,20 @@ self.addEventListener("install", (event) => {
   );
 });
 
+// The page says which language the site is shown in, so the offline screen matches it.
+self.addEventListener("message", (event) => {
+  const lang = event.data && event.data.offlineLocale;
+  if (typeof lang !== "string" || !/^[a-zA-Z-]{2,10}$/.test(lang)) return;
+  event.waitUntil(
+    (async () => {
+      const response = await fetch(`${OFFLINE}?lang=${lang}`, { credentials: "omit", cache: "reload" });
+      if (!response.ok) return;
+      const cache = await caches.open(CACHE);
+      await cache.put(OFFLINE, response);
+    })()
+  );
+});
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
