@@ -5,7 +5,13 @@ import { matches } from "../db/dialect";
 import { artists, eventArtists, eventAttendance, events, userArtists, users } from "../db/schema";
 import { publicCols } from "../users/repo";
 import { like, now } from "../util";
-import type { Attendance, EventArtist, EventPlace, EventSummary } from "../../shared/events";
+import {
+  canSuggestEventPlace,
+  type Attendance,
+  type EventArtist,
+  type EventPlace,
+  type EventSummary,
+} from "../../shared/events";
 import type { PublicUser } from "../../shared/users";
 
 /** Every field narrows the list. */
@@ -220,17 +226,18 @@ export async function setAttendance(eventId: number, userId: number, status: Att
 export async function places(field: "venue" | "city" | "country", q: string): Promise<EventPlace[]> {
   const col = events[field];
   const n = sql<number>`count(*)::int`;
-  const where = and(sql`${col} <> ''`, field === "country" || !q ? undefined : matches(col, like(q)));
   if (field === "country") {
-    return db.select({ name: col, count: n }).from(events).where(where).groupBy(col).orderBy(desc(n));
+    const nonempty = sql`${col} <> ''`;
+    return db.select({ name: col, count: n }).from(events).where(nonempty).groupBy(col).orderBy(desc(n));
   }
+  if (!canSuggestEventPlace(q)) return [];
   // the most common city and country seen with each name
   const city = sql<string>`mode() within group (order by ${events.city})`;
   const country = sql<string>`mode() within group (order by ${events.country})`;
   return db
     .select({ name: col, count: n, ...(field === "venue" && { city }), country })
     .from(events)
-    .where(where)
+    .where(matches(col, like(q)))
     .groupBy(col)
     .orderBy(desc(n), asc(col))
     .limit(8);

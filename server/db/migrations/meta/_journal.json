@@ -624,6 +624,13 @@
       "when": 1795987380064,
       "tag": "0088_metadata_due_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1795987482563,
+      "tag": "0089_event_place_trigrams",
+      "breakpoints": true
     }
   ]
 }

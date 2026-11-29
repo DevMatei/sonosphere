@@ -782,6 +782,8 @@ export const events = pgTable(
   (table) => [
     uniqueIndex("events_source").on(table.source, table.sourceId),
     index("events_starts").on(table.startsAt),
+    index("events_venue_trgm").using("gin", table.venue.op("gin_trgm_ops")),
+    index("events_city_trgm").using("gin", table.city.op("gin_trgm_ops")),
     index("events_coordinates")
       .on(table.lat, table.lon)
       .where(sql`${table.lat} IS NOT NULL AND ${table.lon} IS NOT NULL`),
