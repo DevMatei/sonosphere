@@ -203,12 +203,17 @@ export const deleteOwnEvent = async (id: number, creatorId: number): Promise<boo
 
 /** Null withdraws the answer. */
 export async function setAttendance(eventId: number, userId: number, status: Attendance | null): Promise<void> {
-  await transact(async (tx) => {
-    await tx
+  if (!status) {
+    await db
       .delete(eventAttendance)
       .where(and(eq(eventAttendance.eventId, eventId), eq(eventAttendance.userId, userId)));
-    if (status) await tx.insert(eventAttendance).values({ eventId, userId, status, createdAt: now() });
-  });
+    return;
+  }
+  const createdAt = now();
+  await db
+    .insert(eventAttendance)
+    .values({ eventId, userId, status, createdAt })
+    .onConflictDoUpdate({ target: [eventAttendance.eventId, eventAttendance.userId], set: { status, createdAt } });
 }
 
 /** Suggestions for the add form, most used first. Countries come all at once (there are few). */
