@@ -11,12 +11,12 @@ export const router = new Router();
 
 const EXCERPT = 320;
 
-const summary = async (j: repo.Journal): Promise<JournalSummary> => ({
+const summary = (j: repo.Journal, comments: number): JournalSummary => ({
   id: j.id,
   title: j.title,
   createdAt: j.createdAt,
   updatedAt: j.updatedAt,
-  comments: await repo.commentCount(j.id),
+  comments,
 });
 
 // Cut at a word boundary.
@@ -41,10 +41,8 @@ const own = async (c: Ctx): Promise<repo.Journal> =>
 router.get<JournalList>("/api/user/journal", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q, 10, 50);
-  const items: JournalList["items"] = [];
-  for (const j of await repo.journalsOf(u.id, pg.limit, pg.offset)) {
-    items.push({ ...(await summary(j)), excerpt: excerpt(j.body) });
-  }
+  const journals = await repo.journalsWithCommentCounts(u.id, pg.limit, pg.offset);
+  const items = journals.map((j) => ({ ...summary(j, j.comments), excerpt: excerpt(j.body) }));
   return { items, total: await repo.journalCount(u.id), ...pg };
 });
 
@@ -52,7 +50,7 @@ router.get<JournalPost>("/api/journal/:id", async (c) => {
   const j = (await repo.findJournal(Number(c.params[0]))) ?? missing("postNotFound");
   const author = (await findById(j.userId)) ?? missing("postNotFound");
   if (hiddenFrom(author, c.user)) missing("postNotFound");
-  return { ...(await summary(j)), body: j.body, author: publicUser(author) };
+  return { ...summary(j, await repo.commentCount(j.id)), body: j.body, author: publicUser(author) };
 });
 
 router.post<JournalSaved>("/api/journal", async (c) => {
