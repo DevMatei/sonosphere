@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+import { db } from "./db/client";
 export function validZone(zone: unknown): string | null {
   if (typeof zone !== "string" || !zone || zone.length > 64) return null;
   try {
@@ -63,5 +65,18 @@ export function midnight(z: Zone, y: number, m: number, d: number): number {
   return wallTime(new Date(day * 1000).toISOString().slice(0, 10), "00:00", z.name) ?? day;
 }
 
+// Postgres's tzdata can lack legacy aliases that ICU accepts, such as Asia/Calcutta
+let pgZones: Promise<Set<string>> | undefined;
+const knownToPostgres = () =>
+  (pgZones ??= db
+    .execute<{ name: string }>(sql`SELECT name FROM pg_timezone_names`)
+    .then((rows) => new Set(rows.map((r) => r.name)))
+    .catch((e) => {
+      pgZones = undefined;
+      throw e;
+    }));
+
 /** What time buckets need: the zone's name, so each date gets its own offset, or a fixed offset in seconds. */
-export const clockOf = (z: Zone): string | number => z.name ?? z.minutes * 60;
+export async function clockOf(z: Zone): Promise<string | number> {
+  return z.name && (await knownToPostgres()).has(z.name) ? z.name : z.minutes * 60;
+}
