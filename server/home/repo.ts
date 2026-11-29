@@ -1,4 +1,4 @@
-import { and, asc, count, countDistinct, desc, eq, exists, gte, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, exists, gte, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
@@ -285,9 +285,26 @@ async function devotedBoard(from: number): Promise<FanEntry[]> {
     .innerJoin(artists, eq(artists.id, best.artistId))
     .orderBy(desc(best.n), best.userId)
     .limit(LEADER_ROWS);
+  const ids = rows.map((row) => row.id);
+  const totals =
+    !from && ids.length
+      ? new Map(
+          (
+            await db
+              .select({
+                userId: userTracks.userId,
+                all: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)`.mapWith(Number),
+              })
+              .from(userTracks)
+              .where(inArray(userTracks.userId, ids))
+              .groupBy(userTracks.userId)
+          ).map((row) => [row.userId, Number(row.all)])
+        )
+      : null;
   return rows.map((row) => {
     const value = Number(row.value);
-    return { ...publicUser(row), value, artist: row.artist, share: value / (Number(row.all) || 1) };
+    const all = totals?.get(row.id) ?? Number(row.all);
+    return { ...publicUser(row), value, artist: row.artist, share: value / (all || 1) };
   });
 }
 
