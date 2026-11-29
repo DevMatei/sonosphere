@@ -121,7 +121,6 @@ export default {
   apiDocs: "وثائق API",
   changelog: "سجل التغييرات",
   apiKeys: "مفاتيح API",
-  sourceCode: "الشيفرة المصدرية",
   joinDiscord: "انضم إلى Discord",
   guidelines: "الإرشادات",
   yourLibrary: "مكتبتك",
@@ -267,4 +266,5 @@ export default {
   artistTabImages: "Images",
   titleLeaderboards: "قوائم المتصدرين",
   leaderboards: "قوائم المتصدرين",
+  github: "GitHub",
 } satisfies Translation<typeof en>;

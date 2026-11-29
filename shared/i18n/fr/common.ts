@@ -121,7 +121,6 @@ export default {
   apiDocs: "Documentation de l'API",
   changelog: "Nouveautés",
   apiKeys: "Clés d'API",
-  sourceCode: "Code source",
   joinDiscord: "Rejoins notre Discord",
   guidelines: "Règles",
   yourLibrary: "Ta bibliothèque",
@@ -254,4 +253,5 @@ export default {
   artistTabImages: "Images",
   titleLeaderboards: "Classements",
   leaderboards: "Classements",
+  github: "GitHub",
 } satisfies Translation<typeof en>;

@@ -121,7 +121,6 @@ export default {
   apiDocs: "API 문서",
   changelog: "변경 내역",
   apiKeys: "API 키",
-  sourceCode: "소스 코드",
   joinDiscord: "Discord 참여하기",
   guidelines: "가이드라인",
   yourLibrary: "내 라이브러리",
@@ -253,4 +252,5 @@ export default {
   artistTabImages: "Images",
   titleLeaderboards: "순위표",
   leaderboards: "순위표",
+  github: "GitHub",
 } satisfies Translation<typeof en>;

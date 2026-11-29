@@ -121,7 +121,6 @@ export default {
   apiDocs: "API dokumentācija",
   changelog: "Izmaiņu žurnāls",
   apiKeys: "API atslēgas",
-  sourceCode: "Pirmkods",
   joinDiscord: "Pievienojies mūsu Discord",
   guidelines: "Vadlīnijas",
   yourLibrary: "Tava bibliotēka",
@@ -253,4 +252,5 @@ export default {
   artistTabImages: "Images",
   titleLeaderboards: "Reitingu tabulas",
   leaderboards: "Reitingu tabulas",
+  github: "GitHub",
 } satisfies Translation<typeof en>;

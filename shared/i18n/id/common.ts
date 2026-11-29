@@ -121,7 +121,6 @@ export default {
   apiDocs: "Dokumentasi API",
   changelog: "Catatan perubahan",
   apiKeys: "Kunci API",
-  sourceCode: "Kode sumber",
   joinDiscord: "Gabung Discord kami",
   guidelines: "Pedoman",
   yourLibrary: "Pustakamu",
@@ -254,4 +253,5 @@ export default {
   artistTabImages: "Images",
   titleLeaderboards: "Papan Peringkat",
   leaderboards: "Papan Peringkat",
+  github: "GitHub",
 } satisfies Translation<typeof en>;

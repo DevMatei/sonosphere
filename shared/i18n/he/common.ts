@@ -121,7 +121,6 @@ export default {
   apiDocs: "תיעוד API",
   changelog: "יומן שינויים",
   apiKeys: "מפתחות API",
-  sourceCode: "קוד מקור",
   joinDiscord: "הצטרפות ל־Discord שלנו",
   guidelines: "כללים",
   yourLibrary: "הספרייה שלך",
@@ -253,4 +252,5 @@ export default {
   artistTabImages: "Images",
   titleLeaderboards: "טבלאות דירוג",
   leaderboards: "טבלאות דירוג",
+  github: "GitHub",
 } satisfies Translation<typeof en>;

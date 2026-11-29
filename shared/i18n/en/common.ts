@@ -121,7 +121,6 @@ export default {
   apiDocs: "API documentation",
   changelog: "Changelog",
   apiKeys: "API keys",
-  sourceCode: "Source code",
   github: "GitHub",
   joinDiscord: "Join our Discord",
   guidelines: "Guidelines",
