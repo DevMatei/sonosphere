@@ -8,7 +8,7 @@ import { deleteAccount } from "../account/repo";
 import { bad, fail } from "../http";
 import { userLocale } from "../i18n";
 import { isLocale, type Locale } from "../../shared/i18n/core";
-import { send } from "../mail";
+import { enqueue, send, wakeDelivery } from "../mail";
 import * as mail from "../mail/templates";
 import { findById, type User } from "../users/repo";
 import { digest, first, now, rid } from "../util";
@@ -121,7 +121,8 @@ export async function confirmEmail(token: unknown): Promise<{ user: User; approv
         createdAt: now(),
         expiresAt: now() + LIFE["change-confirm"],
       });
-      return { ...t, next, oldEmail: before.email };
+      await enqueue(tx, mail.changeMail(userLocale(before), t.email, before.username, next));
+      return { approvalPending: true as const, user: before };
     }
     if (t.kind === "verify") {
       if (before.email !== t.email) fail(400, "linkAddressAccountNoLonger");
@@ -136,13 +137,13 @@ export async function confirmEmail(token: unknown): Promise<{ user: User; approv
       await tx.delete(apiTokens).where(eq(apiTokens.userId, t.userId));
       await recordChange(t.userId, "email", before.email, t.email, tx);
     }
-    return { ...t, next: null, oldEmail: before.email };
+    return { ...t, approvalPending: false as const, oldEmail: before.email };
   });
-  const u = (await findById(t.userId)) ?? fail(400, "linkExpiredWasAlreadyUsed");
-  if (t.kind === "change-approve" && t.next) {
-    await send(mail.changeMail(userLocale(u), t.email, u.username, t.next));
-    return { user: u, approvalPending: true };
+  if (t.approvalPending) {
+    wakeDelivery();
+    return { user: t.user, approvalPending: true };
   }
+  const u = (await findById(t.userId)) ?? fail(400, "linkExpiredWasAlreadyUsed");
   if (t.kind === "verify") {
     await send(mail.welcomeMail(userLocale(u), u.email, u.username));
   } else {
