@@ -74,6 +74,12 @@ async function flush() {
           docs,
           ids.filter((id) => !found.has(id))
         );
+        if (kind === "artists") {
+          for (const child of ["albums", "tracks"] as const) {
+            const children = await pg.unsafe<Doc[]>(`${SELECT[child]} WHERE x.artist_id = ANY($1::int[])`, [ids]);
+            await write(child, children, []);
+          }
+        }
       }
     } catch (e) {
       await setAdd(QUEUE, taken, QUEUE_CAP);
