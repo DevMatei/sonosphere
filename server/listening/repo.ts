@@ -787,14 +787,23 @@ export async function recordScrobbles(userId: number, plays: NewScrobble[], sour
     await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
     const refs: TrackRef[] = [];
     const resolved = new Map<string, TrackRef>();
+    const loose = new Map<number, Set<string>>();
     const cache = { artists: new Map<string, number>(), albums: new Map<string, number>() };
     for (const play of plays) {
-      // Explicit albums are stable within the transaction; album-less tracks can gain a fallback album later.
       const key = JSON.stringify([play.artist, play.track, play.album, play.duration ?? 0, play.artistMbid]);
-      let ref = play.album ? resolved.get(key) : undefined;
+      let ref = resolved.get(key);
       if (!ref) {
         ref = await resolveTrackTx(tx, play, cache);
-        if (play.album) resolved.set(key, ref);
+        resolved.set(key, ref);
+        if (play.album) {
+          // An explicit album can fill this track's missing one, so its album-less refs must resolve again.
+          for (const stale of loose.get(ref.trackId) ?? []) resolved.delete(stale);
+          loose.delete(ref.trackId);
+        } else {
+          const keys = loose.get(ref.trackId) ?? new Set<string>();
+          keys.add(key);
+          loose.set(ref.trackId, keys);
+        }
       }
       refs.push(ref);
     }
@@ -1178,19 +1187,26 @@ export async function setLoved(userId: number, trackId: number, loved: boolean):
   else await db.delete(lovedTracks).where(and(eq(lovedTracks.userId, userId), eq(lovedTracks.trackId, trackId)));
 }
 
-export async function loveTracksByIds(userId: number, list: { trackId: number; lovedAt: number }[]): Promise<number> {
-  return transact(async (tx) => {
-    let added = 0;
-    for (const t of list) {
-      const [row] = await tx
-        .insert(lovedTracks)
-        .values({ userId, trackId: t.trackId, createdAt: t.lovedAt })
-        .onConflictDoNothing()
-        .returning({ trackId: lovedTracks.trackId });
-      if (row) added++;
-    }
-    return added;
-  });
+const LOVE_BATCH = 500;
+type LovedEntry = { trackId: number; lovedAt: number };
+
+async function insertLoves(conn: Conn, userId: number, list: LovedEntry[]): Promise<number> {
+  let added = 0;
+  for (let offset = 0; offset < list.length; offset += LOVE_BATCH) {
+    const rows = await conn
+      .insert(lovedTracks)
+      .values(
+        list.slice(offset, offset + LOVE_BATCH).map((t) => ({ userId, trackId: t.trackId, createdAt: t.lovedAt }))
+      )
+      .onConflictDoNothing()
+      .returning({ trackId: lovedTracks.trackId });
+    added += rows.length;
+  }
+  return added;
+}
+
+export async function loveTracksByIds(userId: number, list: LovedEntry[]): Promise<number> {
+  return transact((tx) => insertLoves(tx, userId, list));
 }
 
 /** Returns how many were not loved already. */
@@ -1199,18 +1215,25 @@ export async function loveTracks(
   list: { artist: string; track: string; lovedAt: number }[]
 ): Promise<number> {
   return transact(async (tx) => {
-    let added = 0;
+    const artists = new Map<string, number>();
+    const tracks = new Map<string, number>();
+    const entries: LovedEntry[] = [];
     for (const t of list) {
-      const artistId = await getOrCreateArtistTx(tx, t.artist);
-      const trackId = await getOrCreateTrackTx(tx, artistId, t.track);
-      const [row] = await tx
-        .insert(lovedTracks)
-        .values({ userId, trackId, createdAt: t.lovedAt })
-        .onConflictDoNothing()
-        .returning({ trackId: lovedTracks.trackId });
-      if (row) added++;
+      const artistKey = norm(t.artist);
+      let artistId = artists.get(artistKey);
+      if (artistId === undefined) {
+        artistId = await getOrCreateArtistTx(tx, t.artist);
+        artists.set(artistKey, artistId);
+      }
+      const trackKey = `${artistId}:${norm(t.track)}`;
+      let trackId = tracks.get(trackKey);
+      if (trackId === undefined) {
+        trackId = await getOrCreateTrackTx(tx, artistId, t.track);
+        tracks.set(trackKey, trackId);
+      }
+      entries.push({ trackId, lovedAt: t.lovedAt });
     }
-    return added;
+    return insertLoves(tx, userId, entries);
   });
 }
 
