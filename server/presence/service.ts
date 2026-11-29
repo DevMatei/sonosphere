@@ -97,7 +97,7 @@ function enqueue(userId: number, job: () => Promise<void>) {
   next.then(done, done);
 }
 
-async function retry<T>(fn: () => Promise<api.Result<T>>): Promise<api.Result<T>> {
+async function retry<T>(fn: () => Promise<api.Result<T>>, ambiguous = true): Promise<api.Result<T>> {
   let backoff = 1000;
   for (let attempt = 1; ; attempt++) {
     const wait = cooldownUntil - Date.now();
@@ -108,6 +108,7 @@ async function retry<T>(fn: () => Promise<api.Result<T>>): Promise<api.Result<T>
       cooldownUntil = Math.max(cooldownUntil, Date.now() + r.error.retryAfter * 1000);
       continue;
     }
+    if (!ambiguous && r.error.type !== "application_not_cached") return r;
     const asked = r.error.type === "application_not_cached" ? r.error.retryAfter * 1000 : 0;
     await Bun.sleep(Math.max(asked, backoff));
     backoff *= 2;
@@ -264,7 +265,8 @@ async function sync(userId: number, keepAlive = false) {
     }
     // the session went stale: start a new one below
   }
-  const r = await retry(() => api.createSession(access, activity));
+  // A lost reply may still have created a session, so only retry outcomes that prove none was made.
+  const r = await retry(() => api.createSession(access, activity), false);
   if (r.ok) {
     await setJson(sessionKey(userId), { ...next, token: r.value.token }, SESSION_LIFE);
     scheduleExpiry(userId, next.endAt);
