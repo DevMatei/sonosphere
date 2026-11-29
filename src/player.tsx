@@ -1,3 +1,4 @@
+import { DotsSixVertical } from "@phosphor-icons/react";
 import { Ico } from "./icons";
 import {
   createContext,
@@ -145,10 +146,7 @@ export const usePlayer = () => {
 const same = (a?: PTrack, b?: PTrack) => !!a && !!b && a.title === b.title && a.artist === b.artist;
 
 type Availability = Record<PlaybackSource, boolean | null>;
-const sourceOrder = (selected: PlaybackSource, available: Availability): PlaybackSource[] =>
-  [...new Set<PlaybackSource>([selected, "youtube", "music", "spotify"])].filter(
-    (source) => available[source] !== false
-  );
+const usable = (order: PlaybackSource[], available: Availability) => order.filter((s) => available[s] !== false);
 
 // The parts of the YouTube IFrame API used here (no @types package is installed).
 type YTPlayer = {
@@ -222,9 +220,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const audio = useRef<HTMLAudioElement>(null);
   const mount = useRef<HTMLDivElement>(null);
   const run = useRef({ token: 0, listened: 0, startedAt: 0 });
-  const [source, setSource] = useState<PlaybackSource>(me?.playbackSource ?? "youtube");
-  const sourceRef = useRef(source);
-  sourceRef.current = source;
+  const [order, setOrder] = useState<PlaybackSource[]>(me?.playbackOrder ?? [...PLAYBACK_SOURCES]);
+  const orderRef = useRef(order);
+  orderRef.current = order;
   const [available, setAvailable] = useState<Availability>({
     youtube: true,
     music: null,
@@ -368,8 +366,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     musicAuthRef.current = null;
     directOff.current = false;
     if (!me) return;
-    sourceRef.current = me.playbackSource;
-    setSource(me.playbackSource);
+    orderRef.current = me.playbackOrder;
+    setOrder(me.playbackOrder);
   }, [me?.id]);
 
   useEffect(() => {
@@ -377,8 +375,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const only: Availability = { youtube: true, music: false, spotify: false };
       availableRef.current = only;
       setAvailable(only);
-      sourceRef.current = "youtube";
-      setSource("youtube");
       return;
     }
     let dead = false;
@@ -492,7 +488,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const start = (queue: PTrack[], index: number, at = 0) => {
     const t = queue[index];
-    const preferredSource = ref.current.source;
+    // after a reload, carry on with the source the track was playing on
+    const resumed = ref.current.status === "saved" ? ref.current.source : null;
     const token = ++run.current.token;
     const stale = () => run.current.token !== token;
     from.current = at;
@@ -595,12 +592,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       spotify: playSpotify,
     };
     const baseOrder = meRef.current
-      ? sourceOrder(sourceRef.current, availableRef.current)
+      ? usable(orderRef.current, availableRef.current)
       : (["youtube"] as PlaybackSource[]);
-    const order = (preferredSource && isPlaybackSource(preferredSource) ? [preferredSource, ...baseOrder] : baseOrder)
+    const chain = (resumed && isPlaybackSource(resumed) ? [resumed, ...baseOrder] : baseOrder)
       .filter((s, i, a) => a.indexOf(s) === i)
       .filter((s) => !meRef.current || availableRef.current[s] !== false);
-    const tryOrder = order.length ? order : (["youtube"] as PlaybackSource[]);
+    const tryOrder = chain.length ? chain : (["youtube"] as PlaybackSource[]);
     let trying = false;
     fallBack.current = async () => {
       if (trying) return;
@@ -619,19 +616,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
   const next = () => start(ref.current.queue, ref.current.index + 1);
 
-  const chooseSource = (next: PlaybackSource) => {
-    if (!meRef.current || next === sourceRef.current) return;
-    const previous = sourceRef.current;
-    sourceRef.current = next;
-    setSource(next);
-    const s = ref.current;
-    api<ProfileSaved>("/me", { method: "PATCH", body: { playbackSource: next } })
+  const reorder = (next: PlaybackSource[]) => {
+    const previous = orderRef.current;
+    if (!meRef.current || next.join() === previous.join()) return;
+    orderRef.current = next;
+    setOrder(next);
+    api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
       .then((r) => setMe(r.user))
       .catch(() => {
-        sourceRef.current = previous;
-        setSource(previous);
+        orderRef.current = previous;
+        setOrder(previous);
       });
-    if (s.index >= 0) start(s.queue, s.index, live(s.status) ? s.position : from.current);
+    const s = ref.current;
+    const first = (o: PlaybackSource[]) => usable(o, availableRef.current)[0];
+    if (s.index >= 0 && first(next) !== first(previous))
+      start(s.queue, s.index, live(s.status) ? s.position : from.current);
   };
 
   // Create the embedded player once, then just swap videos in it.
@@ -898,10 +897,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                 status={state.status}
                 scrobbled={!!me && state.scrobbled}
                 source={state.source}
-                selected={source}
+                order={order}
                 available={available}
                 canSwitch={!!me}
-                onSource={chooseSource}
+                onReorder={reorder}
               />
             </div>
             <button type="button" aria-label={t("player.previousTrack")} disabled={!live(state.status)} onClick={prev}>
@@ -942,27 +941,27 @@ function TrackMeta({
   status,
   scrobbled,
   source,
-  selected,
+  order,
   available,
   canSwitch,
-  onSource,
+  onReorder,
 }: {
   track: PTrack;
   status: Status;
   scrobbled: boolean;
   source: PlaybackSource | null;
-  selected: PlaybackSource;
+  order: PlaybackSource[];
   available: Availability;
   canSwitch: boolean;
-  onSource: (source: PlaybackSource) => void;
+  onReorder: (order: PlaybackSource[]) => void;
 }) {
   const menu = (
     <SourceMenu
       playing={status === "ready" ? source : null}
-      selected={selected}
+      order={order}
       available={available}
       canSwitch={canSwitch}
-      onSelect={onSource}
+      onReorder={onReorder}
     />
   );
   if (status === "missing")
@@ -984,11 +983,10 @@ function TrackMeta({
       </Link>
       <span className="vplayer-line">
         <Link to={artistUrl(track.artist)}>{track.artist}</Link>
-        {" · "}
+        <span aria-hidden>·</span>
         {menu}
         {scrobbled && (
           <em>
-            {" "}
             · <Ico.Check /> {t("player.scrobbled")}
           </em>
         )}
@@ -997,20 +995,28 @@ function TrackMeta({
   );
 }
 
+const move = <T,>(list: T[], from: number, to: number) => {
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+};
+
 function SourceMenu({
   playing,
-  selected,
+  order,
   available,
   canSwitch,
-  onSelect,
+  onReorder,
 }: {
   playing: PlaybackSource | null;
-  selected: PlaybackSource;
+  order: PlaybackSource[];
   available: Availability;
   canSwitch: boolean;
-  onSelect: (source: PlaybackSource) => void;
+  onReorder: (order: PlaybackSource[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<PlaybackSource[] | null>(null);
+  const [grabbed, setGrabbed] = useState<PlaybackSource | null>(null);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -1027,14 +1033,33 @@ function SourceMenu({
       document.removeEventListener("keydown", key);
     };
   }, [open]);
-  const label = t(SOURCE_LABELS[playing ?? selected]);
+  const label = t(SOURCE_LABELS[playing ?? usable(order, available)[0] ?? "youtube"]);
   if (!canSwitch) return <span className="vplayer-source-label">{label}</span>;
+  const shown = draft ?? order;
+  const drag = (e: PointerEvent) => {
+    if (!grabbed) return;
+    const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-source]");
+    const over = row?.dataset.source;
+    if (!isPlaybackSource(over) || over === grabbed) return;
+    setDraft(move(shown, shown.indexOf(grabbed), shown.indexOf(over)));
+  };
+  const drop = () => {
+    if (draft) onReorder(draft);
+    setDraft(null);
+    setGrabbed(null);
+  };
+  const nudge = (item: PlaybackSource) => (e: KeyboardEvent) => {
+    const at = order.indexOf(item);
+    const to = e.key === "ArrowUp" ? at - 1 : e.key === "ArrowDown" ? at + 1 : -1;
+    if (to < 0 || to >= order.length) return;
+    e.preventDefault();
+    onReorder(move(order, at, to));
+  };
   return (
     <span className="vplayer-source" ref={box}>
       <button
         type="button"
         className="vplayer-source-btn"
-        aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t("player.playbackSource")}
         title={t("player.playbackSource")}
@@ -1043,36 +1068,58 @@ function SourceMenu({
         {label} <Ico.ChevDown />
       </button>
       {open && (
-        <span className="vplayer-source-menu" role="menu">
-          {PLAYBACK_SOURCES.map((item) =>
-            available[item] === false ? (
-              <Link
-                key={item}
-                to="/settings/applications"
-                role="menuitem"
-                className="vplayer-source-item setup"
-                onClick={() => setOpen(false)}
-              >
-                <span>{t(SOURCE_LABELS[item])}</span>
-                <small>{t("player.setUpSource")}</small>
-              </Link>
-            ) : (
-              <button
-                key={item}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected === item}
-                className="vplayer-source-item"
-                onClick={() => {
-                  setOpen(false);
-                  onSelect(item);
-                }}
-              >
-                <span>{t(SOURCE_LABELS[item])}</span>
-                {selected === item && <Ico.Check />}
-              </button>
-            )
-          )}
+        <span className="vplayer-source-menu">
+          <span className="vplayer-source-hint">{t("player.sourceOrderHint")}</span>
+          <ol>
+            {shown.map((item) => {
+              const name = t(SOURCE_LABELS[item]);
+              return (
+                <li
+                  key={item}
+                  data-source={item}
+                  className={`vplayer-source-row${grabbed === item ? " is-grabbed" : ""}`}
+                >
+                  <button
+                    type="button"
+                    className="vplayer-source-grip"
+                    aria-label={t("player.moveSource", { name })}
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setGrabbed(item);
+                    }}
+                    onPointerMove={drag}
+                    onPointerUp={drop}
+                    onPointerCancel={drop}
+                    onKeyDown={nudge(item)}
+                  >
+                    <DotsSixVertical aria-hidden weight="bold" />
+                  </button>
+                  {available[item] === false ? (
+                    <Link
+                      to="/settings/applications"
+                      className="vplayer-source-item setup"
+                      onClick={() => setOpen(false)}
+                    >
+                      <span>{name}</span>
+                      <small>{t("player.setUpSource")}</small>
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="vplayer-source-item"
+                      onClick={() => {
+                        setOpen(false);
+                        onReorder([item, ...order.filter((s) => s !== item)]);
+                      }}
+                    >
+                      <span>{name}</span>
+                      {playing === item && <Ico.Check aria-label={t("player.sourcePlaying")} />}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
         </span>
       )}
     </span>

@@ -1,5 +1,5 @@
 import { Ico } from "../../icons";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { t } from "../../i18n";
 import { artistUrl, date, imageUrl, num, short, trackUrl, useApi, useAuth } from "../../lib";
@@ -26,15 +26,11 @@ type MusicHeroProps = {
   children?: ReactNode;
 };
 
-// Averages the strip of the picture where it fades out, so the hero background continues its colours.
-// Brighter edges get a weaker mix so white hero text keeps its contrast.
-function fadeEdgeTint(img: HTMLImageElement) {
+function average(img: HTMLImageElement, sx: number, width: number) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 8;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  const strip = img.naturalWidth / 4;
-  const sx = document.dir === "rtl" ? img.naturalWidth - strip : 0;
-  ctx.drawImage(img, sx, 0, strip, img.naturalHeight, 0, 0, 8, 8);
+  ctx.drawImage(img, sx, 0, width, img.naturalHeight, 0, 0, 8, 8);
   const px = ctx.getImageData(0, 0, 8, 8).data;
   const sum = [0, 0, 0];
   for (let i = 0; i < px.length; i += 4) {
@@ -42,11 +38,22 @@ function fadeEdgeTint(img: HTMLImageElement) {
     sum[1] += px[i + 1];
     sum[2] += px[i + 2];
   }
-  const [r, g, b] = sum.map((v) => Math.round(v / (px.length / 4)));
-  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  const mix = Math.round(40 - 15 * lum);
-  return `color-mix(in oklab, rgb(${r} ${g} ${b}) ${mix}%, var(--panel))`;
+  return sum.map((v) => Math.round(v / (px.length / 4))) as [number, number, number];
 }
+
+const luminance = ([r, g, b]: [number, number, number]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+
+// Averages the strip of the picture where it fades out, so the hero background continues its colours.
+// Brighter edges get a weaker mix so white hero text keeps its contrast.
+function fadeEdgeTint(img: HTMLImageElement) {
+  const strip = img.naturalWidth / 4;
+  const rgb = average(img, document.dir === "rtl" ? img.naturalWidth - strip : 0, strip);
+  const mix = Math.round(40 - 15 * luminance(rgb));
+  return `color-mix(in oklab, rgb(${rgb.join(" ")}) ${mix}%, var(--panel))`;
+}
+
+// bright pictures get a dark veil so the white text over them stays readable
+const shadeFor = (img: HTMLImageElement) => Math.max(0, luminance(average(img, 0, img.naturalWidth)) - 0.3);
 
 const MHERO =
   "hero bg-site-panel transition-[background-color] duration-500 p-0 min-h-[300px] flex flex-col max-[700px]:min-h-0";
@@ -67,8 +74,11 @@ export function MusicHero({
   tabs,
   children,
 }: MusicHeroProps) {
-  const [tint, setTint] = useState({ image: "", color: "" });
-  const style = image && tint.image === image ? { backgroundColor: tint.color } : undefined;
+  const [tint, setTint] = useState({ image: "", color: "", shade: 0 });
+  const style =
+    image && tint.image === image
+      ? ({ backgroundColor: tint.color, "--mhero-shade": tint.shade.toFixed(2) } as CSSProperties)
+      : undefined;
   return (
     <div className={MHERO} style={style}>
       {image ? (
@@ -77,7 +87,7 @@ export function MusicHero({
           src={imageUrl(image)}
           alt=""
           loading="eager"
-          onLoad={(img) => setTint({ image, color: fadeEdgeTint(img) })}
+          onLoad={(img) => setTint({ image, color: fadeEdgeTint(img), shade: shadeFor(img) })}
         />
       ) : null}
       {imageHref && image ? (

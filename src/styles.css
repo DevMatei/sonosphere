@@ -2928,6 +2928,7 @@
   .vplayer-meta > span.vplayer-line {
     display: flex;
     align-items: center;
+    gap: 0.4em;
     overflow: visible;
   }
   .vplayer-line > a,
@@ -2975,18 +2976,63 @@
     bottom: calc(100% + 10px);
     z-index: 2;
     display: block;
-    min-width: 200px;
+    width: 240px;
     padding: 4px;
     background: #2d2d2d;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    white-space: normal;
+  }
+  .vplayer-source-hint {
+    display: block;
+    padding: 6px 8px 8px;
+    color: #9a9a9a;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .vplayer-source-menu ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .vplayer-source-row {
+    display: flex;
+    align-items: center;
+  }
+  .vplayer-source-row.is-grabbed {
+    background: #3b3b3b;
+  }
+  .vplayer-source-grip {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #9a9a9a;
+    cursor: grab;
+    touch-action: none;
+  }
+  .vplayer-source-grip:hover {
+    color: #fff;
+  }
+  .vplayer-source-grip:active {
+    cursor: grabbing;
+  }
+  .vplayer-source-grip svg {
+    width: 14px;
+    height: 14px;
   }
   .vplayer-source-item {
     display: flex;
+    flex: 1;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    width: 100%;
+    min-width: 0;
     padding: 7px 9px;
+    padding-inline-start: 2px;
     border: 0;
     background: none;
     color: #fff;
@@ -3311,6 +3357,13 @@
   .mhero-img > img {
     object-position: center 22%;
   }
+  .mhero-img::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / var(--mhero-shade, 0));
+    transition: background-color 0.5s;
+  }
   /* the clickable, visible right side of the hero picture */
   .mhero-open {
     position: absolute;
@@ -3527,6 +3580,10 @@
       width: 100%;
       -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent);
       mask-image: linear-gradient(to bottom, #000 40%, transparent);
+    }
+    /* the text sits right on the picture here */
+    .mhero-img::after {
+      background: rgb(0 0 0 / calc(var(--mhero-shade, 0) * 1.4));
     }
     .mhero-open {
       display: none;

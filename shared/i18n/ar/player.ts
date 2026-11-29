@@ -183,4 +183,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "اسحب لترتيب المصادر. إذا تعذّر تشغيل مقطع على أحدها، يُجرَّب التالي.",
+  moveSource: "نقل {name}",
+  sourcePlaying: "قيد التشغيل الآن",
 } satisfies Translation<typeof en>;

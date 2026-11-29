@@ -138,4 +138,8 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint:
+    "Seret untuk mengatur urutan. Jika lagu tidak bisa diputar di satu sumber, sumber berikutnya dicoba.",
+  moveSource: "Pindahkan {name}",
+  sourcePlaying: "Sedang diputar",
 } satisfies Translation<typeof en>;

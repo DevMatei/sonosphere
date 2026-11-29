@@ -14,7 +14,6 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { PresenceDetails, PresenceImage, PresenceLayout } from "../../shared/discord";
-import type { PlaybackSource } from "../../shared/playback";
 import type { UsernameFont } from "../../shared/username-fonts";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
@@ -93,7 +92,7 @@ export const users = pgTable("users", {
   theme: text().default("system").notNull(),
   // "" follows the browser
   locale: text().default("").notNull(),
-  playbackSource: text("playback_source").$type<PlaybackSource>().default("youtube").notNull(),
+  playbackOrder: text("playback_source").default("youtube").notNull(),
   digestAt: integer("digest_at"),
 });
 

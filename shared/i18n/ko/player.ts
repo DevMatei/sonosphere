@@ -135,4 +135,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "드래그해서 순서를 정하세요. 한 곳에서 재생할 수 없으면 다음 소스를 시도해요.",
+  moveSource: "{name} 이동",
+  sourcePlaying: "재생 중",
 } satisfies Translation<typeof en>;

@@ -14,6 +14,7 @@ import { storedProfileLinks } from "../../shared/profile-links";
 import { checkUsername } from "../account/username-policy";
 import { usernameUnavailable } from "../account/usernames";
 import { appearanceFor } from "../users/appearance";
+import { parsePlaybackOrder } from "../../shared/playback";
 
 export async function me(u: User, actor?: User | null): Promise<Me> {
   return {
@@ -44,7 +45,7 @@ export async function me(u: User, actor?: User | null): Promise<Me> {
     emailMuted: u.emailMuted.split(",").filter(Boolean),
     theme: u.theme === "dark" || u.theme === "light" ? u.theme : "system",
     locale: isLocale(u.locale) ? u.locale : "",
-    playbackSource: u.playbackSource,
+    playbackOrder: parsePlaybackOrder(u.playbackOrder),
     useProfileTheme: u.useProfileTheme,
     emailVerified: !!u.emailVerifiedAt,
     pendingEmail: await pendingEmail(u.id),

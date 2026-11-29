@@ -33,7 +33,7 @@ export type Me = UserAppearance & {
   emailMuted: string[];
   theme: "light" | "system" | "dark";
   locale: Locale | "";
-  playbackSource: PlaybackSource;
+  playbackOrder: PlaybackSource[];
   useProfileTheme?: boolean;
   emailVerified: boolean;
   pendingEmail: string | null;

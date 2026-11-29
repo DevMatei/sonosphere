@@ -136,4 +136,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "Dra för att välja ordning. Om ett spår inte kan spelas på en, provas nästa.",
+  moveSource: "Flytta {name}",
+  sourcePlaying: "Spelas nu",
 } satisfies Translation<typeof en>;

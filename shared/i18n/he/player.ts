@@ -150,4 +150,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "גוררים כדי לקבוע את הסדר. אם רצועה לא מתנגנת באחד, מנסים את הבא.",
+  moveSource: "הזזת {name}",
+  sourcePlaying: "מתנגן עכשיו",
 } satisfies Translation<typeof en>;

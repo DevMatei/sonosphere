@@ -157,4 +157,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "Trage pentru a stabili ordinea. Dacă o piesă nu poate fi redată pe una, se încearcă următoarea.",
+  moveSource: "Mută {name}",
+  sourcePlaying: "Se redă acum",
 } satisfies Translation<typeof en>;

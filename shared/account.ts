@@ -22,7 +22,7 @@ export type ProfileEdit = {
   emailNotify?: string;
   emailMuted?: string[];
   theme?: string;
-  playbackSource?: PlaybackSource;
+  playbackOrder?: PlaybackSource[];
 };
 export type ProfileSaved = Session;
 export type ScrobblesCleared = { deleted: number };

@@ -105,10 +105,15 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
   }
   const theme = b.theme === undefined ? undefined : (oneOf(b.theme, ["light", "system", "dark"]) ?? bad("pickTheme"));
   const locale = b.locale === undefined || b.locale === "" || isLocale(b.locale) ? b.locale : bad("pickLanguage");
-  const playbackSource =
-    b.playbackSource === undefined
-      ? undefined
-      : (oneOf(b.playbackSource, PLAYBACK_SOURCES) ?? bad("pickPlaybackSource"));
+  let playbackOrder: string | undefined;
+  if (b.playbackOrder !== undefined) {
+    const picked = b.playbackOrder;
+    const whole =
+      Array.isArray(picked) &&
+      picked.length === PLAYBACK_SOURCES.length &&
+      PLAYBACK_SOURCES.every((s) => picked.includes(s));
+    playbackOrder = whole ? picked.join(",") : bad("pickPlaybackSource");
+  }
   await repo.updateProfile(u.id, {
     useProfileTheme: b.useProfileTheme === undefined ? u.useProfileTheme : (b.useProfileTheme as boolean),
     usernameFont,
@@ -128,7 +133,7 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
     ...(emailMuted !== undefined && { emailMuted }),
     ...(theme && { theme }),
     ...(locale !== undefined && { locale }),
-    ...(playbackSource && { playbackSource }),
+    ...(playbackOrder && { playbackOrder }),
   });
   await recordChange(u.id, "realname", u.realname, realname);
   return { user: await me((await findById(u.id)) ?? missing("userNotFound"), c.actor) };

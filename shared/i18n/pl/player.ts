@@ -172,4 +172,8 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint:
+    "Przeciągnij, aby ustawić kolejność. Jeśli utworu nie da się odtworzyć w jednym, próbowane jest następne.",
+  moveSource: "Przenieś {name}",
+  sourcePlaying: "Teraz odtwarzane",
 } satisfies Translation<typeof en>;

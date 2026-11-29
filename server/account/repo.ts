@@ -23,7 +23,7 @@ type ProfileFields = Partial<
     | "digestAt"
     | "theme"
     | "locale"
-    | "playbackSource"
+    | "playbackOrder"
     | "useProfileTheme"
     | "usernameFont"
     | "profileAccent"

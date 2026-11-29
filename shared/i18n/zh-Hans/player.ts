@@ -132,4 +132,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "拖动来设定顺序。如果某个来源无法播放曲目，会尝试下一个。",
+  moveSource: "移动{name}",
+  sourcePlaying: "正在播放",
 } satisfies Translation<typeof en>;

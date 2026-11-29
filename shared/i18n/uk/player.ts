@@ -162,4 +162,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "Перетягни, щоб задати порядок. Якщо трек не грає в одному джерелі, пробується наступне.",
+  moveSource: "Перемістити {name}",
+  sourcePlaying: "Зараз грає",
 } satisfies Translation<typeof en>;

@@ -136,4 +136,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "ドラッグして順番を決めます。再生できない場合は次のソースを試します。",
+  moveSource: "{name}を移動",
+  sourcePlaying: "再生中",
 } satisfies Translation<typeof en>;

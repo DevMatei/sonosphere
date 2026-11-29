@@ -139,4 +139,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "Arrastra para ordenarlos. Si una pista no se puede reproducir en uno, se prueba el siguiente.",
+  moveSource: "Mover {name}",
+  sourcePlaying: "Sonando ahora",
 } satisfies Translation<typeof en>;

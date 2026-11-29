@@ -156,4 +156,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "Velc, lai noteiktu secību. Ja dziesmu nevar atskaņot vienā, tiek mēģināts nākamais.",
+  moveSource: "Pārvietot {name}",
+  sourcePlaying: "Atskaņo tagad",
 } satisfies Translation<typeof en>;

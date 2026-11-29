@@ -141,4 +141,8 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint:
+    "Ziehe, um die Reihenfolge festzulegen. Lässt sich ein Titel nicht abspielen, wird der nächste versucht.",
+  moveSource: "{name} verschieben",
+  sourcePlaying: "Läuft gerade",
 } satisfies Translation<typeof en>;

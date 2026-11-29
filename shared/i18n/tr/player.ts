@@ -140,4 +140,7 @@ export default {
   sourceSpotify: "Spotify",
   playbackSource: "Playback source",
   setUpSource: "Set up",
+  sourceOrderHint: "Sırayı belirlemek için sürükle. Bir parça birinde çalınamazsa sıradaki denenir.",
+  moveSource: "{name} öğesini taşı",
+  sourcePlaying: "Şimdi çalıyor",
 } satisfies Translation<typeof en>;
