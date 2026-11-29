@@ -1,20 +1,22 @@
 import { requireItem } from "../catalog/service";
 import { confirmed, poster } from "../guards";
-import { Router } from "../http";
+import { int, Router } from "../http";
 import type { WikiHistory, WikiSaved } from "../../shared/wiki";
 import * as repo from "./repo";
 import { edit } from "./service";
 import { limit } from "../trust/service";
 
 const WITH_WIKI = ["artist", "album", "track", "tag"] as const;
+const HISTORY_PAGE = 50;
 
 export const router = new Router();
 
 router.get<WikiHistory>("/api/wiki", async (c) => {
   const it = await requireItem(c.q.get("type"), c.q.get("id"), WITH_WIKI);
-  const versions = await repo.wikiHistory(it.type, it.row.id);
+  const before = int(c.q.get("before")) ?? undefined;
+  const page = await repo.wikiHistory(it.type, it.row.id, HISTORY_PAGE + 1, before);
   const locked = !!(await repo.wikiLock(it.type, it.row.id));
-  return { versions, locked };
+  return { versions: page.slice(0, HISTORY_PAGE), locked, more: page.length > HISTORY_PAGE };
 });
 
 router.post<WikiSaved>("/api/wiki", async (c) => {

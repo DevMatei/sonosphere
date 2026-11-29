@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { db, transact } from "../db/client";
 import { users, wikiLocks, wikis } from "../db/schema";
 import { first, now } from "../util";
@@ -41,7 +41,7 @@ export const wikiLock = (type: string, id: number): Promise<WikiLock | null> =>
       .limit(1)
   );
 
-export async function wikiHistory(type: string, id: number, limit = 50): Promise<WikiRevision[]> {
+export async function wikiHistory(type: string, id: number, limit: number, before?: number): Promise<WikiRevision[]> {
   return db
     .select({
       id: wikis.id,
@@ -52,7 +52,9 @@ export async function wikiHistory(type: string, id: number, limit = 50): Promise
     })
     .from(wikis)
     .leftJoin(users, eq(users.id, wikis.authorId))
-    .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id)))
+    .where(
+      and(eq(wikis.itemType, type), eq(wikis.itemId, id), before === undefined ? undefined : lt(wikis.version, before))
+    )
     .orderBy(desc(wikis.version))
     .limit(limit);
 }

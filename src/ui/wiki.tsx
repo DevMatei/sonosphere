@@ -49,10 +49,20 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
   const [text, setText] = useState("");
   const [base, setBase] = useState(0);
   const [shown, setShown] = useState<number | null>(null);
+  // pages of history beyond the first, newest first
+  const [older, setOlder] = useState<WikiHistory | null>(null);
   const act = useAction();
+  const more = useAction();
   return (
     <Async q={q}>
-      {({ versions }) => {
+      {(first) => {
+        const versions = [...first.versions, ...(older?.versions ?? [])];
+        const hasMore = (older ?? first).more;
+        const showOlder = () =>
+          more.run(async () => {
+            const page = await api<WikiHistory>(`/wiki${qs({ type, id, before: versions.at(-1)!.version })}`);
+            setOlder({ ...page, versions: [...(older?.versions ?? []), ...page.versions] });
+          });
         const current = versions.find((v) => v.version === shown) ?? versions[0];
         const save = (e: FormEvent) => {
           e.preventDefault();
@@ -64,12 +74,14 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
               if ((err as ApiError).status === 409) {
                 const fresh = await api<WikiHistory>(`/wiki${qs({ type, id })}`);
                 setBase(fresh.versions[0]?.version ?? 0);
+                setOlder(null);
                 q.reload();
               }
               throw err;
             }
             setEditing(false);
             setShown(null);
+            setOlder(null);
             q.reload();
           });
         };
@@ -158,6 +170,12 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
               ) : (
                 <p className="muted">{t("music.noVersions")}</p>
               )}
+              {hasMore && (
+                <Button kind="btn ghost" loading={more.busy} onClick={showOlder}>
+                  {t("music.showOlderVersions")}
+                </Button>
+              )}
+              {more.note}
             </aside>
           </div>
         );

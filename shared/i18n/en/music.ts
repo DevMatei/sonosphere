@@ -312,6 +312,7 @@ export default {
   history: "History",
   version: "Version {version}",
   deleted: "deleted",
+  showOlderVersions: "Show older versions",
   noVersions: "No versions yet.",
   tryAgain: "Try again",
   findingLinks: "Finding song links…",
