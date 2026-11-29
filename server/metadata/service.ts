@@ -1,6 +1,6 @@
 import { correct, mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { HttpError, type Viewer } from "../http";
-import { offer } from "../images/gallery";
+import { hasRoom, offer } from "../images/gallery";
 import { saveImage, saveRemoteImage } from "../images/repo";
 import { convert } from "../images/process";
 import { attempt, exclusive, getJson, setAdd, setJson, setTake } from "../kv";
@@ -55,7 +55,7 @@ const later = (what: string, job: () => Promise<unknown>) => {
   job().catch(quiet(what));
 };
 
-/** False when the archive has no cover (or storage refused it). */
+/** False when the archive has no cover, the gallery is full, or storage refused it. */
 async function storeCover(
   albumId: number,
   mbid: string,
@@ -65,8 +65,7 @@ async function storeCover(
   if (!bytes) return false;
   try {
     const id = await saveImage(await convert(bytes), null);
-    await offer("album", albumId, id);
-    return true;
+    return await offer("album", albumId, id);
   } catch (e) {
     // 503: today's storage allowance is used up; any other refusal: not a usable picture
     if (e instanceof HttpError && e.status === 503) throw new src.Busy("storage");
@@ -130,6 +129,7 @@ async function findCover(
   lastfm: () => Promise<src.LfAlbum | null>
 ): Promise<void> {
   if (await getJson<number>(COVERS_PAUSED)) return;
+  if (!(await hasRoom("album", albumId))) return;
   await repo.setAlbum(albumId, { coverAt: now() });
   try {
     if (mbid && (await storeCover(albumId, mbid))) return;
@@ -143,16 +143,11 @@ async function findCover(
     return;
   }
   const lf = await lastfm();
-  if (lf?.picture) {
-    await offer("album", albumId, await showPicture(lf.picture));
-    return;
-  }
+  if (lf?.picture && (await offer("album", albumId, await showPicture(lf.picture)))) return;
   const s = await spotify();
-  if (s?.picture) {
-    await offer("album", albumId, await showPicture(s.picture));
-    return;
-  }
-  await repo.borrowBaseCover(albumId);
+  if (s?.picture && (await offer("album", albumId, await showPicture(s.picture)))) return;
+  const borrowed = await repo.borrowBaseCover(albumId);
+  if (!borrowed && !(await hasRoom("album", albumId))) await repo.setAlbum(albumId, { coverAt: null });
 }
 const COVERS_PAUSED = "meta-pause:covers";
 

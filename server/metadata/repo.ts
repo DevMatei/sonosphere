@@ -72,11 +72,11 @@ const EDITION =
   /\s*(?:\(|\[|-\s)[^)\]]*(?:deluxe|edition|expanded|remaster|anniversary|bonus|special|version|explicit|extended|collector)[^)\]]*[)\]]?\s*$/;
 
 /** "Believe (Deluxe Edition)" without a cover of its own shows the cover of "Believe". */
-export async function borrowBaseCover(id: number) {
+export async function borrowBaseCover(id: number): Promise<boolean> {
   const al = await albumRow(id);
-  if (!al || al.imageId) return;
+  if (!al || al.imageId) return false;
   const base = al.titleNorm.replace(EDITION, "");
-  if (!base || base === al.titleNorm) return;
+  if (!base || base === al.titleNorm) return false;
   const found = await first(
     db
       .select({ imageId: albums.imageId })
@@ -84,7 +84,7 @@ export async function borrowBaseCover(id: number) {
       .where(and(eq(albums.artistId, al.artistId), eq(albums.titleNorm, base), isNotNull(albums.imageId)))
       .limit(1)
   );
-  if (found?.imageId) await offer("album", id, found.imageId);
+  return found?.imageId ? offer("album", id, found.imageId) : false;
 }
 export const trackRow = (id: number) => first(db.select().from(tracks).where(eq(tracks.id, id)).limit(1));
 export const albumByMbid = (artistId: number, mbid: string) =>
