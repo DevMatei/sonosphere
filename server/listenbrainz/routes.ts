@@ -200,7 +200,7 @@ on(endpoints.playingNow, async (c) => {
   const np = canSee(u, await c.viewer()) ? await nowPlaying(u.id) : null;
   const meta = np && (await repo.trackListen(np.trackId));
   const listens = meta ? [{ playing_now: true, track_metadata: trackMetadata(meta) }] : [];
-  return { payload: { count: listens.length, listens, playing_now: true, user_id: u.username } };
+  return { payload: { count: listens.length, listens, playing_now: listens.length > 0, user_id: u.username } };
 });
 
 // --- importers ---
