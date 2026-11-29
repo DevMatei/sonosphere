@@ -398,4 +398,5 @@ export default {
   earlyAccess: "دور beta في Discord",
   invitedYou: "{name} يدعوك إلى Sonosphere",
   invitedYouBody: "يسجّل Sonosphere ما تستمع إليه، ويبني قوائمك، ويساعدك على اكتشاف موسيقى جديدة وأشخاص بذوق مشابه.",
+  statStreak: "سلسلة",
 } satisfies Translation<typeof en>;

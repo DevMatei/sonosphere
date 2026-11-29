@@ -272,4 +272,5 @@ export default {
   invitedYou: "{name}님이 Sonosphere에 초대했어요",
   invitedYouBody:
     "Sonosphere는 내가 듣는 음악을 기록하고, 차트를 만들고, 새로운 음악과 취향이 비슷한 사람을 찾도록 도와줍니다.",
+  statStreak: "연승",
 } satisfies Translation<typeof en>;

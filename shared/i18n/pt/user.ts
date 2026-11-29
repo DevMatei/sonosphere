@@ -283,4 +283,5 @@ export default {
   invitedYou: "{name} convidou você para o Sonosphere",
   invitedYouBody:
     "O Sonosphere registra o que você ouve, monta suas paradas e ajuda você a encontrar músicas novas e pessoas com gosto parecido.",
+  statStreak: "Sequência",
 } satisfies Translation<typeof en>;

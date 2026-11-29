@@ -308,4 +308,5 @@ export default {
   invitedYou: "{name} tevi uzaicināja uz Sonosphere",
   invitedYouBody:
     "Sonosphere pieraksta, ko tu klausies, veido tavus topus un palīdz atrast jaunu mūziku un cilvēkus ar līdzīgu gaumi.",
+  statStreak: "Sērija",
 } satisfies Translation<typeof en>;

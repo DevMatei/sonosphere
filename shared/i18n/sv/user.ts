@@ -287,4 +287,5 @@ export default {
   invitedYou: "{name} har bjudit in dig till Sonosphere",
   invitedYouBody:
     "Sonosphere loggar det du lyssnar på, bygger dina topplistor och hjälper dig hitta ny musik och folk med liknande smak.",
+  statStreak: "Streak",
 } satisfies Translation<typeof en>;

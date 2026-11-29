@@ -278,4 +278,5 @@ export default {
   invitedYou: "{name} hat dich zu Sonosphere eingeladen",
   invitedYouBody:
     "Sonosphere protokolliert, was du hörst, erstellt deine Charts und hilft dir, neue Musik und Leute mit ähnlichem Geschmack zu finden.",
+  statStreak: "Serie",
 } satisfies Translation<typeof en>;

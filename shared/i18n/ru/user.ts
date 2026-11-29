@@ -336,4 +336,5 @@ export default {
   invitedYou: "{name} приглашает вас в Sonosphere",
   invitedYouBody:
     "Sonosphere ведёт журнал того, что вы слушаете, строит ваши чарты и помогает находить новую музыку и людей с похожим вкусом.",
+  statStreak: "Серия",
 } satisfies Translation<typeof en>;
