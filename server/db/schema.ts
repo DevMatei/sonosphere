@@ -153,6 +153,7 @@ export const outbox = pgTable(
     nextAt: integer("next_at").notNull(),
     error: text().default("").notNull(),
     token: text(),
+    messageId: text("message_id"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("outbox_next").on(t.nextAt)]
