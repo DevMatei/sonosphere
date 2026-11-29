@@ -360,6 +360,8 @@
   }
   input[type="checkbox"] {
     accent-color: var(--accent);
+  }
+  input[type="checkbox"]:not(:has(~ span .astryx-checkbox-indicator)) {
     width: 16px;
     height: 16px;
   }
@@ -425,7 +427,7 @@
   .form > label.check {
     gap: 12px;
   }
-  .check input {
+  .check input:not(:has(~ span .astryx-checkbox-indicator)) {
     width: 16px !important;
     margin-top: 3px;
     flex: none;
@@ -6646,7 +6648,7 @@
     min-height: 32px;
     padding-block: 0;
   }
-  .check input[type="checkbox"] {
+  .check input[type="checkbox"]:not(:has(~ span .astryx-checkbox-indicator)) {
     height: 16px !important;
     min-height: 0 !important;
     padding: 0 !important;
