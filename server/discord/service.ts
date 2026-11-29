@@ -19,6 +19,7 @@ const MEMBER_FOR = 5 * 60_000;
 // one already arrived.
 const SETTLE_MS = 90_000;
 const SAME_PLAY_WITHIN = 4 * 60;
+const REPLAY_WITHIN = 20_000;
 
 type Heard = {
   key: string;
@@ -142,10 +143,18 @@ function seen(p: Presence) {
   if (l) {
     if (!l.paused) l.played += t - l.lastAt;
     l.lastAt = t;
-    if (h?.key === l.key) {
+    // Back near the start after a counted listen is the track playing again; resuming a pause keeps the position.
+    const replayed =
+      h?.key === l.key &&
+      !!h.start &&
+      t - h.start < REPLAY_WITHIN &&
+      h.start - (l.start ?? 0) > REPLAY_WITHIN &&
+      enough(l);
+    if (h?.key === l.key && !replayed) {
       l.paused = l.timed && !h.timed;
       l.timed ||= h.timed;
       l.duration ||= h.duration;
+      l.start = h.start ?? l.start;
       return;
     }
     finish(member.userId, l);
