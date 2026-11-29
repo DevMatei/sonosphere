@@ -30,8 +30,14 @@ if (!Sentry.getClient()) {
     tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
     replaysSessionSampleRate: 0.1,
     replaysOnErrorSampleRate: 1.0,
-    // Injected by browsers, not our code: iOS Brave/Firefox user scripts and in-browser crypto wallets
-    ignoreErrors: [/__firefox__/, /window\.ethereum/],
+    // Injected by browsers and extensions, or third-party lookups we cannot act on.
+    ignoreErrors: [
+      /__firefox__/,
+      /window\.ethereum/,
+      /Failed to fetch \(plausible\.sonosphere\.fm\)/,
+      /Failed to fetch \((?:lyricsplus[^)]*|lyrics-plus-backend\.vercel\.app)\)/,
+      /^AbortError: signal is aborted without reason$/,
+    ],
     beforeSend(event, hint) {
       const env = import.meta.env?.VITE_SENTRY_ENVIRONMENT || process.env.NODE_ENV || "development";
       if (env !== "production") return null;
