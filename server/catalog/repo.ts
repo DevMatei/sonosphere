@@ -1,21 +1,5 @@
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  exists,
-  getTableColumns,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
-import { flag } from "../db/dialect";
 import {
   albumFolds,
   albums,
@@ -422,8 +406,6 @@ const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c 
 const albumListeners = sql<number>`((SELECT COUNT(*) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}) + ${albums.baseListeners})`;
 const albumPlays = sql<number>`((SELECT COALESCE(SUM(${userAlbums.plays}), 0) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}) + ${albums.basePlaycount})`;
 const albumSize = sql<number>`(SELECT COUNT(*) FROM ${albumTracks} WHERE ${albumTracks.albumId} = ${albums.id})`;
-const trackListeners = sql<number>`((SELECT COUNT(*) FROM ${userTracks} WHERE ${userTracks.trackId} = ${tracks.id}) + ${tracks.baseListeners})`;
-const trackPlays = sql<number>`((SELECT COALESCE(SUM(${userTracks.plays}), 0) FROM ${userTracks} WHERE ${userTracks.trackId} = ${tracks.id}) + ${tracks.basePlaycount})`;
 const albumCard = { id: albums.id, title: albums.title, image: albums.imageId };
 
 /** Those who hide their listening are left out. */
@@ -556,24 +538,41 @@ type TrackListRow = {
 };
 
 export async function trackList(albumId: number, viewerId: number): Promise<TrackListRow[]> {
-  const lovedByViewer = db
-    .select({ one: sql`1` })
-    .from(lovedTracks)
-    .where(and(eq(lovedTracks.userId, viewerId), eq(lovedTracks.trackId, tracks.id)));
-  return db
+  const stats = db
+    .select({
+      trackId: userTracks.trackId,
+      plays: sql<number>`SUM(${userTracks.plays})`.as("plays"),
+      listeners: count().as("listeners"),
+    })
+    .from(userTracks)
+    .innerJoin(albumTracks, eq(albumTracks.trackId, userTracks.trackId))
+    .where(eq(albumTracks.albumId, albumId))
+    .groupBy(userTracks.trackId)
+    .as("stats");
+  const rows = await db
     .select({
       position: albumTracks.position,
       id: tracks.id,
       title: tracks.title,
       duration: tracks.duration,
-      playcount: trackPlays,
-      listeners: trackListeners,
-      loved: flag(exists(lovedByViewer)),
+      playcount: sql<number>`(COALESCE(${stats.plays}, 0) + ${tracks.basePlaycount})`,
+      listeners: sql<number>`(COALESCE(${stats.listeners}, 0) + ${tracks.baseListeners})`,
     })
     .from(albumTracks)
     .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))
+    .leftJoin(stats, eq(stats.trackId, tracks.id))
     .where(eq(albumTracks.albumId, albumId))
     .orderBy(albumTracks.position);
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const lovedRows = viewerId
+    ? await db
+        .select({ id: lovedTracks.trackId })
+        .from(lovedTracks)
+        .where(and(eq(lovedTracks.userId, viewerId), inArray(lovedTracks.trackId, ids)))
+    : [];
+  const mine = new Set(lovedRows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, loved: mine.has(r.id) ? 1 : 0 }));
 }
 
 export async function albumsWithTrack(trackId: number, artist: string): Promise<TrackAlbum[]> {
