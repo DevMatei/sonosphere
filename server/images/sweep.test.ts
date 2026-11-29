@@ -40,7 +40,22 @@ const deleteFiles = async (key: string) => {
   await Promise.all([deleteObject(`${key}.webp`), deleteObject(`${key}-s.webp`)]);
 };
 
-const run = () => sweepUnused(tx as unknown as Conn, deleteFiles);
+// the proxy driver has no transactions, so this one records where it would begin, commit or roll back
+const conn = Object.assign(tx, {
+  transaction: async <T>(job: (inner: typeof tx) => Promise<T>): Promise<T> => {
+    state.events.push("begin");
+    try {
+      const result = await job(tx);
+      state.events.push("commit");
+      return result;
+    } catch (e) {
+      state.events.push("rollback");
+      throw e;
+    }
+  },
+});
+
+const run = () => sweepUnused(conn as unknown as Conn, deleteFiles);
 
 beforeEach(() => {
   state.candidates = [];
@@ -58,7 +73,14 @@ test("deletes a conditionally unused row before deleting the returned storage ke
 
   await run();
 
-  expect(state.events).toEqual(["select", "delete-row", "delete:img/image-a.webp", "delete:img/image-a-s.webp"]);
+  expect(state.events).toEqual([
+    "select",
+    "begin",
+    "delete-row",
+    "delete:img/image-a.webp",
+    "delete:img/image-a-s.webp",
+    "commit",
+  ]);
   expect(state.queries).toHaveLength(2);
   const deletion = state.queries[1]!;
   expect(deletion.sql).toContain('delete from "images"');
@@ -72,7 +94,7 @@ test("the conditional delete rechecks textual references before any storage dele
 
   await run();
 
-  expect(state.events).toEqual(["select", "delete-row"]);
+  expect(state.events).toEqual(["select", "begin", "delete-row", "commit"]);
   const deletion = state.queries[1]!;
   expect(deletion.sql).toContain("not exists");
   expect(deletion.sql).toContain('"users"."about"');
@@ -89,7 +111,7 @@ test("a failed conditional delete leaves storage untouched", async () => {
 
   await expect(run()).rejects.toThrow('delete from "images"');
 
-  expect(state.events).toEqual(["select", "delete-row"]);
+  expect(state.events).toEqual(["select", "begin", "delete-row", "rollback"]);
 });
 
 test("a removed row without a storage key needs no object deletion", async () => {
@@ -98,10 +120,10 @@ test("a removed row without a storage key needs no object deletion", async () =>
 
   await run();
 
-  expect(state.events).toEqual(["select", "delete-row"]);
+  expect(state.events).toEqual(["select", "begin", "delete-row", "commit"]);
 });
 
-test("a partial storage failure happens after row deletion and stops the sweep", async () => {
+test("a partial storage failure rolls the row deletion back and stops the sweep", async () => {
   state.candidates = [
     { id: "image-a", key: "img/image-a" },
     { id: "image-b", key: "img/image-b" },
@@ -112,7 +134,14 @@ test("a partial storage failure happens after row deletion and stops the sweep",
 
   await expect(run()).rejects.toThrow("storage failed");
 
-  expect(state.events).toEqual(["select", "delete-row", "delete:img/image-a.webp", "delete:img/image-a-s.webp"]);
+  expect(state.events).toEqual([
+    "select",
+    "begin",
+    "delete-row",
+    "delete:img/image-a.webp",
+    "delete:img/image-a-s.webp",
+    "rollback",
+  ]);
   expect(state.queries).toHaveLength(2);
   expect(state.deleteResults).toEqual([[{ key: "img/image-b" }]]);
 });

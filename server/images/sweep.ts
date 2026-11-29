@@ -37,10 +37,13 @@ export async function sweepUnused(db: Conn, deleteFiles: (key: string) => Promis
     .limit(200);
   for (const r of rows) {
     // The conditional delete rechecks references; only its returned rows are safe to remove from storage.
-    const [removed] = await db
-      .delete(images)
-      .where(and(eq(images.id, r.id), referenced))
-      .returning({ key: images.key });
-    if (removed?.key) await deleteFiles(removed.key);
+    // The row stays until its files are gone, so a failed storage delete is retried by the next sweep.
+    await db.transaction(async (tx) => {
+      const [removed] = await tx
+        .delete(images)
+        .where(and(eq(images.id, r.id), unused(tx)))
+        .returning({ key: images.key });
+      if (removed?.key) await deleteFiles(removed.key);
+    });
   }
 }
