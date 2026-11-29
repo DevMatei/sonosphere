@@ -301,3 +301,23 @@ test("validate-token can use the upstream query token without an authorization h
   await proxyValidateToken("?token=listenbrainz-token", null, fetchImpl);
   expect(new Headers(calls[0]!.init.headers).has("Authorization")).toBe(false);
 });
+
+test("returns upstream success when a retried ListenBrainz submission is already mirrored", async () => {
+  const submission = parseSubmission(JSON.parse(JSON_BODY), { at: 1_700_000_000 });
+  const { store } = fakeStore();
+  let writes = 0;
+  store.scrobbleMany = async () => {
+    writes++;
+    if (writes === 1) return [{ accepted: true, id: 1, artistId: 2, trackId: 3, albumId: null }];
+    return [{ accepted: false, reason: "duplicateScrobble", trackId: 3 }];
+  };
+
+  for (const _attempt of [1, 2]) {
+    const { calls, fetchImpl } = fakeFetch(Response.json({ status: "ok" }));
+    const response = await submitRelayListen(7, submission, "Token fixture", JSON_BODY, store, fetchImpl);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "ok" });
+    expect(calls).toHaveLength(1);
+  }
+  expect(writes).toBe(2);
+});
