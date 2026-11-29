@@ -64,3 +64,32 @@ jobs:
           fi
 
       - run: bun audit --audit-level=high
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: sonosphere_test
+          POSTGRES_PASSWORD: sonosphere_test
+          POSTGRES_DB: sonosphere_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd 'pg_isready -U sonosphere_test -d sonosphere_test'
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun --no-env-file test server/db/postgres.test.ts
+        env:
+          SONOSPHERE_TEST_POSTGRES: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_test
