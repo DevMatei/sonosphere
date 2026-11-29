@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Input } from "../kit";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { t } from "../i18n";
 
 export function Suggest<T>({
@@ -30,6 +30,7 @@ export function Suggest<T>({
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const seq = useRef(0);
+  const id = useId();
   const picked = useRef("");
   useEffect(() => {
     const term = value.trim();
@@ -69,30 +70,44 @@ export function Suggest<T>({
   const blur = (e: React.FocusEvent<HTMLDivElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
   };
-  const type = (e: React.ChangeEvent<HTMLInputElement>) => {
-    onChange(e.target.value);
+  const type = (v: string) => {
+    onChange(v.slice(0, 255));
     setOpen(true);
+  };
+  const shown = open && items.length > 0;
+  // the input keeps focus, so it points screen readers at the highlighted option
+  const combobox = {
+    role: "combobox",
+    "aria-expanded": shown,
+    "aria-controls": id,
+    "aria-autocomplete": "list" as const,
+    "aria-activedescendant": shown && hi >= 0 && !stale ? `${id}-${hi}` : undefined,
   };
   return (
     <div className="suggest" onKeyDown={key} onFocus={() => setOpen(true)} onBlur={blur}>
-      <Input
+      <TextInput
+        label={label}
+        isLabelHidden
         value={value}
         onChange={type}
         placeholder={placeholder}
-        aria-label={label}
-        autoFocus={autoFocus}
+        hasAutoFocus={autoFocus}
         autoComplete="off"
-        maxLength={255}
+        containerClassName="field"
+        {...combobox}
       />
-      {open && items.length > 0 && (
+      {shown && (
         <ul
+          id={id}
           className={stale ? "suggest-list stale" : "suggest-list"}
           role="listbox"
           aria-label={t("common.suggestions", { label })}
+          aria-busy={stale}
         >
           {items.map((it, i) => (
             <li
               key={i}
+              id={`${id}-${i}`}
               role="option"
               aria-selected={i === hi}
               className={i === hi ? "on" : ""}
