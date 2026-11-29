@@ -1,7 +1,7 @@
 import { dmCounts } from "../dm/service";
 import { loginBanned, refuseBannedSignup } from "./ips";
 import { bad, fail } from "../http";
-import { configAdmins, roleOf, syncAdmins } from "../site/roles";
+import { configAdminClaims, roleOf, syncAdmins } from "../site/roles";
 import { setting } from "../site/settings";
 import { findById, type User } from "../users/repo";
 import { norm, rid } from "../util";
@@ -80,7 +80,7 @@ export async function endSession(headers: Headers, token = ""): Promise<void> {
 
 export async function checkNewAccount(username: string, email: string, ip: string): Promise<void> {
   const open = await setting("registrationsOpen");
-  if (!open && !(await configAdmins()).includes(norm(username))) fail(403, "registrationsClosedMoment");
+  if (!open && !(await configAdminClaims()).has(norm(username))) fail(403, "registrationsClosedMoment");
   checkUsername(username);
   if (!validEmail(email)) bad("enterValidEmailAddress");
   if (await usernameUnavailable(username)) bad("usernameTaken");
