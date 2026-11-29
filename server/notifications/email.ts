@@ -23,12 +23,6 @@ function ownerId(data: Record<string, unknown>): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-/** The current name of the wall's or journal's owner a reply was posted under, if it names one. */
-async function ownerOf(data: Record<string, unknown>): Promise<string | null> {
-  const id = ownerId(data);
-  return id === null ? null : ((await findById(id))?.username ?? null);
-}
-
 async function ownerNames(rows: Record<string, unknown>[]): Promise<Map<number, string>> {
   const ids = [...new Set(rows.map(ownerId).filter((id): id is number => id !== null))];
   if (!ids.length) return new Map();
@@ -92,14 +86,14 @@ const giveBack = (slot: string) => async (e: unknown) => {
 export async function mailNotice(
   userId: number,
   type: string,
-  actorId: number,
+  actor: string | null,
+  owner: string | null,
   data: Record<string, unknown>
 ): Promise<void> {
   try {
     const to = await findById(userId);
     if (!to || !wantsNow(to, type as EmailKind)) return;
-    const actor = await findById(actorId);
-    const n = describe(to, type, actor?.username ?? null, data, await ownerOf(data));
+    const n = describe(to, type, actor, data, owner);
     // at most 10 an hour; anything past that still shows in the inbox
     const slot = `mail-notice:${userId}`;
     if (n && (await attempt(slot, 10, 3600_000)))
