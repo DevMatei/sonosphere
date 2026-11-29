@@ -400,9 +400,17 @@ export async function coverArt(
     }
     if (res.status >= 500) return null;
     if (!res.ok) throw new Error(`Cover Art Archive answered ${res.status}`);
-    if (Number(res.headers.get("content-length")) > 15_000_000) return null;
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    return bytes.length && bytes.length <= 15_000_000 ? bytes : null;
+    const max = 15_000_000;
+    if (Number(res.headers.get("content-length")) > max) return null;
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of res.body ?? []) {
+      size += chunk.length;
+      if (size > max) return null;
+      parts.push(chunk);
+    }
+    const bytes = new Uint8Array(Buffer.concat(parts));
+    return bytes.length ? bytes : null;
   } catch (e) {
     if (!isNetworkError(e)) throw e;
     await pause("caa", 60);
