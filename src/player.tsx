@@ -25,7 +25,15 @@ import type { Station as StationReply } from "../shared/stations";
 import type { SpotifyStatus } from "../shared/spotify";
 import type { MusicAuth, MusicSource, MusicStatus } from "../shared/music";
 import type { VideoLookup } from "../shared/video";
-import { artId, isTrack, openSpotify, type SdkState, type SdkTrack, type SpotifyOut } from "./spotify";
+import {
+  artId,
+  isTrack,
+  openSpotify,
+  resetSpotifyToken,
+  type SdkState,
+  type SdkTrack,
+  type SpotifyOut,
+} from "./spotify";
 import { musicAlbumUrl, musicCoverUrl, musicDirectAllowed, musicMatches, musicStreamUrl } from "./music";
 
 export type PTrack = { title: string; artist: string; album?: string | null; image?: string | null; duration?: number };
@@ -331,7 +339,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       s.out = null;
       spotifyFailed();
     };
-    return (s.opening ??= openSpotify({ state: onSpotify, lost, failed: spotifyFailed })
+    return (s.opening ??= openSpotify({
+      owner: String(meRef.current.id),
+      state: onSpotify,
+      lost,
+      failed: spotifyFailed,
+    })
       .catch(() => null)
       .then((out) => {
         s.opening = null;
@@ -348,12 +361,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       s.out?.close();
       s.out = null;
       s.off = false;
+      resetSpotifyToken();
     };
   }, [me?.id]);
 
   // Which sources this account can use. Unknown while the check runs, so they are still worth trying.
   useEffect(() => {
     const bumped = () => {
+      resetSpotifyToken();
       musicAuthRef.current = null;
       directOff.current = false;
       setSourceCheck((n) => n + 1);

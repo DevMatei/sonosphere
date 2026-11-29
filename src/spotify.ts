@@ -41,12 +41,30 @@ declare global {
   }
 }
 
-let token: { value: string; until: number } | null = null;
-async function getToken(): Promise<string | null> {
-  if (token && token.until > Date.now() / 1000 + 60) return token.value;
-  const r = await api<SpotifyPlayerToken>("/spotify/token").catch(() => null);
-  token = r?.token ? { value: r.token, until: r.expiresAt } : null;
-  return token?.value ?? null;
+// Scoped to the signed-in listener and the Spotify link it was issued for, so account changes never reuse it.
+let token: { value: string; until: number; owner: string } | null = null;
+let pending: { owner: string; promise: Promise<string | null> } | null = null;
+
+export function resetSpotifyToken() {
+  token = null;
+  pending = null;
+}
+
+async function getToken(owner: string): Promise<string | null> {
+  if (token && token.owner === owner && token.until > Date.now() / 1000 + 60) return token.value;
+  if (pending?.owner === owner) return pending.promise;
+  const promise = api<SpotifyPlayerToken>("/spotify/token")
+    .then((r) => {
+      if (!r?.token) return null;
+      token = { value: r.token, until: r.expiresAt, owner };
+      return r.token;
+    })
+    .catch(() => null);
+  pending = { owner, promise };
+  void promise.then(() => {
+    if (pending?.promise === promise) pending = null;
+  });
+  return promise;
 }
 
 let sdk: Promise<Sdk> | null = null;
@@ -101,15 +119,16 @@ type SearchItem = {
 
 /** Null when the listener's link can't play (no playback access, no Premium...). */
 export async function openSpotify(on: {
+  owner: string;
   state: (s: SdkState) => void;
   lost: () => void;
   failed: () => void;
 }): Promise<SpotifyOut | null> {
-  if (!(await getToken())) return null;
+  if (!(await getToken(on.owner))) return null;
   const S = await within(loadSdk(), 10_000);
   if (!S) return null;
   const getOAuthToken = (cb: (t: string) => void) => {
-    getToken().then((t) => {
+    getToken(on.owner).then((t) => {
       if (t) cb(t);
     });
   };
@@ -145,7 +164,7 @@ export async function openSpotify(on: {
   player.activateElement().catch(() => {});
 
   const web = async (path: string, init: RequestInit = {}) => {
-    const t = await getToken();
+    const t = await getToken(on.owner);
     if (!t) return null;
     const headers = { Authorization: `Bearer ${t}`, ...(init.body ? { "Content-Type": "application/json" } : {}) };
     return fetch("https://api.spotify.com/v1" + path, { ...init, headers }).catch(() => null);
