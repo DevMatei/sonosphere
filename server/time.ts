@@ -24,7 +24,7 @@ function offsetMs(at: number, zone: string): number {
   return Date.UTC(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second")) - (at - (at % 1000));
 }
 
-/** Unix seconds for a wall-clock "YYYY-MM-DD" and "HH:MM[:SS]" in `zone` (UTC when null); null if unparseable. */
+/** Unix seconds for a wall-clock "YYYY-MM-DD" and "HH:MM[:SS]" in `zone`; null if invalid or nonexistent. */
 export function wallTime(date: string, time: string, zone: string | null): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   const hms = /^(\d{1,2}):(\d{2})(?::([0-5]\d))?$/.exec(time);
@@ -34,9 +34,9 @@ export function wallTime(date: string, time: string, zone: string | null): numbe
   if (!Number.isFinite(naive) || new Date(naive).toISOString().slice(0, 10) !== date) return null;
   if (!zone) return naive / 1000;
   // the offset at the guess can differ from the offset at the answer across a DST change
-  let at = naive - offsetMs(naive, zone);
-  at = naive - offsetMs(at, zone);
-  return Math.floor(at / 1000);
+  const guess = naive - offsetMs(naive, zone);
+  const at = naive - offsetMs(guess, zone);
+  return at + offsetMs(at, zone) === naive ? at / 1000 : null;
 }
 
 /** The listener's clock: an IANA zone when the browser names one, else the offset it reports today. */
