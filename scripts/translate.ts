@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import ts from "typescript";
 import { type Entry, LOCALES, type Locale, type Namespace } from "../shared/i18n/core";
 
 const API = Bun.env.TRANSLATE_API ?? "https://translate-api.edideaur.workers.dev/hi/translate";
@@ -87,27 +86,22 @@ async function referencedWords() {
 }
 
 async function prune(path: string, unused: Set<string>) {
-  if (!unused.size) return;
+  const original = await load(path);
+  const removed = [...unused].filter((key) => Object.hasOwn(original, key));
+  if (!removed.length) return;
   const file = Bun.file(path);
   const text = await file.text();
-  const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-  const exported = tree.statements.find(ts.isExportAssignment)?.expression;
-  const object = exported && ts.isSatisfiesExpression(exported) ? exported.expression : exported;
-  if (!object || !ts.isObjectLiteralExpression(object)) throw new Error(`Unexpected catalog format: ${path}`);
   let updated = text;
-  for (const prop of [...object.properties].reverse()) {
-    if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name) || !unused.has(prop.name.text)) continue;
-    const start = prop.getStart(tree);
-    const end = prop.getEnd();
-    const wholeLine = /^[ \t]*,?[ \t]*\r?\n/.exec(text.slice(end));
-    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-    if (wholeLine && !text.slice(lineStart, start).trim()) {
-      updated = updated.slice(0, lineStart) + updated.slice(end + wholeLine[0].length);
-    } else {
-      updated = updated.slice(0, start) + updated.slice(end + Number(text[end] === ","));
-    }
+  for (const key of removed) {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const entry = new RegExp(`^  ${escaped}:[^\\n]*(?:\\n(?: +[^\\n]*|))*?\\n(?=  (?:[\\w$]+:|//)|})`, "m");
+    updated = updated.replace(entry, "");
   }
-  if (updated !== text) await Bun.write(path, updated);
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(updated);
+  const { default: actual } = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
+  const expected = Object.fromEntries(Object.entries(original).filter(([key]) => !unused.has(key)));
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`Unexpected catalog changes: ${path}`);
+  if (!preview) await Bun.write(path, updated);
 }
 
 async function main() {
@@ -123,7 +117,7 @@ async function main() {
       Object.keys(source).filter((key) => ns !== "errors" && ns !== "playlists" && !words.has(key))
     );
     if (unused.size) console.log(`prune ${ns}: ${[...unused].join(", ")}`);
-    if (!preview) {
+    if (unused.size) {
       for (const locale of LOCALES) {
         const path = `${DIR}/${locale}/${file}`;
         if (await Bun.file(path).exists()) await prune(path, unused);
