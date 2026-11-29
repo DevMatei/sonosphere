@@ -65,6 +65,7 @@ const TABS: [string, MessageKey][] = [
 
 export function Settings() {
   const tab = useParams().tab || "profile";
+  const { me } = useAuth();
   useTitle(t("settings.title"));
   return (
     <div className="wrap page">
@@ -77,7 +78,7 @@ export function Settings() {
         ))}
       </nav>
       <div className="narrow-col">
-        <Pane>
+        <Pane key={me?.id}>
           {tab === "profile" && <ProfileSettings />}
           {tab === "profile" && <InviteSettings />}
           {tab === "appearance" && <AppearanceSettings />}
