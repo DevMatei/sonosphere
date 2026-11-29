@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -118,43 +119,7 @@ const breaks = (rows: string[], key: string) =>
     return i ? [<br key={`${key}b${i}`} />, ...row] : row;
   });
 
-export function Markdown({
-  text,
-  className = "prose",
-  images = false,
-}: {
-  text: string;
-  className?: string;
-  images?: boolean;
-}) {
-  if (images) {
-    const parts = text.split(/(!\[[^\]\n]*\]\((?:https?:\/\/[^\s)]+|\/api\/image\/[a-f0-9]{32})\))/g);
-    return (
-      <div className={className}>
-        {parts.map((part, index) => {
-          if (!part) return null;
-          const image = /^!\[([^\]\n]*)\]\(([^\s)]+)\)$/.exec(part);
-          if (image && !/^\/api\/image\/[a-f0-9]{32}$/.test(image[2]!))
-            return (
-              <span key={index}>{t("common.mdUploadToDisplay", { alt: image[1] || t("common.mdExternalImage") })}</span>
-            );
-          return image ? (
-            <img
-              key={index}
-              src={image[2]}
-              alt={image[1]}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="block max-w-full h-auto my-3"
-            />
-          ) : (
-            <Markdown key={index} text={part} className="md" />
-          );
-        })}
-      </div>
-    );
-  }
+function blocks(text: string): ReactNode[] {
   const lines = String(text || "")
     .replace(/\r\n?/g, "\n")
     .split("\n")
@@ -197,11 +162,65 @@ export function Markdown({
       );
     }
   }
-  return <div className={`${className} md`}>{out}</div>;
+  return out;
 }
+
+type Parsed = { parts: string[] } | { body: ReactNode[] };
+
+export function Markdown({
+  text,
+  className = "prose",
+  images = false,
+}: {
+  text: string;
+  className?: string;
+  images?: boolean;
+}) {
+  const parsed: Parsed = useMemo(
+    () =>
+      images
+        ? { parts: text.split(/(!\[[^\]\n]*\]\((?:https?:\/\/[^\s)]+|\/api\/image\/[a-f0-9]{32})\))/g) }
+        : { body: blocks(text) },
+    [images, text]
+  );
+  if ("parts" in parsed) {
+    return (
+      <div className={className}>
+        {parsed.parts.map((part, index) => {
+          if (!part) return null;
+          const image = /^!\[([^\]\n]*)\]\(([^\s)]+)\)$/.exec(part);
+          if (image && !/^\/api\/image\/[a-f0-9]{32}$/.test(image[2]!))
+            return (
+              <span key={index}>{t("common.mdUploadToDisplay", { alt: image[1] || t("common.mdExternalImage") })}</span>
+            );
+          return image ? (
+            <img
+              key={index}
+              src={image[2]}
+              alt={image[1]}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="block max-w-full h-auto my-3"
+            />
+          ) : (
+            <Markdown key={index} text={part} className="md" />
+          );
+        })}
+      </div>
+    );
+  }
+  return <div className={`${className} md`}>{parsed.body}</div>;
+}
+
+const PLAIN_CACHE_MAX = 64;
+const plainCache = new Map<string, string>();
 
 /** The text with the markup taken out, for one-line previews and excerpts. */
 export function plainMd(text: string): string {
+  const source = String(text || "");
+  const cached = plainCache.get(source);
+  if (cached !== undefined) return cached;
   const flat = (list: Inline[]): string =>
     list
       .map((n) => {
@@ -210,13 +229,19 @@ export function plainMd(text: string): string {
         return flat(n.kids);
       })
       .join("");
-  return String(text || "")
+  const plain = source
     .split("\n")
     .map((s) => {
       const l = line(s);
       return l.kind === "blank" ? "" : flat(inline(l.text));
     })
     .join("\n");
+  if (plainCache.size >= PLAIN_CACHE_MAX) {
+    const oldest = plainCache.keys().next().value;
+    if (oldest !== undefined) plainCache.delete(oldest);
+  }
+  plainCache.set(source, plain);
+  return plain;
 }
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
