@@ -1,15 +1,15 @@
 export default {
-  databaseActivity: "Database activity",
-  databaseActivityHint:
-    "Up to 50 active or idle-in-transaction PostgreSQL sessions. Refresh to capture a new snapshot.",
+  navDebugTools: "Debug tools",
+  databaseSessions: "Active sessions",
+  databaseSessionsHint: "Up to 50 active or idle-in-transaction PostgreSQL sessions.",
   databaseRefresh: "Refresh snapshot",
   databaseRestart: "Restart PostgreSQL",
+  databaseRestartHint: "Interrupts active queries and uncommitted transactions. The deployer runs it when it is free.",
   databaseRestartConfirm:
     "Restart PostgreSQL? Database requests may fail briefly. Active queries and uncommitted transactions will be interrupted.",
   databaseRestartQueued: "Restart requested. The deployer will process it when it is free.",
   databaseIdle: "No other queries were active when sampled.",
   databaseQuery: "Query ID",
-  databaseBackend: "Backend",
   databaseWait: "Wait type",
   databasePid: "PID",
   databaseState: "State",
@@ -30,7 +30,6 @@ export default {
   databaseNoStatements: "No completed statements have been recorded yet.",
   databaseUnknown: "Unavailable",
   databaseNoWait: "None reported",
-  databaseClient: "Client connection",
   databaseParallel: "Parallel worker",
   reasonSpam: "Spam",
   reasonAbuse: "Harassment",

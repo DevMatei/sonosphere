@@ -6,7 +6,7 @@ import { Empty, Pane } from "../ui/base";
 import { COUNT, cx, useRole, type AdminKey, type Role } from "./common";
 import { t } from "./i18n";
 import { Dashboard } from "./dashboard";
-import { DatabaseActivity } from "./database-activity";
+import { DebugTools } from "./debug-tools";
 import { Reports } from "./reports";
 import { FlagCount, Messages, Transcript } from "./messages";
 import { Users, UserDetail } from "./users";
@@ -26,7 +26,7 @@ const SECTIONS: [string, AdminKey, boolean][] = [
   ["/admin/changelog", "admin.navChangelog", true],
   ["/admin/audit", "admin.navAudit", false],
   ["/admin/settings", "admin.navSettings", true],
-  ["/admin/database", "admin.databaseActivity", true],
+  ["/admin/debug", "admin.navDebugTools", true],
 ];
 const SIGNED_IN_AS: Record<Role, AdminKey> = {
   user: "admin.signedInAsUser",
@@ -102,7 +102,7 @@ export function AdminPage() {
               <Route path="catalogue" element={adminOnly(<Catalogue />)} />
               <Route path="audit" element={<Audit />} />
               <Route path="settings" element={adminOnly(<SiteSettings />)} />
-              <Route path="database" element={adminOnly(<DatabaseActivity />)} />
+              <Route path="debug" element={adminOnly(<DebugTools />)} />
               <Route path="changelog" element={adminOnly(<ChangelogPosts />)} />
               <Route path="changelog/new" element={adminOnly(<ChangelogEditor />)} />
               <Route path="changelog/:id/edit" element={adminOnly(<ChangelogEditor />)} />
