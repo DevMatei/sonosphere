@@ -62,7 +62,7 @@ function attemptLocal(key: string, max: number, ms: number, t: number) {
 }
 
 /** False once there have been `max` attempts within the last `ms`. Falls back to memory when Valkey is down. */
-export async function attempt(key: string, max: number, ms: number): Promise<boolean> {
+export async function attempt(key: string, max: number, ms: number, strict = false): Promise<boolean> {
   const t = Date.now();
   if (!client) return attemptLocal(key, max, ms, t);
   if (ready) await ready;
@@ -71,7 +71,7 @@ export async function attempt(key: string, max: number, ms: number): Promise<boo
     return Number(await client.send("EVAL", args)) === 1;
   } catch (e) {
     warn(e);
-    return attemptLocal(key, max, ms, t);
+    return strict ? false : attemptLocal(key, max, ms, t);
   }
 }
 
@@ -112,8 +112,8 @@ function bumpLocal(key: string, by: number, ttlMs: number) {
   return entry.n;
 }
 
-/** Adds `by` to a counter that lasts `ttlMs` from first use; returns the new total. Falls back to memory when Valkey is down. */
-export async function bump(key: string, by: number, ttlMs: number): Promise<number> {
+/** Adds `by` to a counter that lasts `ttlMs` from first use; null when the shared store failed. */
+export async function tryBump(key: string, by: number, ttlMs: number): Promise<number | null> {
   if (!client) return bumpLocal(key, by, ttlMs);
   if (ready) await ready;
   try {
@@ -121,8 +121,13 @@ export async function bump(key: string, by: number, ttlMs: number): Promise<numb
     return Number(await client.send("EVAL", args));
   } catch (e) {
     warn(e);
-    return bumpLocal(key, by, ttlMs);
+    return null;
   }
+}
+
+/** Adds `by` to a counter that lasts `ttlMs` from first use; returns the new total. Falls back to memory when Valkey is down. */
+export async function bump(key: string, by: number, ttlMs: number): Promise<number> {
+  return (await tryBump(key, by, ttlMs)) ?? bumpLocal(key, by, ttlMs);
 }
 
 /** Fixed window. Returns 0 while within `max`, otherwise the seconds until the window resets. */

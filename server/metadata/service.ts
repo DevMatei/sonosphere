@@ -27,7 +27,7 @@ const MONTH = 30 * 86400;
 const DAY = 86400_000;
 
 const allowed = (u: Viewer | null): u is Viewer => !!u && !u.banned && (!!u.emailVerifiedAt || isStaff(u));
-const quota = (u: Viewer) => attempt(`meta-user:${u.id}`, 120, 3600_000);
+const quota = (u: Viewer) => attempt(`meta-user:${u.id}`, 120, 3600_000, true);
 
 const missKey = (kind: string, key: string) => `meta-miss:${kind}:${key}`;
 const aliasKey = (kind: string, key: string) => `meta-alias:${kind}:${key}`;

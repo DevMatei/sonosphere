@@ -1,4 +1,4 @@
-import { bump } from "../kv";
+import { bump, tryBump } from "../kv";
 import { fail } from "../http";
 
 const mb = (v: string | undefined, d: number | null) => {
@@ -23,7 +23,8 @@ const DAY = 26 * 3600_000;
 
 export async function spendWrites(n: number): Promise<void> {
   if (caps.dailyWrites === null) return;
-  if ((await bump(`storage-a:${today()}`, n, DAY)) > caps.dailyWrites) {
+  const used = await tryBump(`storage-a:${today()}`, n, DAY);
+  if (used === null || used > caps.dailyWrites) {
     fail(503, "pictureUploadsPausedTodayTry");
   }
 }
@@ -31,7 +32,8 @@ export async function spendWrites(n: number): Promise<void> {
 /** False when today's allowance of picture links has run out. */
 export async function spendRead(): Promise<boolean> {
   if (caps.dailyReads === null) return true;
-  return (await bump(`storage-b:${today()}`, 1, DAY)) <= caps.dailyReads;
+  const used = await tryBump(`storage-b:${today()}`, 1, DAY);
+  return used !== null && used <= caps.dailyReads;
 }
 
 /** A failed storage read should not count against the day's allowance. */

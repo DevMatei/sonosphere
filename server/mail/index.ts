@@ -4,7 +4,7 @@ import { asc, eq, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
 import { db, transact } from "../db/client";
 import { mailLog, outbox } from "../db/schema";
-import { bump, exclusive } from "../kv";
+import { bump, exclusive, tryBump } from "../kv";
 import { now, rid } from "../util";
 import * as Sentry from "@sentry/bun";
 
@@ -123,7 +123,8 @@ export async function deliver(): Promise<void> {
       for (const r of due) {
         let charged = false;
         if (DAILY !== null) {
-          if ((await bump(`mail:${day()}`, 1, 26 * 3600_000)) > DAILY) {
+          const used = await tryBump(`mail:${day()}`, 1, 26 * 3600_000);
+          if (used === null || used > DAILY) {
             await holdUntilTomorrow();
             return;
           }
