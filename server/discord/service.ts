@@ -227,6 +227,8 @@ async function hold() {
 
 export function startDiscord() {
   if (!TOKEN) return;
+  const g = globalThis as { __spinDiscord?: ReturnType<typeof setInterval> };
+  clearInterval(g.__spinDiscord);
   hold();
-  setInterval(hold, 30_000);
+  g.__spinDiscord = setInterval(hold, 30_000);
 }
