@@ -4,6 +4,7 @@ import { db, transact } from "../db/client";
 import { inviteTokens, invites, userArtists, users } from "../db/schema";
 import { first, now } from "../util";
 import { publicCols, publicUser } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import type { InviteLeader } from "../../shared/invites";
 
 const invitee = alias(users, "invitee");
@@ -56,13 +57,15 @@ export async function inviteCount(inviterId: number): Promise<number> {
 
 export async function leaders(limit: number): Promise<InviteLeader[]> {
   const t = tallies();
-  const rows = await db
-    .select({ ...publicCols, invited: t.n })
-    .from(t)
-    .innerJoin(users, eq(users.id, t.inviterId))
-    .where(and(eq(users.banned, false), eq(users.suspended, false)))
-    .orderBy(desc(t.n), t.since)
-    .limit(limit);
+  const rows = await withCosmetics(
+    await db
+      .select({ ...publicCols, invited: t.n })
+      .from(t)
+      .innerJoin(users, eq(users.id, t.inviterId))
+      .where(and(eq(users.banned, false), eq(users.suspended, false)))
+      .orderBy(desc(t.n), t.since)
+      .limit(limit)
+  );
   return rows.map((r) => ({ ...publicUser(r), invited: r.invited }));
 }
 

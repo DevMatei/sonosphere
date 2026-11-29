@@ -4,6 +4,7 @@ import { db, transact, type Tx } from "../db/client";
 import { matches } from "../db/dialect";
 import { artists, eventArtists, eventAttendance, events, shouts, userArtists, users } from "../db/schema";
 import { publicCols } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { like, now } from "../util";
 import {
   canSuggestEventPlace,
@@ -152,14 +153,16 @@ export const countEvents = async (f: Filter): Promise<number> => {
 };
 
 /** The latest 40 people who gave this answer. */
-export const attendees = (eventId: number, status: Attendance): Promise<PublicUser[]> =>
-  db
-    .select(publicCols)
-    .from(eventAttendance)
-    .innerJoin(users, eq(users.id, eventAttendance.userId))
-    .where(and(eq(eventAttendance.eventId, eventId), eq(eventAttendance.status, status), eq(users.banned, false)))
-    .orderBy(desc(eventAttendance.createdAt))
-    .limit(40);
+export const attendees = async (eventId: number, status: Attendance): Promise<PublicUser[]> =>
+  withCosmetics(
+    await db
+      .select(publicCols)
+      .from(eventAttendance)
+      .innerJoin(users, eq(users.id, eventAttendance.userId))
+      .where(and(eq(eventAttendance.eventId, eventId), eq(eventAttendance.status, status), eq(users.banned, false)))
+      .orderBy(desc(eventAttendance.createdAt))
+      .limit(40)
+  );
 
 type NewEvent = {
   title: string;

@@ -22,14 +22,14 @@ import { first, norm, now } from "../util";
 import type { TagCount } from "../../shared/tags";
 import { aliasUser } from "../account/usernames";
 import type { LovedTrack, Person, PublicUser, TaggedItem } from "../../shared/users";
-import { appearanceCols, userAppearance } from "./appearance";
+import { styleCols, userAppearance, withCosmetics } from "./appearance";
 
 export type User = typeof users.$inferSelect;
 
 export const openListener = () =>
   and(eq(users.hideRecent, false), eq(users.privateListening, false), eq(users.banned, false));
 export const publicCols = {
-  ...appearanceCols,
+  ...styleCols,
   id: users.id,
   username: users.username,
   realname: users.realname,
@@ -150,12 +150,12 @@ const followerList = (userId: number) =>
     .where(and(eq(follows.followeeId, userId), eq(users.banned, false)))
     .orderBy(desc(follows.createdAt))
     .$dynamic();
-export const followingOf = (userId: number): Promise<PublicUser[]> => followingList(userId);
-export const followersOf = (userId: number): Promise<PublicUser[]> => followerList(userId);
-export const followingPage = (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
-  followingList(userId).limit(limit).offset(offset);
-export const followerPage = (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
-  followerList(userId).limit(limit).offset(offset);
+export const followingOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followingList(userId));
+export const followersOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followerList(userId));
+export const followingPage = async (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
+  withCosmetics(await followingList(userId).limit(limit).offset(offset));
+export const followerPage = async (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
+  withCosmetics(await followerList(userId).limit(limit).offset(offset));
 
 export async function playcounts(ids: number[]): Promise<Map<number, number>> {
   if (!ids.length) return new Map();

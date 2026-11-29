@@ -22,6 +22,7 @@ import { db, type Conn, type Tx } from "../db/client";
 import { dmGroupMembers, dmGroupMessages, dmGroups, dmThreads, users } from "../db/schema";
 import { fail } from "../http";
 import { first } from "../util";
+import { styleCols, withCosmetics } from "../users/appearance";
 import type { DmUser, ReportedMessage } from "../../shared/dm";
 import type { User } from "../users/repo";
 
@@ -31,7 +32,7 @@ export type GroupMessage = typeof dmGroupMessages.$inferSelect & { name: string 
 export type GroupRemoved = { id: number; groupId: number };
 
 const personColumns = {
-  ...appearanceCols,
+  ...styleCols,
   id: users.id,
   username: users.username,
   realname: users.realname,
@@ -67,13 +68,15 @@ export async function groupFor(id: number, userId: number): Promise<{ group: Gro
   return row;
 }
 
-export const membersOf = (groupIds: number[]): Promise<(DmUser & { groupId: number })[]> =>
-  db
-    .select({ ...personColumns, groupId: dmGroupMembers.groupId })
-    .from(dmGroupMembers)
-    .innerJoin(users, eq(users.id, dmGroupMembers.userId))
-    .where(inArray(dmGroupMembers.groupId, groupIds))
-    .orderBy(asc(dmGroupMembers.joinedAt), asc(users.id));
+export const membersOf = async (groupIds: number[]): Promise<(DmUser & { groupId: number })[]> =>
+  withCosmetics(
+    await db
+      .select({ ...personColumns, groupId: dmGroupMembers.groupId })
+      .from(dmGroupMembers)
+      .innerJoin(users, eq(users.id, dmGroupMembers.userId))
+      .where(inArray(dmGroupMembers.groupId, groupIds))
+      .orderBy(asc(dmGroupMembers.joinedAt), asc(users.id))
+  );
 
 export async function memberIds(groupId: number): Promise<number[]> {
   const rows = await db
@@ -97,15 +100,17 @@ export const listGroups = (
     .limit(limit);
 
 // The people someone has an accepted conversation with, which is who they may add to a group.
-export function contacts(userId: number): Promise<(DmUser & Pick<User, "banned" | "dmPolicy">)[]> {
+export async function contacts(userId: number): Promise<(DmUser & Pick<User, "banned" | "dmPolicy">)[]> {
   const other = sql`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.userHi} else ${dmThreads.userLo} end`;
-  return db
-    .select({ ...personColumns, banned: users.banned, dmPolicy: users.dmPolicy })
-    .from(dmThreads)
-    .innerJoin(users, eq(users.id, other))
-    .where(and(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)), eq(dmThreads.status, "active")))
-    .orderBy(desc(dmThreads.lastAt))
-    .limit(200);
+  return withCosmetics(
+    await db
+      .select({ ...personColumns, banned: users.banned, dmPolicy: users.dmPolicy })
+      .from(dmThreads)
+      .innerJoin(users, eq(users.id, other))
+      .where(and(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)), eq(dmThreads.status, "active")))
+      .orderBy(desc(dmThreads.lastAt))
+      .limit(200)
+  );
 }
 
 export async function hasActiveThread(a: number, b: number): Promise<boolean> {
@@ -422,4 +427,3 @@ export async function reportedMessageTx(conn: Conn, id: number): Promise<Reporte
     link: null,
   };
 }
-import { appearanceCols } from "../users/appearance";

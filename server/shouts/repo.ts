@@ -3,6 +3,7 @@ import { db, transact, type Conn } from "../db/client";
 import { blocks, events, shouts, users } from "../db/schema";
 import { missing } from "../http";
 import { publicCols, publicUser } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { first, now } from "../util";
 import type { Shout } from "../../shared/shouts";
 import { deleteShoutTx } from "./delete";
@@ -38,27 +39,29 @@ export async function listShouts(
   offset: number,
   parentId: number | null = null
 ): Promise<Shout[]> {
-  const rows = await db
-    .select({
-      shoutId: shouts.id,
-      body: shouts.body,
-      createdAt: shouts.createdAt,
-      editedAt: shouts.editedAt,
-      parentId: shouts.parentId,
-      deleted: shouts.deleted,
-      ...publicCols,
-    })
-    .from(shouts)
-    .innerJoin(users, eq(users.id, shouts.authorId))
-    .where(
-      and(visible(type, id, viewerId), parentId === null ? isNull(shouts.parentId) : eq(shouts.parentId, parentId))
-    )
-    .orderBy(
-      parentId === null ? desc(shouts.createdAt) : asc(shouts.createdAt),
-      parentId === null ? desc(shouts.id) : asc(shouts.id)
-    )
-    .limit(limit)
-    .offset(offset);
+  const rows = await withCosmetics(
+    await db
+      .select({
+        shoutId: shouts.id,
+        body: shouts.body,
+        createdAt: shouts.createdAt,
+        editedAt: shouts.editedAt,
+        parentId: shouts.parentId,
+        deleted: shouts.deleted,
+        ...publicCols,
+      })
+      .from(shouts)
+      .innerJoin(users, eq(users.id, shouts.authorId))
+      .where(
+        and(visible(type, id, viewerId), parentId === null ? isNull(shouts.parentId) : eq(shouts.parentId, parentId))
+      )
+      .orderBy(
+        parentId === null ? desc(shouts.createdAt) : asc(shouts.createdAt),
+        parentId === null ? desc(shouts.id) : asc(shouts.id)
+      )
+      .limit(limit)
+      .offset(offset)
+  );
   if (rows.length === 0) return [];
   const counts = await replyCounts(
     rows.map((r) => r.shoutId),

@@ -4,7 +4,7 @@ import { db } from "../db/client";
 import { blocks, notifications, users } from "../db/schema";
 import { first, now } from "../util";
 import { mailNotice } from "./email";
-import { appearanceCols, userAppearance } from "../users/appearance";
+import { cosmeticsFor, styleCols, userAppearance } from "../users/appearance";
 import { unreadCount } from "../auth/repo";
 import { push } from "../realtime";
 import type { Notification, NotificationEvent } from "../../shared/notifications";
@@ -54,6 +54,7 @@ export const notifiedSince = async (userId: number, type: string, actorId: numbe
 
 type NotificationRow = Omit<UserAppearance, "usernameFont"> & { usernameFont: string | null } & {
   id: number;
+  actorId: number | null;
   type: string;
   data: string;
   read: boolean;
@@ -75,8 +76,9 @@ const rows = () =>
       data: notifications.data,
       read: notifications.read,
       createdAt: notifications.createdAt,
+      actorId: users.id,
       username: users.username,
-      ...appearanceCols,
+      ...styleCols,
       image: users.imageId,
       owner: owners.username,
     })
@@ -85,12 +87,19 @@ const rows = () =>
     .leftJoin(owners, eq(owners.id, ownerJoin))
     .$dynamic();
 
-export const latestFor = (userId: number, limit: number, offset: number): Promise<NotificationRow[]> =>
-  rows()
+export async function latestFor(userId: number, limit: number, offset: number): Promise<NotificationRow[]> {
+  const list = await rows()
     .where(eq(notifications.userId, userId))
     .orderBy(desc(notifications.createdAt), desc(notifications.id))
     .limit(limit)
     .offset(offset);
+  const actors = list.map((row) => row.actorId).filter((id): id is number => id !== null);
+  const equipped = await cosmeticsFor(actors);
+  return list.map((row) => ({
+    ...row,
+    cosmetics: row.actorId === null ? [] : (equipped.get(row.actorId) ?? []),
+  }));
+}
 
 export const countFor = (userId: number): Promise<number> => db.$count(notifications, eq(notifications.userId, userId));
 

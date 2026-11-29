@@ -22,6 +22,7 @@ import {
   users,
 } from "../db/schema";
 import { openListener, publicCols, publicUser } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { now } from "../util";
 import type { EventSummary } from "../../shared/events";
 import type {
@@ -220,13 +221,13 @@ async function listenerStandings(from: number) {
       .where(sql`${r.open}`)
       .orderBy(desc(r[metric]), r.userId)
       .limit(LEADER_ROWS);
-  const rows = [
+  const rows = await withCosmetics([
     ...new Map(
       (await Promise.all((["seconds", "plays", "artists"] as Metric[]).map(rankedRows)))
         .flat()
         .map((row) => [row.id, row])
     ).values(),
-  ];
+  ]);
   const top = rows[0];
   return {
     totals: { seconds: top?.allSeconds ?? 0, plays: top?.allPlays ?? 0, listeners: top?.listeners ?? 0 },
@@ -238,14 +239,16 @@ async function listenerStandings(from: number) {
 
 async function loveBoard(from: number): Promise<Leader[]> {
   const loves = count().as("loves");
-  const rows = await db
-    .select({ ...publicCols, value: loves })
-    .from(lovedTracks)
-    .innerJoin(users, eq(users.id, lovedTracks.userId))
-    .where(and(ranked, gte(lovedTracks.createdAt, from)))
-    .groupBy(users.id)
-    .orderBy(desc(loves), users.id)
-    .limit(LEADER_ROWS);
+  const rows = await withCosmetics(
+    await db
+      .select({ ...publicCols, value: loves })
+      .from(lovedTracks)
+      .innerJoin(users, eq(users.id, lovedTracks.userId))
+      .where(and(ranked, gte(lovedTracks.createdAt, from)))
+      .groupBy(users.id)
+      .orderBy(desc(loves), users.id)
+      .limit(LEADER_ROWS)
+  );
   return rows.map((row) => ({ ...publicUser(row), value: row.value }));
 }
 
@@ -278,13 +281,15 @@ async function devotedBoard(from: number): Promise<FanEntry[]> {
     .where(ranked)
     .orderBy(pairs.userId, desc(pairs.n), pairs.artistId)
     .as("b");
-  const rows = await db
-    .select({ ...publicCols, value: best.n, all: best.all, artist: artists.name })
-    .from(best)
-    .innerJoin(users, eq(users.id, best.userId))
-    .innerJoin(artists, eq(artists.id, best.artistId))
-    .orderBy(desc(best.n), best.userId)
-    .limit(LEADER_ROWS);
+  const rows = await withCosmetics(
+    await db
+      .select({ ...publicCols, value: best.n, all: best.all, artist: artists.name })
+      .from(best)
+      .innerJoin(users, eq(users.id, best.userId))
+      .innerJoin(artists, eq(artists.id, best.artistId))
+      .orderBy(desc(best.n), best.userId)
+      .limit(LEADER_ROWS)
+  );
   const ids = rows.map((row) => row.id);
   const totals =
     !from && ids.length
@@ -391,12 +396,14 @@ export async function leaderPage(board: LeaderBoard, period: LeaderPeriod, pg: P
   return { board, ...page(rankListeners(s.listeners, LISTENER_METRIC[board])) };
 }
 
-export const openFollowees = (userId: number): Promise<PublicUser[]> =>
-  db
-    .select(publicCols)
-    .from(follows)
-    .innerJoin(users, eq(users.id, follows.followeeId))
-    .where(and(eq(follows.followerId, userId), openListener()));
+export const openFollowees = async (userId: number): Promise<PublicUser[]> =>
+  withCosmetics(
+    await db
+      .select(publicCols)
+      .from(follows)
+      .innerJoin(users, eq(users.id, follows.followeeId))
+      .where(and(eq(follows.followerId, userId), openListener()))
+  );
 
 export function friendLoves(userId: number, limit: number): Promise<FriendLove[]> {
   const own = alias(lovedTracks, "v");

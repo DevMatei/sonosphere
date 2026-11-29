@@ -38,6 +38,7 @@ import {
 import { artistComment, creditsAny, mbdbOn } from "../metadata/mbdb";
 import { artistIdByMbid, updateArtistMbid } from "./artist-mbid";
 import { openListener, publicCols } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { clean, first, norm, now } from "../util";
 import type {
   ArtistAlbum,
@@ -429,30 +430,36 @@ const albumCard = { id: albums.id, title: albums.title, image: albums.imageId };
 export async function topListeners(kind: "artist" | "album" | "track", id: number, limit: number): Promise<Listener[]> {
   const open = openListener();
   if (kind === "artist") {
-    return db
-      .select({ ...publicCols, playcount: userArtists.plays })
-      .from(userArtists)
-      .innerJoin(users, eq(users.id, userArtists.userId))
-      .where(and(eq(userArtists.artistId, id), open))
-      .orderBy(desc(userArtists.plays))
-      .limit(limit);
+    return withCosmetics(
+      await db
+        .select({ ...publicCols, playcount: userArtists.plays })
+        .from(userArtists)
+        .innerJoin(users, eq(users.id, userArtists.userId))
+        .where(and(eq(userArtists.artistId, id), open))
+        .orderBy(desc(userArtists.plays))
+        .limit(limit)
+    );
   }
   if (kind === "album") {
-    return db
-      .select({ ...publicCols, playcount: userAlbums.plays })
-      .from(userAlbums)
-      .innerJoin(users, eq(users.id, userAlbums.userId))
-      .where(and(eq(userAlbums.albumId, id), open))
-      .orderBy(desc(userAlbums.plays))
-      .limit(limit);
+    return withCosmetics(
+      await db
+        .select({ ...publicCols, playcount: userAlbums.plays })
+        .from(userAlbums)
+        .innerJoin(users, eq(users.id, userAlbums.userId))
+        .where(and(eq(userAlbums.albumId, id), open))
+        .orderBy(desc(userAlbums.plays))
+        .limit(limit)
+    );
   }
-  return db
-    .select({ ...publicCols, playcount: userTracks.plays })
-    .from(userTracks)
-    .innerJoin(users, eq(users.id, userTracks.userId))
-    .where(and(eq(userTracks.trackId, id), open))
-    .orderBy(desc(userTracks.plays))
-    .limit(limit);
+  return withCosmetics(
+    await db
+      .select({ ...publicCols, playcount: userTracks.plays })
+      .from(userTracks)
+      .innerJoin(users, eq(users.id, userTracks.userId))
+      .where(and(eq(userTracks.trackId, id), open))
+      .orderBy(desc(userTracks.plays))
+      .limit(limit)
+  );
 }
 
 const releases = (artistId: number, singles: boolean) =>

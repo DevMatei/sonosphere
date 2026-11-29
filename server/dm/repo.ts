@@ -21,7 +21,7 @@ import { db, transact, type Conn, type Tx } from "../db/client";
 import { dmFlags, dmMessages, dmThreads, follows, users } from "../db/schema";
 import { first } from "../util";
 import type { DmCounts, DmUser, ReportedMessage } from "../../shared/dm";
-import { appearanceCols } from "../users/appearance";
+import { appearanceCols, styleCols, withCosmetics } from "../users/appearance";
 
 export type Thread = typeof dmThreads.$inferSelect;
 export type Message = typeof dmMessages.$inferSelect;
@@ -49,11 +49,19 @@ const personColumns = {
   image: users.imageId,
 };
 
+const peopleColumns = {
+  ...styleCols,
+  id: users.id,
+  username: users.username,
+  realname: users.realname,
+  image: users.imageId,
+};
+
 export const person = (id: number): Promise<DmUser | null> =>
   first(db.select(personColumns).from(users).where(eq(users.id, id)).limit(1));
 
-export const people = (ids: number[]): Promise<DmUser[]> =>
-  db.select(personColumns).from(users).where(inArray(users.id, ids));
+export const people = async (ids: number[]): Promise<DmUser[]> =>
+  withCosmetics(await db.select(peopleColumns).from(users).where(inArray(users.id, ids)));
 
 export async function followersAmong(ids: number[], followee: number): Promise<Set<number>> {
   const rows = await db

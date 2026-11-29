@@ -15,6 +15,7 @@ import {
   users,
 } from "../db/schema";
 import { publicCols } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { like } from "../util";
 import type { FoundAlbum, FoundArtist, FoundTrack, FoundUser } from "../../shared/search";
 import type { TagCount } from "../../shared/tags";
@@ -126,10 +127,10 @@ export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> 
     .offset(offset);
 }
 
-export function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
+export async function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
   const playcount = sql<number>`COALESCE(SUM(${userTracks.plays}), 0)`.as("playcount");
   const named = or(matches(users.usernameNorm, like(term)), matches(sql`lower(${users.realname})`, like(term)));
-  return db
+  const rows = await db
     .select({ ...publicCols, playcount })
     .from(users)
     .leftJoin(userTracks, and(eq(userTracks.userId, users.id), eq(users.privateListening, false)))
@@ -138,4 +139,5 @@ export function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]
     .orderBy(desc(playcount), users.id)
     .limit(limit)
     .offset(offset);
+  return withCosmetics(rows);
 }

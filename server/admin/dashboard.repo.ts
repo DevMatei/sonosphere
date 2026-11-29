@@ -16,6 +16,7 @@ import {
 } from "../db/schema";
 import { timeBucket } from "../db/dialect";
 import { publicCols } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import type { Dashboard, DayCount } from "../../shared/admin";
 
 const DAY = 86400;
@@ -138,9 +139,11 @@ export async function activity(from: number, days: number): Promise<Dashboard["s
   };
 }
 
-export const newestUsers = (limit: number): Promise<Dashboard["recentUsers"]> =>
-  db
-    .select({ ...publicCols, registeredAt: users.registeredAt })
-    .from(users)
-    .orderBy(desc(users.registeredAt), desc(users.id))
-    .limit(limit);
+export const newestUsers = async (limit: number): Promise<Dashboard["recentUsers"]> =>
+  withCosmetics(
+    await db
+      .select({ ...publicCols, registeredAt: users.registeredAt })
+      .from(users)
+      .orderBy(desc(users.registeredAt), desc(users.id))
+      .limit(limit)
+  );

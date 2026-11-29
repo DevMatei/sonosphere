@@ -23,6 +23,7 @@ import {
 import type { TopTrack } from "../../shared/listening";
 import { now } from "../util";
 import { flag } from "../db/dialect";
+import { publicCols } from "../users/repo";
 import { SCROBBLE_CHANGE_LOCK } from "../listening/change-lock";
 
 type Kind = "artist" | "user";
@@ -281,13 +282,8 @@ export async function saveNeighbours(userId: number, matches: { id: number; scor
 export async function neighbourRows(userId: number, limit: number) {
   return db
     .select({
-      id: users.id,
-      username: users.username,
-      realname: users.realname,
-      country: users.country,
-      image: users.imageId,
+      ...publicCols,
       match: userNeighbours.score,
-      ...appearanceCols,
     })
     .from(userNeighbours)
     .innerJoin(users, eq(users.id, userNeighbours.neighbourId))
@@ -521,4 +517,3 @@ export async function getMeta(key: string): Promise<string | null> {
 export async function saveMeta(key: string, value: string) {
   await db.insert(meta).values({ key, value }).onConflictDoUpdate({ target: meta.key, set: { value } });
 }
-import { appearanceCols } from "../users/appearance";
