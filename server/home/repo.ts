@@ -2,7 +2,8 @@ import { and, asc, count, countDistinct, desc, eq, exists, gte, sql } from "driz
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
-import { getJson, setJson } from "../kv";
+import { exclusive, getJson, setJson } from "../kv";
+import { fail } from "../http";
 import { flag } from "../db/dialect";
 import {
   albums,
@@ -283,26 +284,45 @@ const since = (period: LeaderPeriod) => (LEADER_DAYS[period] ? now() - LEADER_DA
 type Standings = { totals: Leaderboard["totals"]; listeners: Listener[]; fans: FanEntry[]; loves: Leader[] };
 
 const building = new Map<LeaderPeriod, Promise<Standings>>();
+const STANDINGS_TTL = 600_000;
+const BUILD_LEASE = 5_000;
+const BUILD_WAIT = 8_000;
 
-async function buildStandings(period: LeaderPeriod): Promise<Standings> {
+async function buildStandings(period: LeaderPeriod, key: string): Promise<Standings> {
   const from = since(period);
-  const [{ totals, listeners }, fans, loves] = await Promise.all([
-    listenerStandings(from),
-    devotedBoard(from),
-    loveBoard(from),
-  ]);
-  const out = { totals, listeners, fans, loves };
-  await setJson(`leaderboards:${period}`, out, 600_000);
-  return out;
+  const queries = [listenerStandings(from), devotedBoard(from), loveBoard(from)] as const;
+  try {
+    const [{ totals, listeners }, fans, loves] = await Promise.all(queries);
+    const out = { totals, listeners, fans, loves };
+    await setJson(key, out, STANDINGS_TTL);
+    return out;
+  } catch (error) {
+    // Keep the lease until sibling scans finish, even if one scan fails first.
+    await Promise.allSettled(queries);
+    throw error;
+  }
+}
+
+async function loadStandings(period: LeaderPeriod): Promise<Standings> {
+  const key = `leaderboards:${period}`;
+  const until = performance.now() + BUILD_WAIT;
+  do {
+    const cached = await getJson<Standings>(key);
+    if (cached) return cached;
+    const result = await exclusive(key, BUILD_LEASE, async () => {
+      return (await getJson<Standings>(key)) ?? buildStandings(period, key);
+    });
+    if (result) return result;
+    await Bun.sleep(250);
+  } while (performance.now() < until);
+  return fail(503, "somethingWentWrong");
 }
 
 // One scan of a whole window of plays serves every board and page; ten minutes old is fresh enough.
 async function standings(period: LeaderPeriod): Promise<Standings> {
-  const cached = await getJson<Standings>(`leaderboards:${period}`);
-  if (cached) return cached;
   let pending = building.get(period);
   if (!pending) {
-    pending = buildStandings(period).finally(() => building.delete(period));
+    pending = loadStandings(period).finally(() => building.delete(period));
     building.set(period, pending);
   }
   return pending;
