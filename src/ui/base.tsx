@@ -1,6 +1,6 @@
 import { Lockup, Mark } from "./brand";
 import { Ico, Spinner } from "../icons";
-import { Suspense, useRef, useState, type ReactNode } from "react";
+import { memo, Suspense, useRef, useState, type ReactNode } from "react";
 import { Button, Pages, Select } from "../kit";
 import { Link, NavLink, useSearchParams } from "react-router-dom";
 import { DatePicker } from "../datepicker";
@@ -240,7 +240,7 @@ export function useAction() {
     );
   return { busy, run, note, error };
 }
-export const Avatar = ({
+export const Avatar = memo(function Avatar({
   user,
   size = 40,
   plain,
@@ -248,12 +248,19 @@ export const Avatar = ({
   user: UserAppearance & { username: string; image?: string | null };
   size?: number;
   plain?: boolean;
-}) =>
-  plain ? (
-    <span className="avatar" style={{ width: size, height: size }} aria-hidden>
+}) {
+  const picture = <Art image={user.image} kind="user" />;
+  const inner =
+    size < 40 ? (
+      picture
+    ) : (
       <CosmeticAvatar name={user.username} size={size} appearance={user}>
-        <Art image={user.image} kind="user" />
+        {picture}
       </CosmeticAvatar>
+    );
+  return plain ? (
+    <span className="avatar" style={{ width: size, height: size }} aria-hidden>
+      {inner}
     </span>
   ) : (
     <Link
@@ -262,11 +269,10 @@ export const Avatar = ({
       style={{ width: size, height: size }}
       aria-label={user.username}
     >
-      <CosmeticAvatar name={user.username} size={size} appearance={user}>
-        <Art image={user.image} kind="user" />
-      </CosmeticAvatar>
+      {inner}
     </Link>
   );
+});
 
 export const Logo = () => (
   <span className="wordmark" role="img" aria-label="sonosphere">
