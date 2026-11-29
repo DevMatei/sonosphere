@@ -63,7 +63,7 @@ test("deletes a conditionally unused row before deleting the returned storage ke
   const deletion = state.queries[1]!;
   expect(deletion.sql).toContain('delete from "images"');
   expect(deletion.sql).toContain("returning");
-  expect(deletion.params).toEqual(["image-a"]);
+  expect(deletion.params).toEqual(["image-a", "https://i.scdn.co/image/%"]);
 });
 
 test("the conditional delete rechecks textual references before any storage deletion", async () => {

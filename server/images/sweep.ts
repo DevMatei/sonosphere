@@ -1,4 +1,4 @@
-import { and, eq, lt, notExists, sql } from "drizzle-orm";
+import { and, eq, isNull, like, lt, notExists, sql } from "drizzle-orm";
 import type { Conn } from "../db/client";
 import { albums, artists, catalogueImages, changelogPosts, images, users } from "../db/schema";
 import { now } from "../util";
@@ -18,7 +18,12 @@ const unused = (db: Conn) =>
     notExists(db.select({ x: sql`1` }).from(users).where(eq(users.bannerId, images.id))),
     notExists(db.select({ x: sql`1` }).from(artists).where(eq(artists.imageId, images.id))),
     notExists(db.select({ x: sql`1` }).from(albums).where(eq(albums.imageId, images.id))),
-    notExists(db.select({ x: sql`1` }).from(catalogueImages).where(eq(catalogueImages.imageId, images.id)))
+    notExists(db.select({ x: sql`1` }).from(catalogueImages).where(eq(catalogueImages.imageId, images.id))),
+    // Spotify player art is addressed by content hash from pages that may outlive any cache entry
+    sql`NOT (${isNull(images.uploaderId)} AND ${isNull(images.key)} AND ${like(
+      images.url,
+      "https://i.scdn.co/image/%"
+    )})`
   );
 
 // pictures younger than an hour are left alone: one just uploaded is not attached yet

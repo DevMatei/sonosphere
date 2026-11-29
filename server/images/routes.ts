@@ -142,6 +142,7 @@ router.post<ImageSaved>("/api/image/art", async (c) => {
   const url = String(c.body.url ?? "");
   if (!SPOTIFY_ART.test(url)) bad("unknownPicture");
   const image = new Bun.CryptoHasher("sha256").update(url).digest("hex").slice(0, 32);
+  await repo.saveRemoteArt(image, url);
   await setJson(artKey(image), url, ART_LIFE);
   return { image };
 });

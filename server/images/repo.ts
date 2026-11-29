@@ -124,6 +124,13 @@ export async function setUserBanner(userId: number, bannerId: string | null): Pr
 }
 
 /** Records a picture hotlinked from another site; nothing is stored here. */
+export async function saveRemoteArt(id: string, url: string): Promise<void> {
+  await db
+    .insert(images)
+    .values({ id, mime: "image/jpeg", url, uploaderId: null, createdAt: now() })
+    .onConflictDoNothing();
+}
+
 export async function saveRemoteImage(url: string, width: number | null, height: number | null): Promise<string> {
   const id = rid(16);
   await retrySql(() =>
