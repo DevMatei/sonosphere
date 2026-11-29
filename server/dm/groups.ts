@@ -144,9 +144,9 @@ async function announced(me: User, groupId: number, messageId: number, gone: num
   return { group: await shapeFor(groupId, me.id), message };
 }
 
-export async function list(me: User): Promise<DmGroup[]> {
+export async function list(me: User, before: number, limit: number): Promise<DmGroup[]> {
   return shapeAll(
-    (await repo.listGroups(me.id)).map((r) => r.group),
+    (await repo.listGroups(me.id, before, limit)).map((r) => r.group),
     me.id
   );
 }

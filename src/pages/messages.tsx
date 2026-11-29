@@ -90,6 +90,10 @@ export function MessagesPage({ view }: { view: View }) {
   const { me } = useAuth();
   const requests = view === "requests" || (view === "thread" && sp.get("box") === "requests");
   const list = useApi<ListReply>(requests ? REQUESTS : INBOX);
+  // pages past the first; the first stays live-updated, so anything it holds wins
+  const [older, setOlder] = useState<{ box: string; reply: ListReply } | null>(null);
+  const extra = older?.box === (requests ? REQUESTS : INBOX) ? older.reply : null;
+  const more = useAction();
   const counts = me!.dm;
   const open = view !== "inbox" && view !== "requests";
   useTitle(counts.unread ? t("messages.titleUnread", { count: counts.unread }) : t("messages.title"));
@@ -112,10 +116,31 @@ export function MessagesPage({ view }: { view: View }) {
     );
   }
 
+  const live = new Set([
+    ...(list.data?.items ?? []).map((t) => `t${t.id}`),
+    ...(list.data?.groups ?? []).map((g) => `g${g.id}`),
+  ]);
   const rows: Row[] = [
     ...(list.data?.items ?? []).map((t): Row => ({ kind: "thread", at: t.at, t })),
     ...(list.data?.groups ?? []).map((g): Row => ({ kind: "group", at: g.at, g })),
+    ...(extra?.items ?? []).filter((t) => !live.has(`t${t.id}`)).map((t): Row => ({ kind: "thread", at: t.at, t })),
+    ...(extra?.groups ?? []).filter((g) => !live.has(`g${g.id}`)).map((g): Row => ({ kind: "group", at: g.at, g })),
   ].sort((a, b) => b.at - a.at);
+  const hasMore = (extra ?? list.data)?.more ?? false;
+  const showOlder = () =>
+    more.run(async () => {
+      const box = requests ? REQUESTS : INBOX;
+      const before = Math.min(...rows.map((r) => r.at));
+      const page = await api<ListReply>(`${box}${box.includes("?") ? "&" : "?"}before=${before}`);
+      setOlder({
+        box,
+        reply: {
+          ...page,
+          items: [...(extra?.items ?? []), ...page.items],
+          groups: [...(extra?.groups ?? []), ...page.groups],
+        },
+      });
+    });
   const currentId = Number(p.id);
 
   return (
@@ -171,6 +196,12 @@ export function MessagesPage({ view }: { view: View }) {
               )}
             </ul>
           )}
+          {hasMore && (
+            <Button kind="btn ghost small dm-older" loading={more.busy} onClick={showOlder}>
+              {t("messages.showOlderConversations")}
+            </Button>
+          )}
+          {more.note}
         </aside>
         <section className="dm-pane">
           <Suspense fallback={null}>{pane}</Suspense>

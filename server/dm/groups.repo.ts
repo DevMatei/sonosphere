@@ -69,14 +69,18 @@ export async function memberIds(groupId: number): Promise<number[]> {
   return rows.map((r) => r.id);
 }
 
-export const listGroups = (userId: number): Promise<{ group: Group; member: Member }[]> =>
+export const listGroups = (
+  userId: number,
+  before: number,
+  limit: number
+): Promise<{ group: Group; member: Member }[]> =>
   db
     .select({ group: dmGroups, member: dmGroupMembers })
     .from(dmGroups)
     .innerJoin(dmGroupMembers, eq(dmGroupMembers.groupId, dmGroups.id))
-    .where(eq(dmGroupMembers.userId, userId))
+    .where(and(eq(dmGroupMembers.userId, userId), lt(dmGroups.lastAt, before)))
     .orderBy(desc(dmGroups.lastAt))
-    .limit(200);
+    .limit(limit);
 
 // The people someone has an accepted conversation with, which is who they may add to a group.
 export function contacts(userId: number): Promise<(DmUser & Pick<User, "banned" | "dmPolicy">)[]> {

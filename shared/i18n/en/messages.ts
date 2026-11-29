@@ -12,6 +12,7 @@ export default {
   requests: "Requests",
   requestsHint: "Messages from users you don't follow appear here. Read receipts will not be sent until you accept.",
   noRequests: "No message requests.",
+  showOlderConversations: "Show older conversations",
   noConversations: "No conversations yet. You can start one from someone's profile.",
   messageDeleted: "Message deleted",
   previewMine: "You: {body}",

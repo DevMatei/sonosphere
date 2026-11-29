@@ -40,7 +40,8 @@ export type DmGroup = {
   unread: number;
 };
 
-export type DmList = { items: DmThread[]; groups: DmGroup[]; counts: DmCounts; policy: DmPolicy };
+/** `more` says older conversations exist: ask again with `before` set to the oldest `at` shown. */
+export type DmList = { items: DmThread[]; groups: DmGroup[]; counts: DmCounts; policy: DmPolicy; more: boolean };
 export type DmWith = {
   user: DmUser;
   threadId: number | null;

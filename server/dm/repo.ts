@@ -97,7 +97,12 @@ export const activeThreadFor = (id: number, userId: number): Promise<Thread | nu
   );
 
 // Threads someone cleared that have had nothing since are left out.
-export function listThreads(userId: number, box: "inbox" | "requests"): Promise<Thread[]> {
+export function listThreads(
+  userId: number,
+  box: "inbox" | "requests",
+  before: number,
+  limit: number
+): Promise<Thread[]> {
   const t = alias(dmThreads, "t");
   const m = alias(dmMessages, "m");
   const which =
@@ -116,9 +121,9 @@ export function listThreads(userId: number, box: "inbox" | "requests"): Promise<
   return db
     .select()
     .from(t)
-    .where(and(or(eq(t.userLo, userId), eq(t.userHi, userId)), which, exists(kept)))
+    .where(and(or(eq(t.userLo, userId), eq(t.userHi, userId)), which, exists(kept), lt(t.lastAt, before)))
     .orderBy(desc(t.lastAt))
-    .limit(200);
+    .limit(limit);
 }
 
 export async function unreadCounts(userId: number): Promise<DmCounts> {

@@ -24,12 +24,23 @@ import type {
 
 export const router = new Router();
 
+const LIST_PAGE = 100;
+
 const before = (c: { q: URLSearchParams }) => Number(c.q.get("before")) || 2 ** 31 - 1;
 
+// Threads and groups share one list ordered by their last message, paged together with `before`.
 router.get<DmList>("/api/dm", async (c) => {
   const me = need(c);
   const box = c.q.get("box") === "requests" ? "requests" : "inbox";
-  return { ...(await dm.list(me, box)), groups: box === "inbox" ? await groups.list(me) : [] };
+  const cursor = Number(c.q.get("before"));
+  const from = Number.isSafeInteger(cursor) && cursor > 0 ? cursor : 2 ** 31 - 1;
+  const threads = await dm.list(me, box, from, LIST_PAGE + 1);
+  const gs = box === "inbox" ? await groups.list(me, from, LIST_PAGE + 1) : [];
+  const ats = [...threads.items, ...gs].map((x) => x.at).sort((a, b) => b - a);
+  // everything at the boundary second goes on this page, so the next one can start strictly before it
+  const last = ats.length > LIST_PAGE ? ats[LIST_PAGE - 1]! : 0;
+  const kept = <T extends { at: number }>(xs: T[]) => xs.filter((x) => x.at >= last);
+  return { ...threads, items: kept(threads.items), groups: kept(gs), more: ats.some((at) => at < last) };
 });
 
 router.get<DmWith>("/api/dm/with", async (c) => {

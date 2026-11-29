@@ -291,8 +291,13 @@ export async function announceRemoved(removed: readonly (repo.Removed | GroupRem
   }
 }
 
-export async function list(me: User, box: "inbox" | "requests"): Promise<Omit<DmList, "groups">> {
-  const items = await shapeAll(await repo.listThreads(me.id, box), me.id);
+export async function list(
+  me: User,
+  box: "inbox" | "requests",
+  before: number,
+  limit: number
+): Promise<Omit<DmList, "groups" | "more">> {
+  const items = await shapeAll(await repo.listThreads(me.id, box, before, limit), me.id);
   return { items, counts: await dmCounts(me.id), policy: policyOf(me) };
 }
 
