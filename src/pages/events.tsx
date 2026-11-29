@@ -223,9 +223,13 @@ export function EventPage() {
   const c = useConfirm();
   useTitle(q.data?.title);
 
+  const attending = useAction();
   const attend = (status: Attendance | null) => {
     if (!me) return nav("/login");
-    api<AttendResult>(`/event/${id}/attend`, { body: { status } }).then(q.reload);
+    attending.run(async () => {
+      await api<AttendResult>(`/event/${id}/attend`, { body: { status } });
+      q.reload();
+    });
   };
 
   const askDelete = () =>
@@ -261,7 +265,11 @@ export function EventPage() {
               }
               actions={
                 <>
-                  <Button kind={going ? "btn" : "btn ghost"} onClick={() => attend(going ? null : "going")}>
+                  <Button
+                    kind={going ? "btn" : "btn ghost"}
+                    loading={attending.busy}
+                    onClick={() => attend(going ? null : "going")}
+                  >
                     {going ? (
                       <>
                         <Ico.Check /> {t("events.going")}
@@ -272,6 +280,7 @@ export function EventPage() {
                   </Button>
                   <Button
                     kind={interested ? "btn" : "btn ghost"}
+                    loading={attending.busy}
                     onClick={() => attend(interested ? null : "interested")}
                   >
                     {interested ? (
@@ -298,6 +307,7 @@ export function EventPage() {
               }
             />
             <div className="wrap page">
+              {attending.note}
               <div className="cols">
                 <div className="main">
                   <Section title={t("events.lineup")}>

@@ -22,6 +22,7 @@ function PlaylistView({ id }: { id: string }) {
   const [edit, setEdit] = useState<{ title: string; description: string } | null>(null);
   const [add, setAdd] = useState({ artist: "", track: "" });
   const act = useAction();
+  const reorder = useAction();
   const c = useConfirm();
   useTitle(q.data?.title);
 
@@ -55,8 +56,20 @@ function PlaylistView({ id }: { id: string }) {
 
   const removeEntry = (entryId: number) =>
     api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}`, { method: "DELETE" }).then(q.reload);
+  // one move at a time, applied locally first so the next click starts from the new order
   const moveEntry = (entryId: number, to: number) =>
-    api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } }).then(q.reload);
+    reorder.run(async () => {
+      await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } });
+      const p = q.data!;
+      const tracks = [...p.tracks];
+      const [moved] = tracks.splice(
+        tracks.findIndex((x) => x.entryId === entryId),
+        1
+      );
+      tracks.splice(to - 1, 0, moved!);
+      q.setData({ ...p, tracks });
+      q.reload();
+    });
 
   return (
     <Async q={q}>
@@ -135,6 +148,7 @@ function PlaylistView({ id }: { id: string }) {
                   </div>
                 </form>
               )}
+              {reorder.note}
               {p.tracks.length ? (
                 <TrackList
                   items={p.tracks.map((track, i) => ({ ...track, position: i + 1 }))}
