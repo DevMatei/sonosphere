@@ -257,8 +257,8 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
 export async function read(me: User, groupId: unknown, upTo: unknown): Promise<DmDone> {
   const { group, member } = await mine(groupId, me.id);
   const top = Math.min(seenUpTo(upTo), await repo.topMessageId(group.id));
-  if (top > member.readId) {
-    await repo.markRead(group.id, me.id, top);
+  const read = await repo.markRead(group.id, me.id, top);
+  if (read !== null && read > member.readId) {
     push(me.id, { t: "dm-counts", counts: await dmCounts(me.id) });
   }
   return { ok: true, counts: await dmCounts(me.id) };

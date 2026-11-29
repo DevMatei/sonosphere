@@ -179,11 +179,18 @@ export async function unreadSince(userId: number, since: number): Promise<{ mess
 export const setStatus = async (threadId: number, status: "active" | "declined"): Promise<void> => {
   await db.update(dmThreads).set({ status }).where(eq(dmThreads.id, threadId));
 };
-export const markRead = async (threadId: number, side: Side, messageId: number): Promise<void> => {
-  await db
+export const markRead = async (threadId: number, side: Side, messageId: number): Promise<number | null> => {
+  const column = side === "lo" ? dmThreads.loRead : dmThreads.hiRead;
+  const [row] = await db
     .update(dmThreads)
-    .set(side === "lo" ? { loRead: messageId } : { hiRead: messageId })
-    .where(eq(dmThreads.id, threadId));
+    .set(
+      side === "lo"
+        ? { loRead: sql`GREATEST(${column}, ${messageId})` }
+        : { hiRead: sql`GREATEST(${column}, ${messageId})` }
+    )
+    .where(eq(dmThreads.id, threadId))
+    .returning({ read: column });
+  return row?.read ?? null;
 };
 export const clearFor = async (threadId: number, side: Side, messageId: number): Promise<void> => {
   const set = side === "lo" ? { loCleared: messageId, loRead: messageId } : { hiCleared: messageId, hiRead: messageId };

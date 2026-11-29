@@ -245,8 +245,13 @@ export const mentionedBy = async (groupId: number, afterId: number, url: string)
       .limit(50)
   ).map((r) => r.id);
 
-export async function markRead(groupId: number, userId: number, messageId: number): Promise<void> {
-  await db.update(dmGroupMembers).set({ readId: messageId }).where(membership(groupId, userId));
+export async function markRead(groupId: number, userId: number, messageId: number): Promise<number | null> {
+  const [row] = await db
+    .update(dmGroupMembers)
+    .set({ readId: sql`GREATEST(${dmGroupMembers.readId}, ${messageId})` })
+    .where(membership(groupId, userId))
+    .returning({ readId: dmGroupMembers.readId });
+  return row?.readId ?? null;
 }
 
 export const findMessage = (id: number) =>
