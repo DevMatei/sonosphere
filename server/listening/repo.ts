@@ -725,9 +725,37 @@ const playRows = (viewerId: number | undefined) =>
     .leftJoin(albums, eq(albums.id, sql`COALESCE(${scrobbles.albumId}, ${tracks.albumId})`))
     .innerJoin(users, eq(users.id, scrobbles.userId));
 
+const RECENT_TOTAL_FOR = 60_000;
+const RECENT_TOTALS_MAX = 500;
+const recentTotals = new Map<string, { total: Promise<number>; until: number }>();
+
+const recentTotalKey = (s: Scope) =>
+  [s.userId, s.artistId, s.albumId, s.trackId, s.artistIds?.join(","), s.tagArtist, s.from, s.to]
+    .map((v) => v ?? 0)
+    .join(":");
+
+function cachedRecentTotal(s: Scope, count_: PromiseLike<{ c: number }[]>): Promise<number> {
+  const key = recentTotalKey(s);
+  const now = Date.now();
+  const hit = recentTotals.get(key);
+  if (hit && hit.until > now) return hit.total;
+
+  recentTotals.delete(key);
+  if (recentTotals.size >= RECENT_TOTALS_MAX) {
+    const oldest = recentTotals.keys().next().value;
+    if (oldest !== undefined) recentTotals.delete(oldest);
+  }
+  const row = total(count_).catch((error) => {
+    if (recentTotals.get(key)?.total === row) recentTotals.delete(key);
+    throw error;
+  });
+  recentTotals.set(key, { total: row, until: now + RECENT_TOTAL_FOR });
+  return row;
+}
+
 async function recentRows(s: Scope, limit = 50, offset = 0, oldest = false): Promise<TopList<RecentTrack>> {
   const w = within(s);
-  const items = await playRows(s.viewerId)
+  const items = playRows(s.viewerId)
     .where(w)
     .orderBy(
       ...(oldest ? [asc(scrobbles.playedAt), asc(scrobbles.id)] : [desc(scrobbles.playedAt), desc(scrobbles.id)])
@@ -735,13 +763,16 @@ async function recentRows(s: Scope, limit = 50, offset = 0, oldest = false): Pro
     .limit(limit)
     .offset(offset);
   const mine = s.userId && !s.artistId && !s.albumId && !s.trackId && !s.artistIds && allTime(s);
-  const count_ = mine
-    ? db
-        .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
-        .from(userTracks)
-        .where(eq(userTracks.userId, s.userId ?? 0))
-    : db.select({ c: count() }).from(scrobbles).where(w);
-  return { items, total: await total(count_) };
+  const counted = mine
+    ? total(
+        db
+          .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
+          .from(userTracks)
+          .where(eq(userTracks.userId, s.userId ?? 0))
+      )
+    : cachedRecentTotal(s, db.select({ c: count() }).from(scrobbles).where(w));
+  const [rows, total_] = await Promise.all([items, counted]);
+  return { items: rows, total: total_ };
 }
 
 /** The user's `ns`th scrobbles, counting from the oldest, in one pass that stops at the largest. */
