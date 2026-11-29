@@ -666,14 +666,22 @@ export async function counts(s: Scope): Promise<Counts> {
       .select({
         playcount: count(),
         listeners: countDistinct(scrobbles.userId),
-        artists: countDistinct(scrobbles.artistId),
         albums: countDistinct(scrobbles.albumId),
         tracks: countDistinct(scrobbles.trackId),
       })
       .from(scrobbles)
       .where(within(s))
   );
-  const r: Counts = row ?? { ...EMPTY, albums: 0, tracks: 0 };
+  const credited = db
+    .select({ artistId: trackArtists.artistId })
+    .from(scrobbles)
+    .innerJoin(trackArtists, eq(trackArtists.trackId, scrobbles.trackId))
+    .where(within(s));
+  const primary = db.select({ artistId: scrobbles.artistId }).from(scrobbles).where(within(s));
+  const artists = await total(
+    db.select({ c: sql<number>`count(distinct artist_id)::int` }).from(unionAll(primary, credited).as("a"))
+  );
+  const r: Counts = { ...(row ?? { ...EMPTY, albums: 0, tracks: 0 }), artists };
   // all-time totals for a single artist, album or track include any imported base totals
   if (!s.userId && !s.artistIds && allTime(s)) {
     const b = await baseFor(s);
