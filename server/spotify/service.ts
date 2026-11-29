@@ -439,17 +439,19 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
   // hour, and use each app at most every two seconds
   if (spare && (await getJson<number>("spotify-busy"))) throw new NoCapacity();
   if (!spare) await setJson("spotify-busy", 1, 3000);
-  const links = await repo.workingLinks();
+  const links = (await repo.catalogueLinks(25)).filter(
+    (l, i, all) => all.findIndex((other) => other.clientId === l.clientId) === i
+  );
   const used = await Promise.all(links.map((l) => getJson<number>(`spotify-used:${l.clientId}`)));
   const order = links
     .map((l, i) => ({ l, at: used[i] ?? 0, r: Math.random() }))
     .sort((a, b) => a.at - b.at || a.r - b.r)
     .map((x) => x.l);
   const until = Date.now() + 5000;
-  const tried = new Set<number>();
+  const tried = new Set<string>();
   for (let i = 0; i < order.length; i++) {
     const link = order[i]!;
-    if (tried.has(link.userId)) continue;
+    if (tried.has(link.clientId)) continue;
     if (spare && (await getJson<number>(strikeKey(link.clientId)))) continue;
     if (spare && !(await attempt(`spotify-spare:${link.clientId}`, 1, 2000))) continue;
     if (!(await attempt(`spotify-turn:${link.clientId}`, 1, 400))) {
@@ -460,7 +462,7 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
       }
       continue;
     }
-    tried.add(link.userId);
+    tried.add(link.clientId);
     await setJson(`spotify-used:${link.clientId}`, Date.now(), 3600_000);
     try {
       const res = await request(link, path);
