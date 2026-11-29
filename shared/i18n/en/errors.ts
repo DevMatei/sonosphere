@@ -64,6 +64,7 @@ export default {
   cantChangeOwnMessaging: "You can't change your own messaging",
   flagNotFound: "Flag not found",
   flagAlreadyResolved: "That flag is already resolved",
+  reportedContentGoneDismiss: "The reported content no longer exists, so the report can only be dismissed",
   authorsAccountNoLongerExists: "The author's account no longer exists",
   mutingOnlyReportedMessages: "Muting is only for reported messages",
   profileCantBeRemoved: "A profile can't be removed: suspend the account or dismiss the report",

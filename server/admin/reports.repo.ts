@@ -104,6 +104,8 @@ async function decideTx(
     .for("update");
   if (!open.some((o) => o.id === r.id)) return null;
   const t = await reportTargetTx(tx, r.targetType, r.targetId);
+  // nothing is left to act on, and the outcome must not claim otherwise
+  if (!t && action !== "dismiss") bad("reportedContentGoneDismiss");
   let author: User | null = null;
   if (t?.authorId) {
     const [row] = await tx.select().from(users).where(eq(users.id, t.authorId));
