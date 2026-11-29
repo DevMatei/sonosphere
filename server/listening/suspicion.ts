@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import * as Sentry from "@sentry/bun";
-import { db, transactRetry } from "../db/client";
-import { albums, artists, listeningSuspicion, reports, tracks, users } from "../db/schema";
+import { db, transactRetry, type Tx } from "../db/client";
+import { albums, artists, listeningSuspicion, reports, tracks } from "../db/schema";
 import { first, now } from "../util";
 import { listeningPairs } from "./evidence";
 import type { ListeningEvidence } from "../../shared/listening-evidence";
@@ -46,35 +46,29 @@ async function describe({ kind, id }: Target): Promise<string> {
   return row ? `the ${kind} ${row.artist} - ${row.title}` : `${kind} ${id}`;
 }
 
-async function flag(userId: number, score: number, target: string | null, evidence: ListeningEvidence) {
+async function flag(tx: Tx, userId: number, score: number, target: string | null, evidence: ListeningEvidence) {
   const detail =
     `Scrobbled faster than the music could play: ${Math.round(score)} suspicion points. ` +
     "This is a weighted, decaying score, not a play count or proof of abuse." +
     (target ? ` Flagged plays were concentrated on ${target}.` : "");
   const snapshot = JSON.stringify({ listening: evidence });
-  await transactRetry(async (tx) => {
-    const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
-    if (!user) return;
-
-    const open = await first(
-      tx
-        .select({ id: reports.id })
-        .from(reports)
-        .where(
-          and(
-            isNull(reports.reporterId),
-            eq(reports.reason, "listening"),
-            eq(reports.targetType, "user"),
-            eq(reports.targetId, userId),
-            eq(reports.status, "open")
-          )
+  const open = await first(
+    tx
+      .select({ id: reports.id })
+      .from(reports)
+      .where(
+        and(
+          isNull(reports.reporterId),
+          eq(reports.reason, "listening"),
+          eq(reports.targetType, "user"),
+          eq(reports.targetId, userId),
+          eq(reports.status, "open")
         )
-        .limit(1)
-    );
-    if (open) {
-      await tx.update(reports).set({ detail, snapshot }).where(eq(reports.id, open.id));
-      return;
-    }
+      )
+      .limit(1)
+  );
+  if (open) await tx.update(reports).set({ detail, snapshot }).where(eq(reports.id, open.id));
+  else
     await tx.insert(reports).values({
       reporterId: null,
       targetType: "user",
@@ -84,7 +78,6 @@ async function flag(userId: number, score: number, target: string | null, eviden
       snapshot,
       createdAt: now(),
     });
-  });
 }
 
 /** Scores the scrobbles just recorded and flags the account once it has scored too much too quickly. */
@@ -102,29 +95,34 @@ export async function weigh(userId: number, added: { id: number; playedAt: numbe
     if (!plays.length) return;
     const found = targetOf(plays);
     const points = plays.length * (found ? TARGETED[found.kind] : 1);
-    const t = now();
-    const was = await first(db.select().from(listeningSuspicion).where(eq(listeningSuspicion.userId, userId)));
-    const drained = was ? Math.max(0, was.score - ((t - was.updatedAt) / 3600) * DRAIN_PER_HOUR) : 0;
-    let score = drained + points;
-    let target = found ? await describe(found) : (was?.target ?? null);
-    if (score >= FLAG_AT) {
-      await flag(userId, score, target, {
-        from: Math.min(...pairs.map((p) => p.previous.at)),
-        to: Math.max(...pairs.map((p) => p.current.at)),
-        capturedAt: t,
-        score,
-        points,
-        weight: found ? TARGETED[found.kind] : 1,
-        count: pairs.length,
-        pairs: pairs.slice(0, 100),
-      });
-      score = 0;
-      target = null;
-    }
-    await db
-      .insert(listeningSuspicion)
-      .values({ userId, score, target, updatedAt: t })
-      .onConflictDoUpdate({ target: listeningSuspicion.userId, set: { score, target, updatedAt: t } });
+    const description = found ? await describe(found) : null;
+    const forUser = eq(listeningSuspicion.userId, userId);
+    await transactRetry(async (tx) => {
+      await tx.insert(listeningSuspicion).values({ userId, updatedAt: now() }).onConflictDoNothing();
+      const row = tx.select().from(listeningSuspicion).where(forUser);
+      const [was] = await row.for("update");
+      const t = Math.max(now(), was.updatedAt);
+      const drained = Math.max(0, was.score - ((t - was.updatedAt) / 3600) * DRAIN_PER_HOUR);
+      let score = drained + points;
+      let target = description ?? was.target;
+
+      if (score >= FLAG_AT) {
+        await flag(tx, userId, score, target, {
+          from: Math.min(...pairs.map((p) => p.previous.at)),
+          to: Math.max(...pairs.map((p) => p.current.at)),
+          capturedAt: t,
+          score,
+          points,
+          weight: found ? TARGETED[found.kind] : 1,
+          count: pairs.length,
+          pairs: pairs.slice(0, 100),
+        });
+        score = 0;
+        target = null;
+      }
+
+      await tx.update(listeningSuspicion).set({ score, target, updatedAt: t }).where(forUser);
+    });
   } catch (e) {
     console.error("listening suspicion:", e);
     Sentry.captureException(e);
