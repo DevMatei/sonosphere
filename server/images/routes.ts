@@ -1,4 +1,5 @@
 import { requireItem } from "../catalog/service";
+import { contentEtag, revalidate } from "../etag";
 import { adminOnly, confirmed, need, poster } from "../guards";
 import { bad, fail, ipOf, limit, missing, Router, type Ctx } from "../http";
 import { exclusive, getJson, setJson } from "../kv";
@@ -59,11 +60,12 @@ async function convertAndSave(c: Ctx, userId: number, preserveGif: boolean): Pro
 }
 
 const CACHE_BYTES = 64_000_000;
-const cache = new Map<string, Picture>();
-const inFlight = new Map<string, Promise<Picture | null>>();
+type CachedPicture = Picture & { etag: string };
+const cache = new Map<string, CachedPicture>();
+const inFlight = new Map<string, Promise<CachedPicture | null>>();
 let cached = 0;
 
-function remember(key: string, pic: Picture): Picture {
+function remember(key: string, pic: CachedPicture): CachedPicture {
   const old = cache.get(key);
   if (old) {
     cached -= old.data.length;
@@ -79,7 +81,7 @@ function remember(key: string, pic: Picture): Picture {
   return pic;
 }
 
-function recall(key: string): Picture | null {
+function recall(key: string): CachedPicture | null {
   const pic = cache.get(key);
   if (!pic) return null;
   cache.delete(key);
@@ -120,14 +122,14 @@ async function load(id: string, small: boolean): Promise<Picture | null> {
   return stored(repo.fileOf(img.key, small ? "small" : "large"));
 }
 
-export async function picture(id: string, small: boolean): Promise<Picture | null> {
+export async function picture(id: string, small: boolean): Promise<CachedPicture | null> {
   const key = small ? `${id}-s` : id;
   const hit = recall(key);
   if (hit) return hit;
   const running = inFlight.get(key);
   if (running) return running;
   const pending = load(id, small)
-    .then((pic) => pic && remember(key, pic))
+    .then((pic) => pic && remember(key, { ...pic, etag: contentEtag(pic.data, pic.mime) }))
     .finally(() => inFlight.delete(key));
   inFlight.set(key, pending);
   return pending;
@@ -138,7 +140,7 @@ router.get("/api/image/:id", async (c) => {
   const id = c.params[0] ?? "";
   if (!/^[0-9a-f]{32}$/.test(id)) missing("imageNotFound");
   const pic = (await picture(id, c.q.get("s") === "small")) ?? missing("imageNotFound");
-  return new Response(pic.data, { headers: { "Content-Type": pic.mime, ...IMMUTABLE } });
+  return revalidate(c.req, pic.data, pic.etag, { "Content-Type": pic.mime, ...IMMUTABLE });
 });
 
 // album art the player found on Spotify, given an address of ours like every other picture

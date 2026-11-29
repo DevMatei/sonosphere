@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises";
 import { viewerOf } from "./auth/session";
 import { me } from "./auth/service";
 import { cacheAnonymousAtEdge } from "./edge-cache";
+import { contentEtag, revalidate } from "./etag";
 import { isStaff } from "./site/roles";
 import { escape, pageSeo, seoContent, seoHead } from "./seo";
 import { commonText, requestLocale } from "./i18n";
@@ -13,7 +14,7 @@ import { findByName } from "./users/repo";
 import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
 
-type Asset = { body: ArrayBuffer; type: string; staff: boolean };
+type Asset = { body: ArrayBuffer; type: string; staff: boolean; etag: string };
 const DIST = "dist";
 const FOREVER = "max-age=31536000, immutable";
 
@@ -27,7 +28,8 @@ async function load() {
   for (const name of names) {
     const path = `assets/${name}`;
     const file = Bun.file(`${DIST}/${path}`);
-    assets.set(`/${path}`, { body: await file.arrayBuffer(), type: file.type, staff: staffOnly.has(path) });
+    const body = await file.arrayBuffer();
+    assets.set(`/${path}`, { body, type: file.type, staff: staffOnly.has(path), etag: contentEtag(body, file.type) });
   }
   return { assets, html: await page.text(), guestHome: await Bun.file(`${DIST}/home.html`).text() };
 }
@@ -111,17 +113,17 @@ export async function appRoutes() {
     const found = assets.get(path);
     if (!found) return missing();
     if (!found.staff) {
-      return new Response(found.body, {
-        headers: {
-          "Content-Type": found.type,
-          "Cache-Control": path === "/assets/social-card.png" ? "public, max-age=86400" : `public, ${FOREVER}`,
-        },
+      return revalidate(req, found.body, found.etag, {
+        "Content-Type": found.type,
+        "Cache-Control": path === "/assets/social-card.png" ? "public, max-age=86400" : `public, ${FOREVER}`,
       });
     }
     const { actor: viewer } = await viewerOf(req);
     if (!viewer || !isStaff(viewer)) return missing();
-    return new Response(found.body, {
-      headers: { "Content-Type": found.type, "Cache-Control": `private, ${FOREVER}`, Vary: "Cookie" },
+    return revalidate(req, found.body, found.etag, {
+      "Content-Type": found.type,
+      "Cache-Control": `private, ${FOREVER}`,
+      Vary: "Cookie",
     });
   };
 
