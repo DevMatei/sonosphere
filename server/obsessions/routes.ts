@@ -1,6 +1,6 @@
 import { requireItem, requireTrack } from "../catalog/service";
 import { confirmed, need, poster } from "../guards";
-import { paging, Router, throttle, type Body } from "../http";
+import { missing, paging, Router, throttle, type Body } from "../http";
 import { requireVisibleUser } from "../users/service";
 import * as repo from "./repo";
 import type { ObsessionCreated, ObsessionRemoved, Obsessions } from "../../shared/obsessions";
@@ -22,14 +22,24 @@ router.get<Obsessions>("/api/user/obsessions", async (c) => {
   return { items, total: await repo.obsessionCount(u.id), ...pg };
 });
 
+const commentOf = (b: Body) =>
+  String(b.comment || "")
+    .trim()
+    .slice(0, 300);
+
 router.post<ObsessionCreated>("/api/obsessions", async (c) => {
   const u = confirmed(poster(c));
   await throttle(`obsession:${u.id}`, 30, 3600);
   const id = await trackId(c.body);
-  const comment = String(c.body.comment || "")
-    .trim()
-    .slice(0, 300);
-  return { id: await repo.addObsession(u.id, id, comment) };
+  return { id: await repo.addObsession(u.id, id, commentOf(c.body)) };
+});
+
+router.patch<ObsessionRemoved>("/api/obsessions/:id", async (c) => {
+  const u = confirmed(poster(c));
+  await throttle(`obsession:${u.id}`, 30, 3600);
+  const id = Number(c.params[0]);
+  if (!Number.isSafeInteger(id) || !(await repo.editObsession(id, u.id, commentOf(c.body)))) missing("itemNotFound");
+  return { ok: true };
 });
 
 router.delete<ObsessionRemoved>("/api/obsessions/:id", async (c) => {

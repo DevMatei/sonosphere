@@ -110,6 +110,61 @@ export function Loved({ name }: { name: string }) {
   );
 }
 
+// The owner fixes a comment in place, so the entry keeps its date and its place in the list.
+function ObsessionComment({
+  id,
+  comment,
+  mine,
+  onSaved,
+}: {
+  id: number;
+  comment: string;
+  mine: boolean;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(comment);
+  const act = useAction();
+  if (!editing) {
+    return (
+      <>
+        {comment && <p>“{comment}”</p>}
+        {mine && (
+          <Button kind="link small" onClick={() => setEditing(true)}>
+            {t("user.edit")}
+          </Button>
+        )}
+      </>
+    );
+  }
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    act.run(async () => {
+      await api<ObsessionRemoved>(`/obsessions/${id}`, { method: "PATCH", body: { comment: text } });
+      setEditing(false);
+      onSaved();
+    });
+  };
+  return (
+    <form className="row" onSubmit={save}>
+      <Input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={300}
+        aria-label={t("user.edit")}
+        autoFocus
+      />
+      <Button kind="btn small" loading={act.busy}>
+        {t("user.saveChanges")}
+      </Button>
+      <Button type="button" kind="btn ghost small" onClick={() => setEditing(false)}>
+        {t("user.cancel")}
+      </Button>
+      {act.note}
+    </form>
+  );
+}
+
 export function Obsessions({ name, mine }: { name: string; mine: boolean }) {
   const [sp] = useSearchParams();
   const page = Number(sp.get("page")) || 1;
@@ -136,7 +191,7 @@ export function Obsessions({ name, mine }: { name: string; mine: boolean }) {
                       <Link className="muted" to={artistUrl(o.artist)}>
                         {o.artist}
                       </Link>
-                      {o.comment && <p>“{o.comment}”</p>}
+                      <ObsessionComment id={o.id} comment={o.comment} mine={mine} onSaved={q.reload} />
                       <span className="muted small">{date(o.createdAt)}</span>
                     </div>
                     {mine ? (

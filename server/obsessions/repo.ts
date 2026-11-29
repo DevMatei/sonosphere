@@ -41,6 +41,16 @@ export async function addObsession(userId: number, trackId: number, comment: str
   return row.id;
 }
 
+/** Only the comment changes, so the entry keeps its place and date. False when it isn't theirs. */
+export async function editObsession(id: number, userId: number, comment: string): Promise<boolean> {
+  const rows = await db
+    .update(obsessions)
+    .set({ comment })
+    .where(and(eq(obsessions.id, id), eq(obsessions.userId, userId)))
+    .returning({ id: obsessions.id });
+  return rows.length > 0;
+}
+
 export async function removeObsession(id: number, userId: number): Promise<void> {
   await db.delete(obsessions).where(and(eq(obsessions.id, id), eq(obsessions.userId, userId)));
 }
