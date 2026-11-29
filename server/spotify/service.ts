@@ -18,6 +18,7 @@ const PLAY_SCOPES = "streaming user-read-email user-read-private user-modify-pla
 // recentAt and playingAt hold when each poll is next due; both slow down once nothing has played for a while
 const RECENT_EVERY = 5 * 60;
 const IDLE_RECENT_EVERY = 30 * 60;
+const RECENT_PAGES = 5;
 const PLAYING_EVERY = 60;
 const IDLE_PLAYING_EVERY = 4 * 60;
 const IDLE_AFTER = 10 * 60;
@@ -291,16 +292,24 @@ async function importRecent(link: repo.Link): Promise<number> {
   // claimed first, so a slow or failing account does not block the queue
   await repo.updateLink(link.userId, { recentAt: await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER) });
   try {
-    const after = link.cursor ? `&after=${link.cursor}` : "";
-    const reply = await spotifyGet(link, `/me/player/recently-played?limit=50${after}`);
     const plays: { at: number; input: ScrobbleInput }[] = [];
-    for (const item of list(reply?.items)) {
-      const it = asObject(item);
-      const input = trackInput(it?.track);
-      const at = Date.parse(str(it?.played_at));
-      if (!input || !Number.isFinite(at) || at <= link.cursor) continue;
-      // Spotify stamps a play when it ends; scrobbles are stamped with the start
-      plays.push({ at, input: { ...input, timestamp: Math.floor(at / 1000) - Number(input.duration || 0) } });
+    // A page holds the newest 50 plays, so walk back with `before` until the gap since the cursor is covered.
+    let page: string | null = link.cursor ? `&after=${link.cursor}` : "";
+    for (let pages = 0; page !== null && pages < RECENT_PAGES; pages++) {
+      const reply = await spotifyGet(link, `/me/player/recently-played?limit=50${page}`);
+      const items = list(reply?.items);
+      let oldest = Infinity;
+      for (const item of items) {
+        const it = asObject(item);
+        const at = Date.parse(str(it?.played_at));
+        if (!Number.isFinite(at)) continue;
+        oldest = Math.min(oldest, at);
+        const input = trackInput(it?.track);
+        if (!input || at <= link.cursor) continue;
+        // Spotify stamps a play when it ends; scrobbles are stamped with the start
+        plays.push({ at, input: { ...input, timestamp: Math.floor(at / 1000) - Number(input.duration || 0) } });
+      }
+      page = items.length === 50 && link.cursor && oldest > link.cursor ? `&before=${oldest}` : null;
     }
     if (!plays.length) return 0;
     plays.sort((a, b) => a.at - b.at);
