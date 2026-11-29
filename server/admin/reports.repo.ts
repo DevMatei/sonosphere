@@ -84,8 +84,9 @@ const OUTCOME: Record<Decision, string> = {
   mute: "author muted",
 };
 
-// Closes every open report about the same thing and returns how many. A removed direct message is pushed onto
-// `removed` so both people's open tabs can be told once the transaction commits.
+// Closes every open report about the same thing and returns how many, or null if another moderator got there
+// first. A removed direct message is pushed onto `removed` so both people's open tabs can be told once the
+// transaction commits.
 async function decideTx(
   tx: Tx,
   me: User,
@@ -94,7 +95,14 @@ async function decideTx(
   why: string,
   configured: number[],
   removed: (Removed | GroupRemoved)[]
-): Promise<number> {
+): Promise<number | null> {
+  // a competing decision on the same target waits here, then finds its report closed
+  const open = await tx
+    .select({ id: reports.id })
+    .from(reports)
+    .where(and(eq(reports.targetType, r.targetType), eq(reports.targetId, r.targetId), eq(reports.status, "open")))
+    .for("update");
+  if (!open.some((o) => o.id === r.id)) return null;
   const t = await reportTargetTx(tx, r.targetType, r.targetId);
   let author: User | null = null;
   if (t?.authorId) {
@@ -155,7 +163,8 @@ export async function resolve(
   configured: number[]
 ): Promise<number> {
   const removed: (Removed | GroupRemoved)[] = [];
-  const closed = await transact((tx) => decideTx(tx, me, r, action, why, configured, removed));
+  const closed =
+    (await transact((tx) => decideTx(tx, me, r, action, why, configured, removed))) ?? bad("reportAlreadyResolved");
   await announceRemoved(removed);
   return closed;
 }
@@ -168,7 +177,7 @@ export async function dismissAll(me: User, ids: number[], why: string): Promise<
         .select()
         .from(reports)
         .where(and(eq(reports.id, id), eq(reports.status, "open")));
-      if (r) closed += await decideTx(tx, me, r, "dismiss", why, [], []);
+      if (r) closed += (await decideTx(tx, me, r, "dismiss", why, [], [])) ?? 0;
     }
     return closed;
   });
