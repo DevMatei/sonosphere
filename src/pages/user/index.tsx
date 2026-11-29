@@ -237,7 +237,7 @@ export function UserPage({ tab }: { tab: Tab }) {
                   ))}
                 {tab === "journal-edit" &&
                   (mine ? (
-                    <JournalEditor name={u.username} id={Number(p.post)} />
+                    <JournalEditor key={`${u.username}:${p.post}`} name={u.username} id={Number(p.post)} />
                   ) : (
                     <Empty>{tx("user.onlyOwnerEdit", { name: <Username user={u} /> })}</Empty>
                   ))}
