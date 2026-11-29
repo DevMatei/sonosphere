@@ -139,40 +139,59 @@ export async function sendDigests(): Promise<void> {
     .limit(200);
   for (const u of due) {
     const since = u.digestAt;
-    await db.update(users).set({ digestAt: t }).where(eq(users.id, u.id));
+    const [claimed] = await db
+      .update(users)
+      .set({ digestAt: t })
+      .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
+      .returning({ id: users.id });
     // first pass after picking a digest: start counting from now
-    if (since === null) continue;
-    const locale = userLocale(u);
-    const off = [...muted(u)];
-    const rows = await db
-      .select({ type: notifications.type, data: notifications.data, actor: users.username })
-      .from(notifications)
-      .leftJoin(users, eq(users.id, notifications.actorId))
-      .where(
-        and(
-          eq(notifications.userId, u.id),
-          gt(notifications.createdAt, since),
-          eq(notifications.read, false),
-          off.length ? notInArray(notifications.type, off) : undefined
-        )
-      )
-      .orderBy(desc(notifications.createdAt))
-      .limit(200);
-    const lines = rows
-      .map((r) => describe(u, r.type, r.actor, JSON.parse(r.data) as Record<string, unknown>))
-      .filter((x) => x !== null);
-    if (!off.includes("message")) {
-      const direct = await unreadSince(u.id, since);
-      const group = await groupUnreadSince(u.id, since);
-      const dm = { messages: direct.messages + group.messages, people: direct.people + group.people };
-      if (dm.messages) {
-        const people = tr(locale, "mail.digestPeople", { count: dm.people });
-        const line = tr(locale, "mail.digestMessages", { count: dm.messages, people });
-        lines.unshift({ line, url: `${SITE_URL}/messages`, button: "" });
-      }
+    if (!claimed || since === null) continue;
+    try {
+      await sendDigest(u, since, t);
+    } catch (e) {
+      // the window was never queued, so the next run covers it again
+      await db
+        .update(users)
+        .set({ digestAt: since })
+        .where(and(eq(users.id, u.id), eq(users.digestAt, t)));
+      console.error(`digest (user ${u.id}):`, e);
+      Sentry.captureException(e);
     }
-    if (!lines.length) continue;
-    const more = Math.max(0, lines.length - MAX_LINES);
-    await send(digestMail(locale, u.email, u.username, u.emailNotify === "weekly", lines.slice(0, MAX_LINES), more));
   }
+}
+
+async function sendDigest(u: User, since: number, until: number) {
+  const locale = userLocale(u);
+  const off = [...muted(u)];
+  const rows = await db
+    .select({ type: notifications.type, data: notifications.data, actor: users.username })
+    .from(notifications)
+    .leftJoin(users, eq(users.id, notifications.actorId))
+    .where(
+      and(
+        eq(notifications.userId, u.id),
+        gt(notifications.createdAt, since),
+        lte(notifications.createdAt, until),
+        eq(notifications.read, false),
+        off.length ? notInArray(notifications.type, off) : undefined
+      )
+    )
+    .orderBy(desc(notifications.createdAt))
+    .limit(200);
+  const lines = rows
+    .map((r) => describe(u, r.type, r.actor, JSON.parse(r.data) as Record<string, unknown>))
+    .filter((x) => x !== null);
+  if (!off.includes("message")) {
+    const direct = await unreadSince(u.id, since);
+    const group = await groupUnreadSince(u.id, since);
+    const dm = { messages: direct.messages + group.messages, people: direct.people + group.people };
+    if (dm.messages) {
+      const people = tr(locale, "mail.digestPeople", { count: dm.people });
+      const line = tr(locale, "mail.digestMessages", { count: dm.messages, people });
+      lines.unshift({ line, url: `${SITE_URL}/messages`, button: "" });
+    }
+  }
+  if (!lines.length) return;
+  const more = Math.max(0, lines.length - MAX_LINES);
+  await send(digestMail(locale, u.email, u.username, u.emailNotify === "weekly", lines.slice(0, MAX_LINES), more));
 }
