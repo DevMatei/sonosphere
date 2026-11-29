@@ -1,9 +1,9 @@
 import { Ico } from "../icons";
 import { lazy, useState, type ChangeEvent, type FormEvent } from "react";
-import { Button, Input, Textarea, useConfirm } from "../kit";
+import { Button, Input, Select, Textarea, useConfirm } from "../kit";
 import { Markdown } from "../md";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, dateTime, num, qs, TITLES, useApi, useAuth, useParam, userUrl, useTitle } from "../lib";
+import { api, eventTime, num, qs, TITLES, useApi, useAuth, useParam, userUrl, useTitle } from "../lib";
 import type {
   Attendance,
   AttendResult,
@@ -169,7 +169,7 @@ export function EventPage() {
               title={e.title}
               sub={
                 <>
-                  {dateTime(e.startsAt)} · {e.venue}, {e.city}
+                  {eventTime(e)} · {e.venue}, {e.city}
                   {e.country && `, ${e.country}`}
                 </>
               }
@@ -253,6 +253,8 @@ export function EventPage() {
   );
 }
 
+const ZONES: [string, string][] = Intl.supportedValuesOf("timeZone").map((z) => [z, z.replaceAll("_", " ")]);
+
 export function EventAdd() {
   const [f, setF] = useState({
     artists: "",
@@ -261,6 +263,7 @@ export function EventAdd() {
     city: "",
     country: "",
     when: "",
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     url: "",
     description: "",
   });
@@ -274,8 +277,7 @@ export function EventAdd() {
     e.preventDefault();
     act.run(async () => {
       if (!f.when) throw new Error(t("events.pickDate"));
-      const startsAt = Math.floor(new Date(f.when).getTime() / 1000);
-      const r = await api<EventCreated>("/events", { body: { ...f, startsAt } });
+      const r = await api<EventCreated>("/events", { body: f });
       nav(`/event/${r.id}`);
     });
   };
@@ -330,6 +332,15 @@ export function EventAdd() {
             value={f.when}
             onChange={(v) => setF({ ...f, when: v })}
             defaultTime="20:00"
+          />
+        </label>
+        <label>
+          {t("events.timeZone")}
+          <Select
+            label={t("events.timeZone")}
+            value={f.timezone}
+            onChange={(v) => setF((p) => ({ ...p, timezone: v }))}
+            options={ZONES}
           />
         </label>
         <label>

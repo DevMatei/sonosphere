@@ -248,7 +248,10 @@ async function lookup(url: URL): Promise<Page> {
         ? {
             "@type": "Event",
             name: event.title,
-            startDate: starts.toISOString(),
+            // schema.org takes a bare date when the time isn't known
+            startDate: event.timeKnown
+              ? starts.toISOString()
+              : starts.toLocaleDateString("en-CA", { timeZone: event.timezone ?? "UTC" }),
             performer: event.artists.map((artist) => musicGroup(artist.name)),
             location: {
               "@type": "Place",

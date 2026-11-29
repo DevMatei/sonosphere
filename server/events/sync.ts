@@ -7,6 +7,7 @@ import * as mbdb from "../metadata/mbdb";
 import { want } from "../metadata/wanted";
 import { looseKey } from "../search/rank";
 import { clean, now } from "../util";
+import { validZone, wallTime, zoneAt } from "./time";
 import * as Sentry from "@sentry/bun";
 
 type Act = { name: string; mbid?: string };
@@ -18,6 +19,8 @@ type Found = {
   city: string;
   country: string;
   startsAt: number;
+  timezone: string | null;
+  timeKnown: boolean;
   url: string;
   lat: number | null;
   lon: number | null;
@@ -58,6 +61,8 @@ async function upsert(e: Found): Promise<number[]> {
       city: clean(e.city, 80),
       country: clean(e.country, 80),
       startsAt: e.startsAt,
+      timezone: e.timezone,
+      timeKnown: e.timeKnown,
       url: e.url,
       lat: e.lat,
       lon: e.lon,
@@ -98,27 +103,31 @@ async function dropGone(source: Found["source"], from: number, kept: string[]) {
 
 const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
-// local date and time with no zone: the zone is guessed from longitude (15° an hour); no time means 8pm
-function startOf(date: string, time: string | null, lon: number | null): number {
-  const [h, m] = (time ?? "20:00").split(":").map(Number);
-  const midnight = Math.floor(Date.parse(`${date}T00:00:00Z`) / 1000);
-  const zone = Math.round((lon ?? 0) / 15) * 3600;
-  return midnight + (h || 0) * 3600 + (m || 0) * 60 - zone;
-}
-
-const fromMb = (e: mbdb.MbEvent): Found => ({
-  source: "musicbrainz",
-  sourceId: e.gid,
-  title: e.name,
-  venue: e.venue ?? "",
-  city: e.city ?? "",
-  country: countryName(e.country),
-  startsAt: startOf(e.date, e.time, e.lon),
-  url: `https://musicbrainz.org/event/${e.gid}`,
-  lat: e.lat,
-  lon: e.lon,
-  lineup: e.lineup,
+// a date with no time is kept at local noon, so it stays listed as upcoming through most of its day
+const starts = (date: string, time: string | null | undefined, zone: string | null) => ({
+  startsAt: wallTime(date, time || "12:00", zone),
+  timezone: zone,
+  timeKnown: !!time,
 });
+
+function fromMb(e: mbdb.MbEvent): Found | null {
+  const { startsAt, ...when } = starts(e.date, e.time, zoneAt(e.lat, e.lon));
+  if (startsAt === null) return null;
+  return {
+    source: "musicbrainz",
+    sourceId: e.gid,
+    title: e.name,
+    venue: e.venue ?? "",
+    city: e.city ?? "",
+    country: countryName(e.country),
+    startsAt,
+    ...when,
+    url: `https://musicbrainz.org/event/${e.gid}`,
+    lat: e.lat,
+    lon: e.lon,
+    lineup: e.lineup,
+  };
+}
 
 async function syncMusicBrainz(): Promise<{ upcoming: number; past: number; dropped: number }> {
   const t = now();
@@ -130,7 +139,8 @@ async function syncMusicBrainz(): Promise<{ upcoming: number; past: number; drop
   const past = known.length ? await mbdb.events(day(t - 365 * 86400), day(soon - 86400), known) : [];
   const added: number[] = [];
   for (const e of [...upcoming, ...past]) {
-    if (e.lineup.length) added.push(...(await upsert(fromMb(e))));
+    const found = e.lineup.length ? fromMb(e) : null;
+    if (found) added.push(...(await upsert(found)));
   }
   const listed = upcoming.filter((e) => e.lineup.length).map((e) => e.gid);
   const dropped = await dropGone("musicbrainz", soon, listed);
@@ -144,6 +154,7 @@ type TmVenue = {
   city?: { name?: string };
   country?: { countryCode?: string };
   location?: { latitude?: string; longitude?: string };
+  timezone?: string;
 };
 type TmEvent = {
   id: string;
@@ -177,9 +188,11 @@ async function ticketmaster(name: string): Promise<Found[] | null> {
     const lat = Number(v?.location?.latitude);
     const lon = Number(v?.location?.longitude);
     const has = Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon);
-    const startsAt = start.dateTime
-      ? Math.floor(Date.parse(start.dateTime) / 1000)
-      : startOf(start.localDate, start.localTime ?? null, has ? lon : null);
+    const zone = validZone(v?.timezone) ?? (has ? zoneAt(lat, lon) : null);
+    const when = starts(start.localDate, start.localTime, zone);
+    if (start.dateTime) when.startsAt = Math.floor(Date.parse(start.dateTime) / 1000);
+    const { startsAt } = when;
+    if (startsAt === null || !Number.isFinite(startsAt)) continue;
     out.push({
       source: "ticketmaster",
       sourceId: e.id,
@@ -187,6 +200,7 @@ async function ticketmaster(name: string): Promise<Found[] | null> {
       venue: v?.name ?? "",
       city: v?.city?.name ?? "",
       country: countryName(v?.country?.countryCode),
+      ...when,
       startsAt,
       url: e.url ?? "",
       lat: has ? lat : null,

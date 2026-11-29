@@ -9,6 +9,10 @@ export type EventSummary = {
   city: string;
   country: string;
   startsAt: number;
+  /** IANA zone of the venue; null when unknown */
+  timezone: string | null;
+  /** false when only the date is known */
+  timeKnown: boolean;
   description: string;
   url: string;
   creator: string | null;

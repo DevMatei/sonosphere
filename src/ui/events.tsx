@@ -13,13 +13,17 @@ export function EventList({ items }: { items: (EventSummary | ArtistEvent)[] }) 
   return (
     <ul className="events">
       {items.map((e) => {
-        const d = new Date(e.startsAt * 1000);
+        const part = (opts: Intl.DateTimeFormatOptions) =>
+          new Date(e.startsAt * 1000).toLocaleString(locale(), { ...opts, timeZone: e.timezone ?? undefined });
+        const year = part({ year: "numeric" });
         return (
           <li key={e.id}>
             <div className="w-[50px] flex-none text-center border-none overflow-hidden bg-site-card leading-none pb-1.5">
-              <span className={calMonth}>{d.toLocaleDateString(locale(), { month: "short" })}</span>
-              <b className="block font-site-display text-[22px] font-bold">{d.getDate()}</b>
-              {d.getFullYear() !== new Date().getFullYear() && <span className={calYear}>{d.getFullYear()}</span>}
+              <span className={calMonth}>{part({ month: "short" })}</span>
+              <b className="block font-site-display text-[22px] font-bold">{part({ day: "numeric" })}</b>
+              {year !== new Date().toLocaleString(locale(), { year: "numeric" }) && (
+                <span className={calYear}>{year}</span>
+              )}
             </div>
             <div className="grow">
               <Link className="strong" to={`/event/${e.id}`}>

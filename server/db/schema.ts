@@ -702,6 +702,10 @@ export const events = pgTable(
     city: text().notNull(),
     country: text().notNull(),
     startsAt: integer("starts_at").notNull(),
+    // IANA zone of the venue; null when unknown
+    timezone: text(),
+    // false when only the date is known
+    timeKnown: boolean("time_known").default(true).notNull(),
     description: text().default("").notNull(),
     url: text().default("").notNull(),
     creatorId: integer("creator_id").references(() => users.id, { onDelete: "set null" }),

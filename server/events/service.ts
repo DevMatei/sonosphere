@@ -2,6 +2,7 @@ import { bad, missing, type Body, type Viewer } from "../http";
 import { shoutCount } from "../shouts/repo";
 import { clean } from "../util";
 import * as repo from "./repo";
+import { validZone, wallTime } from "./time";
 import type { EventPage } from "../../shared/events";
 import { countryName } from "../../shared/countries";
 
@@ -12,20 +13,31 @@ export async function addEvent(b: Body, creator: Viewer): Promise<number> {
   const city = clean(b.city, 80);
   const givenCountry = clean(b.country, 80);
   const country = givenCountry && (countryName(givenCountry) || bad("pickCountryFromList"));
-  const startsAt = Math.floor(Number(b.startsAt));
+  const timezone = validZone(b.timezone) ?? bad("pickEventTimezone");
+  const [day = "", time = ""] = typeof b.when === "string" ? b.when.split("T") : [];
+  const startsAt = wallTime(day, time, timezone) ?? bad("venueCityDateRequired");
   const given: unknown[] = Array.isArray(b.artists) ? b.artists : String(b.artists || "").split(",");
   const artists = given
     .map((a) => clean(a))
     .filter(Boolean)
     .slice(0, 20);
-  if (!venue || !city || !startsAt) bad("venueCityDateRequired");
+  if (!venue || !city) bad("venueCityDateRequired");
   const headliner = artists[0] ?? bad("addLeastOneArtistLine");
   const url = clean(b.url, 300);
   if (url && !/^https?:\/\//i.test(url)) bad("linkMustStartHttpHttps");
   const description = String(b.description || "")
     .trim()
     .slice(0, 3000);
-  const event = { title: title || `${headliner} at ${venue}`, venue, city, country, startsAt, description, url };
+  const event = {
+    title: title || `${headliner} at ${venue}`,
+    venue,
+    city,
+    country,
+    startsAt,
+    timezone,
+    description,
+    url,
+  };
   return repo.createEvent(event, artists, creator.id);
 }
 

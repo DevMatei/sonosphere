@@ -550,6 +550,8 @@ export async function eventsWithArtist(
       city: events.city,
       country: events.country,
       startsAt: events.startsAt,
+      timezone: events.timezone,
+      timeKnown: events.timeKnown,
       description: events.description,
       url: events.url,
       creator: users.username,

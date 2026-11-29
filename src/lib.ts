@@ -232,6 +232,14 @@ const DATE_OPTS: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", 
 export const date = (ts: number, opts = DATE_OPTS) => new Date(ts * 1000).toLocaleDateString(locale(), opts);
 export const dateTime = (ts: number) =>
   new Date(ts * 1000).toLocaleString(locale(), { ...DATE_OPTS, hour: "2-digit", minute: "2-digit" });
+type EventWhen = { startsAt: number; timezone: string | null; timeKnown: boolean };
+/** In the venue's own time zone, which is the time on the ticket. */
+export const eventTime = (e: EventWhen, opts: Intl.DateTimeFormatOptions = DATE_OPTS) => {
+  const time: Intl.DateTimeFormatOptions = e.timeKnown
+    ? { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }
+    : {};
+  return new Date(e.startsAt * 1000).toLocaleString(locale(), { ...opts, ...time, timeZone: e.timezone ?? undefined });
+};
 
 export const periods = (): [string, string][] => [
   ["7day", t("common.last7Days")],

@@ -36,6 +36,7 @@ export default {
   city: "City",
   country: "Country",
   dateTime: "Date and time",
+  timeZone: "Time zone",
   linkOptional: "Link (optional)",
   descriptionOptional: "Description (optional)",
   noEvents: "No events found.",

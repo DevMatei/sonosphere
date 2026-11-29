@@ -101,6 +101,8 @@ export async function listEvents(
       city: events.city,
       country: events.country,
       startsAt: events.startsAt,
+      timezone: events.timezone,
+      timeKnown: events.timeKnown,
       description: events.description,
       url: events.url,
       creator: users.username,
@@ -139,6 +141,7 @@ type NewEvent = {
   city: string;
   country: string;
   startsAt: number;
+  timezone: string;
   description: string;
   url: string;
 };

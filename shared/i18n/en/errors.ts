@@ -170,6 +170,7 @@ export default {
   tooManyEventsToday: "You can add up to 10 events a day.",
   onlyCreatorDeleteEvent: "Only the creator can delete an event",
   venueCityDateRequired: "Venue, city and date are required",
+  pickEventTimezone: "Pick the time zone the event happens in",
   addLeastOneArtistLine: "Add at least one artist to the line-up",
   linkMustStartHttpHttps: "Link must start with http:// or https://",
   eventNotFound: "Event not found",
