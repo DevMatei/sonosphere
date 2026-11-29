@@ -684,9 +684,9 @@ function Conversation({ id, back }: { id: number; back: string }) {
     for (const path of [INBOX, REQUESTS]) {
       mutate<ListReply>(path, (x) => ({ ...x, items: x.items.map((i) => (i.id === id ? { ...i, unread: 0 } : i)) }));
     }
-    api<DmDone>(`${threadPath(id)}/read`, { body: {} })
+    api<DmDone>(`${threadPath(id)}/read`, { body: { upTo: lastId } })
       .then(counted)
-      .catch(() => {});
+      .catch(invalidateAll);
   });
 
   if (q.error) {
@@ -925,9 +925,10 @@ function GroupConversation({ id }: { id: number }) {
   useMarkRead(g?.unread ?? 0, lastId, () => {
     mutate<DmGroupPage>(path, (x) => ({ ...x, group: { ...x.group, unread: 0 } }));
     mutate<ListReply>(INBOX, (x) => ({ ...x, groups: x.groups.map((i) => (i.id === id ? { ...i, unread: 0 } : i)) }));
-    api<DmDone>(`${path}/read`, { body: {} })
+    api<DmDone>(`${path}/read`, { body: { upTo: lastId } })
       .then((r) => setMe({ ...me!, dm: r.counts }))
-      .catch(() => {});
+      // the unread marks were cleared before asking; a failure puts them back
+      .catch(invalidateAll);
   });
 
   if (q.error) {

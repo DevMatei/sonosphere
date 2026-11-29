@@ -219,6 +219,12 @@ export async function unreadByThread(threadIds: number[], userId: number): Promi
 export const sentIn = async (threadId: number, userId: number): Promise<number> =>
   (await db.select({ c: count() }).from(dmMessages).where(sentBy(threadId, userId)))[0]?.c ?? 0;
 
+/** The newest message id the client says it showed; anything else reads as nothing seen. */
+export const seenUpTo = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+};
+
 export const topMessageId = async (threadId: number): Promise<number> =>
   (
     await db

@@ -47,7 +47,7 @@ router.post<DmSent>("/api/dm/send", async (c) => {
   return dm.send(me, to, c.body.body);
 });
 
-router.post<DmDone>("/api/dm/thread/:id/read", (c) => dm.read(need(c), c.params[0]));
+router.post<DmDone>("/api/dm/thread/:id/read", (c) => dm.read(need(c), c.params[0], c.body.upTo));
 router.post<DmAccepted>("/api/dm/thread/:id/accept", (c) => dm.accept(need(c), c.params[0]));
 router.post<DmDone>("/api/dm/thread/:id/decline", (c) => dm.decline(need(c), c.params[0]));
 router.delete<DmDone>("/api/dm/thread/:id", (c) => dm.clear(need(c), c.params[0]));
@@ -58,7 +58,7 @@ router.get<DmGroupCandidates>("/api/dm/group/candidates", (c) => groups.candidat
 router.post<DmGroupSent>("/api/dm/group", (c) => groups.create(confirmed(need(c)), c.body.title, c.body.users));
 router.get<DmGroupPage>("/api/dm/group/:id", (c) => groups.page(requestLocale(c.req), need(c), c.params[0], before(c)));
 router.post<DmGroupSent>("/api/dm/group/:id/send", (c) => groups.send(confirmed(need(c)), c.params[0], c.body.body));
-router.post<DmDone>("/api/dm/group/:id/read", (c) => groups.read(need(c), c.params[0]));
+router.post<DmDone>("/api/dm/group/:id/read", (c) => groups.read(need(c), c.params[0], c.body.upTo));
 router.post<DmGroupSent>("/api/dm/group/:id/title", (c) => groups.rename(need(c), c.params[0], c.body.title));
 router.post<DmGroupSent>("/api/dm/group/:id/members", (c) =>
   groups.addMember(confirmed(need(c)), c.params[0], c.body.user)

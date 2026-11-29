@@ -353,10 +353,11 @@ export async function sendToThread(me: User, threadId: unknown, body: unknown): 
   return send(me, to, body);
 }
 
-export async function read(me: User, threadId: unknown): Promise<DmDone> {
+export async function read(me: User, threadId: unknown, upTo: unknown): Promise<DmDone> {
   const t = await myThread(threadId, me.id);
   const s = side(t, me.id);
-  const top = await repo.topMessageId(t.id);
+  // only as far as the browser has shown: a message that lands meanwhile stays unread
+  const top = Math.min(repo.seenUpTo(upTo), await repo.topMessageId(t.id));
   if (top > (s === "lo" ? t.loRead : t.hiRead)) {
     await repo.markRead(t.id, s, top);
     // no read receipts for requests

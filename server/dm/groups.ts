@@ -21,7 +21,7 @@ import {
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./groups.repo";
 import { checkReaction, reactionsOf, toggle } from "./reactions";
-import { atomically, connection, followersAmong } from "./repo";
+import { atomically, connection, followersAmong, seenUpTo } from "./repo";
 import type { Group, GroupMessage, Member } from "./groups.repo";
 import type {
   DmDone,
@@ -253,9 +253,9 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
   return { group: await shapeFor(group.id, me.id), message };
 }
 
-export async function read(me: User, groupId: unknown): Promise<DmDone> {
+export async function read(me: User, groupId: unknown, upTo: unknown): Promise<DmDone> {
   const { group, member } = await mine(groupId, me.id);
-  const top = await repo.topMessageId(group.id);
+  const top = Math.min(seenUpTo(upTo), await repo.topMessageId(group.id));
   if (top > member.readId) {
     await repo.markRead(group.id, me.id, top);
     push(me.id, { t: "dm-counts", counts: await dmCounts(me.id) });
