@@ -1084,6 +1084,8 @@ function SpotifySettings() {
       window.dispatchEvent(new Event("spin:playback-source"));
       setSp({}, { replace: true });
       setRedo(false);
+      const cur = q.data;
+      if (cur?.enabled) q.setData({ ...cur, link: null });
       q.reload();
     });
 
