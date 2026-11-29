@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { TopTrack } from "../../shared/listening";
 import type { Neighbour, Recommendation, SimilarArtist, Taste, TasteLabel } from "../../shared/recommend";
 import { topTracks } from "../listening/repo";
@@ -108,17 +109,20 @@ export async function feedback(userId: number): Promise<Feedback> {
   const tracks = new Set<number>();
   const albums = new Set<number>();
   let latest = 0;
+  const parts: string[] = [];
   for (const r of rows) {
     weight.set(r.artist, (weight.get(r.artist) ?? 0) + dislikeWeight(r.kind, r.at, at));
     if (r.kind === "artist") gone.add(r.artist);
     else if (r.kind === "album") albums.add(r.id);
     else tracks.add(r.id);
     latest = Math.max(latest, r.at);
+    parts.push(`${r.kind}:${r.id}:${r.artist}:${r.at}`);
   }
   for (const [id, w] of weight) {
     if (w >= 1) gone.add(id);
   }
-  return { stamp: `${rows.length}.${latest}`, tracks, albums, gone, weight };
+  const hash = createHash("sha1").update(parts.sort().join("\n")).digest("base64url");
+  return { stamp: `${rows.length}.${latest}.${hash}`, tracks, albums, gone, weight };
 }
 
 const heldBack = (fb: Feedback, artistId: number) => Math.max(0, 1 - (fb.weight.get(artistId) ?? 0));
