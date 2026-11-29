@@ -1404,3 +1404,9 @@ export async function recent(s: Scope, limit = 50, offset = 0, oldest = false): 
   wantCovers(r.items, (r) => r.trackId);
   return r;
 }
+
+export async function recentPlay(userId: number, id: number, viewerId?: number): Promise<TopList<RecentTrack>> {
+  const items = await playRows(viewerId).where(own(userId, id));
+  wantCovers(items, (r) => r.trackId);
+  return { items, total: items.length };
+}

@@ -1,7 +1,7 @@
 import { requireArtist, requireTag } from "../catalog/service";
 import { zoneFrom } from "../time";
 import { confirmed, need } from "../guards";
-import { bad, fail, missing, oneOf, paging, Router } from "../http";
+import { bad, fail, int, missing, oneOf, paging, Router } from "../http";
 import { coarse, range } from "../listening/period";
 import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
@@ -41,8 +41,14 @@ router.get<Profile>("/api/user", async (c) => {
 router.get<UserRecent>("/api/user/recent", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q);
-  const [from, to] = range(c.q);
   if (!canSee(u, c.user)) return { items: [], total: 0, hidden: true, ...pg };
+  if (c.q.has("scrobble")) {
+    const id = int(c.q.get("scrobble"));
+    if (id === null || id < 1 || id > 2147483647) return { items: [], total: 0, nowPlaying: null, ...pg };
+    const plays = await listening.recentPlay(u.id, id, c.user?.id);
+    return { ...plays, nowPlaying: null, ...pg };
+  }
+  const [from, to] = range(c.q);
   const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id };
   if (c.q.get("artist")) scope.artistId = (await requireArtist(c.q.get("artist"))).id;
   const [plays, nowPlaying] = await Promise.all([

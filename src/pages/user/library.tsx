@@ -10,6 +10,7 @@ import { Grid, RankList, TrackList, type TrackRow } from "../../ui/lists";
 import { ScrobbleMenu } from "../../ui/scrobble-menu";
 import type { RecentTrack, ScrobblesDeleted, TopAlbum, TopArtist, TopTrack } from "../../../shared/listening";
 import type { UserArtistLibrary, UserRecent, UserTop } from "../../../shared/users";
+import { scrobbleAnchor } from "../../../shared/paths";
 
 // One cached path serves either /user/recent or /user/top (by `kind`), so rows are told apart by shape.
 type LibraryRow = RecentTrack | TopArtist | TopAlbum | TopTrack;
@@ -48,13 +49,17 @@ function summary(d: UserRecent | UserTop, kind: string) {
 
 export function Library({ name, mine }: { name: string; mine: boolean }) {
   const kind = useParams().kind || "scrobbles";
-  const selectedScrobble = useLocation().state?.selectedScrobble;
+  const { hash, state } = useLocation();
+  const selectedScrobble = state?.selectedScrobble;
+  const linkedScrobble = kind === "scrobbles" ? /^#scrobble-(\d+)$/.exec(hash)?.[1] : undefined;
   const base = `${userUrl(name)}/library`;
   const [sp] = useSearchParams();
   const page = Number(sp.get("page")) || 1;
   const params = { name, page, limit: 50, ...useRange() };
   const q = useApi<UserRecent | UserTop>(
-    kind === "scrobbles" ? `/user/recent${qs(params)}` : `/user/top${qs({ ...params, kind })}`
+    kind === "scrobbles"
+      ? `/user/recent${qs({ ...params, scrobble: linkedScrobble })}`
+      : `/user/top${qs({ ...params, kind })}`
   );
   const [picked, setPicked] = useState<Set<number> | null>(null);
   const anchor = useRef<number | null>(null);
@@ -83,7 +88,12 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
       // keep the router's key/idx and leave its in-memory location alone so this visit keeps the seed.
       window.history.replaceState({ ...window.history.state, usr: null }, "");
     }
-  }, [name, mine, kind, page, selectedScrobble]);
+  }, [name, mine, kind, page, selectedScrobble, linkedScrobble]);
+
+  const hasLinkedScrobble = linkedScrobble && q.data?.items.some((row) => String(row.id) === linkedScrobble);
+  useEffect(() => {
+    if (hasLinkedScrobble) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash, hasLinkedScrobble]);
 
   const pick = (id: number, on: boolean) => {
     anchor.current = id;
@@ -190,6 +200,7 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
           items={d.items.filter(isRecent)}
           nowPlaying={"nowPlaying" in d ? d.nowPlaying : null}
           time
+          rowId={(r) => scrobbleAnchor(r.id)}
           actions={mine && picked ? rowActions : undefined}
           onSelect={
             mine && picked
@@ -219,7 +230,7 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
             </Link>
           ))}
         </nav>
-        <DateRange />
+        {!linkedScrobble && <DateRange />}
       </div>
       <Async q={q}>
         {(d) => (

@@ -79,6 +79,7 @@ export function TrackList<R extends Row>({
   nowPlaying,
   actions,
   timeActions,
+  rowId,
   onSelect,
   numbered,
   compact,
@@ -92,6 +93,7 @@ export function TrackList<R extends Row>({
   nowPlaying?: Row | null;
   actions?: (row: TrackRow<R>) => ReactNode;
   timeActions?: (row: R) => ReactNode;
+  rowId?: (row: R) => string;
   onSelect?: (row: R, e: { shiftKey: boolean }) => void;
   numbered?: boolean;
   compact?: boolean;
@@ -127,6 +129,7 @@ export function TrackList<R extends Row>({
         {rows.map((r, i) => (
           <tr
             key={r.id ?? `${r.artist}-${r.title}-${i}`}
+            id={r._np ? undefined : rowId?.(r)}
             className={r._np ? "now" : onSelect ? "selectable" : ""}
             onMouseDownCapture={
               onSelect && !r._np

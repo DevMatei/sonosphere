@@ -9,6 +9,7 @@ import { TrackList } from "./lists";
 import { ScrobbleMenu } from "./scrobble-menu";
 import type { Me } from "../../shared/auth";
 import type { RecentTrack } from "../../shared/listening";
+import { scrobbleAnchor } from "../../shared/paths";
 
 const row: RecentTrack = {
   id: 123,
@@ -67,6 +68,12 @@ test("never offers history actions for the now-playing row", () => {
   expect(actions).toHaveBeenCalledWith(row);
   expect($("tr.now .track-time-actions").length).toBe(0);
   expect($("tr.now").text()).toContain("Scrobbling now");
+});
+
+test("assigns play anchors only to history rows", () => {
+  const $ = render(<TrackList items={[row]} nowPlaying={row} rowId={(r) => scrobbleAnchor(r.id)} />);
+  expect($("tr#scrobble-123").length).toBe(1);
+  expect($("tr.now").attr("id")).toBeUndefined();
 });
 
 test("preserves the separate column for bulk-selection controls", () => {

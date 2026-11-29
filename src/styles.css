@@ -838,6 +838,9 @@
   .chartlist tr:hover td {
     background: var(--accent-faint);
   }
+  .chartlist tr[id^="scrobble-"] {
+    scroll-margin-top: 80px;
+  }
   .chartlist tr.selectable {
     cursor: pointer;
   }

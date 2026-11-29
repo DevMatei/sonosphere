@@ -4,7 +4,7 @@ import type { MeResponse } from "../../shared/auth";
 import type { ActiveSessions } from "../../shared/sessions";
 import type { TotpRecovery, TotpSetup } from "../../shared/totp";
 import type { Mail } from "../mail";
-import { users } from "../db/schema";
+import { scrobbles, users } from "../db/schema";
 import { totpCode } from "./totp-code";
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
@@ -294,6 +294,40 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     expect(stopped.status).toBe(200);
     expect(cookieOf(stopped, "act_as")).toBe("act_as=");
     await expectViewer(admin, "fixtureadmin");
+  });
+
+  test("recent RSS links resolve the exact play after it leaves the first page", async () => {
+    const sid = await signup("feedlistener");
+    const recent = "/api/user/recent?name=feedlistener";
+    const feed = "/api/feeds/feedlistener/recent";
+    const played = await call("/api/scrobble", { artist: "Feed Artist", track: "Earlier play" }, sid);
+    expect(played.status).toBe(200);
+    const { items } = (await (await call(recent)).json()) as { items: { id: number }[] };
+    const id = items[0]!.id;
+    const url = `${origin}/user/feedlistener/library#scrobble-${id}`;
+    const rss = await (await call(feed)).text();
+    expect(rss).toContain(`<link>${url}</link>`);
+    expect(rss).toContain(`<guid isPermaLink="false">${url}</guid>`);
+
+    const [play] = await db.select().from(scrobbles).where(eq(scrobbles.id, id));
+    const { userId, trackId, artistId, playedAt } = play!;
+    await db
+      .insert(scrobbles)
+      .values(Array.from({ length: 50 }, (_, i) => ({ userId, trackId, artistId, playedAt: playedAt + i + 1 })));
+    const latest = (await (await call(recent)).json()) as { items: { id: number }[]; total: number };
+    expect(latest.total).toBe(51);
+    expect(latest.items.map((item) => item.id)).not.toContain(id);
+    const linked = `${recent}&scrobble=${id}`;
+    expect(await (await call(linked)).json()).toMatchObject({ items: [{ id, title: "Earlier play" }], total: 1 });
+
+    await signup("otherfeedlistener");
+    expect(await (await call(`/api/user/recent?name=otherfeedlistener&scrobble=${id}`)).json()).toMatchObject({
+      items: [],
+      total: 0,
+    });
+    await db.update(users).set({ hideRecent: true }).where(eq(users.username, "feedlistener"));
+    expect(await (await call(linked)).json()).toMatchObject({ items: [], hidden: true });
+    expect((await call(feed)).status).toBe(403);
   });
 
   test("hide-recent keeps charts public; private listening restricts both to the owner", async () => {
