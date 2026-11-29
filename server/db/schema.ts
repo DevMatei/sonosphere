@@ -394,7 +394,7 @@ export const tracks = pgTable(
     spAt: integer("sp_at"),
     lfAt: integer("lf_at"),
   },
-  (table) => [unique().on(table.artistId, table.titleNorm)]
+  (table) => [unique().on(table.artistId, table.titleNorm), index("tracks_album").on(table.albumId)]
 );
 
 // MusicBrainz recording ids that ListenBrainz clients sent with a play of the track
@@ -438,7 +438,10 @@ export const albumTracks = pgTable(
       .references(() => tracks.id, { onDelete: "cascade" }),
     position: integer().notNull(),
   },
-  (table) => [primaryKey({ columns: [table.albumId, table.trackId], name: "album_tracks_album_id_track_id_pk" })]
+  (table) => [
+    primaryKey({ columns: [table.albumId, table.trackId], name: "album_tracks_album_id_track_id_pk" }),
+    index("album_tracks_track").on(table.trackId),
+  ]
 );
 
 export const scrobbles = pgTable(
@@ -686,6 +689,7 @@ export const similarArtists = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.artistId, table.similarId], name: "similar_artists_artist_id_similar_id_pk" }),
+    index("similar_artists_similar").on(table.similarId),
   ]
 );
 

@@ -484,6 +484,13 @@
       "when": 1795967162879,
       "tag": "0068_shout_edits",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795971937457,
+      "tag": "0069_steep_randall",
+      "breakpoints": true
     }
   ]
 }

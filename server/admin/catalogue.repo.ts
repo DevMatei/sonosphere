@@ -502,7 +502,7 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
       or(
         eq(similarArtists.artistId, src),
         eq(similarArtists.similarId, src),
-        eq(similarArtists.artistId, similarArtists.similarId)
+        and(eq(similarArtists.artistId, dst), eq(similarArtists.similarId, dst))
       )
     );
 
