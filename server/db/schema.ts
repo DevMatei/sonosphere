@@ -186,11 +186,7 @@ export const mailLog = pgTable(
     clickedAt: integer("clicked_at"),
     opens: integer().default(0).notNull(),
   },
-  (t) => [
-    index("mail_log_sent").on(t.sentAt),
-    index("mail_log_queued").on(t.queuedAt),
-    index("mail_log_delivered").on(t.deliveredAt),
-  ]
+  (t) => [index("mail_log_queued").on(t.queuedAt), index("mail_log_delivered").on(t.deliveredAt)]
 );
 
 export const oauthAccounts = pgTable(
