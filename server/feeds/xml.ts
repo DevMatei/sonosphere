@@ -16,7 +16,7 @@ export function rss(feed: Feed): string {
       (item) => `<item>
 <title>${xml(item.title)}</title><link>${xml(item.link)}</link>
 <guid isPermaLink="false">${xml(item.id)}</guid>
-<description>${xml(xml(item.description))}</description>
+<description>${xml(item.description)}</description>
 ${item.published === undefined ? "" : `<pubDate>${new Date(item.published * 1000).toUTCString()}</pubDate>`}
 </item>`
     )
