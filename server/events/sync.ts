@@ -150,6 +150,8 @@ async function syncMusicBrainz(): Promise<{ upcoming: number; past: number; drop
 }
 
 const TM_KEY = process.env.TICKETMASTER_KEY || "";
+const TM_PAUSE = "tm-pause";
+const TM_RETRY = "tm-retry";
 type TmVenue = {
   name?: string;
   city?: { name?: string };
@@ -165,8 +167,10 @@ type TmEvent = {
   _embedded?: { venues?: TmVenue[]; attractions?: { name: string }[] };
 };
 
-/** Null if Ticketmaster couldn't be asked. `complete` is false when its 1,000-event paging limit cut the list short. */
-async function ticketmaster(name: string): Promise<{ events: Found[]; complete: boolean } | null> {
+type TmAnswer = { events: Found[]; complete: boolean } | { failed: "auth" | "rate" | "transient"; wait: number };
+
+/** `complete` is false when its 1,000-event paging limit cut the list short. */
+async function ticketmaster(name: string): Promise<TmAnswer> {
   const key = looseKey(name);
   const size = 100;
   const maxPages = 10;
@@ -187,18 +191,21 @@ async function ticketmaster(name: string): Promise<{ events: Found[]; complete: 
     });
     const url = `https://app.ticketmaster.com/discovery/v2/events.json?${q}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
-    if (!res?.ok) return null;
+    if (!res) return { failed: "transient", wait: 60 };
+    if (res.status === 401 || res.status === 403) return { failed: "auth", wait: 86400 };
+    if (res.status === 429) return { failed: "rate", wait: Math.max(60, Number(res.headers.get("retry-after")) || 60) };
+    if (!res.ok) return { failed: "transient", wait: 60 };
     const body = (await res.json().catch(() => null)) as {
       _embedded?: { events?: TmEvent[] };
       page?: { totalPages?: number };
     } | null;
     // An unreadable or empty-bodied reply must not pass for a real "no events" answer.
-    if (!body || !body.page || !Number.isFinite(body.page.totalPages)) return null;
+    if (!body || !body.page || !Number.isFinite(body.page.totalPages)) return { failed: "transient", wait: 60 };
     const events = body._embedded?.events;
-    if (events !== undefined && !Array.isArray(events)) return null;
-    if (!events?.length && body.page!.totalPages! > 0) return null;
+    if (events !== undefined && !Array.isArray(events)) return { failed: "transient", wait: 60 };
+    if (!events?.length && body.page!.totalPages! > 0) return { failed: "transient", wait: 60 };
     for (const e of events ?? []) {
-      if (!e?.id || !e.name) return null;
+      if (!e?.id || !e.name) return { failed: "transient", wait: 60 };
       const found = tmFound(e, key);
       if (found) out.push(found);
     }
@@ -240,24 +247,37 @@ function tmFound(e: TmEvent, key: string): Found | null {
 
 /** Asks about the most played artist not asked about in three days. */
 async function ticketmasterTick() {
+  if (await getJson<number>(TM_PAUSE)) return;
   const asked = (await getJson<Record<string, number>>("tm-asked")) ?? {};
+  const retries = (await getJson<Record<string, number>>(TM_RETRY)) ?? {};
   const t = now();
-  const fresh = Object.keys(asked)
-    .filter((k) => asked[k]! > t - 3 * 86400)
-    .map(Number);
+  const fresh = new Set([
+    ...Object.keys(asked)
+      .filter((k) => asked[k]! > t - 3 * 86400)
+      .map(Number),
+    ...Object.entries(retries)
+      .filter(([, at]) => at > t)
+      .map(([id]) => Number(id)),
+  ]);
   const plays = sql<number>`sum(${userArtists.plays})`;
   const [next] = await db
     .select({ id: artists.id, name: artists.name })
     .from(userArtists)
     .innerJoin(artists, eq(artists.id, userArtists.artistId))
-    .where(fresh.length ? sql`${artists.id} NOT IN ${fresh}` : undefined)
+    .where(fresh.size ? sql`${artists.id} NOT IN ${[...fresh]}` : undefined)
     .groupBy(artists.id)
     .orderBy(desc(plays))
     .limit(1);
   if (!next) return;
-  const found = await ticketmaster(next.name);
-  // rate limited or down: try the same artist next time
-  if (!found) return;
+  const answer = await ticketmaster(next.name);
+  if ("failed" in answer) {
+    await setJson(TM_PAUSE, 1, answer.wait * 1000);
+    const kept = Object.fromEntries(Object.entries(retries).filter(([, at]) => at > t - 86400));
+    await setJson(TM_RETRY, { ...kept, [next.id]: t + Math.min(answer.wait, 3600) }, 4 * 86400_000);
+    if (answer.failed === "auth") console.error("events: Ticketmaster authentication failed");
+    return;
+  }
+  const found = answer;
   const added: number[] = [];
   for (const e of found.events) added.push(...(await upsert(e)));
   // A partial page set can't prove an event is gone; leave the stored ones alone until a complete sync.
