@@ -1,13 +1,13 @@
+import { withLoved } from "../listening/loved";
 import { and, desc, eq } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { albums, artists, obsessions, tracks } from "../db/schema";
-import { lovedBy } from "../users/repo";
 import { now } from "../util";
 import type { Obsession } from "../../shared/obsessions";
 
-export function obsessionsOf(userId: number, viewerId = 0, limit = 50, offset = 0): Promise<Obsession[]> {
-  return db
+export async function obsessionsOf(userId: number, viewerId = 0, limit = 50, offset = 0): Promise<Obsession[]> {
+  const page = await db
     .select({
       id: obsessions.id,
       comment: obsessions.comment,
@@ -18,7 +18,6 @@ export function obsessionsOf(userId: number, viewerId = 0, limit = 50, offset = 
       artist: artists.name,
       album: albums.title,
       image: trackImage(),
-      loved: lovedBy(viewerId),
     })
     .from(obsessions)
     .innerJoin(tracks, eq(tracks.id, obsessions.trackId))
@@ -28,6 +27,7 @@ export function obsessionsOf(userId: number, viewerId = 0, limit = 50, offset = 
     .orderBy(desc(obsessions.createdAt), desc(obsessions.id))
     .limit(limit)
     .offset(offset);
+  return withLoved(page, viewerId, "trackId");
 }
 
 export const obsessionCount = (userId: number): Promise<number> => db.$count(obsessions, eq(obsessions.userId, userId));

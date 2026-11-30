@@ -1,9 +1,9 @@
+import { withLoved } from "../listening/loved";
 import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, transact, type Tx } from "../db/client";
 import { matches } from "../db/dialect";
 import { albums, artists, playlists, playlistTracks, tracks, users } from "../db/schema";
-import { lovedBy } from "../users/repo";
 import { first, like, now } from "../util";
 import type { PlaylistCard, PlaylistTrack } from "../../shared/playlists";
 import { fail, missing } from "../http";
@@ -78,8 +78,8 @@ export const findOwnPlaylist = (id: number, userId: number): Promise<Playlist | 
       .limit(1)
   );
 
-export function tracksOn(playlistId: number, viewerId: number | undefined): Promise<PlaylistTrack[]> {
-  return db
+export async function tracksOn(playlistId: number, viewerId: number | undefined): Promise<PlaylistTrack[]> {
+  const page = await db
     .select({
       entryId: playlistTracks.id,
       id: tracks.id,
@@ -88,7 +88,6 @@ export function tracksOn(playlistId: number, viewerId: number | undefined): Prom
       artist: artists.name,
       album: albums.title,
       image: trackImage(),
-      loved: lovedBy(viewerId),
     })
     .from(playlistTracks)
     .innerJoin(tracks, eq(tracks.id, playlistTracks.trackId))
@@ -97,6 +96,7 @@ export function tracksOn(playlistId: number, viewerId: number | undefined): Prom
     .where(eq(playlistTracks.playlistId, playlistId))
     .orderBy(asc(playlistTracks.position), asc(playlistTracks.id))
     .limit(PLAYLIST_MAX);
+  return withLoved(page, viewerId, "id");
 }
 
 export async function createPlaylist(userId: number, title: string, description: string): Promise<number> {

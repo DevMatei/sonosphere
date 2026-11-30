@@ -1,8 +1,8 @@
-import { and, count, countDistinct, desc, eq, exists, inArray, min, or, sql } from "drizzle-orm";
+import { withLoved } from "../listening/loved";
+import { and, count, countDistinct, desc, eq, inArray, min, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
-import { flag } from "../db/dialect";
 import {
   albums,
   artists,
@@ -222,27 +222,17 @@ export const journalCount = (userId: number): Promise<number> =>
   total(db.select({ c: count() }).from(journals).where(eq(journals.userId, userId)));
 
 // For selects that join `tracks`.
-export const lovedBy = (viewerId: number | undefined) =>
-  flag(
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(lovedTracks)
-        .where(and(eq(lovedTracks.userId, viewerId || 0), eq(lovedTracks.trackId, tracks.id)))
-    )
-  );
-
 export const lovedCount = (userId: number): Promise<number> =>
   total(db.select({ c: count() }).from(lovedTracks).where(eq(lovedTracks.userId, userId)));
 
-export function lovedTracksOf(
+export async function lovedTracksOf(
   userId: number,
   viewerId: number | undefined,
   limit: number,
   offset: number
 ): Promise<LovedTrack[]> {
   const l = alias(lovedTracks, "l");
-  return db
+  const page = await db
     .select({
       id: tracks.id,
       title: tracks.title,
@@ -251,7 +241,6 @@ export function lovedTracksOf(
       album: albums.title,
       image: trackImage(),
       lovedAt: l.createdAt,
-      loved: lovedBy(viewerId),
     })
     .from(l)
     .innerJoin(tracks, eq(tracks.id, l.trackId))
@@ -261,6 +250,7 @@ export function lovedTracksOf(
     .orderBy(desc(l.createdAt))
     .limit(limit)
     .offset(offset);
+  return withLoved(page, viewerId, "id");
 }
 
 export async function tagsUsedCount(userId: number): Promise<number> {

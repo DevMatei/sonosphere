@@ -1,11 +1,10 @@
 import * as Sentry from "@sentry/bun";
-import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, sql } from "drizzle-orm";
+import { withLoved } from "../listening/loved";
+import { and, count, countDistinct, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
-import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
 import { exclusive, getJson, setJson } from "../kv";
 import { fail } from "../http";
-import { flag } from "../db/dialect";
 import {
   albums,
   artists,
@@ -422,13 +421,8 @@ export const openFollowees = async (userId: number): Promise<PublicUser[]> =>
       .where(and(eq(follows.followerId, userId), openListener()))
   );
 
-export function friendLoves(userId: number, limit: number): Promise<FriendLove[]> {
-  const own = alias(lovedTracks, "v");
-  const lovedByViewer = db
-    .select({ one: sql`1` })
-    .from(own)
-    .where(and(eq(own.userId, userId), eq(own.trackId, tracks.id)));
-  return db
+export async function friendLoves(userId: number, limit: number): Promise<FriendLove[]> {
+  const page = await db
     .select({
       id: tracks.id,
       title: tracks.title,
@@ -439,7 +433,6 @@ export function friendLoves(userId: number, limit: number): Promise<FriendLove[]
       lovedAt: lovedTracks.createdAt,
       user: users.username,
       userImage: users.imageId,
-      loved: flag(exists(lovedByViewer)),
     })
     .from(lovedTracks)
     .innerJoin(follows, and(eq(follows.followeeId, lovedTracks.userId), eq(follows.followerId, userId)))
@@ -450,4 +443,5 @@ export function friendLoves(userId: number, limit: number): Promise<FriendLove[]
     .where(and(eq(users.privateListening, false), eq(users.banned, false)))
     .orderBy(desc(lovedTracks.createdAt))
     .limit(limit);
+  return withLoved(page, userId, "id");
 }

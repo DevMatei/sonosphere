@@ -1,3 +1,4 @@
+import { withLoved } from "../listening/loved";
 import { and, asc, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, transact } from "../db/client";
@@ -5,7 +6,6 @@ export { databaseUrl } from "../db/client";
 import {
   albums,
   artists,
-  lovedTracks,
   meta,
   recDislikes,
   scrobbles,
@@ -22,7 +22,6 @@ import {
 } from "../db/schema";
 import type { TopTrack } from "../../shared/listening";
 import { now } from "../util";
-import { flag } from "../db/dialect";
 import { publicCols } from "../users/repo";
 import { SCROBBLE_CHANGE_LOCK } from "../listening/change-lock";
 
@@ -475,7 +474,7 @@ export async function unplayedTopTracks(artistIds: number[], userId: number, per
 
 export async function trackCards(ids: number[], viewerId: number): Promise<TopTrack[]> {
   if (!ids.length) return [];
-  return db
+  const page = await db
     .select({
       id: tracks.id,
       title: tracks.title,
@@ -485,12 +484,12 @@ export async function trackCards(ids: number[], viewerId: number): Promise<TopTr
       image: trackImage(),
       playcount: sql<number>`${tracks.basePlaycount} + COALESCE((SELECT SUM(plays) FROM ${userTracks} WHERE track_id = ${tracks.id}), 0)`,
       listeners: sql<number>`${tracks.baseListeners} + (SELECT COUNT(*) FROM ${userTracks} WHERE track_id = ${tracks.id})`,
-      loved: flag(sql`EXISTS (SELECT 1 FROM ${lovedTracks} WHERE user_id = ${viewerId} AND track_id = ${tracks.id})`),
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
     .where(inArray(tracks.id, ids));
+  return withLoved(page, viewerId, "id");
 }
 
 type ModelInfo = { at: number; k: number; quality: number };

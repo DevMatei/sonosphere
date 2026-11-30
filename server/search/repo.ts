@@ -1,8 +1,9 @@
-import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { withLoved } from "../listening/loved";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
-import { flag, matches } from "../db/dialect";
-import { albums, artists, lovedTracks, tags, tracks, userAlbums, userArtists, userTracks, users } from "../db/schema";
+import { matches } from "../db/dialect";
+import { albums, artists, tags, tracks, userAlbums, userArtists, userTracks, users } from "../db/schema";
 import { playcounts, publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { like } from "../util";
@@ -64,11 +65,7 @@ export function searchAlbums({ term, limit, offset }: Query): Promise<FoundAlbum
     .offset(offset);
 }
 
-function trackRows(viewerId: number) {
-  const loved = db
-    .select({ one: sql`1` })
-    .from(lovedTracks)
-    .where(and(eq(lovedTracks.userId, viewerId), eq(lovedTracks.trackId, tracks.id)));
+function trackRows() {
   const listeners = sql<number>`(COUNT(${userTracks.trackId}) + ${tracks.baseListeners})`.as("listeners");
   const rows = db
     .select({
@@ -80,7 +77,6 @@ function trackRows(viewerId: number) {
       image: trackImage(),
       listeners,
       playcount: sql<number>`(COALESCE(SUM(${userTracks.plays}), 0) + ${tracks.basePlaycount})`.as("playcount"),
-      loved: flag(exists(loved)),
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
@@ -92,15 +88,16 @@ function trackRows(viewerId: number) {
 }
 
 export const tracksById = async (ids: number[], viewerId: number) =>
-  inOrder(ids, await trackRows(viewerId).rows.where(inArray(tracks.id, ids)));
+  inOrder(ids, await withLoved(await trackRows().rows.where(inArray(tracks.id, ids)), viewerId, "id"));
 
-export function searchTracks({ term, limit, offset }: Query, viewerId: number): Promise<FoundTrack[]> {
-  const { rows, listeners } = trackRows(viewerId);
-  return rows
+export async function searchTracks({ term, limit, offset }: Query, viewerId: number): Promise<FoundTrack[]> {
+  const { rows, listeners } = trackRows();
+  const page = await rows
     .where(matches(tracks.titleNorm, like(term)))
     .orderBy(desc(eq(tracks.titleNorm, term)), desc(listeners), tracks.id)
     .limit(limit)
     .offset(offset);
+  return withLoved(page, viewerId, "id");
 }
 
 export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> {

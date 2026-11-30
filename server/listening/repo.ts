@@ -1,3 +1,4 @@
+import { withLoved } from "./loved";
 import { wantBare, wantCovers } from "../metadata/wanted";
 import {
   and,
@@ -158,11 +159,12 @@ const trackCols = {
   image: trackImage(),
 };
 
-const lovedBy = (viewerId: number | undefined) => {
+const lovedBy = (viewerId: number) => {
+  if (!viewerId) return sql<number>`0`;
   const loved = db
     .select({ one: sql`1` })
     .from(lovedTracks)
-    .where(and(eq(lovedTracks.userId, viewerId || 0), eq(lovedTracks.trackId, tracks.id)));
+    .where(and(eq(lovedTracks.userId, viewerId), eq(lovedTracks.trackId, tracks.id)));
   return flag(exists(loved));
 };
 
@@ -372,7 +374,6 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0): Promise<TopList<
 }
 
 async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<TopTrack>> {
-  const loved = lovedBy(s.viewerId);
   if (wholeSite(s)) {
     const ids = s.artistId ? [s.artistId] : s.artistIds;
     const eligible =
@@ -421,7 +422,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
     if (ids) {
       const items = db
         .with(candidates, page)
-        .select({ ...trackCols, loved, playcount: page.playcount, listeners: page.listeners })
+        .select({ ...trackCols, playcount: page.playcount, listeners: page.listeners })
         .from(page)
         .innerJoin(tracks, eq(tracks.id, page.id))
         .innerJoin(artists, eq(artists.id, tracks.artistId))
@@ -429,12 +430,12 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
         .orderBy(desc(page.listeners), desc(page.playcount), tracks.title, tracks.id);
       const count_ = db.with(candidates).select({ c: count() }).from(candidates).where(or(hasBase, hasLocal));
       const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
-      return { items: rows, total: total_ };
+      return { items: await withLoved(rows, s.viewerId, "id"), total: total_ };
     }
     const all = tallies("tracks", s);
     const c = catalogued(tracks, tracksBy, all, s);
     const items = db
-      .select({ ...trackCols, loved, playcount: c.playcount, listeners: c.listeners })
+      .select({ ...trackCols, playcount: c.playcount, listeners: c.listeners })
       .from(tracks)
       .innerJoin(artists, eq(artists.id, tracks.artistId))
       .leftJoin(albums, eq(albums.id, tracks.albumId))
@@ -454,13 +455,13 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
         )
       );
     const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
-    return { items: rows, total: total_ };
+    return { items: await withLoved(rows, s.viewerId, "id"), total: total_ };
   }
   if (oneListener(s)) {
     const userId = s.userId ?? 0;
     const w = and(eq(userTracks.userId, userId), s.artistId ? tracksBy([s.artistId]) : undefined);
     const items = db
-      .select({ ...trackCols, loved, playcount: userTracks.plays, listeners: sql<number>`1` })
+      .select({ ...trackCols, playcount: userTracks.plays, listeners: sql<number>`1` })
       .from(userTracks)
       .innerJoin(tracks, eq(tracks.id, userTracks.trackId))
       .innerJoin(artists, eq(artists.id, tracks.artistId))
@@ -473,11 +474,11 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
       ? db.select({ c: count() }).from(userTracks).innerJoin(tracks, eq(tracks.id, userTracks.trackId)).where(w)
       : db.select({ c: count() }).from(userTracks).where(eq(userTracks.userId, userId));
     const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
-    return { items: rows, total: total_ };
+    return { items: await withLoved(rows, s.viewerId, "id"), total: total_ };
   }
   const w = within(s);
   const items = db
-    .select({ ...trackCols, playcount: played, listeners: heardBy, loved })
+    .select({ ...trackCols, playcount: played, listeners: heardBy })
     .from(scrobbles)
     .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
     .innerJoin(artists, eq(artists.id, tracks.artistId))
@@ -492,7 +493,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
     .from(scrobbles)
     .where(w);
   const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
-  return { items: rows, total: total_ };
+  return { items: await withLoved(rows, s.viewerId, "id"), total: total_ };
 }
 
 export function top(kind: "artists", s: Scope, limit?: number, offset?: number): Promise<TopList<TopArtist>>;
@@ -545,13 +546,7 @@ export async function siteTop(
       ? await top(kind, scope, limit, offset)
       : await cachedSiteTop(kind, scope).then((list) => ({ items: list.items.slice(offset, end), total: list.total }));
   if (kind !== "tracks" || !s.viewerId || !items.length) return { items, total };
-  const ids = items.map((i) => i.id);
-  const lovedRows = await db
-    .select({ id: lovedTracks.trackId })
-    .from(lovedTracks)
-    .where(and(eq(lovedTracks.userId, s.viewerId), inArray(lovedTracks.trackId, ids)));
-  const mine = new Set(lovedRows.map((r) => r.id));
-  return { items: items.map((i) => ({ ...i, loved: mine.has(i.id) ? 1 : 0 })), total };
+  return { items: await withLoved(items, s.viewerId, "id"), total };
 }
 
 async function cachedSiteTop(kind: Kind, scope: Scope): Promise<SiteList> {
@@ -736,7 +731,7 @@ const playColumns = {
 const playArt = { trackId: tracks.id, image: playImage() };
 const playAlbum = eq(albums.id, sql`COALESCE(${scrobbles.albumId}, ${tracks.albumId})`);
 
-const playRows = (viewerId: number | undefined) =>
+const playRows = () =>
   db
     .select({
       ...playColumns,
@@ -744,7 +739,6 @@ const playRows = (viewerId: number | undefined) =>
       duration: tracks.duration,
       user: users.username,
       userImage: users.imageId,
-      loved: lovedBy(viewerId),
     })
     .from(scrobbles)
     .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
@@ -843,16 +837,13 @@ export async function milestonePlays(userId: number, ns: number[], viewerId = 0)
     ORDER BY milestone.n
   `);
   if (!hits.length) return [];
-  const rows = new Map(
-    (
-      await playRows(viewerId).where(
-        inArray(
-          scrobbles.id,
-          hits.map((h) => h.id)
-        )
-      )
-    ).map((r) => [r.id, r])
+  const plays = await playRows().where(
+    inArray(
+      scrobbles.id,
+      hits.map((h) => h.id)
+    )
   );
+  const rows = new Map((await withLoved(plays, viewerId, "trackId")).map((r) => [r.id, r]));
   wantCovers([...rows.values()], (r) => r.trackId);
   return hits.flatMap(({ id, n }) => {
     const track = rows.get(id);
@@ -893,7 +884,8 @@ export async function firstPlays(userId: number, viewerId = 0, limit = 10): Prom
   `);
   const ids = top.map((t) => t.scrobbleId);
   if (!ids.length) return [];
-  const rows = new Map((await playRows(viewerId).where(inArray(scrobbles.id, ids))).map((r) => [r.id, r]));
+  const plays = await playRows().where(inArray(scrobbles.id, ids));
+  const rows = new Map((await withLoved(plays, viewerId, "trackId")).map((r) => [r.id, r]));
   wantCovers([...rows.values()], (r) => r.trackId);
   return top.flatMap(({ scrobbleId, plays }) => {
     const track = rows.get(scrobbleId);
@@ -1686,18 +1678,18 @@ export async function topTracksWithoutTotal(s: Scope, limit = 50, offset = 0): P
 }
 
 export async function recent(s: Scope, limit = 50, offset = 0): Promise<TopList<RecentTrack>> {
-  const rows = playRows(s.viewerId)
+  const rows = playRows()
     .where(within(s))
     .orderBy(...recentOrder)
     .limit(limit)
     .offset(offset);
   const [items, total] = await Promise.all([rows, recentTotal(s)]);
   wantCovers(items, (r) => r.trackId);
-  return { items, total };
+  return { items: await withLoved(items, s.viewerId, "trackId"), total };
 }
 
 export async function recentPlay(userId: number, id: number, viewerId?: number): Promise<TopList<RecentTrack>> {
-  const items = await playRows(viewerId).where(own(userId, id));
+  const items = await withLoved(await playRows().where(own(userId, id)), viewerId, "trackId");
   wantCovers(items, (r) => r.trackId);
   return { items, total: items.length };
 }

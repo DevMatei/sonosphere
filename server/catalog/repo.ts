@@ -1,3 +1,4 @@
+import { withLoved } from "../listening/loved";
 import {
   and,
   asc,
@@ -683,16 +684,7 @@ export async function trackList(albumId: number, viewerId: number): Promise<Trac
     .leftJoin(stats, eq(stats.trackId, tracks.id))
     .where(eq(albumTracks.albumId, albumId))
     .orderBy(albumTracks.position);
-  if (!rows.length) return [];
-  const ids = rows.map((r) => r.id);
-  const lovedRows = viewerId
-    ? await db
-        .select({ id: lovedTracks.trackId })
-        .from(lovedTracks)
-        .where(and(eq(lovedTracks.userId, viewerId), inArray(lovedTracks.trackId, ids)))
-    : [];
-  const mine = new Set(lovedRows.map((r) => r.id));
-  return rows.map((r) => ({ ...r, loved: mine.has(r.id) ? 1 : 0 }));
+  return withLoved(rows, viewerId, "id");
 }
 
 export async function albumsWithTrack(trackId: number, artist: string): Promise<TrackAlbum[]> {
