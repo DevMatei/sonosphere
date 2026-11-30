@@ -296,6 +296,9 @@ test("unreadCountsFor maps grouped rows back to every requested viewer", async (
 
   expect(counts.get(7)).toEqual({ unread: 2, requests: 1 });
   expect(counts.get(8)).toEqual({ unread: 0, requests: 3 });
+  expect(state.queries[0]!.sql).toContain("UNION ALL");
+  expect(state.queries[0]!.sql).toContain("ON t.user_lo = v.id");
+  expect(state.queries[0]!.sql).toContain("ON t.user_hi = v.id");
   expect(state.queries[0]!.params).toEqual([[7, 8]]);
 });
 

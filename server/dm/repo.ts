@@ -191,19 +191,27 @@ export async function unreadCountsFor(userIds: number[]): Promise<Map<number, Dm
   if (!userIds.length) return out;
   const rows = [
     ...(await db.execute<{ id: number; unread: number; requests: number }>(sql`
-      SELECT v.id AS id,
-        count(DISTINCT t.id) FILTER (WHERE t.status = 'active') AS unread,
-        count(DISTINCT t.id) FILTER (WHERE t.status = 'request' AND t.requester_id <> v.id) AS requests
-      FROM unnest(${sql.param(userIds)}::int[]) AS v(id)
-      JOIN ${dmThreads} AS t ON t.user_lo = v.id OR t.user_hi = v.id
-      JOIN ${dmMessages} AS m ON m.thread_id = t.id
-      WHERE m.sender_id <> v.id
+      WITH viewers AS (
+        SELECT unnest(${sql.param(userIds)}::int[]) AS id
+      ),
+      sides AS (
+        SELECT v.id AS viewer, t.id, t.status, t.requester_id, greatest(t.lo_read, t.lo_cleared) AS seen
+        FROM viewers v
+        JOIN ${dmThreads} AS t ON t.user_lo = v.id
+        UNION ALL
+        SELECT v.id, t.id, t.status, t.requester_id, greatest(t.hi_read, t.hi_cleared)
+        FROM viewers v
+        JOIN ${dmThreads} AS t ON t.user_hi = v.id
+      )
+      SELECT s.viewer AS id,
+        count(DISTINCT s.id) FILTER (WHERE s.status = 'active') AS unread,
+        count(DISTINCT s.id) FILTER (WHERE s.status = 'request' AND s.requester_id <> s.viewer) AS requests
+      FROM sides s
+      JOIN ${dmMessages} AS m ON m.thread_id = s.id
+      WHERE m.sender_id <> s.viewer
         AND m.deleted_at IS NULL
-        AND m.id > CASE
-          WHEN t.user_lo = v.id THEN greatest(t.lo_read, t.lo_cleared)
-          ELSE greatest(t.hi_read, t.hi_cleared)
-        END
-      GROUP BY v.id
+        AND m.id > s.seen
+      GROUP BY s.viewer
     `)),
   ];
   for (const row of rows) out.set(row.id, { unread: Number(row.unread), requests: Number(row.requests) });
