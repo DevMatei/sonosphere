@@ -86,8 +86,8 @@ export async function setProbation(u: User, on: boolean, by: User): Promise<void
 
 export async function reviewProbation(): Promise<void> {
   const t = now();
-  for (const u of await repo.probationDue(t - PROBATION.MIN_AGE, 200)) {
-    const sum = total(score(u, await repo.signals(u)));
-    await repo.reviewTrust(u.id, sum, t, sum >= PROBATION.NEEDED);
-  }
+  const batch = await repo.probationDue(t - PROBATION.MIN_AGE, 50);
+  const byUser = new Map((await repo.signalsFor(batch)).map((signals) => [signals.userId, signals]));
+  const reviews = batch.map((u) => ({ userId: u.id, score: total(score(u, byUser.get(u.id)!)) }));
+  await repo.reviewTrust(reviews, t, PROBATION.NEEDED);
 }
