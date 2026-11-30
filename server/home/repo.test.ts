@@ -226,6 +226,9 @@ test("followees are decorated with their equipped cosmetics", async () => {
 
   expect(rows).toEqual([{ ...user(2), cosmetics: [] }]);
   expect(state.queries[0]!.sql).toContain('"follows"."follower_id"');
+  expect(state.queries[0]!.sql).toContain('order by "follows"."created_at" desc');
+  expect(state.queries[0]!.sql).toContain("limit");
+  expect(state.queries[0]!.params).toContain(100);
   expect(state.queries[1]!.sql).toContain('from "user_equipped"');
 });
 

@@ -95,6 +95,8 @@ router.get<ChartsOverview>(
   { edgeMaxAge: 30 }
 );
 
+const FRIEND_FEED = 50;
+
 // Those playing now first, then the most recent.
 async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
   const followees = await repo.openFollowees(viewerId);
@@ -103,9 +105,11 @@ async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
     const play = plays.get(user.id);
     return play ? [{ user, ...play }] : [];
   });
-  return out.sort((a, b) => {
-    return Number(b.nowPlaying) - Number(a.nowPlaying) || playedAt(b) - playedAt(a);
-  });
+  return out
+    .sort((a, b) => {
+      return Number(b.nowPlaying) - Number(a.nowPlaying) || playedAt(b) - playedAt(a);
+    })
+    .slice(0, FRIEND_FEED);
 }
 
 router.get<Friends>("/api/home/friends", async (c) => ({ items: await friendActivity(need(c).id) }));

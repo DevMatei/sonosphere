@@ -440,6 +440,8 @@ export async function leaderPage(board: LeaderBoard, period: LeaderPeriod, pg: P
   return { board, ...page(s.listeners[LISTENER_METRIC[board]]) };
 }
 
+export const FOLLOWEES = 100;
+
 export const openFollowees = async (userId: number): Promise<PublicUser[]> =>
   withCosmetics(
     await db
@@ -447,6 +449,8 @@ export const openFollowees = async (userId: number): Promise<PublicUser[]> =>
       .from(follows)
       .innerJoin(users, eq(users.id, follows.followeeId))
       .where(and(eq(follows.followerId, userId), openListener()))
+      .orderBy(desc(follows.createdAt), follows.followeeId)
+      .limit(FOLLOWEES)
   );
 
 export async function friendLoves(userId: number, limit: number): Promise<FriendLove[]> {
