@@ -940,12 +940,20 @@ const methods: Record<string, Method> = {
   },
   "tag.gettoptracks": async (c) => {
     const g = await tagOf(c.p);
-    const r = await top("tracks", { tagArtist: g.id, alsoTagged: g.id, global: true }, c.pg.limit, c.pg.offset);
+    const r = await cached(
+      `compat:tag-tracks:${g.id}:${c.pg.limit}:${c.pg.offset}`,
+      () => top("tracks", { tagArtist: g.id, alsoTagged: g.id, global: true }, c.pg.limit, c.pg.offset),
+      SHAPE_TTL
+    );
     return { tracks: { track: ranked(r.items.map(trackShape(c)), c.pg), "@attr": { tag: g.name } } };
   },
   "tag.gettopalbums": async (c) => {
     const g = await tagOf(c.p);
-    const r = await top("albums", { tagArtist: g.id, alsoTagged: g.id, global: true }, c.pg.limit, c.pg.offset);
+    const r = await cached(
+      `compat:tag-albums:${g.id}:${c.pg.limit}:${c.pg.offset}`,
+      () => top("albums", { tagArtist: g.id, alsoTagged: g.id, global: true }, c.pg.limit, c.pg.offset),
+      SHAPE_TTL
+    );
     return { albums: { album: ranked(r.items.map(albumShape(c)), c.pg), "@attr": { tag: g.name } } };
   },
   "geo.gettopartists": async (c) => {

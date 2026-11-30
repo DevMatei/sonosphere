@@ -685,6 +685,19 @@ test("tag top artists reuse the resolved tag and its cached page", async () => {
   expect(state.calls.filter((call) => call === "tagTopArtists:15:10:10")).toHaveLength(1);
 });
 
+test("tag top tracks and albums cache their chart pages", async () => {
+  const name = `chart-${Date.now()}`;
+  state.tag = { id: 16, name };
+
+  await api({ method: "tag.gettoptracks", tag: name, limit: 10, page: 2 });
+  await api({ method: "tag.gettoptracks", tag: name, limit: 10, page: 2 });
+  await api({ method: "tag.gettopalbums", tag: name, limit: 10, page: 2 });
+  await api({ method: "tag.gettopalbums", tag: name, limit: 10, page: 2 });
+
+  expect(state.calls.filter((call) => call === "top:tracks")).toHaveLength(1);
+  expect(state.calls.filter((call) => call === "top:albums")).toHaveLength(1);
+});
+
 test("geo charts validate the country and page in SQL", async () => {
   await expect(api({ method: "geo.gettopartists" })).rejects.toMatchObject({ code: 6 });
   await expect(api({ method: "geo.gettopartists", country: "Nowhere" })).rejects.toMatchObject({ code: 6 });
