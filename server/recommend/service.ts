@@ -360,29 +360,21 @@ export async function recommendations(
   const recIds = artists.slice(0, 20).map((a) => a.id);
   const recRank = new Map(recIds.map((id, i) => [id, 1 - i / Math.max(1, recIds.length)]));
   const favs = seeds.slice(0, 10);
-  const [recTop, nbTracks, nbCount, favTop] = await Promise.all([
-    repo.unplayedTopTracks(recIds, userId, 3),
+  const favW = new Map(favs.map((s) => [s.id, s.w]));
+  const [top, nbTracks, nbCount] = await Promise.all([
+    repo.unplayedTopTracks([...new Set([...recIds, ...favW.keys()])], userId, 3),
     repo.neighbourTracks(userId, 30, 50),
     repo.neighbourCount(userId),
-    repo.unplayedTopTracks(
-      favs.map((s) => s.id),
-      userId,
-      2
-    ),
   ]);
-  for (const t of recTop) {
-    add(t.id, t.artist, (recRank.get(t.artist) ?? 0) * byRank(t.r));
+  for (const t of top) {
+    if (recRank.has(t.artist)) add(t.id, t.artist, recRank.get(t.artist)! * byRank(t.r));
+    if (t.r <= 2 && favW.has(t.artist)) add(t.id, t.artist, 0.35 * favW.get(t.artist)! * byRank(t.r));
   }
 
   const nbTop = Math.max(0, ...nbTracks.map((t) => t.w));
   const wNb = 0.9 * Math.min(1, nbCount / NEIGHBOURS_TRUSTED);
   if (nbTop > 0) {
     for (const t of nbTracks) add(t.id, t.artist, (wNb * t.w) / nbTop);
-  }
-
-  const favW = new Map(favs.map((s) => [s.id, s.w]));
-  for (const t of favTop) {
-    add(t.id, t.artist, 0.35 * (favW.get(t.artist) ?? 0) * byRank(t.r));
   }
 
   const perArtist = new Map<number, number>();
