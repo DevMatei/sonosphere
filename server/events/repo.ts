@@ -87,12 +87,6 @@ function matching(f: Filter): SQL | undefined {
   return and(...c);
 }
 
-const headCount = (status: Attendance) =>
-  db
-    .select({ c: count() })
-    .from(eventAttendance)
-    .where(and(eq(eventAttendance.eventId, events.id), eq(eventAttendance.status, status)));
-
 export async function listEvents(
   f: Filter,
   viewerId: number | undefined,
@@ -100,10 +94,6 @@ export async function listEvents(
   limit: number,
   offset = 0
 ): Promise<EventSummary[]> {
-  const mine = db
-    .select({ status: eventAttendance.status })
-    .from(eventAttendance)
-    .where(and(eq(eventAttendance.eventId, events.id), eq(eventAttendance.userId, viewerId || 0)));
   const rows = await db
     .select({
       id: events.id,
@@ -118,9 +108,6 @@ export async function listEvents(
       url: events.url,
       creator: users.username,
       source: events.source,
-      going: sql<number>`${headCount("going")}`,
-      interested: sql<number>`${headCount("interested")}`,
-      status: sql<Attendance | null>`${mine}`,
     })
     .from(events)
     .leftJoin(users, eq(users.id, events.creatorId))
@@ -131,12 +118,24 @@ export async function listEvents(
   if (!rows.length) return [];
 
   const eventIds = rows.map((event) => event.id);
-  const lineup = await db
-    .select({ eventId: eventArtists.eventId, name: artists.name, image: artists.imageId })
-    .from(eventArtists)
-    .innerJoin(artists, eq(artists.id, eventArtists.artistId))
-    .where(inArray(eventArtists.eventId, eventIds))
-    .orderBy(asc(eventArtists.eventId), asc(eventArtists.position));
+  const [lineup, attendance] = await Promise.all([
+    db
+      .select({ eventId: eventArtists.eventId, name: artists.name, image: artists.imageId })
+      .from(eventArtists)
+      .innerJoin(artists, eq(artists.id, eventArtists.artistId))
+      .where(inArray(eventArtists.eventId, eventIds))
+      .orderBy(asc(eventArtists.eventId), asc(eventArtists.position)),
+    db
+      .select({
+        eventId: eventAttendance.eventId,
+        going: sql`count(*) filter (where ${eventAttendance.status} = 'going')`.mapWith(Number),
+        interested: sql`count(*) filter (where ${eventAttendance.status} = 'interested')`.mapWith(Number),
+        status: sql<Attendance | null>`max(${eventAttendance.status}) filter (where ${eventAttendance.userId} = ${viewerId ?? null})`,
+      })
+      .from(eventAttendance)
+      .where(inArray(eventAttendance.eventId, eventIds))
+      .groupBy(eventAttendance.eventId),
+  ]);
 
   const artistsByEvent = new Map<number, EventArtist[]>();
   for (const { eventId, ...artist } of lineup) {
@@ -144,7 +143,17 @@ export async function listEvents(
     if (eventLineup) eventLineup.push(artist);
     else artistsByEvent.set(eventId, [artist]);
   }
-  return rows.map((event) => ({ ...event, artists: artistsByEvent.get(event.id) ?? [] }));
+  const attendanceByEvent = new Map(attendance.map((row) => [row.eventId, row]));
+  return rows.map((event) => {
+    const summary = attendanceByEvent.get(event.id);
+    return {
+      ...event,
+      going: summary?.going ?? 0,
+      interested: summary?.interested ?? 0,
+      status: summary?.status ?? null,
+      artists: artistsByEvent.get(event.id) ?? [],
+    };
+  });
 }
 
 export const countEvents = async (f: Filter): Promise<number> => {
