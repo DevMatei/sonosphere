@@ -1700,41 +1700,48 @@ export async function playedTags(
     .limit(limit);
 }
 
+const TALLY_REBUILD_USERS = 500;
+
 // triggers normally keep the running totals in step with the scrobble log
 async function rebuildTallies(): Promise<void> {
-  await transactRetry(async (tx) => {
-    // Freeze both trigger inputs and serialize rebuilds while allowing ordinary reads.
-    await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
-    if (!(await talliesNeedRebuild(tx))) return;
-
-    await tx.delete(userArtists);
-    await tx.execute(sql`
-      INSERT INTO ${userArtists} (user_id, artist_id, plays)
-      SELECT user_id, artist_id, count(*) FROM (
-        SELECT user_id, artist_id FROM ${scrobbles}
-        UNION ALL
-        SELECT s.user_id, c.artist_id FROM ${scrobbles} s JOIN ${trackArtists} c ON c.track_id = s.track_id
-      ) AS p GROUP BY user_id, artist_id`);
-    await tx.delete(userAlbums);
-    await tx.insert(userAlbums).select(
-      tx
-        .select({
-          userId: scrobbles.userId,
-          albumId: sql<number>`${scrobbles.albumId}`.as("album_id"),
-          plays: count().as("plays"),
-        })
-        .from(scrobbles)
-        .where(isNotNull(scrobbles.albumId))
-        .groupBy(scrobbles.userId, scrobbles.albumId)
-    );
-    await tx.delete(userTracks);
-    await tx.insert(userTracks).select(
-      tx
-        .select({ userId: scrobbles.userId, trackId: scrobbles.trackId, plays: count().as("plays") })
-        .from(scrobbles)
-        .groupBy(scrobbles.userId, scrobbles.trackId)
-    );
-  });
+  const rows = await db.execute<{ id: number }>(sql`
+    SELECT user_id AS id FROM ${scrobbles}
+    UNION SELECT user_id FROM ${userArtists}
+    UNION SELECT user_id FROM ${userAlbums}
+    UNION SELECT user_id FROM ${userTracks}
+    ORDER BY id
+  `);
+  for (let i = 0; i < rows.length; i += TALLY_REBUILD_USERS) {
+    const chunk = rows.slice(i, i + TALLY_REBUILD_USERS).map((row) => row.id);
+    const users = sql`(${sql.join(
+      chunk.map((id) => sql`${id}::int`),
+      sql`, `
+    )})`;
+    await transactRetry(async (tx) => {
+      await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
+      await tx.delete(userArtists).where(inArray(userArtists.userId, chunk));
+      await tx.execute(sql`
+        INSERT INTO ${userArtists} (user_id, artist_id, plays)
+        SELECT user_id, artist_id, count(*) FROM (
+          SELECT user_id, artist_id FROM ${scrobbles} WHERE user_id IN ${users}
+          UNION ALL
+          SELECT s.user_id, c.artist_id FROM ${scrobbles} s JOIN ${trackArtists} c ON c.track_id = s.track_id
+          WHERE s.user_id IN ${users}
+        ) AS p GROUP BY user_id, artist_id`);
+      await tx.delete(userAlbums).where(inArray(userAlbums.userId, chunk));
+      await tx.execute(sql`
+        INSERT INTO ${userAlbums} (user_id, album_id, plays)
+        SELECT user_id, album_id, count(*) FROM ${scrobbles}
+        WHERE user_id IN ${users} AND album_id IS NOT NULL
+        GROUP BY user_id, album_id`);
+      await tx.delete(userTracks).where(inArray(userTracks.userId, chunk));
+      await tx.execute(sql`
+        INSERT INTO ${userTracks} (user_id, track_id, plays)
+        SELECT user_id, track_id, count(*) FROM ${scrobbles}
+        WHERE user_id IN ${users}
+        GROUP BY user_id, track_id`);
+    });
+  }
 }
 
 async function talliesNeedRebuild(conn: Conn): Promise<boolean> {
