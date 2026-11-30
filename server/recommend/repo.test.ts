@@ -88,6 +88,27 @@ test("artistCards skips the query for an empty list", async () => {
   expect(state.queries).toEqual([]);
 });
 
+test("trackCards reads play totals and listener counts in one grouped join", async () => {
+  state.rows = [
+    [
+      [11, "Title", 180, "Artist", "Album", null, 10, 2],
+      [12, "Other", null, "Artist", null, "cover.jpg", 4, 1],
+    ],
+  ];
+
+  const cards = await repo.trackCards([11, 12], 0);
+  expect(cards).toMatchObject([
+    { id: 11, playcount: 10, listeners: 2, loved: 0 },
+    { id: 12, playcount: 4, listeners: 1, loved: 0 },
+  ]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("group by");
+  expect(query!.sql).not.toContain("(SELECT SUM(plays)");
+  expect(query!.sql).not.toContain("(SELECT COUNT(*)");
+});
+
 test("unplayedTopTracks counts listeners once for all candidate tracks", async () => {
   state.rows = [[{ id: 11, artist: 1, r: 1 }]];
 

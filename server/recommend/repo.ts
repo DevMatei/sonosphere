@@ -1,5 +1,5 @@
 import { withLoved } from "../listening/loved";
-import { and, asc, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, transact } from "../db/client";
 export { databaseUrl } from "../db/client";
@@ -504,6 +504,16 @@ export async function unplayedTopTracks(artistIds: number[], userId: number, per
 
 export async function trackCards(ids: number[], viewerId: number): Promise<TopTrack[]> {
   if (!ids.length) return [];
+  const tallies = db
+    .select({
+      k: sql<number>`${userTracks.trackId}`.as("k"),
+      ls: count().as("ls"),
+      pc: sql<number>`SUM(${userTracks.plays})`.as("pc"),
+    })
+    .from(userTracks)
+    .where(inArray(userTracks.trackId, ids))
+    .groupBy(userTracks.trackId)
+    .as("x");
   const page = await db
     .select({
       id: tracks.id,
@@ -512,12 +522,13 @@ export async function trackCards(ids: number[], viewerId: number): Promise<TopTr
       artist: artists.name,
       album: albums.title,
       image: trackImage(),
-      playcount: sql<number>`${tracks.basePlaycount} + COALESCE((SELECT SUM(plays) FROM ${userTracks} WHERE track_id = ${tracks.id}), 0)`,
-      listeners: sql<number>`${tracks.baseListeners} + (SELECT COUNT(*) FROM ${userTracks} WHERE track_id = ${tracks.id})`,
+      playcount: sql<number>`${tracks.basePlaycount} + COALESCE(${tallies.pc}, 0)`,
+      listeners: sql<number>`${tracks.baseListeners} + COALESCE(${tallies.ls}, 0)`,
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
+    .leftJoin(tallies, eq(tallies.k, tracks.id))
     .where(inArray(tracks.id, ids));
   return withLoved(page, viewerId, "id");
 }
