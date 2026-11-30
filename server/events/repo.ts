@@ -247,8 +247,9 @@ export async function setAttendance(eventId: number, userId: number, status: Att
 }
 
 type PlaceField = "venue" | "city" | "country";
-const placeCacheMs = 5 * 60_000;
-const placeCache = new Map<PlaceField, { rows: EventPlace[]; expiresAt: number }>();
+const placeFreshMs = 30 * 60_000;
+const placeMaxAgeMs = 24 * 60 * 60_000;
+const placeCache = new Map<PlaceField, { rows: EventPlace[]; loadedAt: number }>();
 const placeRefreshes = new Map<PlaceField, Promise<EventPlace[]>>();
 
 async function loadPlaces(field: PlaceField): Promise<EventPlace[]> {
@@ -269,20 +270,29 @@ async function loadPlaces(field: PlaceField): Promise<EventPlace[]> {
     .orderBy(desc(n), asc(col));
 }
 
-function cachedPlaces(field: PlaceField): Promise<EventPlace[]> {
-  const cached = placeCache.get(field);
-  if (cached && Date.now() < cached.expiresAt) return Promise.resolve(cached.rows);
+function refreshPlaces(field: PlaceField): Promise<EventPlace[]> {
   const pending = placeRefreshes.get(field);
   if (pending) return pending;
 
   const refresh = loadPlaces(field)
     .then((rows) => {
-      placeCache.set(field, { rows, expiresAt: Date.now() + placeCacheMs });
+      placeCache.set(field, { rows, loadedAt: Date.now() });
       return rows;
     })
     .finally(() => placeRefreshes.delete(field));
   placeRefreshes.set(field, refresh);
   return refresh;
+}
+
+/** Places change slowly: after half an hour, serve the old list while one refresh runs behind it. */
+function cachedPlaces(field: PlaceField): Promise<EventPlace[]> {
+  const cached = placeCache.get(field);
+  if (!cached) return refreshPlaces(field);
+  const age = Date.now() - cached.loadedAt;
+  if (age < placeFreshMs) return Promise.resolve(cached.rows);
+  if (age >= placeMaxAgeMs) return refreshPlaces(field);
+  void refreshPlaces(field).catch(() => {});
+  return Promise.resolve(cached.rows);
 }
 
 /** Suggestions for the add form, most used first. Countries come all at once (there are few). */

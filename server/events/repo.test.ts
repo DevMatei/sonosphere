@@ -468,4 +468,21 @@ test("places returns venues with their most common city and country", async () =
   const [query] = state.queries;
   expect(query!.sql).toContain("mode() within group");
   expect(query!.sql).toContain('group by "events"."venue"');
+
+  state.places = [["Arena", 7, "Berlin", "Germany"]];
+  const realNow = Date.now;
+  Date.now = () => realNow() + 31 * 60_000;
+  try {
+    expect(await repo.places("venue", "are")).toEqual([
+      { name: "Arena", count: 5, city: "Berlin", country: "Germany" },
+    ]);
+    await Bun.sleep(10);
+
+    expect(state.queries).toHaveLength(2);
+    expect(await repo.places("venue", "are")).toEqual([
+      { name: "Arena", count: 7, city: "Berlin", country: "Germany" },
+    ]);
+  } finally {
+    Date.now = realNow;
+  }
 });
