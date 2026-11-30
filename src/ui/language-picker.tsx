@@ -1,3 +1,4 @@
+import { Globe } from "../icons";
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import type { ComponentType } from "react";
 import US from "country-flag-icons/react/3x2/US";
@@ -19,7 +20,6 @@ import UA from "country-flag-icons/react/3x2/UA";
 import IL from "country-flag-icons/react/3x2/IL";
 import SA from "country-flag-icons/react/3x2/SA";
 import CN from "country-flag-icons/react/3x2/CN";
-import { Globe } from "@phosphor-icons/react";
 import { api, useAuth } from "../lib";
 import { chosenLocale, locale, switchLocale, t } from "../i18n";
 import { isLocale, LOCALE_NAMES, LOCALES, type Locale } from "../../shared/i18n/core";
@@ -50,7 +50,7 @@ const FLAGS: Record<Locale, ComponentType<{ className?: string }>> = {
 };
 
 function LanguageIcon({ value }: { value: string }) {
-  if (!isLocale(value)) return <Globe size={18} weight="bold" className="language-icon" aria-hidden />;
+  if (!isLocale(value)) return <Globe size={18} className="language-icon" aria-hidden />;
   const Flag = FLAGS[value];
   return <Flag className="flag language-icon" />;
 }

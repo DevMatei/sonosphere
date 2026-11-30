@@ -150,12 +150,25 @@ export async function syncCorrections(): Promise<repo.SweepResult | null> {
   if (raw) load(raw);
   return exclusive("corrections", 30 * 60_000, async () => {
     if (!raw || now() - raw.at > 86400) {
-      try {
-        raw = await store.download();
-        store.save(raw);
+      const saved = store.readSaved();
+      if (saved) {
+        raw = saved;
         load(raw);
+      }
+    }
+    if (!raw || now() - raw.at > 86400) {
+      try {
+        const refreshed = await store.download(raw, (source, error) => {
+          console.error(`Corrections: ${source} download failed.`, String(error));
+          Sentry.captureException(error);
+        });
+        if (refreshed !== raw) {
+          store.save(refreshed);
+          raw = refreshed;
+          load(raw);
+        }
       } catch (e) {
-        console.error("Corrections: download failed, keeping the saved copy.", String(e));
+        console.error("Corrections: refresh failed, keeping the saved copy.", String(e));
         Sentry.captureException(e);
       }
     }

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { db, transact, type Conn } from "../db/client";
 import { importChunks, importJobs } from "../db/schema";
 import { need } from "../guards";
@@ -18,8 +18,12 @@ import {
   type ImportState,
 } from "../../shared/imports";
 
-const SLICE = 1000;
 const ACTIVE = ["uploading", "queued", "running"];
+const ROUND_MS = 10_000;
+const SLICE_MS = 2_000;
+const ROUND_CONCURRENCY = 3;
+const LASTFM_BATCH_PAGES = 5;
+const LASTFM_BATCH_MS = 5000;
 
 type Row = ImportRow;
 type Job = typeof importJobs.$inferSelect;
@@ -37,12 +41,6 @@ const shown = (j: Job): ImportJob => ({
   createdAt: j.createdAt,
   updatedAt: j.updatedAt,
 });
-
-const save = (id: number, set: Partial<Job>) =>
-  db
-    .update(importJobs)
-    .set({ ...set, updatedAt: now() })
-    .where(eq(importJobs.id, id));
 
 /** Saves progress, unless the import was cancelled meanwhile. */
 const advance = (id: number, set: Partial<Job>, conn: Conn = db) =>
@@ -91,8 +89,9 @@ function readRow(v: unknown): Row | null {
   const r = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
   const raw = String(r.recordingMbid ?? "").toLowerCase();
   const recordingMbid = UUID.test(raw) ? raw : undefined;
-  const ts = Number(r.timestamp);
-  const timestamp = Number.isFinite(ts) && ts > 0 ? Math.floor(ts) : undefined;
+  const value = r.timestamp;
+  const ts = typeof value === "number" || typeof value === "string" ? Math.floor(Number(value)) : NaN;
+  const timestamp = Number.isSafeInteger(ts) && ts > 0 ? ts : undefined;
   const score = Number(r.score);
   if (score === 1 || score === -1) {
     return recordingMbid
@@ -153,67 +152,106 @@ function tracksOf(p: LfmPage | undefined) {
   return Array.isArray(p.track) ? p.track : [p.track];
 }
 
-async function lastfmStep(j: Job) {
-  const user = j.lastfmUser!;
-  const page = String(j.cursor + 1);
-  if (j.phase === "scrobbles") {
-    const params = { method: "user.getrecenttracks", user, limit: "200", page, to: String(j.lastfmTo ?? now()) };
-    const { recenttracks: p } = await lastfm<{ recenttracks?: LfmPage }>(params);
-    const rows = tracksOf(p)
-      .filter((t) => t["@attr"]?.nowplaying !== "true" && t.date?.uts)
-      .map((t) => ({
-        artist: text(t.artist),
-        track: t.name ?? "",
-        album: text(t.album),
-        timestamp: Number(t.date!.uts),
-      }))
-      .slice(0, IMPORT_MAX - j.done);
-    const accepted = rows.length ? (await scrobbleMany(j.userId, rows, "import")).filter((r) => r.accepted).length : 0;
-    const pages = Number(p?.["@attr"]?.totalPages) || 0;
-    const total = Math.min(IMPORT_MAX, Number(p?.["@attr"]?.total) || j.total);
-    const done = j.done + rows.length;
-    const last = j.cursor + 1 >= pages || !rows.length || done >= IMPORT_MAX;
-    const next = last ? { phase: "loved", cursor: 0, total: done } : { cursor: j.cursor + 1 };
-    await advance(j.id, {
-      status: "running",
-      pages,
-      total,
-      done,
-      accepted: j.accepted + accepted,
-      failures: 0,
-      ...next,
-    });
-    return;
-  }
-  const { lovedtracks: p } = await lastfm<{ lovedtracks?: LfmPage }>({
-    method: "user.getlovedtracks",
-    user,
-    limit: "500",
-    page,
-  });
-  const rows = tracksOf(p).map((t) => ({
-    artist: text(t.artist),
-    track: t.name ?? "",
-    timestamp: Number(t.date?.uts),
-  }));
-  if (rows.length) await importLoved(j.userId, rows);
-  const last = j.cursor + 1 >= (Number(p?.["@attr"]?.totalPages) || 0) || !rows.length;
-  await advance(j.id, last ? { status: "done", failures: 0 } : { cursor: j.cursor + 1, failures: 0 });
+class ImportMoved extends Error {}
+
+async function checkpointLastfm(j: Job, set: Partial<Job>, tx: Conn) {
+  const [updated] = await tx
+    .update(importJobs)
+    .set({ ...set, failures: 0, updatedAt: now() })
+    .where(
+      and(
+        eq(importJobs.id, j.id),
+        inArray(importJobs.status, ["queued", "running"]),
+        eq(importJobs.cursor, j.cursor),
+        j.phase === null ? isNull(importJobs.phase) : eq(importJobs.phase, j.phase)
+      )
+    )
+    .returning({ id: importJobs.id });
+  if (!updated) throw new ImportMoved();
 }
 
-async function fileStep(j: Job) {
+async function lastfmStep(j: Job) {
+  const user = j.lastfmUser!;
+  const scrobbles = j.phase === "scrobbles";
+  const lastfmTo = j.lastfmTo ?? now();
+  const params: Record<string, string> = scrobbles
+    ? { method: "user.getrecenttracks", limit: "200", to: String(lastfmTo) }
+    : { method: "user.getlovedtracks", limit: "500" };
+  const until = Date.now() + LASTFM_BATCH_MS;
+  const rows: Row[] = [];
+  let cursor = j.cursor;
+  let pages = j.pages;
+  let total = j.total;
+  let last = false;
+  do {
+    let result: { recenttracks?: LfmPage; lovedtracks?: LfmPage };
+    try {
+      result = await lastfm({ ...params, user, page: String(cursor + 1) });
+    } catch (error) {
+      // Save the pages already fetched; the next round retries the failed page.
+      if (cursor === j.cursor) throw error;
+      break;
+    }
+    const p = scrobbles ? result.recenttracks : result.lovedtracks;
+    let tracks = tracksOf(p);
+    if (scrobbles) {
+      tracks = tracks
+        .filter((t) => t["@attr"]?.nowplaying !== "true" && t.date?.uts)
+        .slice(0, IMPORT_MAX - j.done - rows.length);
+      total = Math.min(IMPORT_MAX, Number(p?.["@attr"]?.total) || total);
+    }
+    for (const t of tracks) {
+      rows.push({ artist: text(t.artist), track: t.name ?? "", album: text(t.album), timestamp: Number(t.date?.uts) });
+    }
+    pages = Number(p?.["@attr"]?.totalPages) || 0;
+    cursor++;
+    last = cursor >= pages || !tracks.length || (scrobbles && j.done + rows.length >= IMPORT_MAX);
+  } while (!last && cursor - j.cursor < LASTFM_BATCH_PAGES && Date.now() < until);
+
+  if (scrobbles) {
+    const done = j.done + rows.length;
+    const next: Partial<Job> = {
+      status: "running",
+      pages,
+      lastfmTo,
+      total: last ? done : total,
+      done,
+      cursor: last ? 0 : cursor,
+      phase: last ? "loved" : "scrobbles",
+    };
+    await scrobbleMany(j.userId, rows, "import", "en", (tx, accepted) =>
+      checkpointLastfm(j, { ...next, accepted: j.accepted + accepted }, tx)
+    );
+  } else {
+    await transact(async (tx) => {
+      await checkpointLastfm(j, last ? { status: "done" } : { cursor }, tx);
+      if (rows.length) await importLoved(j.userId, rows, tx);
+    });
+  }
+}
+
+async function fileStep(j: Job, size: number) {
   const n = Math.floor(j.cursor / IMPORT_CHUNK);
   const offset = j.cursor % IMPORT_CHUNK;
   const thisChunk = and(eq(importChunks.jobId, j.id), eq(importChunks.n, n));
   const [chunk] = await db.select().from(importChunks).where(thisChunk);
-  if (!chunk) return advance(j.id, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" });
+  if (!chunk) {
+    await advance(j.id, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" });
+    return 0;
+  }
   const rows = JSON.parse(chunk.rows) as Row[];
-  const slice = rows.slice(offset, offset + SLICE);
+  const slice = rows.slice(offset, offset + size);
   let accepted = 0;
   let latest = 0;
   if (j.kind === "loved") accepted = await importLoved(j.userId, slice);
-  else if (j.kind === "listenbrainz") ({ accepted, latest } = await importListenBrainz(j.userId, slice));
-  else accepted = (await scrobbleMany(j.userId, slice, "import")).filter((r) => r.accepted).length;
+  else {
+    const dated = slice.filter((r) => {
+      if (j.kind === "listenbrainz" && r.score) return true;
+      return r.timestamp !== undefined && Number.isSafeInteger(r.timestamp) && r.timestamp > 0;
+    });
+    if (j.kind === "listenbrainz") ({ accepted, latest } = await importListenBrainz(j.userId, dated));
+    else accepted = (await scrobbleMany(j.userId, dated, "import")).filter((r) => r.accepted).length;
+  }
   // Only accepted plays may move the cursor, and never backwards.
   if (latest) await advanceLatestImport(j.userId, "listenbrainz", latest);
   const end = offset + slice.length >= rows.length;
@@ -226,16 +264,22 @@ async function fileStep(j: Job) {
   };
   if (end)
     await transact(async (tx) => {
-      await tx.delete(importChunks).where(thisChunk);
       await advance(j.id, next, tx);
+      await tx.delete(importChunks).where(thisChunk);
     });
   else await advance(j.id, next);
+  return slice.length;
 }
 
-async function step(j: Job) {
+async function step(j: Job, size: number) {
   try {
-    await (j.kind === "lastfm" || j.phase === "loved" ? lastfmStep(j) : fileStep(j));
+    if (j.kind === "lastfm" || j.phase === "loved") {
+      await lastfmStep(j);
+      return 0;
+    }
+    return await fileStep(j, size);
   } catch (e) {
+    if (e instanceof ImportMoved) return 0;
     // a lasting problem ends it; anything else (Last.fm busy, a name added by another process meanwhile) is tried again
     const lasting = e instanceof LastfmError && e.lasting;
     if (!lasting) {
@@ -245,40 +289,66 @@ async function step(j: Job) {
     const failures = j.failures + 1;
     if (!lasting && failures < 30) {
       await advance(j.id, { failures });
-      return;
+      return 0;
     }
     const error =
       e instanceof LastfmError ? e.message : "Something went wrong partway through. What was imported so far stays.";
     await advance(j.id, { status: "failed", error });
+    return 0;
   }
 }
 
 export async function runImportRound() {
   const abandoned = and(eq(importJobs.status, "uploading"), lt(importJobs.updatedAt, now() - 86_400));
-  const stale = await db.select({ id: importJobs.id }).from(importJobs).where(abandoned);
-  if (stale.length) {
-    const ids = stale.map((s) => s.id);
-    await db.delete(importChunks).where(inArray(importChunks.jobId, ids));
-    await db
+  await transact(async (tx) => {
+    const stale = await tx
       .update(importJobs)
       .set({ status: "cancelled", error: "The upload didn't finish." })
-      .where(inArray(importJobs.id, ids));
-  }
-  // Keep successful file imports moving instead of sleeping two seconds after every slice.
-  // Reload progress/cancellation between slices; cap the round well below the lock lease.
-  const until = Date.now() + 10_000;
+      .where(abandoned)
+      .returning({ id: importJobs.id });
+    if (stale.length) {
+      const ids = stale.map((j) => j.id);
+      await tx.delete(importChunks).where(inArray(importChunks.jobId, ids));
+    }
+  });
+  const until = performance.now() + ROUND_MS;
+  const deferred: number[] = [];
+  const msPerRow = new Map<number, number>();
   do {
     const jobs = await db
       .select()
       .from(importJobs)
-      .where(inArray(importJobs.status, ["queued", "running"]))
+      .where(
+        and(
+          inArray(importJobs.status, ["queued", "running"]),
+          deferred.length ? notInArray(importJobs.id, deferred) : undefined
+        )
+      )
       .orderBy(asc(importJobs.updatedAt), asc(importJobs.id))
-      .limit(3);
+      .limit(ROUND_CONCURRENCY);
     if (!jobs.length) return;
-    for (const j of jobs) await step(j);
-    // Preserve retry pacing and Last.fm request pacing; only drain healthy local-file work.
-    if (jobs.some((j) => j.kind === "lastfm" || j.failures > 0)) return;
-  } while (Date.now() < until);
+    const started = performance.now();
+    const budget = Math.min(SLICE_MS, until - started);
+    if (budget <= 0) return;
+
+    // Wait for every step before releasing the round lease, even if a progress write fails.
+    const results = await Promise.allSettled(
+      jobs.map(async (j) => {
+        const rate = msPerRow.get(j.id) ?? SLICE_MS / 250;
+        const size = Math.max(1, Math.min(IMPORT_CHUNK, Math.floor(budget / rate)));
+        const rows = await step(j, size);
+        return { rows, elapsed: performance.now() - started };
+      })
+    );
+    for (const [i, result] of results.entries()) {
+      if (result.status === "rejected") throw result.reason;
+      const j = jobs[i]!;
+      const { rows, elapsed } = result.value;
+      // Remote pages, failed steps and file phase transitions wait for the next tick.
+      if (!rows || j.failures) deferred.push(j.id);
+      if (rows) msPerRow.set(j.id, Math.max(1, elapsed) / rows);
+    }
+  } while (performance.now() < until);
 }
 
 export function startImports() {
@@ -325,12 +395,29 @@ router.post<{ ok: true }>("/api/import/:id/chunk", async (c) => {
   const want = n === chunks - 1 ? j.total - n! * IMPORT_CHUNK : IMPORT_CHUNK;
   if (list.length !== want) bad("chunkWrongSize", { n: String(n), want });
   // unreadable rows stay as gaps so the counts still line up; they are skipped when filed
-  const rows = list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" });
-  await db
-    .insert(importChunks)
-    .values({ jobId: j.id, n: n!, rows: JSON.stringify(rows) })
-    .onConflictDoNothing();
-  await save(j.id, {});
+  const rows = JSON.stringify(list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" }));
+  await transact(async (tx) => {
+    // Lock the job before touching chunks, in the same order as cancellation.
+    const [uploading] = await tx
+      .update(importJobs)
+      .set({ updatedAt: now() })
+      .where(and(eq(importJobs.id, j.id), eq(importJobs.status, "uploading")))
+      .returning({ id: importJobs.id });
+    if (!uploading) bad("importIsntTakingUploads");
+
+    const [inserted] = await tx
+      .insert(importChunks)
+      .values({ jobId: j.id, n: n!, rows })
+      .onConflictDoNothing()
+      .returning({ n: importChunks.n });
+    if (inserted) return;
+
+    const [existing] = await tx
+      .select({ rows: importChunks.rows })
+      .from(importChunks)
+      .where(and(eq(importChunks.jobId, j.id), eq(importChunks.n, n!)));
+    if (existing?.rows !== rows) fail(409, "importChunkConflict", { n: String(n) });
+  });
   return { ok: true };
 });
 

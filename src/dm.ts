@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { mutate, type LiveEvent } from "./lib";
+import { invalidate, mutate, type LiveEvent } from "./lib";
 import type {
   DmGroup,
   DmGroupMessage,
@@ -73,11 +73,29 @@ export function applyDmEvent(e: LiveEvent | LocalChange) {
     updateLists((t) => ({ ...t, last: gone(t.last) }));
     mutate<ThreadReply>(threadPath(e.threadId), (d) => ({ ...d, messages: d.messages.map(gone) }));
   } else if (e.t === "dm-group") {
-    const { group, message } = e;
-    placeGroup(group);
-    mutate<DmGroupPage>(groupPath(group.id), (d) => {
+    const { message } = e;
+    const id = "groupId" in e ? e.groupId : e.group.id;
+    const updateGroup = (cached?: DmGroup): DmGroup | undefined => {
+      if (!("groupId" in e)) return e.group;
+      const details = e.group ?? cached;
+      if (!details) return;
+      if (cached?.last && cached.last.id > message.id) return { ...cached, ...e.group };
+      return { ...details, last: message, at: message.at, unread: e.unread };
+    };
+    let missing = false;
+    mutate<ListReply>(INBOX, (d) => {
+      const group = updateGroup(d.groups.find((g) => g.id === id));
+      if (!group) {
+        missing = true;
+        return d;
+      }
+      return { ...d, groups: [group, ...d.groups.filter((g) => g.id !== id)] };
+    });
+    if (missing) invalidate(INBOX);
+    mutate<DmGroupPage>(groupPath(id), (d) => {
       const known = d.messages.some((m) => m.id === message.id);
-      return { ...d, group, messages: known ? d.messages : [...d.messages, message] };
+      const messages = known ? d.messages : [...d.messages, message].sort((a, b) => a.id - b.id);
+      return { ...d, group: updateGroup(d.group)!, messages };
     });
   } else if (e.t === "dm-group-gone") {
     placeGroup(null, e.groupId);

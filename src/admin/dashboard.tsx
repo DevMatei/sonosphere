@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { ago, num, useApi, useTitle } from "../lib";
 import { locale } from "../i18n";
@@ -8,15 +9,49 @@ import { AuditList } from "./audit";
 import { t } from "./i18n";
 import type { Dashboard as DashboardData, DayCount } from "../../shared/admin";
 
-const series = (rows: DayCount[]) =>
+const formatSeries = (rows: DayCount[], formatter: Intl.DateTimeFormat) =>
   rows.map((r) => {
     const day = new Date(r.day * 1000);
     return {
       label: String(day.getUTCDate()),
       value: r.count,
-      tip: day.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }),
+      tip: Number.isNaN(day.getTime()) ? day.toString() : formatter.format(day),
     };
   });
+
+function DashboardCharts({ rows, language }: { rows: DashboardData["series"]; language: ReturnType<typeof locale> }) {
+  const formatter = useMemo(
+    () => new Intl.DateTimeFormat(language, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }),
+    [language]
+  );
+  const series = useMemo(
+    () => ({
+      scrobbles: formatSeries(rows.scrobbles, formatter),
+      signups: formatSeries(rows.signups, formatter),
+      reports: formatSeries(rows.reports, formatter),
+      posts: formatSeries(rows.posts, formatter),
+    }),
+    [rows, formatter]
+  );
+
+  return (
+    <div className="cols even gap-x-8 gap-y-2 [&_.section]:mb-[18px]">
+      <Section title={t("admin.scrobblesPerDay")}>
+        <BarChart data={series.scrobbles} height={110} every={5} />
+      </Section>
+      <Section title={t("admin.signupsPerDay")}>
+        <BarChart data={series.signups} height={110} every={5} unit={t("admin.unitSignups")} />
+      </Section>
+      <Section title={t("admin.reportsPerDay")}>
+        <BarChart data={series.reports} height={110} every={5} unit={t("admin.unitReports")} />
+      </Section>
+      <Section title={t("admin.postsPerDay")}>
+        <BarChart data={series.posts} height={110} every={5} unit={t("admin.unitPosts")} />
+      </Section>
+    </div>
+  );
+}
+
 export function Dashboard() {
   const q = useApi<DashboardData>("/admin/dashboard");
   useTitle(t("admin.dashboardTitle"));
@@ -56,20 +91,7 @@ export function Dashboard() {
                 }
               />
             </div>
-            <div className="cols even gap-x-8 gap-y-2 [&_.section]:mb-[18px]">
-              <Section title={t("admin.scrobblesPerDay")}>
-                <BarChart data={series(d.series.scrobbles)} height={110} every={5} />
-              </Section>
-              <Section title={t("admin.signupsPerDay")}>
-                <BarChart data={series(d.series.signups)} height={110} every={5} unit={t("admin.unitSignups")} />
-              </Section>
-              <Section title={t("admin.reportsPerDay")}>
-                <BarChart data={series(d.series.reports)} height={110} every={5} unit={t("admin.unitReports")} />
-              </Section>
-              <Section title={t("admin.postsPerDay")}>
-                <BarChart data={series(d.series.posts)} height={110} every={5} unit={t("admin.unitPosts")} />
-              </Section>
-            </div>
+            <DashboardCharts rows={d.series} language={locale()} />
             <div className="cols mt-2">
               <Section title={t("admin.recentStaffActions")} more="/admin/audit" moreLabel={t("admin.navAudit")}>
                 <AuditList items={d.recentActions} empty={t("admin.noStaffActions")} />

@@ -7,6 +7,8 @@ import { STAFF_BUNDLE_MARK } from "../src/admin/index";
 import "./changelog";
 import { ICONS } from "../server/icons";
 import { scalarAsset, scalarBundle } from "../server/api-reference";
+import { IMPORT_WORKER_PATH } from "../shared/import-worker";
+import { buildImportWorker } from "./import-worker";
 
 let gitSha = process.env.SENTRY_RELEASE || process.env.GIT_SHA || "unknown";
 try {
@@ -40,10 +42,12 @@ if (!result.success) {
 }
 
 const relative = (path: string) => relativePath(resolve(out), path).replaceAll("\\", "/");
+await Bun.write(`${out}${IMPORT_WORKER_PATH}`, await buildImportWorker(true));
 
 // Bun inlines every font subset into the stylesheet, which blocks the first paint; as files, a browser fetches only
 // the subsets the page's text needs
 const INLINE_FONT = /url\(data:font\/(woff2?);base64,([A-Za-z0-9+/=]+)\)/g;
+const fontPaths = new Set<string>();
 const stylesheets = result.outputs.filter((file) => file.path.endsWith(".css"));
 for (const file of stylesheets) {
   const css = await file.text();
@@ -54,14 +58,17 @@ for (const file of stylesheets) {
     fonts.push([name, bytes]);
     return `url(/${name})`;
   });
-  for (const [name, bytes] of fonts) await Bun.write(`${out}/${name}`, bytes);
+  for (const [name, bytes] of fonts) {
+    fontPaths.add(name);
+    await Bun.write(`${out}/${name}`, bytes);
+  }
   await Bun.write(file.path, rewritten);
 }
 
 type MetaOutput = {
   entryPoint?: string;
   inputs?: Record<string, unknown>;
-  imports?: { path: string }[];
+  imports?: { path: string; kind?: string }[];
 };
 const metaOutputs = new Map<string, MetaOutput>();
 for (const [path, output] of Object.entries(
@@ -160,7 +167,28 @@ await Bun.write(
     )
 );
 await Bun.write(`${out}/staff.json`, JSON.stringify({ scripts: staff }));
-await Bun.write(`${out}/sw.js`, Bun.file("src/sw.js"));
+const publicAssets = new Set(
+  [...result.outputs.map((file) => relative(file.path)), ...fontPaths].filter(
+    (name) => name.startsWith("assets/") && !staffOnly.has(name) && !staff.includes(name)
+  )
+);
+const precache = new Set([...publicAssets].filter((name) => html.includes(`"/${name}"`)));
+for (const { path } of criticalFaces) precache.add(path.slice(1));
+for (const name of precache) {
+  for (const imported of metaOutputs.get(`${out}/${name}`)?.imports ?? []) {
+    if (imported.kind !== "import-statement") continue;
+    const target = imported.path.replace(/^\.?\//, "").replace(/^dist\//, "");
+    if (publicAssets.has(target)) precache.add(target);
+  }
+}
+const paths = (names: Set<string>) => [...names].sort().map((name) => `/${name}`);
+const assetConfig = { assets: paths(publicAssets), precache: paths(precache) };
+const sw = await Bun.file("src/sw.js").text();
+const cacheVersion = Bun.hash(sw + JSON.stringify(assetConfig)).toString(36);
+await Bun.write(
+  `${out}/sw.js`,
+  sw.replace("/* build asset manifest */ null", JSON.stringify({ ...assetConfig, cacheVersion }))
+);
 await Bun.write(`${out}/manifest.webmanifest`, Bun.file("src/manifest.webmanifest"));
 await Bun.write(`${out}/${scalarAsset}`, scalarBundle());
 await Bun.write(`${out}/assets/social-card.png`, Bun.file("brand/social-card.png"));

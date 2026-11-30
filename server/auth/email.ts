@@ -1,19 +1,18 @@
+import * as Sentry from "@sentry/bun";
 import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
-import { refuseBannedEmail } from "./ips";
 import { UNVERIFIED_DAYS } from "../../shared/auth";
-import { db, type Conn } from "../db/client";
+import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, oauthAccounts, sessions, users } from "../db/schema";
 import { recordChange } from "../account/history";
 import { deleteAccount } from "../account/repo";
 import { bad, fail } from "../http";
 import { userLocale } from "../i18n";
 import { isLocale, type Locale } from "../../shared/i18n/core";
-import { send } from "../mail";
+import { enqueue, enqueueMany, send, wakeDelivery } from "../mail";
 import * as mail from "../mail/templates";
 import { findById, type User } from "../users/repo";
 import { digest, first, now, rid } from "../util";
 import { emailTaken } from "./repo";
-import * as Sentry from "@sentry/bun";
 
 type Kind = "verify" | "change-confirm" | "change-approve" | "reset";
 const LIFE: Record<Kind, number> = {
@@ -75,27 +74,20 @@ export async function sendVerification(u: User, fallback: Locale): Promise<void>
   await send(mail.verifyMail(locale, u.email, u.username, await issue(u.id, "verify", u.email)));
 }
 
-export async function startEmailChange(u: User, email: string): Promise<void> {
-  if (await emailTaken(email, u.id)) bad("emailAlreadyUse");
-  await refuseBannedEmail(email);
+export async function startEmailChangeTx(tx: Tx, u: User, email: string): Promise<void> {
   const token = rid(32);
-  await db.transaction(async (tx) => {
-    const [current] = await tx.select().from(users).where(eq(users.id, u.id)).for("update");
-    if (!current || current.email !== u.email || current.passwordHash !== u.passwordHash)
-      bad("credentialsChangedRefreshTryAgain");
-    await tx
-      .delete(emailTokens)
-      .where(and(eq(emailTokens.userId, u.id), inArray(emailTokens.kind, ["change-confirm", "change-approve"])));
-    await tx.insert(emailTokens).values({
-      hash: digest(token),
-      userId: u.id,
-      kind: "change-approve",
-      email,
-      createdAt: now(),
-      expiresAt: now() + LIFE["change-approve"],
-    });
+  await tx
+    .delete(emailTokens)
+    .where(and(eq(emailTokens.userId, u.id), inArray(emailTokens.kind, ["change-confirm", "change-approve"])));
+  await tx.insert(emailTokens).values({
+    hash: digest(token),
+    userId: u.id,
+    kind: "change-approve",
+    email,
+    createdAt: now(),
+    expiresAt: now() + LIFE["change-approve"],
   });
-  await send(mail.approveEmailChangeMail(userLocale(u), u.email, u.username, email, token));
+  await enqueue(tx, mail.approveEmailChangeMail(userLocale(u), u.email, u.username, email, token));
 }
 
 export async function confirmEmail(token: unknown): Promise<{ user: User; approvalPending: boolean }> {
@@ -121,7 +113,8 @@ export async function confirmEmail(token: unknown): Promise<{ user: User; approv
         createdAt: now(),
         expiresAt: now() + LIFE["change-confirm"],
       });
-      return { ...t, next, oldEmail: before.email };
+      await enqueue(tx, mail.changeMail(userLocale(before), t.email, before.username, next));
+      return { approvalPending: true as const, user: before };
     }
     if (t.kind === "verify") {
       if (before.email !== t.email) fail(400, "linkAddressAccountNoLonger");
@@ -136,13 +129,13 @@ export async function confirmEmail(token: unknown): Promise<{ user: User; approv
       await tx.delete(apiTokens).where(eq(apiTokens.userId, t.userId));
       await recordChange(t.userId, "email", before.email, t.email, tx);
     }
-    return { ...t, next: null, oldEmail: before.email };
+    return { ...t, approvalPending: false as const, oldEmail: before.email };
   });
-  const u = (await findById(t.userId)) ?? fail(400, "linkExpiredWasAlreadyUsed");
-  if (t.kind === "change-approve" && t.next) {
-    await send(mail.changeMail(userLocale(u), t.email, u.username, t.next));
-    return { user: u, approvalPending: true };
+  if (t.approvalPending) {
+    wakeDelivery();
+    return { user: t.user, approvalPending: true };
   }
+  const u = (await findById(t.userId)) ?? fail(400, "linkExpiredWasAlreadyUsed");
   if (t.kind === "verify") {
     await send(mail.welcomeMail(userLocale(u), u.email, u.username));
   } else {
@@ -199,8 +192,6 @@ const FINAL_WARNING = (UNVERIFIED_DAYS - 1) * DAY;
 const unconfirmed = () =>
   and(isNull(users.emailVerifiedAt), eq(users.isAdmin, false), notLike(users.email, "%.invalid"));
 
-const warningsBy = (at: number, deadline: number) => WARN_DAYS.filter((d) => at >= deadline - d * DAY).length;
-
 // a warning is owed when one of the thresholds has passed since the last one sent
 const owed = (at: number) =>
   or(
@@ -214,63 +205,79 @@ const owed = (at: number) =>
   );
 
 export async function warnUnverified(): Promise<void> {
-  const due = await db
-    .select()
-    .from(users)
-    .where(and(unconfirmed(), lte(users.registeredAt, now() - (UNVERIFIED_DAYS - WARN_DAYS[0]!) * DAY), owed(now())))
-    .orderBy(asc(users.registeredAt), asc(users.id))
-    .limit(200);
-  for (const u of due) {
-    const deadline = u.registeredAt + UNVERIFIED_DAYS * DAY;
-    const sent = u.purgeWarnedAt ? warningsBy(u.purgeWarnedAt, deadline) : 0;
-    if (warningsBy(now(), deadline) <= sent) continue;
+  const queued = await db.transaction(async (tx) => {
     const at = now();
-    const [claimed] = await db
-      .update(users)
-      .set({ purgeWarnedAt: at })
-      .where(
-        and(
-          eq(users.id, u.id),
-          isNull(users.emailVerifiedAt),
-          u.purgeWarnedAt ? eq(users.purgeWarnedAt, u.purgeWarnedAt) : isNull(users.purgeWarnedAt)
-        )
-      )
-      .returning({ id: users.id });
-    if (!claimed) continue;
-    const days = Math.max(1, Math.ceil((deadline - now()) / DAY));
-    try {
-      await send(mail.purgeWarningMail(userLocale(u), u.email, u.username, days, await issue(u.id, "verify", u.email)));
-    } catch (e) {
-      // a warning that never reached the outbox must not count towards deletion
-      await db
-        .update(users)
-        .set({ purgeWarnedAt: u.purgeWarnedAt })
-        .where(and(eq(users.id, u.id), eq(users.purgeWarnedAt, at)));
-      console.error(`purge warning (user ${u.id}):`, e);
-      Sentry.captureException(e);
-    }
-  }
+    const due = await tx
+      .select()
+      .from(users)
+      .where(and(unconfirmed(), lte(users.registeredAt, at - (UNVERIFIED_DAYS - WARN_DAYS[0]!) * DAY), owed(at)))
+      .orderBy(asc(users.registeredAt), asc(users.id))
+      .limit(200)
+      .for("update", { skipLocked: true });
+    if (!due.length) return false;
+
+    const warnings = due.map((u) => {
+      const token = rid(32);
+      const deadline = u.registeredAt + UNVERIFIED_DAYS * DAY;
+      const days = Math.max(1, Math.ceil((deadline - at) / DAY));
+      return {
+        message: mail.purgeWarningMail(userLocale(u), u.email, u.username, days, token),
+        verification: {
+          hash: digest(token),
+          userId: u.id,
+          kind: "verify",
+          email: u.email,
+          createdAt: at,
+          expiresAt: at + LIFE.verify,
+        },
+      };
+    });
+
+    const ids = due.map((u) => u.id);
+    await tx.delete(emailTokens).where(and(inArray(emailTokens.userId, ids), eq(emailTokens.kind, "verify")));
+    await tx.insert(emailTokens).values(warnings.map((warning) => warning.verification));
+    await enqueueMany(
+      tx,
+      warnings.map((warning) => warning.message)
+    );
+    await tx.update(users).set({ purgeWarnedAt: at }).where(inArray(users.id, ids));
+    return true;
+  });
+  if (queued) wakeDelivery();
 }
+
+const PURGE_BATCH_SIZE = 10;
+const PURGE_TIMEOUT_MS = 15_000;
 
 // Imported profiles have placeholder addresses (@x.invalid) that can never be confirmed, so they are kept.
 // Nobody is deleted until a day after their last warning.
 export async function purgeUnverified(): Promise<void> {
+  const at = now();
+  const eligible = and(
+    unconfirmed(),
+    lt(users.registeredAt, at - UNVERIFIED_DAYS * DAY),
+    gte(users.purgeWarnedAt, sql`${users.registeredAt} + ${FINAL_WARNING}`),
+    lte(users.purgeWarnedAt, at - DAY)
+  );
   const due = await db
     .select({ id: users.id })
     .from(users)
-    .where(
-      and(
-        unconfirmed(),
-        lt(users.registeredAt, now() - UNVERIFIED_DAYS * DAY),
-        gte(users.purgeWarnedAt, sql`${users.registeredAt} + ${FINAL_WARNING}`),
-        lte(users.purgeWarnedAt, now() - DAY)
-      )
-    )
-    .limit(200);
+    .where(eligible)
+    .orderBy(asc(users.registeredAt), asc(users.id))
+    .limit(PURGE_BATCH_SIZE);
+  if (!due.length) return;
+
+  console.log(`purging up to ${due.length} unconfirmed account(s)`);
   let purged = 0;
+  let failed = 0;
   for (const u of due) {
-    // the condition re-checks in case they confirmed just now
-    if (await deleteAccount(u.id, isNull(users.emailVerifiedAt))) purged++;
+    try {
+      if (await deleteAccount(u.id, eligible, PURGE_TIMEOUT_MS)) purged++;
+    } catch (e) {
+      failed++;
+      console.error(`purge unconfirmed (user ${u.id}):`, e);
+      Sentry.captureException(e);
+    }
   }
-  if (purged) console.log(`purged ${purged} unconfirmed account(s)`);
+  console.log(`unconfirmed account purge: ${purged} purged, ${due.length - purged - failed} skipped, ${failed} failed`);
 }

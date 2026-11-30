@@ -1,9 +1,11 @@
-import { and, asc, eq, lt, lte } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lt, lte, notExists } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as Sentry from "@sentry/bun";
 import { db } from "../db/client";
 import { relayMirrors } from "../db/schema";
 import { exclusive } from "../kv";
 import { now } from "../util";
+import { submittedListens } from "./openapi";
 import { submissionStore } from "./store";
 import type { RelayMirrorStore, Submission } from "./submissions";
 import { writeSubmission } from "./submissions";
@@ -25,29 +27,68 @@ export const relayMirrorStore: RelayMirrorStore = {
 };
 
 const MAX_ATTEMPTS_DELAY = 5 * 60;
+const CONCURRENT_USERS = 4;
+type MirrorRow = typeof relayMirrors.$inferSelect;
+
+async function writeMirrorBatch(userId: number, submission: Submission, rows: MirrorRow[]): Promise<boolean> {
+  const ids = rows.map((row) => row.id);
+  try {
+    await writeSubmission(userId, submission, "relay", submissionStore);
+    await db.delete(relayMirrors).where(inArray(relayMirrors.id, ids));
+    return true;
+  } catch (e) {
+    const attempts = Math.max(...rows.map((row) => row.attempts)) + 1;
+    const wait = Math.min(MAX_ATTEMPTS_DELAY, 15 * 2 ** Math.min(attempts, 5));
+    console.error("relay mirror:", e);
+    Sentry.captureException(e);
+    await db
+      .update(relayMirrors)
+      .set({ attempts, nextAt: now() + wait })
+      .where(inArray(relayMirrors.id, ids));
+    return false;
+  }
+}
+
+async function drainUserMirrors(userId: number, rows: MirrorRow[]): Promise<void> {
+  for (let offset = 0; offset < rows.length; ) {
+    const first = rows[offset++]!;
+    const submission = first.submission as Submission;
+    const batch = [first];
+    const listens = [...submission.listens];
+    while (submission.type !== "playing_now" && offset < rows.length) {
+      const row = rows[offset]!;
+      const next = row.submission as Submission;
+      if (next.type === "playing_now" || listens.length + next.listens.length > submittedListens.maxItems) break;
+      batch.push(row);
+      listens.push(...next.listens);
+      offset++;
+    }
+    if (!(await writeMirrorBatch(userId, { type: submission.type, listens }, batch))) return;
+  }
+}
 
 /** Writes accepted relay submissions locally, off the request path, and retries failures with backoff. */
 export async function drainRelayMirrors(): Promise<void> {
-  await db.delete(relayMirrors).where(and(eq(relayMirrors.ready, false), lt(relayMirrors.createdAt, now() - 86_400)));
+  const at = now();
+  await db.delete(relayMirrors).where(and(eq(relayMirrors.ready, false), lt(relayMirrors.createdAt, at - 86_400)));
+  const retry = alias(relayMirrors, "retry");
+  const coolingDown = db
+    .select({ id: retry.id })
+    .from(retry)
+    .where(and(eq(retry.userId, relayMirrors.userId), eq(retry.ready, true), gt(retry.nextAt, at)));
   const due = await db
     .select()
     .from(relayMirrors)
-    .where(and(eq(relayMirrors.ready, true), lte(relayMirrors.nextAt, now())))
+    .where(and(eq(relayMirrors.ready, true), lte(relayMirrors.nextAt, at), notExists(coolingDown)))
     .orderBy(asc(relayMirrors.id))
     .limit(20);
-  for (const row of due) {
-    try {
-      await writeSubmission(row.userId, row.submission as Submission, "relay", submissionStore);
-      await db.delete(relayMirrors).where(eq(relayMirrors.id, row.id));
-    } catch (e) {
-      const attempts = row.attempts + 1;
-      const wait = Math.min(MAX_ATTEMPTS_DELAY, 15 * 2 ** Math.min(attempts, 5));
-      await db
-        .update(relayMirrors)
-        .set({ attempts, nextAt: now() + wait })
-        .where(eq(relayMirrors.id, row.id));
-      console.error("relay mirror:", e);
-      Sentry.captureException(e);
+  const users = [...Map.groupBy(due, (row) => row.userId)];
+  for (let offset = 0; offset < users.length; offset += CONCURRENT_USERS) {
+    const results = await Promise.allSettled(
+      users.slice(offset, offset + CONCURRENT_USERS).map(([userId, rows]) => drainUserMirrors(userId, rows))
+    );
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
     }
   }
 }

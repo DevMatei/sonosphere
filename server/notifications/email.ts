@@ -1,10 +1,11 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, notInArray, notLike, or } from "drizzle-orm";
-import { db } from "../db/client";
+import { alias } from "drizzle-orm/pg-core";
+import { db, transact } from "../db/client";
 import { notifications, users } from "../db/schema";
 import { unreadSince } from "../dm/repo";
 import { unreadSince as groupUnreadSince } from "../dm/groups.repo";
 import { attempt, refund } from "../kv";
-import { send, SITE_URL } from "../mail";
+import { enqueue, send, SITE_URL } from "../mail";
 import { digestMail, noticeMail, type NoticeLine } from "../mail/templates";
 import { findById, type User } from "../users/repo";
 import { tr, userLocale, type ServerKey } from "../i18n";
@@ -18,11 +19,7 @@ const muted = (u: User) => new Set(u.emailMuted.split(",").filter(Boolean));
 const reachable = (u: User) => !!u.emailVerifiedAt && !u.banned && !u.email.endsWith(".invalid");
 const wantsNow = (u: User, kind: EmailKind) => reachable(u) && u.emailNotify === "instant" && !muted(u).has(kind);
 
-/** The current name of the wall's or journal's owner a reply was posted under, if it names one. */
-async function ownerOf(data: Record<string, unknown>): Promise<string | null> {
-  const id = Number(data.ownerId);
-  return Number.isSafeInteger(id) && id > 0 ? ((await findById(id))?.username ?? null) : null;
-}
+const owners = alias(users, "owners");
 
 function describe(
   to: User,
@@ -80,14 +77,14 @@ const giveBack = (slot: string) => async (e: unknown) => {
 export async function mailNotice(
   userId: number,
   type: string,
-  actorId: number,
+  actor: string | null,
+  owner: string | null,
   data: Record<string, unknown>
 ): Promise<void> {
   try {
     const to = await findById(userId);
     if (!to || !wantsNow(to, type as EmailKind)) return;
-    const actor = await findById(actorId);
-    const n = describe(to, type, actor?.username ?? null, data, await ownerOf(data));
+    const n = describe(to, type, actor, data, owner);
     // at most 10 an hour; anything past that still shows in the inbox
     const slot = `mail-notice:${userId}`;
     if (n && (await attempt(slot, 10, 3600_000)))
@@ -133,8 +130,11 @@ export async function mailMessage(
 
 const PERIOD = { daily: 86400, weekly: 7 * 86400 };
 const MAX_LINES = 25;
+const DIGEST_CONCURRENCY = 4;
+const DIGEST_BUDGET_MS = 20_000;
 
 export async function sendDigests(): Promise<void> {
+  const deadline = performance.now() + DIGEST_BUDGET_MS;
   const t = now();
   const isDue = or(
     isNull(users.digestAt),
@@ -153,32 +153,40 @@ export async function sendDigests(): Promise<void> {
         isDue
       )
     )
-    .orderBy(asc(users.digestAt))
+    .orderBy(asc(users.digestAt), asc(users.id))
     .limit(200);
-  for (const u of due) {
-    const since = u.digestAt;
-    const [claimed] = await db
-      .update(users)
-      .set({ digestAt: t })
-      .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
-      .returning({ id: users.id });
-    // first pass after picking a digest: start counting from now
-    if (!claimed || since === null) continue;
-    try {
-      await sendDigest(u, since, t);
-    } catch (e) {
-      // the window was never queued, so the next run covers it again
-      await db
-        .update(users)
-        .set({ digestAt: since })
-        .where(and(eq(users.id, u.id), eq(users.digestAt, t)));
-      console.error(`digest (user ${u.id}):`, e);
-      Sentry.captureException(e);
+  const pending = due.values();
+  const work = async () => {
+    // Finish in-flight digests, but leave unstarted users due for the next run.
+    while (performance.now() < deadline) {
+      const next = pending.next();
+      if (next.done) return;
+      await queueDigest(next.value, t);
     }
+  };
+  await Promise.all(Array.from({ length: DIGEST_CONCURRENCY }, work));
+}
+
+async function queueDigest(u: User, until: number): Promise<void> {
+  const since = u.digestAt;
+  try {
+    // First pass after picking a digest: start counting from now.
+    const mail = since === null ? null : await buildDigest(u, since, until);
+    await transact(async (tx) => {
+      const [claimed] = await tx
+        .update(users)
+        .set({ digestAt: until })
+        .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
+        .returning({ id: users.id });
+      if (claimed && mail) await enqueue(tx, mail);
+    });
+  } catch (e) {
+    console.error(`digest (user ${u.id}):`, e);
+    Sentry.captureException(e);
   }
 }
 
-async function sendDigest(u: User, since: number, until: number) {
+async function buildDigest(u: User, since: number, until: number) {
   const locale = userLocale(u);
   const off = [...muted(u)];
   const unread = and(
@@ -189,20 +197,18 @@ async function sendDigest(u: User, since: number, until: number) {
     off.length ? notInArray(notifications.type, off) : undefined
   );
   const rows = await db
-    .select({ type: notifications.type, data: notifications.data, actor: users.username })
+    .select({ type: notifications.type, data: notifications.data, actor: users.username, owner: owners.username })
     .from(notifications)
     .leftJoin(users, eq(users.id, notifications.actorId))
+    .leftJoin(owners, eq(owners.id, notifications.ownerId))
     .where(unread)
     .orderBy(desc(notifications.createdAt))
     .limit(200);
   // only the newest rows are read, but the rest still count towards "more"
   const [all] = await db.select({ n: count() }).from(notifications).where(unread);
   const unlisted = Math.max(0, (all?.n ?? 0) - rows.length);
-  const described = await Promise.all(
-    rows.map(async (r) => {
-      const data = JSON.parse(r.data) as Record<string, unknown>;
-      return describe(u, r.type, r.actor, data, await ownerOf(data));
-    })
+  const described = rows.map(({ type, actor, data, owner }) =>
+    describe(u, type, actor, JSON.parse(data) as Record<string, unknown>, owner)
   );
   const lines = described.filter((x) => x !== null);
   if (!off.includes("message")) {
@@ -217,5 +223,5 @@ async function sendDigest(u: User, since: number, until: number) {
   }
   if (!lines.length) return;
   const more = Math.max(0, lines.length - MAX_LINES) + unlisted;
-  await send(digestMail(locale, u.email, u.username, u.emailNotify === "weekly", lines.slice(0, MAX_LINES), more));
+  return digestMail(locale, u.email, u.username, u.emailNotify === "weekly", lines.slice(0, MAX_LINES), more);
 }

@@ -1,9 +1,8 @@
+import { SPOTIFY_MIN_SECONDS } from "../shared/import-worker";
 import { IMPORT_MAX, type ImportKind, type ImportRow } from "../shared/imports";
 import { locale, t } from "./i18n";
 import { MAX_IMPORT_FILE_BYTES, openImportZip } from "./import-zip";
 import { parseListenBrainzExport } from "./listenbrainz-import";
-
-export const SPOTIFY_MIN_SECONDS = 30;
 
 export type ImportFile = {
   kind: Exclude<ImportKind, "lastfm">;
@@ -46,6 +45,7 @@ function parseCsv(text: string): string[][] {
       cell += ch;
     }
   }
+  if (quoted) throw new Error(t("player.importInvalidCsv"));
   endRow();
   return rows;
 }
@@ -170,11 +170,14 @@ function checkedImport(result: ImportFile): ImportFile {
 async function parseZip(file: File): Promise<ImportFile> {
   const entries = await openImportZip(file);
   const extended = entries.filter((entry) => spotifyFormat(entry.name) === "extended");
-  // Account Data can cover the same plays at lower timestamp precision.
-  const history = extended.length ? extended : entries.filter((entry) => spotifyFormat(entry.name) === "standard");
-  if (history.length) {
+  const standard = entries.filter((entry) => spotifyFormat(entry.name) === "standard");
+  if (extended.length || standard.length) {
     const rows: ImportRow[] = [];
-    for (const entry of history) addSpotifyRows(parseJson(await entry.text()), rows);
+    for (const entry of extended) addSpotifyRows(parseJson(await entry.text()), rows);
+    // Account Data can cover the same plays at lower timestamp precision.
+    if (!rows.length) {
+      for (const entry of standard) addSpotifyRows(parseJson(await entry.text()), rows);
+    }
     return checkedImport({ kind: "scrobbles", spotify: true, rows });
   }
 
@@ -198,7 +201,9 @@ export async function parseImportFile(file: File): Promise<ImportFile> {
     return checkedImport({ kind: "scrobbles", spotify: true, rows });
   }
 
-  const kind = /loved/i.test(name) || /"lovedtracks"/.test(body.slice(0, 2000)) ? "loved" : "scrobbles";
+  const lovedWrapper = isObj(json) && json.tracks == null && json.scrobbles == null && Array.isArray(json.loved);
+  const isLoved = lovedWrapper || /loved/i.test(name) || /"lovedtracks"/.test(body.slice(0, 2000));
+  const kind = isLoved ? "loved" : "scrobbles";
   const raw = json === undefined ? csvRows(body) : flatten(json).filter(isObj);
   const rows = raw
     .filter((r) => get(r["@attr"], "nowplaying") !== "true")

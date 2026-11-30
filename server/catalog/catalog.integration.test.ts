@@ -1,16 +1,18 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import {
   albums,
   artists,
   catalogueMoves,
   images,
+  playlistTracks,
   scrobbles,
   sessions,
   tracks,
   userAlbums,
   userTracks,
   users,
+  wikis,
 } from "../db/schema";
 import { digest, now, rid } from "../util";
 
@@ -94,18 +96,72 @@ suite("catalog, image and search integration", () => {
     return user!.id;
   };
 
+  test("artist lookup prefers the exact name over its correction", async () => {
+    const { findArtist } = await import("./repo");
+    const exact = `Exact ${rid()}`;
+    const corrected = `Corrected ${rid()}`;
+    const correctedId = await metadata.addArtist(corrected);
+    expect((await findArtist(exact, corrected))?.id).toBe(correctedId);
+
+    const exactId = await metadata.addArtist(exact);
+    expect((await findArtist(exact.toUpperCase(), corrected))?.id).toBe(exactId);
+  });
+
+  test("only the winning append creates catalogue entries when one playlist slot remains", async () => {
+    const { findArtist, resolveTrack } = await import("./repo");
+    const { createPlaylist } = await import("../playlists/repo");
+    const { appendTrack } = await import("../playlists/service");
+    const playlistId = await createPlaylist(await addUser(), "Capacity test", "");
+    const { trackId } = await resolveTrack({ artist: `Filler ${rid()}`, track: "Filler" });
+    await client.db
+      .insert(playlistTracks)
+      .values(Array.from({ length: 999 }, (_, i) => ({ playlistId, trackId, position: i + 1, addedAt: now() })));
+
+    const names = [`First ${rid()}`, `Second ${rid()}`];
+    const results = await Promise.allSettled(names.map((artist) => appendTrack(playlistId, { artist, track: "New" })));
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    for (const [index, result] of results.entries()) {
+      const artist = await findArtist(names[index]!);
+      if (result.status === "fulfilled") expect(artist).not.toBeNull();
+      else {
+        expect(result.reason).toMatchObject({ status: 400, key: "playlistFull" });
+        expect(artist).toBeNull();
+      }
+    }
+  });
+
   test("artist merge deduplicates plays, retains tallies and records moves for colliding entities", async () => {
     const { db } = client;
     const { merge } = await import("../admin/catalogue.repo");
+    const gallery = await import("../images/gallery");
     const userId = await addUser();
     const source = await metadata.addArtist(`Source ${rid()}`);
     const target = await metadata.addArtist(`Target ${rid()}`);
     const sourceAlbum = await metadata.addAlbum(source, "Shared Album", null);
     const targetAlbum = await metadata.addAlbum(target, "Shared Album", null);
+    const targetImage = rid();
+    const otherImage = rid();
+    await db.insert(images).values([targetImage, otherImage].map((id) => ({ id, mime: "image/png", createdAt: 1 })));
+    const targetEntry = await gallery.add("album", targetAlbum, targetImage, userId, 2);
+    const duplicateEntry = await gallery.add("album", sourceAlbum, targetImage, userId, 2);
+    const otherEntry = await gallery.add("album", sourceAlbum, otherImage, userId, 1);
+    await gallery.vote(userId, targetEntry, 1);
+    await gallery.vote(userId, duplicateEntry, -1);
+    await gallery.vote(userId, otherEntry, 1);
     const sourceTrack = await metadata.addTrack(source, "Shared Track", 185);
     const targetTrack = await metadata.addTrack(target, "Shared Track", 0);
+    const sourceSecond = await metadata.addTrack(source, "Another Shared Track", 120);
+    const targetSecond = await metadata.addTrack(target, "Another Shared Track", 112);
     const uniqueTrack = await metadata.addTrack(source, "Unique Track", 55);
     await metadata.attachTrack(sourceTrack, sourceAlbum);
+    await db.insert(wikis).values(
+      [
+        { itemId: sourceTrack, version: 1, content: "source" },
+        { itemId: targetTrack, version: 1, content: "target original" },
+        { itemId: targetTrack, version: 2, content: "target current" },
+        { itemId: sourceSecond, version: 1, content: "second source" },
+      ].map((wiki) => ({ ...wiki, itemType: "track", createdAt: 1 }))
+    );
     await db.insert(scrobbles).values([
       { userId, trackId: sourceTrack, artistId: source, albumId: sourceAlbum, playedAt: 100 },
       { userId, trackId: sourceTrack, artistId: source, albumId: sourceAlbum, playedAt: 101 },
@@ -115,12 +171,29 @@ suite("catalog, image and search integration", () => {
     const result = await merge("artist", source, target, { id: null, username: "Regression" }, () => ({
       action: "catalogue.merge",
     }));
-    expect(result.detail).toEqual({ merged: 2, moved: 1 });
+    expect(result.detail).toEqual({ merged: 3, moved: 1 });
     expect(await metadata.artistRow(source)).toBeNull();
     expect(await metadata.albumRow(sourceAlbum)).toBeNull();
+    expect(await metadata.albumRow(targetAlbum)).toMatchObject({ imageId: targetImage });
+    const galleryItems = await gallery.list("album", targetAlbum, targetImage, userId);
+    expect(galleryItems.items.map(({ id, score }) => [id, score])).toEqual([
+      [targetEntry, 1],
+      [otherEntry, 1],
+    ]);
     expect(await metadata.trackRow(sourceTrack)).toBeNull();
     expect(await metadata.trackRow(targetTrack)).toMatchObject({ duration: 185, albumId: targetAlbum });
     expect(await metadata.trackRow(uniqueTrack)).toMatchObject({ artistId: target });
+    const history = await db
+      .select({ itemId: wikis.itemId, version: wikis.version, content: wikis.content })
+      .from(wikis)
+      .where(inArray(wikis.itemId, [sourceTrack, targetTrack, sourceSecond, targetSecond]))
+      .orderBy(wikis.itemId, wikis.version);
+    expect(history).toEqual([
+      { itemId: targetTrack, version: 1, content: "source" },
+      { itemId: targetTrack, version: 2, content: "target original" },
+      { itemId: targetTrack, version: 3, content: "target current" },
+      { itemId: targetSecond, version: 1, content: "second source" },
+    ]);
 
     const plays = await db.select().from(scrobbles).where(eq(scrobbles.userId, userId)).orderBy(scrobbles.playedAt);
     expect(plays.map((play) => [play.trackId, play.artistId, play.albumId, play.playedAt])).toEqual([
@@ -185,7 +258,8 @@ suite("catalog, image and search integration", () => {
 
   test("backfill skips known releases and complete tracks, and reclaims an interrupted stale claim", async () => {
     const { db } = client;
-    const artistId = await metadata.addArtist(`Backfill ${rid()}`);
+    const artist = `Backfill ${rid()}`;
+    const artistId = await metadata.addArtist(artist);
     const unknown = await metadata.addAlbum(artistId, "Unknown Release", null);
     const known = await metadata.addAlbum(artistId, "Known Release", null);
     await metadata.setAlbum(known, { mbid: crypto.randomUUID() });
@@ -194,12 +268,12 @@ suite("catalog, image and search integration", () => {
     await metadata.attachTrack(complete, known);
     await metadata.attachTrack(incomplete, known);
 
-    const albumIds = (await metadata.unlookedAlbums(10_000)).map(({ id }) => id);
-    const trackIds = (await metadata.unlookedTracks(10_000)).map(({ id }) => id);
-    expect(albumIds).toContain(unknown);
-    expect(albumIds).not.toContain(known);
-    expect(trackIds).toContain(incomplete);
-    expect(trackIds).not.toContain(complete);
+    const batch = await metadata.unlookedBatch(10_000, 10_000, 10_000);
+    expect(batch).toContainEqual({ kind: "artist", id: artistId, artist: null });
+    expect(batch).toContainEqual({ kind: "album", id: unknown, artist });
+    expect(batch).not.toContainEqual({ kind: "album", id: known, artist });
+    expect(batch).toContainEqual({ kind: "track", id: incomplete, artist });
+    expect(batch).not.toContainEqual({ kind: "track", id: complete, artist });
 
     const due = now() - 60;
     const claims = await Promise.all([
@@ -207,7 +281,8 @@ suite("catalog, image and search integration", () => {
       metadata.claim("track", incomplete, due),
     ]);
     expect(claims.sort()).toEqual([false, true]);
-    expect((await metadata.unlookedTracks(10_000)).map(({ id }) => id)).not.toContain(incomplete);
+    const remaining = await metadata.unlookedBatch(0, 0, 10_000);
+    expect(remaining.map(({ id }) => id)).not.toContain(incomplete);
     await db
       .update(tracks)
       .set({ metaAt: due - 1 })
@@ -279,6 +354,7 @@ suite("catalog, image and search integration", () => {
       for (const key of files(id)) await store.delete(key);
     }
     await db.delete(images).where(inArray(images.id, [image, referenced]));
+    await db.execute(sql`UPDATE site_storage SET used = (SELECT COALESCE(SUM(size), 0) FROM images)`);
   });
 
   test("a failed second variant leaves neither an image row nor the first object", async () => {

@@ -9,7 +9,7 @@ export async function edit(
   id: number,
   text: unknown,
   base: unknown
-): Promise<WikiVersion | null> {
+): Promise<WikiVersion> {
   const content = String(text || "")
     .trim()
     .slice(0, 20000);
@@ -18,7 +18,7 @@ export async function edit(
   if (!isStaff(author) && (await repo.wikiLock(type, id))) fail(403, "wikiLockedByModerator");
   const staff = isStaff(author);
   const result = await repo.addWikiVersion(type, id, content, author.id, base as number, staff);
-  if (result === "locked") fail(403, "wikiLockedByModerator");
-  if (result === "conflict") fail(409, "wikiChangedWhileEditing");
-  return repo.latestWiki(type, id);
+  if (result === "locked") return fail(403, "wikiLockedByModerator");
+  if (result === "conflict") return fail(409, "wikiChangedWhileEditing");
+  return result;
 }

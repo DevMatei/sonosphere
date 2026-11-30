@@ -1,16 +1,18 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { movePairs, moveRefsTx } from "../catalog/moves";
 import { db, transact, type Conn, type Tx } from "../db/client";
-import { albums, artists, catalogueImages, catalogueImageVotes, users } from "../db/schema";
+import { albums, artists, catalogueImages, catalogueImageVotes, images, shouts, users } from "../db/schema";
 import { HttpError, bad, fail, missing, type Viewer } from "../http";
 import { auditTx } from "../site/audit";
 import { isStaff } from "../site/roles";
 import { now } from "../util";
 import { pickMain, type MainCandidate } from "./main";
-import type { GalleryImage, GalleryKind, GalleryList, GalleryVote } from "../../shared/images";
+import type { GalleryKind, GalleryList, GalleryVote } from "../../shared/images";
 
 const MAX_IMAGES = 12;
-
-const candidateScore = sql<number>`COALESCE(SUM(${catalogueImageVotes.value}), 0)::int`;
+const LIST_CACHE_TTL = 60_000;
+const LIST_CACHE_LIMIT = 512;
+const anonymousLists = new Map<string, { result: GalleryList; expiresAt: number }>();
 
 async function candidateRows(conn: Conn, kind: GalleryKind, id: number): Promise<MainCandidate[]> {
   return conn
@@ -18,12 +20,10 @@ async function candidateRows(conn: Conn, kind: GalleryKind, id: number): Promise
       entryId: catalogueImages.id,
       imageId: catalogueImages.imageId,
       createdAt: catalogueImages.createdAt,
-      score: candidateScore,
+      score: catalogueImages.score,
     })
     .from(catalogueImages)
-    .leftJoin(catalogueImageVotes, eq(catalogueImageVotes.entryId, catalogueImages.id))
-    .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, id)))
-    .groupBy(catalogueImages.id, catalogueImages.imageId, catalogueImages.createdAt);
+    .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, id)));
 }
 
 async function lockItem(tx: Tx, kind: GalleryKind, id: number): Promise<string | null | undefined> {
@@ -64,63 +64,51 @@ export async function list(
   main: string | null,
   viewerId: number | null
 ): Promise<GalleryList> {
+  const cacheKey = viewerId === null ? JSON.stringify([kind, itemId, main]) : null;
+  if (cacheKey !== null) {
+    const cached = anonymousLists.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.result;
+  }
+
+  const isMain = sql<boolean>`${catalogueImages.imageId} IS NOT DISTINCT FROM ${main}`;
+  const viewerVote = sql<number>`COALESCE(${catalogueImageVotes.value}, 0)`;
   const entries = await db
     .select({
       id: catalogueImages.id,
       image: catalogueImages.imageId,
+      width: images.width,
+      height: images.height,
+      resized: sql<boolean>`${images.key} IS NOT NULL`,
+      mine: viewerVote,
+      main: isMain,
       uploaderId: catalogueImages.uploaderId,
       uploader: users.username,
       createdAt: catalogueImages.createdAt,
+      score: catalogueImages.score,
+      up: catalogueImages.up,
+      down: catalogueImages.down,
     })
     .from(catalogueImages)
+    .innerJoin(images, eq(images.id, catalogueImages.imageId))
     .leftJoin(users, eq(users.id, catalogueImages.uploaderId))
+    .leftJoin(
+      catalogueImageVotes,
+      and(eq(catalogueImageVotes.entryId, catalogueImages.id), eq(catalogueImageVotes.userId, viewerId ?? 0))
+    )
     .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, itemId)))
-    .orderBy(catalogueImages.createdAt, catalogueImages.id);
-  if (!entries.length) return { items: [], main };
+    .orderBy(desc(isMain), desc(catalogueImages.score), catalogueImages.createdAt, catalogueImages.id);
 
-  const ids = entries.map((e) => e.id);
-  const totals = await db
-    .select({
-      entryId: catalogueImageVotes.entryId,
-      score: sql<number>`SUM(${catalogueImageVotes.value})::int`,
-      up: sql<number>`COUNT(*) FILTER (WHERE ${catalogueImageVotes.value} = 1)::int`,
-      down: sql<number>`COUNT(*) FILTER (WHERE ${catalogueImageVotes.value} = -1)::int`,
-    })
-    .from(catalogueImageVotes)
-    .where(inArray(catalogueImageVotes.entryId, ids))
-    .groupBy(catalogueImageVotes.entryId);
-  const mine = viewerId
-    ? await db
-        .select({ entryId: catalogueImageVotes.entryId, value: catalogueImageVotes.value })
-        .from(catalogueImageVotes)
-        .where(and(eq(catalogueImageVotes.userId, viewerId), inArray(catalogueImageVotes.entryId, ids)))
-    : [];
-
-  const totalsOf = new Map(totals.map((t) => [t.entryId, t]));
-  const mineOf = new Map(mine.map((m) => [m.entryId, m.value]));
-  const voteOf = (id: number): GalleryVote => {
-    const v = mineOf.get(id);
-    return v === 1 || v === -1 ? v : 0;
+  const result: GalleryList = {
+    items: entries.map((entry) => ({ ...entry, mine: entry.mine === 1 || entry.mine === -1 ? entry.mine : 0 })),
+    main,
   };
-  const items: GalleryImage[] = entries.map((e) => {
-    const t = totalsOf.get(e.id);
-    return {
-      id: e.id,
-      image: e.image,
-      score: t?.score ?? 0,
-      up: t?.up ?? 0,
-      down: t?.down ?? 0,
-      mine: voteOf(e.id),
-      main: e.image === main,
-      uploader: e.uploader,
-      uploaderId: e.uploaderId,
-      createdAt: e.createdAt,
-    };
-  });
-  items.sort(
-    (a, b) => Number(b.main) - Number(a.main) || b.score - a.score || a.createdAt - b.createdAt || a.id - b.id
-  );
-  return { items, main };
+  if (cacheKey !== null) {
+    anonymousLists.delete(cacheKey);
+    anonymousLists.set(cacheKey, { result, expiresAt: Date.now() + LIST_CACHE_TTL });
+    const oldest = anonymousLists.keys().next();
+    if (anonymousLists.size > LIST_CACHE_LIMIT && !oldest.done) anonymousLists.delete(oldest.value);
+  }
+  return result;
 }
 
 export async function hasRoom(kind: GalleryKind, itemId: number): Promise<boolean> {
@@ -264,41 +252,36 @@ export async function remove(
   });
 }
 
-export async function moveEntriesTx(tx: Tx, kind: GalleryKind, src: number, dst: number): Promise<void> {
-  await tx.execute(sql`
-    UPDATE "catalogue_image_votes" v
-    SET "entry_id" = d."id"
-    FROM "catalogue_images" s, "catalogue_images" d
-    WHERE v."entry_id" = s."id"
-      AND s."item_type" = ${kind} AND s."item_id" = ${src}
-      AND d."item_type" = ${kind} AND d."item_id" = ${dst} AND d."image_id" = s."image_id"
-      AND NOT EXISTS (
-        SELECT 1 FROM "catalogue_image_votes" x WHERE x."entry_id" = d."id" AND x."user_id" = v."user_id"
-      )
+export async function moveEntriesTx(tx: Tx, kind: GalleryKind, pairs: SQL): Promise<void> {
+  const duplicates = await tx.execute<{ source: number; target: number }>(sql`
+    SELECT s.id AS source, d.id AS target
+    FROM ${pairs}
+    JOIN ${catalogueImages} s ON s.item_type = ${kind} AND s.item_id = move.source
+    JOIN ${catalogueImages} d ON d.item_type = s.item_type AND d.item_id = move.target AND d.image_id = s.image_id
   `);
+  if (duplicates.length) {
+    const entries = movePairs(duplicates);
+    await moveRefsTx(tx, entries, catalogueImageVotes.entryId, undefined, [catalogueImageVotes.userId]);
+    await moveRefsTx(tx, entries, shouts.targetId, sql`ref.target_type = 'image'`);
+    await tx.execute(sql`DELETE FROM ${catalogueImages} e USING ${entries} WHERE e.id = move.source`);
+  }
+  await moveRefsTx(tx, pairs, catalogueImages.itemId, sql`ref.item_type = ${kind}`);
+}
+
+export async function syncAlbumMainsTx(tx: Tx, pairs: SQL): Promise<void> {
   await tx.execute(sql`
-    DELETE FROM "catalogue_image_votes" v
-    USING "catalogue_images" s, "catalogue_images" d
-    WHERE v."entry_id" = s."id"
-      AND s."item_type" = ${kind} AND s."item_id" = ${src}
-      AND d."item_type" = ${kind} AND d."item_id" = ${dst} AND d."image_id" = s."image_id"
+    UPDATE ${albums} a SET image_id = chosen.image_id
+    FROM ${pairs}
+    JOIN ${albums} d ON d.id = move.target
+    LEFT JOIN LATERAL (
+      SELECT e.image_id
+      FROM ${catalogueImages} e
+      LEFT JOIN ${catalogueImageVotes} v ON v.entry_id = e.id
+      WHERE e.item_type = 'album' AND e.item_id = d.id
+      GROUP BY e.id
+      ORDER BY COALESCE(SUM(v.value), 0) DESC, (e.image_id = d.image_id) DESC, e.created_at, e.id
+      LIMIT 1
+    ) chosen ON true
+    WHERE a.id = d.id AND a.image_id IS DISTINCT FROM chosen.image_id
   `);
-  await tx.execute(sql`
-    UPDATE "shouts" sh
-    SET "target_id" = d."id"
-    FROM "catalogue_images" s, "catalogue_images" d
-    WHERE sh."target_type" = 'image' AND sh."target_id" = s."id"
-      AND s."item_type" = ${kind} AND s."item_id" = ${src}
-      AND d."item_type" = ${kind} AND d."item_id" = ${dst} AND d."image_id" = s."image_id"
-  `);
-  await tx.execute(sql`
-    DELETE FROM "catalogue_images" s
-    USING "catalogue_images" d
-    WHERE s."item_type" = ${kind} AND s."item_id" = ${src}
-      AND d."item_type" = ${kind} AND d."item_id" = ${dst} AND d."image_id" = s."image_id"
-  `);
-  await tx
-    .update(catalogueImages)
-    .set({ itemId: dst })
-    .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, src)));
 }

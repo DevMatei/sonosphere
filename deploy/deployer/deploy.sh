@@ -298,14 +298,37 @@ restart_database_if_requested() {
   fi
 }
 
+# Walk past unpublished docs commits, but stop at the first unpublished release change.
+release_candidate() (
+  cd "$SRC" || exit 1
+  . "$(dirname "$0")/release-paths.sh" || exit 1
+  candidate=$1
+  while [ "$candidate" != "$2" ]; do
+    if [ -n "$(digest "$candidate")" ]; then
+      echo "$candidate"
+      return 0
+    fi
+    if ! git cat-file -e "$candidate^" 2>/dev/null; then
+      git_ fetch -q --depth 50 "https://$REPO" main || return 1
+    fi
+    parent=$(git rev-parse --verify "$candidate^" 2>/dev/null) || return 1
+    docs_only "$parent" "$candidate" || return 1
+    candidate=$parent
+  done
+  return 0
+)
+
 rmdir "$A/data/database-restart.handled" 2>/dev/null || true
 while true; do
   pause=10
   restart_database_if_requested
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
-  if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ] && ! waiting_to_retry deploy "$head"; then
-    if [ -n "$(digest "$head")" ]; then
-      deploy "$head"
+  live=$(cat "$A/deployed" 2>/dev/null)
+  if [ -n "$head" ] && [ "$head" != "$live" ]; then
+    if candidate=$(release_candidate "$head" "$live"); then
+      if [ -n "$candidate" ] && ! waiting_to_retry deploy "$candidate"; then
+        deploy "$candidate"
+      fi
     else
       if [ "$head" != "$waiting" ]; then
         echo "waiting for $IMAGE:$head"

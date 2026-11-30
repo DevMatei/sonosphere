@@ -15,6 +15,7 @@ export const API = "https://discord.com/api/v10";
 const LISTENING = 2;
 const REFRESH_EVERY = 60_000;
 const MEMBER_FOR = 5 * 60_000;
+const KEEP_MEMBERSHIP_FOR = 24 * 60 * 60_000;
 // Other scrobblers usually send the same play around when it ends, so plays are filed a little later and dropped if
 // one already arrived.
 const SETTLE_MS = 90_000;
@@ -181,18 +182,30 @@ export async function status(userId: number): Promise<DiscordStatus> {
   };
 }
 
+const membershipLookups = new Map<string, Promise<boolean>>();
+
 async function inServer(discordId: string): Promise<boolean> {
   const key = `discord-member:${discordId}`;
-  const cached = await getJson<{ in: boolean }>(key);
-  if (cached) return cached.in;
+  const cached = await getJson<{ in: boolean; refreshAt?: number }>(key);
+  if (cached && (cached.refreshAt ?? Infinity) > Date.now()) return cached.in;
+
+  let lookup = membershipLookups.get(discordId);
+  if (!lookup) {
+    lookup = lookupMembership(discordId, key).finally(() => membershipLookups.delete(discordId));
+    membershipLookups.set(discordId, lookup);
+    if (cached) lookup.catch((e) => console.error("Discord member lookup:", e));
+  }
+  return cached ? cached.in : lookup;
+}
+
+async function lookupMembership(discordId: string, key: string): Promise<boolean> {
   const res = await fetch(`${API}/guilds/${GUILD_ID}/members/${discordId}`, {
     headers: { Authorization: `Bot ${TOKEN}` },
     signal: AbortSignal.timeout(8000),
   });
   await res.body?.cancel();
   if (!res.ok && res.status !== 404) throw new Error(`Discord member lookup answered ${res.status}`);
-  // only a yes is kept, so someone who just joined can check again straight away
-  if (res.ok) await setJson(key, { in: true }, MEMBER_FOR);
+  await setJson(key, { in: res.ok, refreshAt: Date.now() + MEMBER_FOR }, KEEP_MEMBERSHIP_FOR);
   return res.ok;
 }
 

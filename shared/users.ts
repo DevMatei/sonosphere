@@ -15,7 +15,7 @@ export type PublicUser = UserAppearance & {
 
 export type Paging = { limit: number; page: number; offset: number };
 
-export type Profile = PublicUser & {
+export type ProfileCore = PublicUser & {
   banner: string | null;
   about: string;
   pronouns: string;
@@ -29,14 +29,11 @@ export type Profile = PublicUser & {
   albumCount: number;
   trackCount: number;
   lovedCount: number;
-  streak: number;
   followers: number;
   following: number;
   isFollowing: boolean;
   followsYou: boolean;
   nowPlaying: NowPlaying | null;
-  taste: Taste | null;
-  obsession: Obsession | null;
   shoutCount: number;
   journalCount: number;
   blocked: boolean;
@@ -44,9 +41,25 @@ export type Profile = PublicUser & {
   banned: boolean;
 };
 
-export type UserRecent = TopList<RecentTrack> & Paging & ({ hidden: true } | { nowPlaying: NowPlaying | null });
-export type UserTop<T extends TopArtist | TopAlbum | TopTrack = TopArtist | TopAlbum | TopTrack> = TopList<T> &
-  Paging & { counts?: Counts; hidden?: true };
+export type ProfileDetails = {
+  streak: number;
+  taste: Taste | null;
+  obsession: Obsession | null;
+};
+
+export type Profile = ProfileCore & ProfileDetails;
+
+export type UserRecent = Paging & { items: RecentTrack[]; total?: number; before?: string } & (
+    | { hidden: true }
+    | { nowPlaying: NowPlaying | null }
+  );
+export type UserTop<T extends TopArtist | TopAlbum | TopTrack = TopArtist | TopAlbum | TopTrack> = Paging & {
+  items: T[];
+  total?: number;
+  more?: boolean;
+  counts?: Counts;
+  hidden?: true;
+};
 export type UserArtistLibrary = {
   artist: { id: number; name: string; image: string | null };
   counts: Counts;
@@ -78,6 +91,8 @@ export type People = { items: Person[]; total: number } & Paging;
 export type Neighbours = { items: Neighbour[]; hidden?: true };
 
 export type TaggedItem = { type: string; id: number; name: string | null; artist: string | null };
-export type UserTags = { items: TagCount[] | TaggedItem[] };
+export type UserTags =
+  | { items: TagCount[]; total: number; limit: number }
+  | ({ items: TaggedItem[]; total: number; tagged: true } & Paging);
 
 export type FollowResult = { isFollowing: boolean };

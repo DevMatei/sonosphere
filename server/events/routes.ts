@@ -1,6 +1,6 @@
 import { requireItem } from "../catalog/service";
 import { confirmed, need, poster } from "../guards";
-import { fail, oneOf, paging, Router, throttle } from "../http";
+import { bad, fail, oneOf, paging, Router, throttle } from "../http";
 import { requireVisibleUser } from "../users/service";
 import { clean, norm, now } from "../util";
 import * as repo from "./repo";
@@ -35,7 +35,7 @@ function chosenPlace(q: URLSearchParams): Place | null {
 
 /** Within 150 km, else 400 km (or the same city, for a place picked by hand), else anywhere in the same country. */
 async function nearFilter(f: repo.Filter, at: Place | null, manual: boolean) {
-  if (!at) return { filter: { ...f, id: -1 }, near: null };
+  if (!at) return { filter: { ...f, id: -1 }, near: null, total: 0 };
   const tries: repo.Filter[] = [];
   if (at.lat !== null && at.lon !== null) {
     tries.push({ ...f, near: { lat: at.lat, lon: at.lon, km: 150 } });
@@ -45,13 +45,16 @@ async function nearFilter(f: repo.Filter, at: Place | null, manual: boolean) {
   }
   tries.push({ ...f, country: at.country });
   let pick = tries.length - 1;
+  let total: number | undefined;
   for (let i = 0; i < pick; i++) {
-    if (await repo.countEvents(tries[i]!)) {
+    const count = await repo.countEvents(tries[i]!);
+    if (count > 0) {
+      total = count;
       pick = i;
       break;
     }
   }
-  return { filter: tries[pick]!, near: { city: at.city, country: at.country, wide: pick > 0, manual } };
+  return { filter: tries[pick]!, near: { city: at.city, country: at.country, wide: pick > 0, manual }, total };
 }
 
 router.get<EventList>("/api/events", async (c) => {
@@ -63,12 +66,16 @@ router.get<EventList>("/api/events", async (c) => {
   f.text = norm(c.q.get("q") || "");
   if (c.q.get("mine") && c.user) f.fanOf = c.user.id;
   let near: EventList["near"];
+  let knownTotal: number | undefined;
   if (when === "near") {
     const picked = chosenPlace(c.q);
-    ({ filter: f, near } = await nearFilter(f, picked ?? whereFrom(c.req.headers), !!picked));
+    ({ filter: f, near, total: knownTotal } = await nearFilter(f, picked ?? whereFrom(c.req.headers), !!picked));
   }
-  const items = await repo.listEvents(f, c.user?.id, past ? "desc" : "asc", pg.limit, pg.offset);
-  return { items, total: await repo.countEvents(f), near, ...pg };
+  const [items, total] = await Promise.all([
+    repo.listEvents(f, c.user?.id, past ? "desc" : "asc", pg.limit, pg.offset),
+    knownTotal ?? repo.countEvents(f),
+  ]);
+  return { items, total, near, ...pg };
 });
 
 router.get<EventPlaces>("/api/events/places", async (c) => {
@@ -99,8 +106,9 @@ router.delete<EventOk>("/api/event/:id", async (c) => {
 
 router.post<AttendResult>("/api/event/:id/attend", async (c) => {
   const u = confirmed(poster(c));
+  const answer = c.body.status;
+  const status = answer === null ? null : (oneOf(answer, ANSWERS) ?? bad("invalidAttendanceStatus"));
   const e = (await requireItem("event", c.params[0], ["event"])).row;
-  const status = oneOf(c.body.status, ANSWERS);
   await repo.setAttendance(e.id, u.id, status);
   return { status };
 });

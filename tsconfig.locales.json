@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "tsBuildInfoFile": "./.cache/typecheck/locales.tsbuildinfo",
     "paths": { "#locale-types": ["./shared/i18n/strict.ts"] }
   }
 }

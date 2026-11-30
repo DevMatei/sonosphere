@@ -31,8 +31,7 @@ router.get<ShoutList>("/api/shouts", async (c) => {
     if (await blockedEither(parent.authorId, viewerId)) return missing("postNotFound");
   }
   return {
-    items: await repo.listShouts(it.type, it.row.id, viewerId, pg.limit, pg.offset, parentId),
-    total: await repo.visibleCount(it.type, it.row.id, viewerId, parentId),
+    ...(await repo.listShouts(it.type, it.row.id, viewerId, pg.limit, pg.offset, parentId)),
     ...pg,
     enabled: wallOpen(it),
     canModerate: !!c.user && (c.user.isAdmin || ownerOf(it) === c.user.id),

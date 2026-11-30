@@ -3,7 +3,6 @@ import { Link, useLocation } from "react-router-dom";
 import { Ico } from "../icons";
 import { t, tx } from "../i18n";
 import { useAuth, useLive } from "../lib";
-import { groupName } from "../dm";
 import { Avatar } from "./base";
 import { NoticeText } from "./notice";
 import { Username } from "./username";
@@ -56,13 +55,13 @@ export function Hud() {
         body: message(e.thread.user, e.message.body),
       });
     } else if (e.t === "dm-group" && e.message.from !== me.id && !e.message.event) {
-      const from = e.group.members.find((m) => m.id === e.message.from);
-      if (!from) return;
+      if (!e.toast) return;
+      const { from, name } = e.toast;
       add({
         id: `g${e.message.id}`,
         user: from,
-        to: `/messages/g/${e.group.id}`,
-        body: message(from, e.message.body, groupName(e.group, me.id)),
+        to: `/messages/g/${e.groupId}`,
+        body: message(from, e.message.body, name),
       });
     }
   });

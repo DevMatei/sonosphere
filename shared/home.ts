@@ -1,5 +1,5 @@
 import type { EventSummary } from "./events";
-import type { NowPlaying, RecentTrack, TopAlbum, TopArtist, TopTrack } from "./listening";
+import type { RecentTrack, TopAlbum, TopArtist, TopTrack } from "./listening";
 import type { Recommendation } from "./recommend";
 import type { TagCount } from "./tags";
 import type { Paging, PublicUser } from "./users";
@@ -7,8 +7,19 @@ import type { Paging, PublicUser } from "./users";
 export type ChartTag = { name: string; count: number; taggers: number };
 export type Charts<T extends TopArtist | TopAlbum | TopTrack | ChartTag = TopArtist | TopAlbum | TopTrack | ChartTag> =
   { items: T[]; total: number } & Paging;
+export type ChartsOverview = {
+  tracks: TopTrack[];
+  artists: TopArtist[];
+  albums: TopAlbum[];
+  tags: ChartTag[];
+  events: EventSummary[];
+  popularTags: TagCount[];
+};
 
-export type FriendActivity = { user: PublicUser; track: NowPlaying | RecentTrack; nowPlaying: boolean };
+export type FriendActivity = { user: PublicUser } & (
+  | { track: Pick<RecentTrack, "title" | "artist">; nowPlaying: true }
+  | { track: Pick<RecentTrack, "title" | "artist" | "playedAt">; nowPlaying: false }
+);
 export type Friends = { items: FriendActivity[] };
 export type FriendLove = {
   id: number;
@@ -31,7 +42,6 @@ export type Home = {
   tags: TagCount[];
   events: EventSummary[];
   stats: SiteTotals;
-  friends?: FriendActivity[];
   friendLoves?: FriendLove[];
   week?: { now: number; before: number };
 };

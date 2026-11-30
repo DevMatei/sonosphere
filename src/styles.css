@@ -2,7 +2,6 @@
 
 @import "tailwindcss";
 @import "@fontsource-variable/source-sans-3/wght.css";
-@import "@fontsource-variable/source-sans-3/wght-italic.css";
 @import "@fontsource-variable/radio-canada/wght.css";
 @import "@astryxdesign/core/reset.css";
 @import "@astryxdesign/core/astryx.css";
@@ -784,19 +783,13 @@
     overflow: hidden;
     width: 100%;
   }
-  .art svg,
-  .art img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
   .image-frame {
     display: block;
     position: relative;
     overflow: hidden;
   }
-  .image-frame > img {
+  .image-frame > img,
+  .image-frame.art > svg {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -840,6 +833,9 @@
   .chartlist tr:hover td {
     background: var(--accent-faint);
   }
+  .chartlist tr[id^="scrobble-"] {
+    scroll-margin-top: 80px;
+  }
   .chartlist tr.selectable {
     cursor: pointer;
   }
@@ -865,6 +861,8 @@
   }
   .c-art .art {
     width: 38px;
+    height: 38px;
+    content-visibility: auto;
   }
   .c-name a,
   .c-name span {
@@ -5738,6 +5736,10 @@
     flex-direction: column;
     align-items: flex-start;
     margin-top: 10px;
+  }
+  .dm-msgs > li {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 48px;
   }
   .dm-msgs li.joined {
     margin-top: 3px;

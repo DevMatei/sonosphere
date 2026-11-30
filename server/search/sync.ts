@@ -19,7 +19,7 @@ const DAY = 86_400;
 
 const SELECT: Record<Kind, string> = {
   artists: `SELECT x.id, x.name, NULL AS artist,
-      x.base_listeners + (SELECT count(*) FROM user_artists u WHERE u.artist_id = x.id) AS pop
+      x.base_listeners + x.local_listeners AS pop
     FROM artists x`,
   albums: `SELECT x.id, x.title AS name, a.name AS artist,
       x.base_listeners + (SELECT count(*) FROM user_albums u WHERE u.album_id = x.id) AS pop

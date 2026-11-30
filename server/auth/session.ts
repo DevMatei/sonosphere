@@ -1,4 +1,4 @@
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, type SQL } from "drizzle-orm";
 import { db } from "../db/client";
 import { sessions, users } from "../db/schema";
 import { digest, now } from "../util";
@@ -17,26 +17,63 @@ export const hexCookie = (req: Request, name: string) => {
 export const tokenOf = (req: Request) => hexCookie(req, "sid");
 const actAsOf = (req: Request) => Number(cookieOf(req, "act_as")) || null;
 
-export async function sessionUser(token: string, req?: Request) {
-  if (!token) return null;
+const TOUCH_EVERY = 60 * 60;
+
+function touchSession(hash: string, req: Request) {
+  const t = now();
+  db.update(sessions)
+    .set({
+      lastSeenAt: t,
+      ip: ipOf(req).slice(0, 64),
+      userAgent: req.headers.get("user-agent")?.slice(0, 512) ?? "",
+    })
+    .where(and(eq(sessions.token, hash), lt(sessions.lastSeenAt, t - TOUCH_EVERY)))
+    .catch((e) => console.error(e));
+}
+
+function validSession(match: SQL) {
+  return and(match, eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE));
+}
+
+async function lookupSession(hash: string) {
   const [row] = await db
-    .select({ user: users })
+    .select({ user: users, lastSeenAt: sessions.lastSeenAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(
-      and(eq(sessions.token, digest(token)), eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE))
-    )
+    .where(validSession(eq(sessions.token, hash)))
     .limit(1);
-  if (row && req)
-    await db
-      .update(sessions)
-      .set({
-        lastSeenAt: now(),
-        ip: ipOf(req).slice(0, 64),
-        userAgent: req.headers.get("user-agent")?.slice(0, 512) ?? "",
-      })
-      .where(and(eq(sessions.token, digest(token)), lt(sessions.lastSeenAt, now() - 300)));
+  return row;
+}
+
+// Share in-flight reads only so a later upgrade still checks revocation and bans in the database.
+const pendingUpgrades = new Map<string, ReturnType<typeof lookupSession>>();
+
+function lookupUpgradeSession(hash: string) {
+  const pending = pendingUpgrades.get(hash);
+  if (pending) return pending;
+  const lookup = lookupSession(hash).finally(() => pendingUpgrades.delete(hash));
+  pendingUpgrades.set(hash, lookup);
+  return lookup;
+}
+
+export async function sessionUser(token: string, req?: Request, upgrade = false) {
+  if (!token) return null;
+  const hash = digest(token);
+  const row = await (upgrade ? lookupUpgradeSession(hash) : lookupSession(hash));
+  if (row && req && row.lastSeenAt < now() - TOUCH_EVERY) touchSession(hash, req);
   return row?.user ?? null;
+}
+
+export async function sessionActorIds(tokens: string[]): Promise<Map<string, number>> {
+  if (!tokens.length) return new Map();
+  const hashes = tokens.map(digest);
+  const tokensByHash = new Map(hashes.map((hash, index) => [hash, tokens[index]]));
+  const rows = await db
+    .select({ hash: sessions.token, actorId: users.id })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(validSession(inArray(sessions.token, hashes)));
+  return new Map(rows.map(({ hash, actorId }) => [tokensByHash.get(hash)!, actorId]));
 }
 
 // local development runs over plain http, where a Secure cookie would never be sent back
@@ -64,8 +101,8 @@ function noteWhere(u: User, req: Request) {
     .catch((e) => console.error(e));
 }
 
-export async function viewerOf(req: Request): Promise<{ user: User | null; actor: User | null }> {
-  const actor = await sessionUser(tokenOf(req), req);
+export async function viewerOf(req: Request, upgrade = false): Promise<{ user: User | null; actor: User | null }> {
+  const actor = await sessionUser(tokenOf(req), req, upgrade);
   if (actor) {
     noteWhere(actor, req);
     noteIp(actor, ipOf(req));

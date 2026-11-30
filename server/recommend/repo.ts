@@ -1,11 +1,11 @@
-import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { withLoved } from "../listening/loved";
+import { and, asc, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, transact } from "../db/client";
 export { databaseUrl } from "../db/client";
 import {
   albums,
   artists,
-  lovedTracks,
   meta,
   recDislikes,
   scrobbles,
@@ -22,7 +22,7 @@ import {
 } from "../db/schema";
 import type { TopTrack } from "../../shared/listening";
 import { now } from "../util";
-import { flag } from "../db/dialect";
+import { publicCols } from "../users/repo";
 import { SCROBBLE_CHANGE_LOCK } from "../listening/change-lock";
 
 type Kind = "artist" | "user";
@@ -57,17 +57,15 @@ export async function queueChanged(): Promise<number> {
     } else {
       const from = Number(mark.value) || 0;
       if (last <= from) return 0;
-      const fresh = and(sql`${scrobbles.id} > ${from}`, sql`${scrobbles.id} <= ${last}`);
-      const artistRows = tx
-        .selectDistinct({ kind: artistKind, id: scrobbles.artistId, queuedAt })
-        .from(scrobbles)
-        .where(fresh);
-      const userRows = tx
-        .selectDistinct({ kind: userKind, id: scrobbles.userId, queuedAt })
-        .from(scrobbles)
-        .where(fresh);
-      await tx.insert(tasteQueue).select(artistRows).onConflictDoNothing();
-      await tx.insert(tasteQueue).select(userRows).onConflictDoNothing();
+      await tx.execute(sql`
+        INSERT INTO ${tasteQueue} (kind, id, queued_at)
+        SELECT CASE GROUPING(${scrobbles.artistId}) WHEN 0 THEN 'artist' ELSE 'user' END,
+               COALESCE(${scrobbles.artistId}, ${scrobbles.userId}), ${at}::integer
+        FROM ${scrobbles}
+        WHERE ${scrobbles.id} > ${from} AND ${scrobbles.id} <= ${last}
+        GROUP BY GROUPING SETS ((${scrobbles.artistId}), (${scrobbles.userId}))
+        ON CONFLICT DO NOTHING
+      `);
     }
     await tx
       .insert(meta)
@@ -281,13 +279,8 @@ export async function saveNeighbours(userId: number, matches: { id: number; scor
 export async function neighbourRows(userId: number, limit: number) {
   return db
     .select({
-      id: users.id,
-      username: users.username,
-      realname: users.realname,
-      country: users.country,
-      image: users.imageId,
+      ...publicCols,
       match: userNeighbours.score,
-      ...appearanceCols,
     })
     .from(userNeighbours)
     .innerJoin(users, eq(users.id, userNeighbours.neighbourId))
@@ -296,8 +289,38 @@ export async function neighbourRows(userId: number, limit: number) {
     .limit(limit);
 }
 
+type SharedArtist = { name: string; image: string | null; weight: number };
+
+export async function sharedArtistsByNeighbour(userId: number, neighbourIds: number[], limit: number) {
+  const byNeighbour = new Map<number, SharedArtist[]>();
+  if (!neighbourIds.length) return byNeighbour;
+
+  const rows = await rowsOf<SharedArtist & { neighbour_id: number }>(sql`
+    WITH ranked AS (
+      SELECT y.user_id AS neighbour_id, ar.name, ar.image_id AS image, LEAST(x.plays, y.plays) AS weight,
+        ROW_NUMBER() OVER (
+          PARTITION BY y.user_id ORDER BY LEAST(x.plays, y.plays) DESC, x.artist_id
+        ) AS rank
+      FROM ${userArtists} x
+      JOIN ${userArtists} y ON y.artist_id = x.artist_id
+      JOIN ${artists} ar ON ar.id = x.artist_id
+      WHERE x.user_id = ${userId} AND y.user_id IN (${idList(neighbourIds)})
+    )
+    SELECT neighbour_id, name, image, weight
+    FROM ranked
+    WHERE ranked.rank <= ${limit}
+    ORDER BY ranked.neighbour_id, ranked.rank`);
+
+  for (const { neighbour_id, ...artist } of rows) {
+    const shared = byNeighbour.get(neighbour_id);
+    if (shared) shared.push(artist);
+    else byNeighbour.set(neighbour_id, [artist]);
+  }
+  return byNeighbour;
+}
+
 export async function sharedArtists(a: number, b: number, limit = 5) {
-  return rowsOf<{ name: string; image: string | null; weight: number }>(sql`
+  return rowsOf<SharedArtist>(sql`
     SELECT ar.name AS name, ar.image_id AS image, LEAST(x.plays, y.plays) AS weight FROM ${userArtists} x
       JOIN ${userArtists} y ON y.artist_id = x.artist_id AND y.user_id = ${b} JOIN ${artists} ar ON ar.id = x.artist_id
     WHERE x.user_id = ${a} ORDER BY weight DESC LIMIT ${limit}`);
@@ -313,13 +336,28 @@ export async function userSimilarity(a: number, b: number): Promise<number> {
   return row.dot / Math.sqrt(row.na * row.nb);
 }
 
-export async function library(userId: number) {
+export async function topLibraryArtists(userId: number, limit: number) {
   return db
     .select({ id: userArtists.artistId, name: artists.name, c: userArtists.plays })
     .from(userArtists)
     .innerJoin(artists, eq(artists.id, userArtists.artistId))
     .where(eq(userArtists.userId, userId))
-    .orderBy(desc(userArtists.plays));
+    .orderBy(desc(userArtists.plays))
+    .limit(limit);
+}
+
+export async function knownArtistIds(userId: number, ids: number[], minPlays: number) {
+  if (!ids.length) return [];
+  return db
+    .select({ id: userArtists.artistId })
+    .from(userArtists)
+    .where(
+      and(
+        eq(userArtists.userId, userId),
+        gte(userArtists.plays, minPlays),
+        sql`${userArtists.artistId} = ANY(${sql.param(ids)}::int[])`
+      )
+    );
 }
 
 export async function dislikes(userId: number) {
@@ -376,10 +414,15 @@ export async function sessionNeighbours(
 
 /** Each play counts less the older it is (`scale` seconds to fall to 1/e). */
 export async function recentWeights(userId: number, since: number, scale: number, cap: number) {
-  return rowsOf<{ id: number; w: number }>(sql`
-    SELECT artist_id AS id, SUM(exp(-(${now()} - played_at) / ${scale}::double precision)) AS w FROM
+  return rowsOf<{ id: number; w: number; name: string | null }>(sql`
+    WITH weights AS (
+      SELECT artist_id AS id, SUM(exp(-(${now()} - played_at) / ${scale}::double precision)) AS w FROM
       (SELECT artist_id, played_at FROM ${scrobbles} WHERE user_id = ${userId} AND played_at >= ${since} ORDER BY played_at DESC LIMIT ${cap}) recent
-    GROUP BY artist_id`);
+      GROUP BY artist_id
+    )
+    SELECT weights.id, weights.w, a.name FROM weights
+    LEFT JOIN ${userArtists} ua ON ua.user_id = ${userId} AND ua.artist_id = weights.id
+    LEFT JOIN ${artists} a ON a.id = ua.artist_id`);
 }
 
 /** The top artists of a user's closest neighbours, weighted by how close each neighbour is. */
@@ -431,7 +474,7 @@ export async function unplayedTopTracks(artistIds: number[], userId: number, per
 
 export async function trackCards(ids: number[], viewerId: number): Promise<TopTrack[]> {
   if (!ids.length) return [];
-  return db
+  const page = await db
     .select({
       id: tracks.id,
       title: tracks.title,
@@ -441,12 +484,12 @@ export async function trackCards(ids: number[], viewerId: number): Promise<TopTr
       image: trackImage(),
       playcount: sql<number>`${tracks.basePlaycount} + COALESCE((SELECT SUM(plays) FROM ${userTracks} WHERE track_id = ${tracks.id}), 0)`,
       listeners: sql<number>`${tracks.baseListeners} + (SELECT COUNT(*) FROM ${userTracks} WHERE track_id = ${tracks.id})`,
-      loved: flag(sql`EXISTS (SELECT 1 FROM ${lovedTracks} WHERE user_id = ${viewerId} AND track_id = ${tracks.id})`),
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
     .where(inArray(tracks.id, ids));
+  return withLoved(page, viewerId, "id");
 }
 
 type ModelInfo = { at: number; k: number; quality: number };
@@ -491,4 +534,3 @@ export async function getMeta(key: string): Promise<string | null> {
 export async function saveMeta(key: string, value: string) {
   await db.insert(meta).values({ key, value }).onConflictDoUpdate({ target: meta.key, set: { value } });
 }
-import { appearanceCols } from "../users/appearance";

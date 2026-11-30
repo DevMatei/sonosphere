@@ -1,13 +1,13 @@
 // Spotify caps development-mode apps at a few users, so each listener links their own app with PKCE.
 import { createHash } from "node:crypto";
 import { scrobbleMany, setNowPlaying, type ScrobbleInput } from "../listening/service";
-import { attempt, exclusive, getJson, setJson, takeJson } from "../kv";
+import { attempt, exclusive, getJson, getManyJson, setJson, takeJson } from "../kv";
 import { asObject, now, rid } from "../util";
 import * as Sentry from "@sentry/bun";
 import * as repo from "./repo";
 import { clearNowPlaying } from "../listening/repo";
 import { seal, unseal } from "../seal";
-import { allowed, groupOf, pace, refused, spent, type Group } from "./quota";
+import { groupOf, pace, refused, reserve, spent, type Group } from "./quota";
 import {
   invalidatePlayback,
   isPlaybackCurrent,
@@ -27,7 +27,6 @@ const PLAY_SCOPES = "streaming user-read-email user-read-private user-modify-pla
 // recentAt and playingAt hold when each poll is next due; both slow down once nothing has played for a while
 const RECENT_EVERY = 5 * 60;
 const IDLE_RECENT_EVERY = 30 * 60;
-const RECENT_PAGES = 5;
 const PLAYING_EVERY = 60;
 const IDLE_PLAYING_EVERY = 4 * 60;
 const IDLE_AFTER = 10 * 60;
@@ -45,6 +44,7 @@ class Stale extends Error {}
 
 // rate limits apply per Spotify app and endpoint group, so each is paused separately
 const pauseKey = (clientId: string, group: Group) => `spotify-pause:${group}:${clientId}`;
+const pausing = new Map<string, number>();
 const restingUntil = (clientId: string, group: Group) => getJson<number>(pauseKey(clientId, group));
 const strikeKey = (clientId: string) => `spotify-strikes:${clientId}`;
 const activeKey = (userId: number) => `spotify-active:${userId}`;
@@ -52,6 +52,7 @@ const activeKey = (userId: number) => `spotify-active:${userId}`;
 const MAX_REST = 3600;
 const LINK_LOCK_TTL = 30_000;
 const LINK_LOCK_WAIT = 15_000;
+const TICK_WORKERS = 4;
 
 /** Relinking waits for an import's write, while an import that loses the race discards its fetched plays. */
 async function withLinkLock<T>(userId: number, job: () => Promise<T>, wait = false): Promise<T | null> {
@@ -208,6 +209,8 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
           refreshToken: seal(t.refresh),
           expiresAt: now() + t.expiresIn,
           cursor: 0,
+          recentBefore: null,
+          recentHead: null,
           recentAt: 0,
           playingAt: 0,
           importedAt: null,
@@ -278,17 +281,33 @@ const authorized = async (link: repo.Link, force = false) => ({
 /** Holds back while the app is resting or near a learned ceiling, and learns from every answer. */
 async function request(link: repo.Link, path: string, method: SpotifyMethod = "GET"): Promise<Response> {
   const group = groupOf(path);
-  if ((await restingUntil(link.clientId, group)) !== null || !(await allowed(link.clientId, group))) throw new Slowed();
-  let res = await spotifyFetch(`${API}${path}`, method, (force) => authorized(link, force));
+  const key = pauseKey(link.clientId, group);
+  if (pausing.has(key) || (await restingUntil(link.clientId, group)) !== null) throw new Slowed();
+  let reservation: Awaited<ReturnType<typeof reserve>> = null;
+  const res = await spotifyFetch(`${API}${path}`, method, async (force) => {
+    const init = await authorized(link, force);
+    if (force && (await restingUntil(link.clientId, group)) !== null) throw new Slowed();
+    reservation = await reserve(link.clientId, group);
+    if (!reservation || pausing.has(key)) throw new Slowed();
+    return init;
+  });
+  if (!reservation) throw new Slowed();
   if (res.status !== 429) {
-    await spent(link.clientId, group);
+    await spent(group, reservation);
     return res;
   }
-  const body = asObject(await res.json().catch(() => null));
-  const reason = str(asObject(body?.error)?.reason) || str(body?.reason);
-  const asked = Number(res.headers.get("retry-after")) || 0;
-  await refused(link.clientId, group, asked, reason);
-  await slowDown(link.clientId, group, asked, reason, path);
+  pausing.set(key, (pausing.get(key) ?? 0) + 1);
+  try {
+    const body = asObject(await res.json().catch(() => null));
+    const reason = str(asObject(body?.error)?.reason) || str(body?.reason);
+    const asked = Number(res.headers.get("retry-after")) || 0;
+    await slowDown(link.clientId, group, asked, reason, path);
+    await refused(link.clientId, group, asked, reason, reservation);
+  } finally {
+    const pending = pausing.get(key)! - 1;
+    if (pending) pausing.set(key, pending);
+    else pausing.delete(key);
+  }
   throw new Slowed();
 }
 
@@ -328,45 +347,55 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
     // claimed first, so a slow or failing account does not block the queue
     const recentAt = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
     if (!(await repo.updateLink(link, { recentAt }))) return 0;
+    const { cursor, recentBefore, recentHead, imported } = link;
+    let page = "";
+    if (recentBefore !== null) page = `&before=${recentBefore}`;
+    else if (cursor) page = `&after=${cursor}`;
+
+    const reply = await spotifyGet(link, `/me/player/recently-played?limit=50${page}`);
+    if (!Array.isArray(reply?.items)) return 0;
     const plays: { at: number; input: ScrobbleInput }[] = [];
-    // A page holds the newest 50 plays, so walk back with `before` until the gap since the cursor is covered.
-    let page: string | null = link.cursor ? `&after=${link.cursor}` : "";
-    for (let pages = 0; page !== null && pages < RECENT_PAGES; pages++) {
-      const reply = await spotifyGet(link, `/me/player/recently-played?limit=50${page}`);
-      const items = list(reply?.items);
-      let oldest = Infinity;
-      for (const item of items) {
-        const it = asObject(item);
-        const at = Date.parse(str(it?.played_at));
-        if (!Number.isFinite(at)) continue;
-        oldest = Math.min(oldest, at);
-        const input = trackInput(it?.track);
-        if (!input || at <= link.cursor) continue;
-        // Spotify stamps a play when it ends; scrobbles are stamped with the start
-        plays.push({ at, input: { ...input, timestamp: Math.floor(at / 1000) - Number(input.duration || 0) } });
-      }
-      page = items.length === 50 && link.cursor && oldest > link.cursor ? `&before=${oldest}` : null;
+    let oldest = Infinity;
+    let head = recentHead ?? cursor;
+    for (const item of reply.items) {
+      const it = asObject(item);
+      const at = Date.parse(str(it?.played_at));
+      if (!Number.isFinite(at)) continue;
+      oldest = Math.min(oldest, at);
+      const input = trackInput(it?.track);
+      if (!input || at <= cursor) continue;
+      head = Math.max(head, at);
+      // Spotify stamps a play when it ends; scrobbles are stamped with the start
+      plays.push({ at, input: { ...input, timestamp: Math.floor(at / 1000) - Number(input.duration || 0) } });
     }
-    if (!plays.length) return 0;
+    // Keep the old high-water mark until every page in the gap has been covered.
+    const more = cursor > 0 && reply.items.length === 50 && oldest > cursor && oldest < (recentBefore ?? Infinity);
+    if (!plays.length && !more && recentBefore === null) return 0;
     plays.sort((a, b) => a.at - b.at);
-    const cursor = plays[plays.length - 1]!.at;
     const added = await withLinkLock(
       link.userId,
       async () => {
         const current = await verifiedLink(link);
-        if (!current || current.broken || current.cursor !== link.cursor || current.imported !== link.imported)
-          return 0;
-        const results = await scrobbleMany(
-          link.userId,
-          plays.map((p) => p.input),
-          "spotify"
-        );
-        const count = results.filter((r) => r.accepted).length;
-        const imported = current.imported + count;
-        const updated = await repo.updateLink(link, { cursor, imported, importedAt: now() });
+        if (!current || current.broken || current.cursor !== cursor || current.imported !== imported) return 0;
+        if (current.recentBefore !== recentBefore || current.recentHead !== recentHead) return 0;
+        let count = 0;
+        if (plays.length) {
+          const results = await scrobbleMany(
+            link.userId,
+            plays.map((p) => p.input),
+            "spotify"
+          );
+          count = results.filter((r) => r.accepted).length;
+        }
+        const updated = await repo.updateLink(link, {
+          cursor: more ? cursor : head,
+          recentBefore: more ? oldest : null,
+          recentHead: more ? head : null,
+          recentAt: more || recentBefore !== null ? now() : current.recentAt,
+          imported: imported + count,
+          importedAt: plays.length ? now() : current.importedAt,
+        });
         if (!updated) return 0;
-        link.cursor = cursor;
-        link.imported = imported;
         if (count) await markActive(link.userId);
         return count;
       },
@@ -430,6 +459,24 @@ async function failed(link: repo.Link, e: unknown): Promise<number> {
 /** No connected app could answer just now (all resting after a 429, or none connected): not the same as "not found". */
 export class NoCapacity extends Error {}
 
+let cataloguePool: { links: repo.Link[]; expiresAt: number } | undefined;
+let loadingCataloguePool: Promise<repo.Link[]> | undefined;
+
+async function catalogueCandidates(): Promise<repo.Link[]> {
+  if (cataloguePool && Date.now() < cataloguePool.expiresAt) return cataloguePool.links;
+  loadingCataloguePool ??= repo
+    .catalogueLinks(25)
+    .then((rows) => {
+      const links = rows.filter((link, i, all) => all.findIndex((other) => other.clientId === link.clientId) === i);
+      cataloguePool = { links, expiresAt: Date.now() + 400 };
+      return links;
+    })
+    .finally(() => {
+      loadingCataloguePool = undefined;
+    });
+  return loadingCataloguePool;
+}
+
 /**
  * GET from the Web API catalogue with whichever connected listener's app is free: each app takes at most one
  * call every 400ms, and the one used longest ago goes first. Null only when Spotify answered "no such thing".
@@ -439,10 +486,8 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
   // hour, and use each app at most every two seconds
   if (spare && (await getJson<number>("spotify-busy"))) throw new NoCapacity();
   if (!spare) await setJson("spotify-busy", 1, 3000);
-  const links = (await repo.catalogueLinks(25)).filter(
-    (l, i, all) => all.findIndex((other) => other.clientId === l.clientId) === i
-  );
-  const used = await Promise.all(links.map((l) => getJson<number>(`spotify-used:${l.clientId}`)));
+  const links = await catalogueCandidates();
+  const used = await getManyJson<number>(links.map((l) => `spotify-used:${l.clientId}`));
   const order = links
     .map((l, i) => ({ l, at: used[i] ?? 0, r: Math.random() }))
     .sort((a, b) => a.at - b.at || a.r - b.r)
@@ -465,12 +510,14 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
     tried.add(link.clientId);
     await setJson(`spotify-used:${link.clientId}`, Date.now(), 3600_000);
     try {
-      const res = await request(link, path);
+      const res = await request({ ...link }, path);
       // this account can't; the importer marks a link that is really broken
       if (res.status === 401 || res.status === 403) continue;
       if (res.status === 404 || res.status === 400) return null;
       if (!res.ok) throw new Error(`Spotify ${path.split("?")[0]} answered ${res.status}`);
-      return asObject(await res.json().catch(() => null));
+      const body = asObject(await res.json());
+      if (!body) throw new Error(`Spotify ${path.split("?")[0]} returned an invalid response`);
+      return body;
     } catch (e) {
       if (e instanceof Slowed || e instanceof Revoked || e instanceof Stale) continue;
       throw e;
@@ -518,8 +565,6 @@ async function fetchPlaying(link: repo.Link): Promise<Fetched | null> {
     const spreadMs = (Date.now() - sent) / 2;
     const input = reply?.currently_playing_type === "track" ? trackInput(reply.item) : null;
     if (!reply || !input) return null;
-    const current = await verifiedLink(link);
-    if (!isPlaybackCurrent(link, current)) return null;
     return {
       track: str(input.track),
       artist: str(input.artist),
@@ -538,21 +583,26 @@ async function fetchPlaying(link: repo.Link): Promise<Fetched | null> {
 // Asked for straight from Spotify, since the background poll runs only once a minute. Several tabs share one answer
 // for a moment. Spotify reads the position somewhere during the request, so it is dated to the middle of it.
 export async function playingNow(userId: number): Promise<SpotifyNow> {
+  // For shared results, read the link after the fetch so one read also verifies its generation.
+  const previous = positions.peek(userId);
+  const last = await previous?.promise;
   const link = await repo.findLink(userId);
   if (!link || link.broken) {
     positions.delete(userId);
     return { connected: false, playing: null };
   }
   const generation = playbackGeneration(link);
-  let cached = positions.get(userId, generation);
-  if (cached) {
-    const last = await cached.promise;
-    if ((last?.at ?? 0) < Date.now() - POSITION_FRESH) {
-      // Another caller may have replaced the expired entry while we awaited it.
-      const fresh = positions.get(userId, generation);
-      cached = fresh && fresh !== cached ? fresh : undefined;
-    }
+  if (
+    previous?.generation === generation &&
+    positions.isCurrent(userId, previous) &&
+    last &&
+    last.at >= Date.now() - POSITION_FRESH
+  ) {
+    return { connected: true, playing: { ...last, ageMs: Date.now() - last.at } };
   }
+
+  let cached = positions.get(userId, generation);
+  if (cached === previous) cached = undefined;
   if (!cached) cached = positions.set(userId, generation, fetchPlaying(link));
   const result = await cached.promise;
   const current = await repo.findLink(userId);
@@ -601,6 +651,17 @@ export async function playerToken(userId: number): Promise<{ token: string | nul
   }
 }
 
+async function eachLink(links: repo.Link[], job: (link: repo.Link) => Promise<unknown>) {
+  let next = 0;
+  const run = async () => {
+    while (next < links.length) {
+      const link = links[next++]!;
+      await job(link).catch((e) => failed(link, e));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(TICK_WORKERS, links.length) }, run));
+}
+
 let busy = false;
 async function tick() {
   if (busy) return;
@@ -608,8 +669,9 @@ async function tick() {
   try {
     // one process polls at a time; the lock is generous since a slow round must not overlap the next
     await exclusive("spotify", 5 * 60_000, async () => {
-      for (const link of await repo.dueLinks(now(), 25)) await importRecent(link);
-      for (const link of await repo.playingDue(now(), 50)) await mirrorPlaying(link);
+      // a playing track is stale within a minute, while history catches up on later rounds
+      await eachLink(await repo.playingDue(now(), 50), mirrorPlaying);
+      await eachLink(await repo.dueLinks(now(), 25), importRecent);
       await repo.dropStalePending(now() - PENDING_FOR);
     });
   } catch (e) {

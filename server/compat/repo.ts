@@ -1,4 +1,4 @@
-import { and, count, countDistinct, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, getTableColumns, gt, inArray, lt, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { matches } from "../db/dialect";
@@ -37,21 +37,44 @@ export const appByKey = (apiKey: string): Promise<App | null> =>
 const DAY = 86400;
 const IDLE = 365 * DAY;
 
+const activeSession = (key: string) => and(eq(apiSessions.key, key), gt(apiSessions.lastUsedAt, now() - IDLE));
+
+async function touchSession(key: string, lastUsedAt: number): Promise<void> {
+  const at = now();
+  // At most once a day, so scrobbling doesn't write to the session on every call.
+  if (lastUsedAt < at - DAY) {
+    await db.update(apiSessions).set({ lastUsedAt: at }).where(eq(apiSessions.key, key));
+  }
+}
+
 export async function sessionUser(key: string, appId: number): Promise<number | null> {
   const k = digest(key);
   const row = await first(
     db
       .select({ userId: apiSessions.userId, lastUsedAt: apiSessions.lastUsedAt })
       .from(apiSessions)
-      .where(and(eq(apiSessions.key, k), eq(apiSessions.appId, appId), gt(apiSessions.lastUsedAt, now() - IDLE)))
+      .where(and(activeSession(k), eq(apiSessions.appId, appId)))
       .limit(1)
   );
   if (!row) return null;
-  // at most once a day, so scrobbling doesn't write to the session on every call
-  if (row.lastUsedAt < now() - DAY) {
-    await db.update(apiSessions).set({ lastUsedAt: now() }).where(eq(apiSessions.key, k));
-  }
+  await touchSession(k, row.lastUsedAt);
   return row.userId;
+}
+
+export async function sessionUserByAppKey(key: string, appKey: string): Promise<typeof users.$inferSelect | null> {
+  const k = digest(key);
+  const row = await first(
+    db
+      .select({ user: getTableColumns(users), lastUsedAt: apiSessions.lastUsedAt })
+      .from(apiSessions)
+      .innerJoin(apiApps, eq(apiApps.id, apiSessions.appId))
+      .innerJoin(users, eq(users.id, apiSessions.userId))
+      .where(and(activeSession(k), eq(apiApps.apiKey, appKey)))
+      .limit(1)
+  );
+  if (!row) return null;
+  await touchSession(k, row.lastUsedAt);
+  return row.user;
 }
 
 export async function createSession(key: string, appId: number, userId: number): Promise<void> {

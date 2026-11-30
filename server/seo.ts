@@ -1,5 +1,4 @@
 import en from "../shared/i18n/en";
-import { type Block, catalogText, docPages, interpolate, isNested, type Item, type Span } from "../shared/docs";
 import { LEADER_BOARDS, type LeaderBoard } from "../shared/home";
 import { format } from "../shared/i18n/core";
 import { albumUrl, artistUrl, dec, tagUrl, trackUrl, userUrl } from "../shared/paths";
@@ -15,7 +14,6 @@ import {
   USER_TABS,
   userTitle,
 } from "../shared/titles";
-import { findItem } from "./catalog/repo";
 import { requireAlbum, requireArtist, requireTag, requireTrack } from "./catalog/service";
 import { listEvents } from "./events/repo";
 import { HttpError } from "./http";
@@ -175,21 +173,20 @@ async function lookup(url: URL): Promise<Page> {
     const name = (segment: string) => dec(decodeURIComponent(segment));
     if (second === "_" && third && (!fourth || fourth.toLowerCase() === "+wiki")) {
       const t = await requireTrack(name(first), name(third));
-      const album = t.albumId ? await findItem("album", t.albumId) : null;
-      const image = album?.imageId ?? (await findItem("artist", t.artistId))?.imageId;
+      const album = t.albumTitle;
       return {
         title: releaseTitle(t.title, t.artist, !!fourth),
-        description: `Discover “${t.title}” by ${t.artist}${album ? ` from ${album.title}` : ""}. See listening stats, tags, and similar tracks.`,
+        description: `Discover “${t.title}” by ${t.artist}${album !== null ? ` from ${album}` : ""}. See listening stats, tags, and similar tracks.`,
         path: trackUrl(t.artist, t.title),
         index: !fourth,
-        image,
-        artwork: album?.imageId ? `Cover art for ${album.title}` : `Image of ${t.artist}`,
+        image: t.albumImage ?? t.artistImage,
+        artwork: t.albumImage ? `Cover art for ${album}` : `Image of ${t.artist}`,
         schema: {
           "@type": "MusicRecording",
           name: t.title,
           byArtist: musicGroup(t.artist),
-          ...(album && {
-            inAlbum: { "@type": "MusicAlbum", name: album.title, url: absolute(albumUrl(t.artist, album.title)) },
+          ...(album !== null && {
+            inAlbum: { "@type": "MusicAlbum", name: album, url: absolute(albumUrl(t.artist, album)) },
           }),
         },
       };
@@ -221,7 +218,7 @@ async function lookup(url: URL): Promise<Page> {
         description: `Explore ${a.title} by ${a.artist}, including its tracklist, listening stats, and community tags.`,
         path: albumPhoto ? `${albumUrl(a.artist, a.title)}/+images/${fourth}` : albumUrl(a.artist, a.title),
         index: !third,
-        image: a.imageId ?? (await findItem("artist", a.artistId))?.imageId,
+        image: a.imageId ?? a.artistImage,
         artwork: a.imageId ? `Cover art for ${a.title}` : `Image of ${a.artist}`,
         schema: { "@type": "MusicAlbum", name: a.title, byArtist: musicGroup(a.artist) },
       };
@@ -339,19 +336,36 @@ async function lookup(url: URL): Promise<Page> {
   return unknownRoute;
 }
 
-export async function pageSeo(url: URL): Promise<Page> {
+const catalogSeo = new Map<string, { page: Page; expires: number }>();
+const CATALOG_SEO_TTL = 2 * 60 * 1000;
+const CATALOG_SEO_LIMIT = 1024;
+const defaultPage: Page = { title: "Sonosphere", description: landing["/"][1] };
+
+export async function pageSeo(url: URL, signedIn: boolean): Promise<Page> {
+  const path = url.pathname.replace(/\/+$/, "");
+  const catalog = /^\/(?:music|tag)\/[^/]+/i.test(path);
+  if (catalog && signedIn) return defaultPage;
+  if (catalog) {
+    const cached = catalogSeo.get(path);
+    if (cached && cached.expires > Date.now()) return cached.page;
+  }
   try {
     const page = await lookup(url);
     if (!page.index && page.path && /\/\+wiki\/*$/i.test(url.pathname)) page.sharePath = `${page.path}/+wiki`;
+    if (catalog && page.path) {
+      catalogSeo.delete(path);
+      catalogSeo.set(path, { page, expires: Date.now() + CATALOG_SEO_TTL });
+      if (catalogSeo.size > CATALOG_SEO_LIMIT) catalogSeo.delete(catalogSeo.keys().next().value!);
+    }
     return page;
   } catch (error) {
     if (error instanceof URIError || (error instanceof HttpError && error.status === 404)) return missing;
     console.error("Could not resolve page metadata", error);
-    return { title: "Sonosphere", description: landing["/"][1] };
+    return defaultPage;
   }
 }
 
-export function seoHead(page: Page): string {
+export function seoHead(page: Page, nonce: string): string {
   const title = fullTitle(page.title);
   const description = summary(page.description);
   const url = page.path ? absolute(page.path) : undefined;
@@ -383,7 +397,8 @@ export function seoHead(page: Page): string {
     meta("name", "description", description),
     meta("name", "robots", page.index ? "index, follow, max-image-preview:large" : "noindex, follow"),
     url && `<link rel="canonical" href="${escape(url)}" data-seo>`,
-    docPage(page) && `<link rel="alternate" type="text/markdown" href="${escape(`${url}.md`)}" data-seo>`,
+    (page.path === "/help" || page.path === "/developers") &&
+      `<link rel="alternate" type="text/markdown" href="${escape(`${url}.md`)}" data-seo>`,
     ...(page.feeds ?? []).map(
       (f) =>
         `<link rel="alternate" type="application/rss+xml" title="${escape(f.title)}" href="${escape(absolute(f.href))}" data-seo>`
@@ -392,47 +407,14 @@ export function seoHead(page: Page): string {
     ...Object.entries(twitter).map(([key, value]) => meta("name", `twitter:${key}`, value)),
     page.index &&
       page.schema &&
-      `<script type="application/ld+json" data-seo>${JSON.stringify({ "@context": "https://schema.org", ...page.schema, url, description, ...(customImage && { image }) }).replace(/</g, "\\u003c")}</script>`,
+      `<script nonce="${nonce}" type="application/ld+json" data-seo>${JSON.stringify({ "@context": "https://schema.org", ...page.schema, url, description, ...(customImage && { image }) }).replace(/</g, "\\u003c")}</script>`,
   ]
     .filter(Boolean)
     .join("\n");
 }
 
-const docPage = (page: Page) => docPages(SITE_URL).find((doc) => doc.path === page.path);
-const english = catalogText("en", en);
-
-function inlineHtml(span: Span): string {
-  if (typeof span === "string") return escape(span);
-  if (Array.isArray(span)) return span.map(inlineHtml).join("");
-  if ("t" in span) return inlineHtml(interpolate(english(span.t), span.with));
-  if ("code" in span) return `<code>${escape(span.code)}</code>`;
-  if ("b" in span) return `<b>${inlineHtml(span.b)}</b>`;
-  if ("to" in span) return `<a href="${escape(span.to)}">${inlineHtml(span.label)}</a>`;
-  if ("href" in span) return `<a href="${escape(span.href)}">${inlineHtml(span.label)}</a>`;
-  return " &gt; ";
-}
-
-function itemHtml(item: Item): string {
-  if (!isNested(item)) return `<li>${inlineHtml(item)}</li>`;
-  return `<li>${inlineHtml(item.text)}<ul>${item.list.map(itemHtml).join("")}</ul></li>`;
-}
-
-function blockHtml(block: Block): string {
-  if ("h2" in block) return `<h2${block.id ? ` id="${block.id}"` : ""}>${inlineHtml(block.h2)}</h2>`;
-  if ("p" in block) return `<p>${inlineHtml(block.p)}</p>`;
-  if ("pre" in block) return `<pre><code>${escape(block.pre)}</code></pre>`;
-  if ("ul" in block) return `<ul>${block.ul.map(itemHtml).join("")}</ul>`;
-  return `<ol>${block.ol.map(itemHtml).join("")}</ol>`;
-}
-
 export function seoContent(page: Page): string {
   if (!page.index) return "";
-  const doc = docPage(page);
-  if (doc) {
-    const blocks = [...doc.body, ...doc.reference].map(blockHtml).join("");
-    const markdown = `<p><a href="${doc.path}.md" type="text/markdown">Markdown version</a></p>`;
-    return `<main class="seo-content"><article><h1>${escape(english(doc.title))}</h1>${blocks}${markdown}</article></main>`;
-  }
   const links = [
     ["/", "Sonosphere"],
     ["/charts", "Music charts"],

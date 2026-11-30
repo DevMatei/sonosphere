@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import type { TopTrack } from "../../shared/listening";
 import type { Neighbour, Recommendation, SimilarArtist, Taste, TasteLabel } from "../../shared/recommend";
 import { topTracks } from "../listening/repo";
-import { topTags } from "../tags/repo";
+import { topTagNamesByItem } from "../tags/repo";
 import { getJson, setJson } from "../kv";
 import { now } from "../util";
+import { withCosmetics } from "../users/appearance";
 import { dislikeWeight } from "./dislikes";
 import { scoresFor } from "./model";
 import * as repo from "./repo";
@@ -13,21 +14,41 @@ import { wantBare, wantCovers } from "../metadata/wanted";
 export const similarArtists = async (artistId: number, limit = 12): Promise<SimilarArtist[]> =>
   wantBare("artist", await repo.similarArtistRows(artistId, limit), (r) => r.id);
 
+async function similarTrackCandidates(artistId: number): Promise<number[][]> {
+  const key = `similar-track-candidates:${artistId}`;
+  const cached = await getJson<number[][]>(key);
+  if (cached) return cached;
+
+  const close = await repo.similarIds(artistId, 6);
+  const sources = [artistId, ...close.map((s) => s.id)];
+  const candidates = await Promise.all(
+    sources.map(async (id, i) => {
+      const { items } = await topTracks({ artistId: id, global: true }, i === 0 ? 5 : 3);
+      return items.map((track) => track.id);
+    })
+  );
+  await setJson(key, candidates, 10 * 60_000);
+  return candidates;
+}
+
 /** More by the same artist, then the top tracks of the closest artists. */
 export async function similarTracks(trackId: number, artistId: number, viewerId = 0, limit = 10): Promise<TopTrack[]> {
-  const close = await repo.similarIds(artistId, 6);
-  const sources: [number, number][] = [[artistId, 4], ...close.map((s): [number, number] => [s.id, 2])];
-  const out: TopTrack[] = [];
-  for (const [id, take] of sources) {
-    const { items } = await topTracks({ artistId: id, viewerId, global: true }, take + 1);
-    out.push(...items.filter((t) => t.id !== trackId).slice(0, take));
-  }
-  return wantCovers(out.slice(0, limit), (t) => t.id);
+  const candidates = await similarTrackCandidates(artistId);
+  const ids = candidates.flatMap((group, i) => group.filter((id) => id !== trackId).slice(0, i === 0 ? 4 : 2));
+  const ranked = ids.slice(0, limit);
+  const cards = new Map((await repo.trackCards(ranked, viewerId)).map((card) => [card.id, card]));
+  const items = ranked.map((id) => cards.get(id)).filter((card): card is TopTrack => card !== undefined);
+  return wantCovers(items, (t) => t.id);
 }
 
 export async function neighbours(userId: number, limit = 20): Promise<Neighbour[]> {
-  const rows = await repo.neighbourRows(userId, limit);
-  return Promise.all(rows.map(async (r) => ({ ...r, shared: await repo.sharedArtists(userId, r.id, 3) })));
+  const rows = await withCosmetics(await repo.neighbourRows(userId, limit));
+  const shared = await repo.sharedArtistsByNeighbour(
+    userId,
+    rows.map((row) => row.id),
+    3
+  );
+  return rows.map((row) => ({ ...row, shared: shared.get(row.id) ?? [] }));
 }
 
 function label(score: number): TasteLabel {
@@ -40,8 +61,13 @@ function label(score: number): TasteLabel {
 }
 
 export async function taste(a: number, b: number): Promise<Taste> {
-  const score = await repo.userSimilarity(a, b);
-  return { score, label: label(score), artists: await repo.sharedArtists(a, b, 5) };
+  const key = `taste:${a}:${b}`;
+  const cached = await getJson<Taste>(key);
+  if (cached) return cached;
+  const [score, artists] = await Promise.all([repo.userSimilarity(a, b), repo.sharedArtists(a, b, 5)]);
+  const match = { score, label: label(score), artists };
+  await setJson(key, match, 3 * 60_000);
+  return match;
 }
 
 // Recommendations blend three sources (similar artists, neighbours' listening, the learned model), each weighted by
@@ -49,6 +75,7 @@ export async function taste(a: number, b: number): Promise<Taste> {
 
 const DAY = 86_400;
 const SEEDS = 50;
+const ALL_TIME_SEED_CANDIDATES = 200;
 // played this often or more = already known, never suggested
 const KNOWN = 3;
 const POOL = 150;
@@ -61,16 +88,22 @@ const LATELY = 0.5;
 type Seed = { id: number; name: string; w: number };
 
 // part all-time, part recent (plays fade over about six weeks), so a change in taste shows within days
-function seedsFor(mine: { id: number; name: string; c: number }[], recent: { id: number; w: number }[]): Seed[] {
+function seedsFor(
+  mine: { id: number; name: string; c: number }[],
+  recent: { id: number; name: string | null; w: number }[]
+): Seed[] {
   const lately = recent.length ? LATELY : 0;
   const maxAll = Math.log1p(mine[0]?.c ?? 1);
   const maxRecent = Math.log1p(Math.max(...recent.map((r) => r.w), 0));
   const w = new Map<number, number>();
-  for (const r of mine.slice(0, 200)) w.set(r.id, ((1 - lately) * Math.log1p(r.c)) / maxAll);
-  for (const r of recent) w.set(r.id, (w.get(r.id) ?? 0) + (lately * Math.log1p(r.w)) / (maxRecent || 1));
   const names = new Map(mine.map((r) => [r.id, r.name]));
+  for (const r of mine) w.set(r.id, ((1 - lately) * Math.log1p(r.c)) / maxAll);
+  for (const r of recent) {
+    if (r.name === null) continue;
+    names.set(r.id, r.name);
+    w.set(r.id, (w.get(r.id) ?? 0) + (lately * Math.log1p(r.w)) / (maxRecent || 1));
+  }
   return [...w.entries()]
-    .filter(([id]) => names.has(id))
     .sort((a, b) => b[1] - a[1] || a[0] - b[0])
     .slice(0, SEEDS)
     .map(([id, weight]) => ({ id, name: names.get(id)!, w: weight }));
@@ -145,12 +178,10 @@ async function rankArtists(userId: number, limit: number, fb: Feedback): Promise
 
 async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<Ranked> {
   const [mine, recent] = await Promise.all([
-    repo.library(userId),
+    repo.topLibraryArtists(userId, ALL_TIME_SEED_CANDIDATES),
     repo.recentWeights(userId, now() - 180 * DAY, 45 * DAY, 5000),
   ]);
   if (!mine.length) return { recommendations: [], seeds: [] };
-  const known = new Map(mine.map((r) => [r.id, r.c]));
-  const fresh = (id: number) => (known.get(id) ?? 0) < KNOWN && !fb.gone.has(id);
   const seeds = seedsFor(mine, recent);
   const seedById = new Map(seeds.map((s) => [s.id, s]));
   const [similar, nbRows, nbCount, learned, nearDisliked] = await Promise.all([
@@ -160,6 +191,11 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
     scoresFor(userId),
     repo.similarFor([...fb.weight.keys()]),
   ]);
+  const candidates = new Set(learned?.model.ids);
+  for (const row of similar) candidates.add(row.id);
+  for (const row of nbRows) candidates.add(row.id);
+  const known = new Set((await repo.knownArtistIds(userId, [...candidates], KNOWN)).map((row) => row.id));
+  const fresh = (id: number) => !known.has(id) && !fb.gone.has(id);
   const hold = new Map<number, number>();
   for (const m of nearDisliked) {
     const firm = Math.min(1, fb.weight.get(m.from) ?? 0);
@@ -258,10 +294,13 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
     picked.push(best);
   }
 
-  const recommendations = await Promise.all(
-    picked.map(async (id): Promise<Recommendation> => {
-      const tags = (await topTags("artist", id, 3)).map((t) => t.name);
-      return { ...cards.get(id)!, because: topSeeds(id).slice(0, 2), tags, via: blend.get(id)!.via };
+  const tagsByArtist = await topTagNamesByItem("artist", picked, 3);
+  const recommendations = picked.map(
+    (id): Recommendation => ({
+      ...cards.get(id)!,
+      because: topSeeds(id).slice(0, 2),
+      tags: tagsByArtist.get(id) ?? [],
+      via: blend.get(id)!.via,
     })
   );
   return { recommendations, seeds };

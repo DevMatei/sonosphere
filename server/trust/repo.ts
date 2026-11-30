@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, lte, or, sql, type SQL } from "drizzle-orm";
-import { db, transact } from "../db/client";
+import { db } from "../db/client";
 import {
   blocks,
   dmFlags,
@@ -35,31 +35,48 @@ const trusted = (id: SQL) =>
   sql`EXISTS (SELECT 1 FROM ${users} tu LEFT JOIN ${userTrust} tt ON tt.user_id = tu.id
     WHERE tu.id = ${id} AND NOT tu.banned AND (tu.is_admin OR tt.cleared_at IS NOT NULL))`;
 
-const tally = async (q: SQL): Promise<number> => Number((await db.execute<{ n: number }>(q))[0]?.n ?? 0);
-
 export async function signals(u: User): Promise<Signals> {
-  const other = sql`CASE WHEN ${dmThreads.userLo} = ${u.id} THEN ${dmThreads.userHi} ELSE ${dmThreads.userLo} END`;
-  const mine = or(eq(dmThreads.userLo, u.id), eq(dmThreads.userHi, u.id));
-  return {
-    listeningDays: await tally(sql`SELECT COUNT(DISTINCT ${scrobbles.playedAt} / 86400) AS n FROM ${scrobbles}
-      WHERE ${scrobbles.userId} = ${u.id} AND ${scrobbles.source} <> 'import' AND ${scrobbles.playedAt} >= ${u.registeredAt}`),
-    trustedFollowers: await db.$count(follows, and(eq(follows.followeeId, u.id), trusted(sql`${follows.followerId}`))),
-    acceptedRequests: await db.$count(
-      dmThreads,
-      and(eq(dmThreads.requesterId, u.id), eq(dmThreads.status, "active"), trusted(other))
-    ),
-    reachedOut: await db.$count(
-      dmThreads,
-      and(mine, sql`${dmThreads.requesterId} <> ${u.id}`, trusted(sql`${dmThreads.requesterId}`))
-    ),
-    loved: await db.$count(lovedTracks, eq(lovedTracks.userId, u.id)),
-    declined: await db.$count(dmThreads, and(eq(dmThreads.requesterId, u.id), eq(dmThreads.status, "declined"))),
-    blockedBy: await db.$count(blocks, eq(blocks.blockedId, u.id)),
-    reported: await tally(sql`SELECT COUNT(*) AS n FROM ${reports} WHERE ${reports.outcome} <> 'dismissed' AND (
-      (${reports.targetType} = 'user' AND ${reports.targetId} = ${u.id})
-      OR (${reports.targetType} = 'dm' AND ${reports.targetId} IN (SELECT ${dmMessages.id} FROM ${dmMessages} WHERE ${dmMessages.senderId} = ${u.id})))`),
-    flagged: await db.$count(dmFlags, eq(dmFlags.userId, u.id)),
-  };
+  const [row] = await signalsFor([u]);
+  return row;
+}
+
+export async function signalsFor(batch: User[]): Promise<(Signals & { userId: number })[]> {
+  if (batch.length === 0) return [];
+  const values = sql.join(
+    batch.map((u) => sql`(${u.id}::integer, ${u.registeredAt}::integer)`),
+    sql`, `
+  );
+  const other = sql`CASE WHEN ${dmThreads.userLo} = candidate.id THEN ${dmThreads.userHi} ELSE ${dmThreads.userLo} END`;
+
+  return db.execute<Signals & { userId: number }>(sql`
+    SELECT candidate.id AS "userId", threads.*,
+      (SELECT COUNT(DISTINCT ${scrobbles.playedAt} / 86400)::integer FROM ${scrobbles}
+       WHERE ${scrobbles.userId} = candidate.id AND ${scrobbles.source} <> 'import'
+         AND ${scrobbles.playedAt} >= candidate.registered_at) AS "listeningDays",
+      (SELECT COUNT(*)::integer FROM ${follows}
+       WHERE ${follows.followeeId} = candidate.id AND ${trusted(sql`${follows.followerId}`)}) AS "trustedFollowers",
+      (SELECT COUNT(*)::integer FROM ${lovedTracks} WHERE ${lovedTracks.userId} = candidate.id) AS loved,
+      (SELECT COUNT(*)::integer FROM ${blocks} WHERE ${blocks.blockedId} = candidate.id) AS "blockedBy",
+      (SELECT COUNT(*)::integer FROM ${reports} WHERE ${reports.outcome} <> 'dismissed' AND (
+        (${reports.targetType} = 'user' AND ${reports.targetId} = candidate.id)
+        OR (${reports.targetType} = 'dm' AND ${reports.targetId} IN (
+          SELECT ${dmMessages.id} FROM ${dmMessages} WHERE ${dmMessages.senderId} = candidate.id
+        ))
+      )) AS reported,
+      (SELECT COUNT(*)::integer FROM ${dmFlags} WHERE ${dmFlags.userId} = candidate.id) AS flagged
+    FROM (VALUES ${values}) AS candidate(id, registered_at)
+    CROSS JOIN LATERAL (
+      SELECT
+        (COUNT(*) FILTER (WHERE ${dmThreads.requesterId} = candidate.id
+          AND ${dmThreads.status} = 'active' AND ${trusted(other)}))::integer AS "acceptedRequests",
+        (COUNT(*) FILTER (WHERE ${dmThreads.requesterId} <> candidate.id
+          AND ${trusted(sql`${dmThreads.requesterId}`)}))::integer AS "reachedOut",
+        (COUNT(*) FILTER (WHERE ${dmThreads.requesterId} = candidate.id
+          AND ${dmThreads.status} = 'declined'))::integer AS declined
+      FROM ${dmThreads}
+      WHERE ${dmThreads.userLo} = candidate.id OR ${dmThreads.userHi} = candidate.id
+    ) AS threads
+  `);
 }
 
 // Accounts old enough to leave probation, least recently checked first.
@@ -88,27 +105,36 @@ export async function saveTrust(userId: number, row: Partial<Omit<Trust, "userId
     .onConflictDoUpdate({ target: userTrust.userId, set: row });
 }
 
-/** Records an automatic review without clearing an account staff has held. */
-export async function reviewTrust(userId: number, score: number, at: number, clear: boolean): Promise<void> {
-  await transact(async (tx) => {
-    await tx.insert(userTrust).values({ userId, score, checkedAt: at }).onConflictDoNothing();
-    const [row] = await tx
-      .select({ held: userTrust.held, clearedAt: userTrust.clearedAt })
-      .from(userTrust)
-      .where(eq(userTrust.userId, userId))
-      .for("update");
-    if (!row) return;
-    await tx
-      .update(userTrust)
-      .set({
-        score,
-        checkedAt: at,
-        ...(clear && !row.held && row.clearedAt === null ? { clearedAt: at } : {}),
-      })
-      .where(eq(userTrust.userId, userId));
-  });
+export async function reviewTrust(
+  reviews: { userId: number; score: number }[],
+  at: number,
+  needed: number
+): Promise<void> {
+  if (reviews.length === 0) return;
+  const rows = reviews.map(({ userId, score }) => ({
+    userId,
+    score,
+    checkedAt: at,
+    clearedAt: score >= needed ? at : null,
+  }));
+  rows.sort((a, b) => a.userId - b.userId);
+  await db
+    .insert(userTrust)
+    .values(rows)
+    .onConflictDoUpdate({
+      target: userTrust.userId,
+      set: {
+        score: sql`excluded.score`,
+        checkedAt: sql`excluded.checked_at`,
+        clearedAt: sql`CASE WHEN ${userTrust.held} THEN ${userTrust.clearedAt}
+        ELSE COALESCE(${userTrust.clearedAt}, excluded.cleared_at) END`,
+      },
+      setWhere: or(isNull(userTrust.checkedAt), lte(userTrust.checkedAt, at)),
+    });
 }
 
-export const probationSql = sql<boolean>`NOT ${users.isAdmin} AND NOT EXISTS (
-  SELECT 1 FROM ${userTrust} WHERE ${userTrust.userId} = ${users.id}
+export const probationFor = (isAdmin: SQL, userId: SQL) => sql<boolean>`NOT ${isAdmin} AND NOT EXISTS (
+  SELECT 1 FROM ${userTrust} WHERE ${userTrust.userId} = ${userId}
     AND (${userTrust.held} OR ${userTrust.clearedAt} IS NOT NULL))`;
+
+export const probationSql = probationFor(sql`${users.isAdmin}`, sql`${users}.${sql.identifier("id")}`);

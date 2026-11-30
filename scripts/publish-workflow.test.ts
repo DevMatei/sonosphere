@@ -30,9 +30,9 @@ const [publish, ci, translate] = await Promise.all([
 
 test("main pushes, including English copy changes, publish independently of Auto-translate after the CI gate passes", () => {
   expect(publish.on.push).toEqual({ branches: ["main"] });
-  expect(publish.jobs.gate.needs).toBeUndefined();
+  expect(publish.jobs.gate.needs).toBe("changes");
   expect(publish.jobs.suites.needs).toBe("gate");
-  expect(publish.jobs.build.needs).toBeUndefined();
+  expect(publish.jobs.build.needs).toBe("changes");
   expect(publish.jobs.publish).toBeUndefined();
   expect(publish.jobs.report).toMatchObject({ needs: "suites", if: "failure() && needs.suites.result == 'failure'" });
 
@@ -67,9 +67,8 @@ test("pushes and translation follow-ups check out the same revision for CI and f
     uses: "./.github/workflows/ci.yml",
     with: { ref: chosenRef, suite: "suites" },
   });
-  expect(ci.jobs.check.if).toBe("inputs.suite != 'suites'");
-  for (const [name, job] of Object.entries(ci.jobs)) {
-    if (name !== "check") expect(job.if, name).toBe("inputs.suite != 'gate'");
+  for (const name of ["check", "unit-tests", "migrations"]) {
+    expect(ci.jobs[name].if, name).toContain("inputs.suite != 'suites'");
   }
   expect(ci.on.workflow_call).toBeDefined();
   expect(ci.jobs.check.steps?.[0]).toMatchObject({ uses: expect.stringMatching(/^actions\/checkout@/) });
@@ -89,16 +88,16 @@ test("pushes and translation follow-ups check out the same revision for CI and f
   const tag = steps.at(-1);
   expect(tag?.env).toMatchObject({ SHA: chosenRef, DIGEST: "${{ steps.build.outputs.digest }}" });
   expect(tag?.run).toMatch(
-    /select\(\.name \| endswith\("gate \/ check"\)\)[\s\S]+\[ "\$state" = success \][\s\S]+-X PUT[^\n]+\n[^\n]+"\$registry\/\$SHA"/
+    /select\(\.name \| endswith\("gate \/ summary"\)\)[\s\S]+\[ "\$state" = success \][\s\S]+-X PUT[^\n]+\n[^\n]+"\$registry\/\$SHA"/
   );
 });
 
 test("dev refs cannot reach production publishing through either workflow", () => {
   expect(publish.on.push?.branches).toEqual(["main"]);
   const mainOnly = "github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'";
-  expect(publish.jobs.gate.if).toBe(mainOnly);
+  expect(publish.jobs.gate.if).toContain(mainOnly);
   expect(publish.jobs.suites.if).toBe(mainOnly);
-  expect(publish.jobs.build.if).toBe(mainOnly);
+  expect(publish.jobs.build.if).toContain(mainOnly);
   expect(translate.on.push?.branches).toEqual(["main"]);
   expect(translate.jobs.translate.if).toBe("github.ref == 'refs/heads/main'");
 

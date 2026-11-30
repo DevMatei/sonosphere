@@ -1,6 +1,6 @@
 // Values are local wall-clock strings, the same shape <input type="date"> and "datetime-local" use:
 // "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm".
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Ico } from "./icons";
 import { locale, t } from "./i18n";
@@ -22,24 +22,30 @@ const addMonths = (d: Date, n: number) => {
 const same = (a: Date | null, b: Date | null) => !!a && !!b && ymd(a) === ymd(b);
 
 // getWeekInfo() is the new name of the weekInfo getter; neither is in TypeScript's lib yet.
-const regional = () => (locale() === "en" ? navigator.language : locale());
-
 type WeekInfo = { firstDay: number };
 type LocaleWithWeek = Intl.Locale & { getWeekInfo?: () => WeekInfo; weekInfo?: WeekInfo };
-function firstDay() {
+const localeSettings = new Map<string, { weekStart: number; h12: boolean }>();
+
+function settingsFor(regional: string) {
+  const cached = localeSettings.get(regional);
+  if (cached) return cached;
+
+  let weekStart: number;
+  let h12: boolean;
   try {
-    const l: LocaleWithWeek = new Intl.Locale(regional());
-    return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1) % 7;
+    const l: LocaleWithWeek = new Intl.Locale(regional);
+    weekStart = ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1) % 7;
   } catch {
-    return 1;
+    weekStart = 1;
   }
-}
-function hour12() {
   try {
-    return !!new Intl.DateTimeFormat(regional(), { hour: "numeric" }).resolvedOptions().hour12;
+    h12 = !!new Intl.DateTimeFormat(regional, { hour: "numeric" }).resolvedOptions().hour12;
   } catch {
-    return false;
+    h12 = false;
   }
+  const settings = { weekStart, h12 };
+  localeSettings.set(regional, settings);
+  return settings;
 }
 
 type Bound = string | "now" | undefined;
@@ -131,8 +137,32 @@ export function DatePicker({
   const grid = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
-  const weekStart = firstDay();
-  const h12 = hour12();
+  const language = locale();
+  const regional = language === "en" ? navigator.language : language;
+  const { weekStart, h12 } = settingsFor(regional);
+  const year = cur.getFullYear();
+  const month = cur.getMonth();
+  const showDays = open && mode === "days";
+  const calendar = useMemo(() => {
+    if (!showDays) return null;
+    const first = new Date(year, month, 1);
+    const start = addDays(first, -((first.getDay() - weekStart + 7) % 7));
+    const weekday = new Intl.DateTimeFormat(language, { weekday: "short" });
+    const fullDate = new Intl.DateTimeFormat(language, {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+    const days = Array.from({ length: 42 }, (_, i) => {
+      const date = addDays(start, i);
+      return { date, key: ymd(date), label: fullDate.format(date) };
+    });
+    const weekdays = days
+      .slice(0, 7)
+      .map(({ date }) => ({ day: date.getDay(), label: weekday.format(date).slice(0, 2) }));
+    return { days, weekdays };
+  }, [showDays, year, month, weekStart, language]);
 
   const lo = bound(min);
   const hi = bound(max);
@@ -262,9 +292,7 @@ export function DatePicker({
   };
 
   const today = day0(new Date());
-  const first = new Date(cur.getFullYear(), cur.getMonth(), 1);
-  const start = addDays(first, -((first.getDay() - weekStart + 7) % 7));
-  const days = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  const first = new Date(year, month, 1);
   const noPrev = !!lo && (mode === "days" ? addDays(first, -1) < day0(lo) : cur.getFullYear() <= lo.getFullYear());
   const noNext = !!hi && (mode === "days" ? addMonths(first, 1) > day0(hi) : cur.getFullYear() >= hi.getFullYear());
   const [h, m] = baseTime();
@@ -277,7 +305,7 @@ export function DatePicker({
     else if (diff === -1) d = t("common.yesterday");
     else if (diff === 1) d = t("common.tomorrow");
     else
-      d = sel.toLocaleDateString(locale(), {
+      d = sel.toLocaleDateString(language, {
         weekday: compact ? undefined : "short",
         day: "numeric",
         month: "short",
@@ -286,7 +314,7 @@ export function DatePicker({
     if (!time) return d;
     return t("common.dateAndTime", {
       date: d,
-      time: sel.toLocaleTimeString(regional(), { hour: "numeric", minute: "2-digit" }),
+      time: sel.toLocaleTimeString(regional, { hour: "numeric", minute: "2-digit" }),
     });
   })();
   const hint = placeholder ?? (time ? t("common.pickDateTime") : t("common.pickDate"));
@@ -297,7 +325,7 @@ export function DatePicker({
     (same(d, today) ? " today" : "") +
     (same(d, sel) ? " sel" : "");
 
-  const popup = (
+  const popup = open && (
     <div
       className={popClass}
       ref={pop}
@@ -328,7 +356,7 @@ export function DatePicker({
             <Ico.ChevLeft />
           </button>
           <button type="button" className="dp-title" aria-live="polite" onClick={toggleMode}>
-            {mode === "days" ? cur.toLocaleDateString(locale(), { month: "long", year: "numeric" }) : cur.getFullYear()}
+            {mode === "days" ? cur.toLocaleDateString(language, { month: "long", year: "numeric" }) : year}
             <Ico.ChevDown />
           </button>
           <button
@@ -341,28 +369,23 @@ export function DatePicker({
             <Ico.Chevron />
           </button>
         </div>
-        {mode === "days" ? (
+        {calendar ? (
           <div className="dp-grid" ref={grid} role="grid" onKeyDown={gridKey}>
-            {days.slice(0, 7).map((d) => (
-              <span key={d.getDay()} className="dp-wd" aria-hidden>
-                {d.toLocaleDateString(locale(), { weekday: "short" }).slice(0, 2)}
+            {calendar.weekdays.map(({ day, label }) => (
+              <span key={day} className="dp-wd" aria-hidden>
+                {label}
               </span>
             ))}
-            {days.map((d) => (
+            {calendar.days.map(({ date: d, key, label }) => (
               <button
                 type="button"
-                key={ymd(d)}
-                data-d={ymd(d)}
+                key={key}
+                data-d={key}
                 disabled={off(d)}
                 tabIndex={same(d, cur) ? 0 : -1}
                 aria-pressed={same(d, sel)}
                 aria-current={same(d, today) ? "date" : undefined}
-                aria-label={d.toLocaleDateString(locale(), {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                })}
+                aria-label={label}
                 className={dayClass(d)}
                 onClick={() => pickDay(d)}
               >
@@ -385,7 +408,7 @@ export function DatePicker({
                   className={"dp-month" + (on ? " sel" : "")}
                   onClick={() => pickMonth(d)}
                 >
-                  {d.toLocaleDateString(locale(), { month: "short" })}
+                  {d.toLocaleDateString(language, { month: "short" })}
                 </button>
               );
             })}

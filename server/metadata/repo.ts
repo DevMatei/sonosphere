@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { db, transact, transactRetry } from "../db/client";
 import { albums, albumTracks, artists, scrobbles, spotifyArtistPics, tracks } from "../db/schema";
-import { getOrCreateAlbumTx, getOrCreateArtistTx, getOrCreateTrackTx } from "../catalog/repo";
+import { getOrCreateAlbumTx, getOrCreateArtistTx, getOrCreateTrackTx, withArtistEvidence } from "../catalog/repo";
 import { updateArtistMbid } from "../catalog/artist-mbid";
 import { offer } from "../images/gallery";
 import { first, norm, now } from "../util";
@@ -25,7 +25,8 @@ export async function unclaim(kind: Kind, id: number): Promise<void> {
   await db.update(t).set({ metaAt: null }).where(eq(t.id, id));
 }
 
-export const addArtist = (name: string, mbid?: string) => transact((tx) => getOrCreateArtistTx(tx, name, mbid));
+export const addArtist = (name: string, mbid?: string) =>
+  withArtistEvidence((evidence) => transact((tx) => getOrCreateArtistTx(tx, name, mbid, evidence)));
 export const addAlbum = (artistId: number, title: string, date: string | null) =>
   transact((tx) => getOrCreateAlbumTx(tx, artistId, title, date));
 export const addTrack = (artistId: number, title: string, seconds: number) =>
@@ -70,6 +71,7 @@ export async function attachTrack(trackId: number, albumId: number): Promise<voi
 
 export const artistRow = (id: number) => first(db.select().from(artists).where(eq(artists.id, id)).limit(1));
 export const albumRow = (id: number) => first(db.select().from(albums).where(eq(albums.id, id)).limit(1));
+export const albumRows = (ids: number[]) => (ids.length ? db.select().from(albums).where(inArray(albums.id, ids)) : []);
 
 const EDITION =
   /\s*(?:\(|\[|-\s)[^)\]]*(?:deluxe|edition|expanded|remaster|anniversary|bonus|special|version|explicit|extended|collector)[^)\]]*[)\]]?\s*$/;
@@ -90,6 +92,17 @@ export async function borrowBaseCover(id: number): Promise<boolean> {
   return found?.imageId ? offer("album", id, found.imageId) : false;
 }
 export const trackRow = (id: number) => first(db.select().from(tracks).where(eq(tracks.id, id)).limit(1));
+export const trackAlbumCover = (id: number) =>
+  first(
+    db
+      .select({ imageId: albums.imageId })
+      .from(tracks)
+      .leftJoin(albums, eq(albums.id, tracks.albumId))
+      .where(eq(tracks.id, id))
+      .limit(1)
+  );
+
+export const trackRows = (ids: number[]) => (ids.length ? db.select().from(tracks).where(inArray(tracks.id, ids)) : []);
 export const albumByMbid = (artistId: number, mbid: string) =>
   first(
     db
@@ -313,23 +326,23 @@ export const lastfmDueTracks = (limit: number) =>
     .orderBy(asc(tracks.id))
     .limit(limit);
 
-// albums added from a discography already carry a MusicBrainz id, so only ones someone filed are looked up
-export const unlookedArtists = (limit: number) =>
-  db.select({ id: artists.id }).from(artists).where(isNull(artists.metaAt)).orderBy(asc(artists.id)).limit(limit);
-export const unlookedAlbums = (limit: number) =>
-  db
-    .select({ id: albums.id, artistId: albums.artistId })
-    .from(albums)
-    .where(and(isNull(albums.metaAt), isNull(albums.mbid)))
-    .orderBy(asc(albums.id))
-    .limit(limit);
-export const unlookedTracks = (limit: number) =>
-  db
-    .select({ id: tracks.id, artistId: tracks.artistId })
-    .from(tracks)
-    .where(and(isNull(tracks.metaAt), or(isNull(tracks.albumId), eq(tracks.duration, 0))))
-    .orderBy(asc(tracks.id))
-    .limit(limit);
+export const unlookedBatch = (artistLimit: number, albumLimit: number, trackLimit: number) =>
+  db.execute<{ kind: Kind; id: number; artist: string | null }>(sql`
+    with batch(kind, id, artist_id) as (
+      (select 'artist', ${artists.id}, null::integer from ${artists}
+       where ${artists.metaAt} is null order by ${artists.id} limit ${artistLimit})
+      union all
+      (select 'album', ${albums.id}, ${albums.artistId} from ${albums}
+       where ${albums.metaAt} is null and ${albums.mbid} is null order by ${albums.id} limit ${albumLimit})
+      union all
+      (select 'track', ${tracks.id}, ${tracks.artistId} from ${tracks}
+       where ${tracks.metaAt} is null and (${tracks.albumId} is null or ${tracks.duration} = 0)
+       order by ${tracks.id} limit ${trackLimit})
+    )
+    select batch.kind, batch.id, ${artists.name} as artist
+    from batch left join ${artists} on ${artists.id} = batch.artist_id
+    order by case batch.kind when 'artist' then 0 when 'album' then 1 else 2 end, batch.id
+  `);
 
 export const untypedAlbums = (limit: number) =>
   db

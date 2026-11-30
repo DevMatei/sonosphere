@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { artistIdByMbid, updateArtistMbid } from "../catalog/artist-mbid";
 import { getOrCreateArtistTx } from "../catalog/repo";
 import { db, transact, type Tx } from "../db/client";
@@ -7,7 +7,7 @@ import { exclusive, getJson, setJson } from "../kv";
 import * as mbdb from "../metadata/mbdb";
 import { want } from "../metadata/wanted";
 import { looseKey } from "../search/rank";
-import { clean, now } from "../util";
+import { clean, norm, now } from "../util";
 import { validZone, wallTime } from "../time";
 import { zoneAt } from "./time";
 import * as Sentry from "@sentry/bun";
@@ -49,38 +49,162 @@ async function actTx(tx: Tx, a: Act): Promise<number> {
   return (await artistIdByMbid(tx, a.mbid)) ?? id;
 }
 
-/** Returns the artists on the bill. */
-async function upsert(e: Found): Promise<number[]> {
-  return transact(async (tx) => {
-    const row = {
-      title: clean(e.title, 200) || "Untitled event",
-      venue: clean(e.venue, 120),
-      city: clean(e.city, 80),
-      country: clean(e.country, 80),
-      startsAt: e.startsAt,
-      timezone: e.timezone,
-      timeKnown: e.timeKnown,
-      url: e.url,
-      lat: e.lat,
-      lon: e.lon,
-    };
-    const [{ id }] = await tx
-      .insert(events)
-      .values({ ...row, source: e.source, sourceId: e.sourceId, createdAt: now() })
-      .onConflictDoUpdate({ target: [events.source, events.sourceId], set: row })
-      .returning({ id: events.id });
-    await tx.delete(eventArtists).where(eq(eventArtists.eventId, id));
-    const ids: number[] = [];
-    for (const a of e.lineup.slice(0, 30)) {
-      const artistId = await actTx(tx, a);
-      if (ids.includes(artistId)) continue;
-      ids.push(artistId);
-      await tx
-        .insert(eventArtists)
-        .values({ eventId: id, artistId, position: ids.length - 1 })
-        .onConflictDoNothing();
+async function resolveLineups(tx: Tx, page: Found[]) {
+  const acts = page.flatMap((event) => event.lineup.slice(0, 30));
+  const names = new Set(acts.flatMap(({ name }) => [norm(name), norm(clean(name))]));
+  const mbids = [...new Set(acts.flatMap(({ mbid }) => (mbid ? [mbid] : [])))];
+  const byName = new Map<string, number>();
+  const byMbid = new Map<string, number>();
+  const loadArtists = async () => {
+    const rows = await tx
+      .select({ id: artists.id, name: artists.nameNorm, mbid: artists.mbid })
+      .from(artists)
+      .where(or(inArray(artists.nameNorm, [...names]), inArray(artists.mbid, mbids)));
+    for (const row of rows) {
+      byName.set(row.name, row.id);
+      if (row.mbid) byMbid.set(row.mbid, row.id);
     }
-    return ids;
+  };
+  if (acts.length) await loadArtists();
+
+  const missing = new Map<string, typeof artists.$inferInsert>();
+  const nameClaims = new Map<string, Set<string | undefined>>();
+  const mbidNames = new Map<string, Set<string>>();
+  for (const { name, mbid } of acts) {
+    const key = norm(clean(name));
+    const claims = nameClaims.get(key) ?? new Set();
+    claims.add(mbid);
+    nameClaims.set(key, claims);
+    if (!mbid) continue;
+    const aliases = mbidNames.get(mbid) ?? new Set();
+    aliases.add(key);
+    mbidNames.set(mbid, aliases);
+  }
+  for (const { name, mbid } of acts) {
+    const shown = clean(name);
+    const key = norm(shown);
+    if (byName.has(norm(name)) || byName.has(key) || missing.has(key)) continue;
+    // Let the existing resolver handle ambiguous names and aliases in lineup order.
+    if (nameClaims.get(key)!.size > 1) continue;
+    if (mbid && (byMbid.has(mbid) || mbidNames.get(mbid)!.size > 1)) continue;
+    missing.set(key, { name: shown, nameNorm: key, mbid, createdAt: now() });
+  }
+  if (missing.size) {
+    const rows = [...missing.values()].sort((a, b) => a.nameNorm.localeCompare(b.nameNorm));
+    await tx.insert(artists).values(rows).onConflictDoNothing();
+    await loadArtists();
+  }
+
+  const lineups = new Map<string, number[]>();
+  for (const event of page) {
+    const ids = new Set<number>();
+    for (const act of event.lineup.slice(0, 30)) {
+      const key = norm(act.name);
+      const known = act.mbid ? byMbid.get(act.mbid) : (byName.get(key) ?? byName.get(norm(clean(act.name))));
+      const id = known ?? (await actTx(tx, act));
+      if (act.mbid && known === undefined) {
+        const claimed = await artistIdByMbid(tx, act.mbid);
+        if (claimed !== undefined) byMbid.set(act.mbid, claimed);
+      }
+      ids.add(id);
+    }
+    lineups.set(event.sourceId, [...ids]);
+  }
+  return lineups;
+}
+
+async function upsertPage(input: Found[]): Promise<number[]> {
+  if (!input.length) return [];
+  const page = [...new Map(input.map((event) => [event.sourceId, event])).values()];
+  const source = page[0]!.source;
+  const createdAt = now();
+  return transact(async (tx) => {
+    const rows = page
+      .map((e) => ({
+        source,
+        sourceId: e.sourceId,
+        createdAt,
+        title: clean(e.title, 200) || "Untitled event",
+        venue: clean(e.venue, 120),
+        city: clean(e.city, 80),
+        country: clean(e.country, 80),
+        startsAt: e.startsAt,
+        timezone: e.timezone,
+        timeKnown: e.timeKnown,
+        url: e.url,
+        lat: e.lat,
+        lon: e.lon,
+      }))
+      .sort((a, b) => a.sourceId.localeCompare(b.sourceId));
+    const columns = {
+      title: events.title,
+      venue: events.venue,
+      city: events.city,
+      country: events.country,
+      startsAt: events.startsAt,
+      timezone: events.timezone,
+      timeKnown: events.timeKnown,
+      url: events.url,
+      lat: events.lat,
+      lon: events.lon,
+    };
+    const updates = Object.entries(columns).map(([key, column]) => ({
+      key,
+      column,
+      value: sql`excluded.${sql.identifier(column.name)}`,
+    }));
+    // The upsert locks existing rows even when their fields are unchanged, serializing lineup updates.
+    await tx
+      .insert(events)
+      .values(rows)
+      .onConflictDoUpdate({
+        target: [events.source, events.sourceId],
+        set: Object.fromEntries(updates.map(({ key, value }) => [key, value])),
+        setWhere: or(...updates.map(({ column, value }) => sql`${column} is distinct from ${value}`)),
+      });
+
+    const stored = await tx
+      .select({ id: events.id, sourceId: events.sourceId })
+      .from(events)
+      .where(
+        and(
+          eq(events.source, source),
+          inArray(
+            events.sourceId,
+            page.map((event) => event.sourceId)
+          )
+        )
+      );
+    const current = await tx
+      .select()
+      .from(eventArtists)
+      .where(
+        inArray(
+          eventArtists.eventId,
+          stored.map(({ id }) => id)
+        )
+      )
+      .orderBy(eventArtists.position);
+    const previous = new Map<number, (typeof current)[number][]>();
+    for (const act of current) {
+      let lineup = previous.get(act.eventId);
+      if (!lineup) previous.set(act.eventId, (lineup = []));
+      lineup.push(act);
+    }
+    const lineups = await resolveLineups(tx, page);
+    const changed: number[] = [];
+    const links: (typeof eventArtists.$inferInsert)[] = [];
+    for (const { id, sourceId } of stored) {
+      const lineup = lineups.get(sourceId!)!;
+      const old = previous.get(id) ?? [];
+      if (old.length === lineup.length && old.every((act, i) => act.position === i && act.artistId === lineup[i]))
+        continue;
+      changed.push(id);
+      links.push(...lineup.map((artistId, position) => ({ eventId: id, artistId, position })));
+    }
+    if (changed.length) await tx.delete(eventArtists).where(inArray(eventArtists.eventId, changed));
+    if (links.length) await tx.insert(eventArtists).values(links);
+    return [...new Set([...lineups.values()].flat())];
   });
 }
 
@@ -134,14 +258,17 @@ async function syncMusicBrainz(): Promise<{ upcoming: number; past: number; drop
   const knownRows = await db.select({ mbid: artists.mbid }).from(artists).where(sql`${artists.mbid} IS NOT NULL`);
   const known = knownRows.map((r) => r.mbid!);
   const past = known.length ? await mbdb.events(day(t - 365 * 86400), day(soon - 86400), known) : [];
-  const added: number[] = [];
-  for (const e of [...upcoming, ...past]) {
-    const found = e.lineup.length ? fromMb(e) : null;
-    if (found) added.push(...(await upsert(found)));
+  const added = new Set<number>();
+  const found = [...upcoming, ...past]
+    .filter((e) => e.lineup.length)
+    .map(fromMb)
+    .filter((e) => e !== null);
+  for (let i = 0; i < found.length; i += 100) {
+    for (const id of await upsertPage(found.slice(i, i + 100))) added.add(id);
   }
   const listed = upcoming.filter((e) => e.lineup.length).map((e) => e.gid);
   const dropped = await dropGone("musicbrainz", soon, listed);
-  want("artist", [...new Set(added)]);
+  want("artist", [...added]);
   return { upcoming: upcoming.length, past: past.length, dropped };
 }
 
@@ -175,7 +302,7 @@ function tmPause(res: Response | null): number {
 type TmFailure = { failed: true; pause: number };
 
 /** `complete` is false when its 1,000-event paging limit cut the list short. */
-async function ticketmaster(name: string): Promise<{ events: Found[]; complete: boolean } | TmFailure> {
+async function ticketmaster(name: string): Promise<{ pages: Found[][]; complete: boolean } | TmFailure> {
   const failed = (pause = 0): TmFailure => ({ failed: true, pause });
   const key = looseKey(name);
   const size = 100;
@@ -183,7 +310,7 @@ async function ticketmaster(name: string): Promise<{ events: Found[]; complete: 
   const t = now();
   const start = new Date(t * 1000).toISOString().slice(0, 19) + "Z";
   const end = new Date((t + 2 * 365 * 86400) * 1000).toISOString().slice(0, 19) + "Z";
-  const out: Found[] = [];
+  const pages: Found[][] = [];
   for (let page = 0; ; page++) {
     const q = new URLSearchParams({
       apikey: TM_KEY,
@@ -207,14 +334,16 @@ async function ticketmaster(name: string): Promise<{ events: Found[]; complete: 
     const events = body._embedded?.events;
     if (events !== undefined && !Array.isArray(events)) return failed();
     if (!events?.length && body.page!.totalPages! > 0) return failed();
+    const foundPage: Found[] = [];
     for (const e of events ?? []) {
       if (!e?.id || !e.name) return failed();
       const found = tmFound(e, key);
-      if (found) out.push(found);
+      if (found) foundPage.push(found);
     }
+    pages.push(foundPage);
     const total = body.page.totalPages!;
-    if (page + 1 >= total) return { events: out, complete: true };
-    if (page + 1 >= maxPages) return { events: out, complete: false };
+    if (page + 1 >= total) return { pages, complete: true };
+    if (page + 1 >= maxPages) return { pages, complete: false };
   }
 }
 
@@ -276,17 +405,18 @@ async function ticketmasterTick() {
       return;
     }
     const n = (failing[next.id]?.n ?? 0) + 1;
-    const live = Object.fromEntries(Object.entries(failing).filter(([, f]) => f.until > t));
     const until = t + Math.min(3600 * 2 ** (n - 1), 3 * 86400);
-    await setJson("tm-failing", { ...live, [next.id]: { until, n } }, 4 * 86400_000);
+    await setJson("tm-failing", { ...failing, [next.id]: { until, n } }, 4 * 86400_000);
     return;
   }
   if (failing[next.id]) {
     const { [next.id]: _, ...rest } = failing;
     await setJson("tm-failing", rest, 4 * 86400_000);
   }
-  const added: number[] = [];
-  for (const e of found.events) added.push(...(await upsert(e)));
+  const added = new Set<number>();
+  for (const page of found.pages) {
+    for (const id of await upsertPage(page)) added.add(id);
+  }
   // A partial page set can't prove an event is gone; leave the stored ones alone until a complete sync.
   if (found.complete) {
     const theirs = await db
@@ -305,7 +435,7 @@ async function ticketmasterTick() {
       )
       .groupBy(eventArtists.eventId);
     const shared = new Set(counts.filter((c) => c.n > 1).map((c) => c.eventId));
-    const ids = new Set(found.events.map((f) => f.sourceId));
+    const ids = new Set(found.pages.flatMap((page) => page.map((event) => event.sourceId)));
     const gone = theirs.filter((r) => !ids.has(r.sid ?? ""));
     const sharedGone = gone.filter((r) => shared.has(r.id)).map((r) => r.id);
     const soloGone = gone.filter((r) => !shared.has(r.id)).map((r) => r.id);
@@ -320,7 +450,7 @@ async function ticketmasterTick() {
   }
   const kept = Object.fromEntries(Object.entries(asked).filter(([, at]) => at > t - 3 * 86400));
   await setJson("tm-asked", { ...kept, [next.id]: t }, 4 * 86400_000);
-  want("artist", [...new Set(added)]);
+  want("artist", [...added]);
 }
 
 export function startEventSync() {

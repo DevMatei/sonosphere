@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 const build = Bun.file("dist/index.html");
@@ -50,19 +51,31 @@ const driverPath = process.env.CHROMEDRIVER ?? "chromedriver";
 const driver = Bun.spawn([driverPath, "--port=0"], { stdout: "pipe", stderr: "inherit" });
 let driverUrl = "";
 let session = "";
+const artifacts = process.env.FRONTEND_REGRESSION_ARTIFACTS;
 
-async function command<T>(path: string, body?: object, method = body ? "POST" : "GET"): Promise<T> {
+async function command<T>(path: string, body?: object, method = body ? "POST" : "GET", timeout = 25_000): Promise<T> {
   const response = await fetch(driverUrl + path, {
     method,
     headers: { "Content-Type": "application/json" },
     body: body && JSON.stringify(body),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(timeout),
   }).catch((cause) => {
     throw new Error(`${method} ${path} failed`, { cause });
   });
   const { value } = await response.json();
   assert(response.ok, `${path}: ${value?.message ?? response.status}`);
   return value;
+}
+
+async function captureFailure(directory: string) {
+  await mkdir(directory, { recursive: true });
+  const screenshot = await command<string>(`${session}/screenshot`, undefined, "GET", 5_000).catch((error) => {
+    console.warn("Could not capture frontend regression screenshot:", error);
+  });
+  if (screenshot) await Bun.write(join(directory, "failure.png"), Buffer.from(screenshot, "base64"));
+
+  const trace = await command<unknown[]>(`${session}/se/log`, { type: "performance" }, "POST", 5_000);
+  await Bun.write(join(directory, "performance-log.json"), JSON.stringify(trace, null, 2));
 }
 
 function evaluate<T>(script: string, ...args: unknown[]) {
@@ -252,18 +265,33 @@ try {
     "--disable-renderer-backgrounding",
   ];
   const binary = process.env.CHROME_BIN;
+  const tracing = artifacts ? { "goog:loggingPrefs": { performance: "ALL" } } : {};
   const { sessionId } = await command<{ sessionId: string }>("/session", {
-    capabilities: { alwaysMatch: { browserName: "chrome", "goog:chromeOptions": { args, binary } } },
+    capabilities: { alwaysMatch: { browserName: "chrome", "goog:chromeOptions": { args, binary }, ...tracing } },
   });
   session = `/session/${sessionId}`;
 
   for (const scenario of [signupValidation, loginFeedback, mobileSearch, localeFallbacks]) {
-    await scenario();
-    console.log(`PASS ${scenario.name}`);
+    const start = performance.now();
+    try {
+      await scenario();
+    } catch (cause) {
+      throw new Error(`FAIL ${scenario.name} (${Math.round(performance.now() - start)} ms)`, { cause });
+    }
+    console.log(`PASS ${scenario.name} (${Math.round(performance.now() - start)} ms)`);
   }
+} catch (error) {
+  if (artifacts && session) {
+    await captureFailure(artifacts).catch((captureError) => {
+      console.warn("Could not save frontend regression diagnostics:", captureError);
+    });
+  }
+  throw error;
 } finally {
   try {
-    if (session) await command(session, undefined, "DELETE");
+    if (session) {
+      await command(session, undefined, "DELETE").catch((error) => console.warn("Could not close Chrome:", error));
+    }
   } finally {
     driver.kill();
     app.stop(true);

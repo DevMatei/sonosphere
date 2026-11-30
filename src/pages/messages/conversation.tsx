@@ -1,0 +1,252 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
+import { t, tx } from "../../i18n";
+import { Button } from "../../kit";
+import { api, invalidateAll, mutate, useApi, useAuth, useLive, userUrl } from "../../lib";
+import { ReportButton } from "../../ui/shoutbox";
+import { Username } from "../../ui/username";
+import type { DmAccepted, DmCounts, DmDone, DmReacted, DmSent, DmUnsent, DmUser } from "../../../shared/dm";
+import { type ListReply, type ThreadReply, INBOX, REQUESTS, applyDmEvent, place, threadPath } from "../../dm";
+import {
+  Blocked,
+  Bubble,
+  Composer,
+  DayDivider,
+  Head,
+  Older,
+  moreButton,
+  setBlocked,
+  useMarkRead,
+  useMessagePane,
+  useTypingScroll,
+} from "./shared";
+
+function DirectTyping({
+  id,
+  myId,
+  other,
+  scroller,
+}: {
+  id: number;
+  myId: number;
+  other: DmUser;
+  scroller: RefObject<HTMLDivElement | null>;
+}) {
+  const [typing, setTyping] = useState(false);
+  const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useLive((e) => {
+    if (e.t === "dm-typing" && e.threadId === id) {
+      setTyping(true);
+      clearTimeout(typingTimer.current);
+      typingTimer.current = setTimeout(() => setTyping(false), 4000);
+    }
+    if (e.t === "dm" && e.thread.id === id && e.message.from !== myId) setTyping(false);
+  });
+  useEffect(() => () => clearTimeout(typingTimer.current), []);
+  useTypingScroll(scroller, Number(typing));
+  return typing ? (
+    <p className="dm-typing muted small" role="status">
+      {tx("messages.isTyping", { name: <Username user={other} /> })}
+    </p>
+  ) : null;
+}
+
+export function Conversation({ id, back }: { id: number; back: string }) {
+  const q = useApi<ThreadReply>(threadPath(id));
+  const { me, setMe } = useAuth();
+  const nav = useNavigate();
+  const [picked, setPicked] = useState(0);
+  const [reporting, setReporting] = useState(0);
+  const d = q.data;
+  const thread = d?.thread;
+  const myId = me!.id;
+  const username = thread?.user.username ?? "";
+  const { scroller, older, loadOlder, lastId } = useMessagePane(threadPath(id), d);
+  const counted = (r: { counts: DmCounts }) => setMe({ ...me!, dm: r.counts });
+  const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
+  const who = useCallback((uid: number) => (uid === myId ? t("messages.you") : username), [myId, username]);
+
+  const unsend = useCallback(
+    (messageId: number) =>
+      api<DmUnsent>(`/dm/message/${messageId}`, { method: "DELETE" })
+        .then(() => applyDmEvent({ t: "dm-deleted", threadId: id, id: messageId }))
+        .catch(() => {}),
+    [id]
+  );
+
+  const react = useCallback(
+    (messageId: number, emoji: string) =>
+      api<DmReacted>(`/dm/message/${messageId}/react`, { body: { emoji } })
+        .then((r) => applyDmEvent({ t: "dm-react", threadId: id, id: messageId, reactions: r.reactions }))
+        .catch(() => {}),
+    [id]
+  );
+
+  useMarkRead(thread?.unread ?? 0, lastId, () => {
+    mutate<ThreadReply>(threadPath(id), (x) => ({ ...x, thread: { ...x.thread, unread: 0 } }));
+    for (const path of [INBOX, REQUESTS]) {
+      mutate<ListReply>(path, (x) => ({ ...x, items: x.items.map((i) => (i.id === id ? { ...i, unread: 0 } : i)) }));
+    }
+    api<DmDone>(`${threadPath(id)}/read`, { body: { upTo: lastId } })
+      .then(counted)
+      .catch(invalidateAll);
+  });
+
+  if (q.error) {
+    return (
+      <div className="dm-blank muted">
+        <p>{q.error.message}</p>
+        <Link to="/messages">{t("messages.backToMessages")}</Link>
+      </div>
+    );
+  }
+  if (!d || !thread) return null;
+  const other = thread.user;
+
+  const send = async (body: string) => {
+    const r = await api<DmSent>("/dm/send", { body: { thread: id, body } });
+    applyDmEvent({ t: "dm", ...r });
+  };
+
+  const leave = (r: DmDone) => {
+    counted(r);
+    place(null, id);
+    nav(back, { replace: true });
+  };
+
+  const accept = async () => {
+    const r = await api<DmAccepted>(`${threadPath(id)}/accept`, { body: {} });
+    counted(r);
+    place(r.thread);
+    mutate<ThreadReply>(threadPath(id), (x) => ({ ...x, thread: r.thread }));
+    nav(`/messages/${id}`, { replace: true });
+  };
+
+  const decline = () => api<DmDone>(`${threadPath(id)}/decline`, { body: {} }).then(leave);
+  const remove = () => api<DmDone>(threadPath(id), { method: "DELETE" }).then(leave);
+
+  const block = async () => {
+    await setBlocked(other.username, true);
+    invalidateAll();
+    nav(back, { replace: true });
+  };
+
+  const unblock = async () => {
+    await setBlocked(other.username, false);
+    invalidateAll();
+    q.reload();
+  };
+
+  const canReact = thread.status === "active" && d.can && !d.blocked;
+
+  // A report is filed against one message; staff see the ones around it.
+  const lastTheirs = d.messages.findLast((m) => m.from !== me!.id && !m.deleted);
+  const lastMine = d.messages.findLast((m) => m.from === me!.id && !m.deleted);
+
+  let footer;
+  if (thread.incoming) {
+    footer = (
+      <div className="dm-request">
+        <p>
+          <b>{tx("messages.wantsToMessage", { name: <Username user={other} /> })}</b>{" "}
+          <span className="muted">{t("messages.wontKnow")}</span>
+        </p>
+        <div className="dm-request-actions">
+          <Button kind="btn" type="button" onClick={accept}>
+            {t("messages.accept")}
+          </Button>
+          <Button kind="btn ghost" type="button" onClick={decline}>
+            {t("messages.decline")}
+          </Button>
+          <Button kind="btn ghost" type="button" onClick={() => decline().then(block)}>
+            {t("messages.block")}
+          </Button>
+        </div>
+      </div>
+    );
+  } else if (d.blocked) {
+    footer = <Blocked name={other.username} onUnblock={unblock} />;
+  } else if (!d.can) {
+    footer = <p className="dm-closed muted">{d.why}</p>;
+  } else if (thread.left === 0) {
+    footer = <p className="dm-closed muted">{tx("messages.requestSent", { name: <Username user={other} /> })}</p>;
+  } else {
+    const typingPing = thread.status === "active" ? { t: "typing" as const, thread: id } : undefined;
+    footer = (
+      <>
+        {thread.left != null && (
+          <p className="dm-closed muted small">
+            {tx("messages.requestLeft", { name: <Username user={other} />, count: thread.left })}
+          </p>
+        )}
+        <Composer
+          key={other.id}
+          onSend={send}
+          max={d.max}
+          typing={typingPing}
+          placeholder={t("messages.messageTo", { name: other.username })}
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Head user={other} back={back}>
+        <DropdownMenu placement="below" alignment="end" hasChevron={false} menuWidth={210} button={moreButton()}>
+          <DropdownMenuItem label={t("messages.viewProfile")} href={userUrl(other.username)} />
+          {lastTheirs && (
+            <DropdownMenuItem
+              label={t("messages.reportUser", { name: other.username })}
+              onClick={() => setReporting(lastTheirs.id)}
+            />
+          )}
+          <DropdownMenuItem label={t("messages.deleteConversation")} onClick={remove} />
+          <DropdownMenuItem
+            label={t(d.blocked ? "messages.unblockUser" : "messages.blockUser", { name: other.username })}
+            onClick={d.blocked ? unblock : block}
+          />
+        </DropdownMenu>
+      </Head>
+      <div className="dm-scroll" ref={scroller}>
+        <Older more={d.more} older={older} loadOlder={loadOlder} />
+        {!d.more && (
+          <p className="dm-start muted small">{tx("messages.startWith", { name: <Username user={other} /> })}</p>
+        )}
+        <ol className="dm-msgs">
+          {d.messages.map((m, i) => {
+            const prev = d.messages[i - 1];
+            const mine = m.from === me!.id;
+            const joined = prev && prev.from === m.from && m.at - prev.at < 300;
+            return (
+              <li key={m.id} className={`${mine ? "mine" : "theirs"}${joined ? " joined" : ""}`}>
+                <DayDivider prev={prev} at={m.at} />
+                <Bubble
+                  m={m}
+                  mine={mine}
+                  myId={me!.id}
+                  who={who}
+                  links={thread.status === "active" ? `thread=${id}` : null}
+                  open={picked === m.id}
+                  onToggle={toggle}
+                  unsendable={Date.now() / 1000 - m.at < d.unsendFor}
+                  onUnsend={unsend}
+                  onReport={setReporting}
+                  canReact={canReact}
+                  onReact={react}
+                />
+                {lastMine?.id === m.id && thread.status === "active" && thread.seen >= m.id && (
+                  <div className="dm-meta muted small">{t("messages.seen")}</div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <DirectTyping id={id} myId={myId} other={other} scroller={scroller} />
+      </div>
+      {footer}
+      {reporting > 0 && <ReportButton type="dm" id={reporting} open onClose={() => setReporting(0)} />}
+    </>
+  );
+}

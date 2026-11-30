@@ -8,7 +8,6 @@ import { requestLocale } from "../../i18n";
 import { getJson, setJson, takeJson, trySetJson } from "../../kv";
 import { SITE_URL } from "../../mail";
 import { hexCookie, SECURE } from "../session";
-import { findById } from "../../users/repo";
 import { clean, digest, rid } from "../../util";
 import * as Sentry from "@sentry/bun";
 import { loginBanned } from "../ips";
@@ -16,7 +15,7 @@ import { emailTaken } from "../repo";
 import { fitsUsername } from "../../account/username-policy";
 import { checkNewAccount, createAccount, me, startSession } from "../service";
 import { PROVIDERS, providerById, providerLabel, type Provider } from "./providers";
-import { finishLogin } from "../totp";
+import { startLogin } from "../totp";
 import * as repo from "./repo";
 import { creditInvite } from "../../invites/routes";
 import { syncRoles } from "../../discord/roles";
@@ -34,6 +33,7 @@ const cookie = (name: string, value: string, maxAge: number) =>
 
 const redirectUri = (p: Provider) => `${SITE_URL}/api/auth/oauth/${p.id}/callback`;
 const b64url = (b: ArrayBuffer) => Buffer.from(b).toString("base64url");
+const oauthStep = <T>(step: string, run: () => Promise<T>) => Sentry.startSpan({ name: step, op: "auth.oauth" }, run);
 
 // Keeps the cookies set on this request (a session, cleared one-time cookies).
 function go(c: Ctx, to: string): Response {
@@ -86,7 +86,10 @@ router.get("/api/auth/oauth/:provider/callback", async (c) => {
   const sent = c.q.get("state") || "";
   const mine = hexCookie(c.req, "oauth_state");
   c.headers.append("Set-Cookie", cookie("oauth_state", "", 0));
-  const st = sent && sent === mine ? await takeJson<State>(`oauth:state:${digest(sent)}`) : null;
+  const st =
+    sent && sent === mine
+      ? await oauthStep("oauth.consume_state", () => takeJson<State>(`oauth:state:${digest(sent)}`))
+      : null;
   if (!st || st.provider !== c.params[0]) return failTo(c, c.user ? "link" : "login", "expired");
   const p = providerById(st.provider);
   if (!p) return failTo(c, st.intent, "off");
@@ -94,46 +97,58 @@ router.get("/api/auth/oauth/:provider/callback", async (c) => {
 
   let who;
   try {
-    const token = await exchange(p, c.q.get("code")!, st.verifier);
-    who = await p.profile(token);
+    const token = await oauthStep("oauth.exchange_token", () => exchange(p, c.q.get("code")!, st.verifier));
+    who = await oauthStep("oauth.fetch_profile", () => p.profile(token));
   } catch (e) {
     console.error(`oauth ${p.id}:`, e instanceof Error ? e.message : e);
     Sentry.captureException(e);
     return failTo(c, st.intent, "failed");
   }
   if (!who.email || !who.emailVerified) return failTo(c, st.intent, "unverified");
-  const link = await repo.findLink(p.id, who.subject);
-
   if (st.intent === "link") {
     if (!c.user || c.user.id !== st.userId) return failTo(c, "link", "expired");
     owner(c);
     if (!canLink(c.user)) return failTo(c, "link", "confirm");
-    if (link && link.userId !== c.user.id) return failTo(c, "link", "taken");
+    const userId = c.user.id;
+    const links = await oauthStep("oauth.find_links", () => repo.linksForCallback(p.id, who.subject, userId));
+    const link = links.find((link) => link.subject === who.subject);
+    if (link && link.userId !== userId) return failTo(c, "link", "taken");
     if (!link) {
-      if (await repo.linkOf(c.user.id, p.id)) return failTo(c, "link", "already");
-      await repo.addLink({ provider: p.id, subject: who.subject, name: who.name }, c.user.id);
+      if (links.length) return failTo(c, "link", "already");
+      await oauthStep("oauth.add_link", () =>
+        repo.addLink({ provider: p.id, subject: who.subject, name: who.name }, userId)
+      );
       if (p.id === "discord") syncRoles().catch((e) => console.error("Discord roles:", e));
     }
     return go(c, `/settings/account?linked=${p.id}`);
   }
 
-  if (link) {
-    const u = await findById(link.userId);
+  const linked = await oauthStep("oauth.find_linked_user", () => repo.findLinkedUser(p.id, who.subject));
+  if (linked) {
+    const { link, user: u } = linked;
     if (!u) return failTo(c, "login", "failed");
-    if (u.banned || (await loginBanned(u, ipOf(c.req)))) return failTo(c, "login", "banned");
-    if (link.name !== who.name) {
-      await repo.renameLink(p.id, who.subject, who.name);
-      await recordChange(u.id, `${p.id} name`, link.name, who.name);
+    if (u.banned || (await oauthStep("oauth.check_login_ban", () => loginBanned(u, ipOf(c.req))))) {
+      return failTo(c, "login", "banned");
     }
-    const result = await finishLogin(c, u, st.next);
-    if ("twoFactor" in result) return go(c, "/login?twoFactor=1");
+    if (link.name !== who.name) {
+      await oauthStep("oauth.rename_link", async () => {
+        await repo.renameLink(p.id, who.subject, who.name);
+        await recordChange(u.id, `${p.id} name`, link.name, who.name);
+      });
+    }
+    const twoFactor = await oauthStep("oauth.start_login", () => startLogin(c, u, st.next));
+    if (twoFactor) return go(c, "/login?twoFactor=1");
     return go(c, st.next);
   }
-  if (await emailTaken(who.email)) return failTo(c, "login", "email");
+  const email = who.email;
+  if (await oauthStep("oauth.check_email", () => emailTaken(email))) return failTo(c, "login", "email");
   // a new account picks a username first; the pending sign-up is keyed by a one-time cookie
   const ticket = rid(16);
   const pending: Pending = { provider: p.id, subject: who.subject, name: who.name, email: who.email, next: st.next };
-  if (!(await trySetJson(`oauth:pending:${digest(ticket)}`, pending, PENDING_LIFE * 1000))) {
+  const saved = await oauthStep("oauth.save_pending", () =>
+    trySetJson(`oauth:pending:${digest(ticket)}`, pending, PENDING_LIFE * 1000)
+  );
+  if (!saved) {
     fail(503, "authTemporarilyUnavailable");
   }
   c.headers.append("Set-Cookie", cookie("oauth_ticket", ticket, PENDING_LIFE));

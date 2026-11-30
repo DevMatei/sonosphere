@@ -5,18 +5,21 @@ fixture=$(mktemp -d "$PWD/deploy/tests/.fixture.XXXXXX")
 trap 'cat "$fixture/output" "$fixture/calls" >&2' ERR
 trap 'rm -r -- "$fixture"' EXIT
 export fixture
-mkdir "$fixture/bin" "$fixture/source" "$fixture/dumps"
+mkdir -p "$fixture/bin" "$fixture/source/src" "$fixture/dumps"
 # Relocate the production paths; all external deploy operations go through fixture commands.
 sed -e "s|/opt/spin-backup|$fixture/dumps|g" -e "s|/opt/spin|$fixture/source|g" \
   -e "s|/tmp/deploy.log|$fixture/deploy.log|g" -e "s|/tmp/backup.log|$fixture/backup.log|g" \
   -e "s|/tmp/retiring|$fixture/retiring|g" -e "s|/tmp/infra.log|$fixture/infra.log|g" \
   -e '/^  sleep $pause$/a\  exit 0' \
   deploy/deployer/deploy.sh > "$fixture/deploy.sh"
+cp deploy/deployer/release-paths.sh "$fixture/"
 cat > "$fixture/bin/git" <<'STUB'
 #!/bin/sh
 case "$*" in
-  *ls-remote*sonosphere-fm/sonosphere*) printf 'candidate\trefs/heads/main\n';;
+  *ls-remote*sonosphere-fm/sonosphere*) printf '%s\trefs/heads/main\n' "${main_head:-candidate}";;
   *ls-remote*) ;;
+  'rev-parse --verify docs^') echo candidate;;
+  'diff --quiet --no-renames candidate docs -- '*) [ "$scenario" = docs_only ];;
   *'log -1'*) echo 'candidate: fixture';;
   *diff*) [ "$scenario" = no_migrations ];;
 esac
@@ -38,6 +41,7 @@ cat > "$fixture/bin/docker" <<'STUB'
 printf '%s\n' "$*" >> "$fixture/calls"
 args="$*"
 case "$*" in
+  'manifest inspect '*:docs) exit 1;;
   'image inspect '*org.opencontainers.image.revision*) echo candidate;;
   'image inspect '*sonosphere:live) echo previous-image;;
   'compose '*'/deploy/backup.sh deploy '*)
@@ -71,13 +75,15 @@ run_poll() {
   test "$status" = "$1"
 }
 
-for scenario in backup_failure preflight_failure unhealthy_replica unwritable_marker wrong_marker same_sha no_migrations migrations; do
+for scenario in backup_failure preflight_failure unhealthy_replica unwritable_marker wrong_marker same_sha no_migrations migrations docs_only pending_release; do
   export scenario
+  export main_head=candidate
   echo "Deploy fixture: $scenario"
   : > "$fixture/calls"
   echo previous-image > "$fixture/live"
   rm -f "$fixture/source/"{deployed,deploy.deployed,deploy.failed,deploy.retry,deploy.attempts}
   case "$scenario" in
+    docs_only|pending_release) main_head=docs;;
     same_sha) echo candidate > "$fixture/source/deployed";;
     no_migrations|migrations) echo previous > "$fixture/source/deployed";;
     wrong_marker) echo candidate > "$fixture/source/deploy.deployed";;
@@ -86,6 +92,12 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
   if [ "$scenario" = unwritable_marker ]; then run_poll 1; else run_poll 0; fi
   cmp "$fixture/source.before" "$fixture/source.db"
   case "$scenario" in
+    docs_only)
+      test "$(cat "$fixture/source/deployed")" = candidate
+      assert_call 'pull -q ghcr.io/sonosphere-fm/sonosphere:candidate';;
+    pending_release)
+      test ! -e "$fixture/source/deployed"
+      no_call 'pull -q';;
     backup_failure)
       no_call 'run -d --name spin-preflight'
       no_call 'tag sonosphere:candidate sonosphere:live';;

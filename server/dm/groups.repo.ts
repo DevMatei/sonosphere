@@ -22,6 +22,7 @@ import { db, type Conn, type Tx } from "../db/client";
 import { dmGroupMembers, dmGroupMessages, dmGroups, dmThreads, users } from "../db/schema";
 import { fail } from "../http";
 import { first } from "../util";
+import { styleCols, withCosmetics } from "../users/appearance";
 import type { DmUser, ReportedMessage } from "../../shared/dm";
 import type { User } from "../users/repo";
 
@@ -30,8 +31,10 @@ export type Member = typeof dmGroupMembers.$inferSelect;
 export type GroupMessage = typeof dmGroupMessages.$inferSelect & { name: string };
 export type GroupRemoved = { id: number; groupId: number };
 
+export const findGroup = (id: number) => first(db.select().from(dmGroups).where(eq(dmGroups.id, id)).limit(1));
+
 const personColumns = {
-  ...appearanceCols,
+  ...styleCols,
   id: users.id,
   username: users.username,
   realname: users.realname,
@@ -67,13 +70,15 @@ export async function groupFor(id: number, userId: number): Promise<{ group: Gro
   return row;
 }
 
-export const membersOf = (groupIds: number[]): Promise<(DmUser & { groupId: number })[]> =>
-  db
-    .select({ ...personColumns, groupId: dmGroupMembers.groupId })
-    .from(dmGroupMembers)
-    .innerJoin(users, eq(users.id, dmGroupMembers.userId))
-    .where(inArray(dmGroupMembers.groupId, groupIds))
-    .orderBy(asc(dmGroupMembers.joinedAt), asc(users.id));
+export const membersOf = async (groupIds: number[]): Promise<(DmUser & { groupId: number })[]> =>
+  withCosmetics(
+    await db
+      .select({ ...personColumns, groupId: dmGroupMembers.groupId })
+      .from(dmGroupMembers)
+      .innerJoin(users, eq(users.id, dmGroupMembers.userId))
+      .where(inArray(dmGroupMembers.groupId, groupIds))
+      .orderBy(asc(dmGroupMembers.joinedAt), asc(users.id))
+  );
 
 export async function memberIds(groupId: number): Promise<number[]> {
   const rows = await db
@@ -97,15 +102,17 @@ export const listGroups = (
     .limit(limit);
 
 // The people someone has an accepted conversation with, which is who they may add to a group.
-export function contacts(userId: number): Promise<(DmUser & Pick<User, "banned" | "dmPolicy">)[]> {
+export async function contacts(userId: number): Promise<(DmUser & Pick<User, "banned" | "dmPolicy">)[]> {
   const other = sql`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.userHi} else ${dmThreads.userLo} end`;
-  return db
-    .select({ ...personColumns, banned: users.banned, dmPolicy: users.dmPolicy })
-    .from(dmThreads)
-    .innerJoin(users, eq(users.id, other))
-    .where(and(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)), eq(dmThreads.status, "active")))
-    .orderBy(desc(dmThreads.lastAt))
-    .limit(200);
+  return withCosmetics(
+    await db
+      .select({ ...personColumns, banned: users.banned, dmPolicy: users.dmPolicy })
+      .from(dmThreads)
+      .innerJoin(users, eq(users.id, other))
+      .where(and(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)), eq(dmThreads.status, "active")))
+      .orderBy(desc(dmThreads.lastAt))
+      .limit(200)
+  );
 }
 
 export async function hasActiveThread(a: number, b: number): Promise<boolean> {
@@ -142,22 +149,35 @@ export const messageById = (id: number): Promise<GroupMessage> =>
     .where(eq(dmGroupMessages.id, id))
     .then((rows) => rows[0]);
 
+const unreadMessage = (userId: number | typeof dmGroupMembers.userId) =>
+  and(
+    gt(dmGroupMessages.id, sql`greatest(${dmGroupMembers.readId}, ${dmGroupMembers.clearedId})`),
+    ne(dmGroupMessages.senderId, userId),
+    isNull(dmGroupMessages.deletedAt),
+    isNull(dmGroupMessages.event)
+  );
+
 export async function unreadByGroup(groupIds: number[], userId: number): Promise<Map<number, number>> {
   const rows = await db
     .select({ id: dmGroupMessages.groupId, c: count() })
     .from(dmGroupMessages)
     .innerJoin(dmGroupMembers, mineIn(userId))
-    .where(
-      and(
-        inArray(dmGroupMessages.groupId, groupIds),
-        gt(dmGroupMessages.id, sql`greatest(${dmGroupMembers.readId}, ${dmGroupMembers.clearedId})`),
-        ne(dmGroupMessages.senderId, userId),
-        isNull(dmGroupMessages.deletedAt),
-        isNull(dmGroupMessages.event)
-      )
-    )
+    .where(and(inArray(dmGroupMessages.groupId, groupIds), unreadMessage(userId)))
     .groupBy(dmGroupMessages.groupId);
   return new Map(rows.map((r) => [r.id, r.c]));
+}
+
+export async function messageAudience(groupId: number, messageId: number) {
+  const unread = db
+    .select({ total: count().as("total") })
+    .from(dmGroupMessages)
+    .where(and(eq(dmGroupMessages.groupId, groupId), unreadMessage(dmGroupMembers.userId)))
+    .as("unread");
+  return db
+    .select({ id: dmGroupMembers.userId, unread: unread.total })
+    .from(dmGroupMembers)
+    .crossJoinLateral(unread)
+    .where(and(eq(dmGroupMembers.groupId, groupId), lt(dmGroupMembers.clearedId, messageId)));
 }
 
 export async function unreadGroups(userId: number): Promise<number> {
@@ -214,17 +234,23 @@ const topIn = async (conn: Conn, groupId: number): Promise<number> =>
 
 export const topMessageId = (groupId: number): Promise<number> => topIn(db, groupId);
 
-export const messagesBetween = (
-  groupId: number,
-  afterId: number,
-  beforeId: number,
-  limit: number
-): Promise<GroupMessage[]> =>
+const betweenIds = (groupId: number, afterId: number, beforeId: number) =>
+  and(eq(dmGroupMessages.groupId, groupId), gt(dmGroupMessages.id, afterId), lt(dmGroupMessages.id, beforeId));
+
+export const messagesBetween = (groupId: number, afterId: number, beforeId: number, limit: number) =>
   db
     .select(messageColumns)
     .from(dmGroupMessages)
     .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
-    .where(and(eq(dmGroupMessages.groupId, groupId), gt(dmGroupMessages.id, afterId), lt(dmGroupMessages.id, beforeId)))
+    .where(betweenIds(groupId, afterId, beforeId))
+    .orderBy(desc(dmGroupMessages.id))
+    .limit(limit);
+
+export const messageIdsBetween = (groupId: number, afterId: number, beforeId: number, limit: number) =>
+  db
+    .select({ id: dmGroupMessages.id })
+    .from(dmGroupMessages)
+    .where(betweenIds(groupId, afterId, beforeId))
     .orderBy(desc(dmGroupMessages.id))
     .limit(limit);
 
@@ -422,4 +448,3 @@ export async function reportedMessageTx(conn: Conn, id: number): Promise<Reporte
     link: null,
   };
 }
-import { appearanceCols } from "../users/appearance";

@@ -3,7 +3,7 @@ import { db, transact, type Tx } from "../db/client";
 import { albums, albumTracks, artists, recordingMbids, scrobbles, tracks } from "../db/schema";
 import { firstCredits } from "../metadata/mbdb";
 import { norm } from "../util";
-import { getOrCreateAlbumTx, getOrCreateArtistTx } from "./repo";
+import { getOrCreateAlbumTx, getOrCreateArtistTx, withArtistEvidence } from "./repo";
 import { updateArtistMbid } from "./artist-mbid";
 
 type Plan = { artistId: number; name: string; mbid: string | null; keep: string; move: Map<string, number[]> };
@@ -155,21 +155,23 @@ async function moveTracksTx(tx: Tx, from: number, to: number, ids: number[]) {
 }
 
 async function apply(p: Plan) {
-  return transact(async (tx) => {
-    if (p.keep !== p.mbid) {
-      const expected = p.mbid === null ? isNull(artists.mbid) : eq(artists.mbid, p.mbid);
-      if (!(await updateArtistMbid(tx, p.artistId, { mbid: p.keep, metaAt: null }, expected))) {
-        throw new Error(`Could not assign ${p.keep} to artist ${p.artistId}`);
+  return withArtistEvidence((evidence) =>
+    transact(async (tx) => {
+      if (p.keep !== p.mbid) {
+        const expected = p.mbid === null ? isNull(artists.mbid) : eq(artists.mbid, p.mbid);
+        if (!(await updateArtistMbid(tx, p.artistId, { mbid: p.keep, metaAt: null }, expected))) {
+          throw new Error(`Could not assign ${p.keep} to artist ${p.artistId}`);
+        }
       }
-    }
-    const out = [];
-    for (const [mbid, ids] of p.move) {
-      const to = await getOrCreateArtistTx(tx, p.name, mbid);
-      if (to === p.artistId) throw new Error(`no artist of its own for ${mbid}`);
-      out.push({ mbid, to, ...(await moveTracksTx(tx, p.artistId, to, ids)) });
-    }
-    return out;
-  });
+      const out = [];
+      for (const [mbid, ids] of p.move) {
+        const to = await getOrCreateArtistTx(tx, p.name, mbid, evidence);
+        if (to === p.artistId) throw new Error(`no artist of its own for ${mbid}`);
+        out.push({ mbid, to, ...(await moveTracksTx(tx, p.artistId, to, ids)) });
+      }
+      return out;
+    })
+  );
 }
 
 if (import.meta.main) {

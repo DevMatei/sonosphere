@@ -1,19 +1,22 @@
-import { docMarkdown } from "./developer-docs";
+import { docResponse } from "./developer-docs";
 import { readdir } from "node:fs/promises";
 import { viewerOf } from "./auth/session";
 import { me } from "./auth/service";
 import { cacheAnonymousAtEdge } from "./edge-cache";
+import { revalidate } from "./etag";
 import { isStaff } from "./site/roles";
 import { escape, pageSeo, seoContent, seoHead } from "./seo";
 import { commonText, requestLocale } from "./i18n";
 import { localizeGuestHome, SHELL_LABELS } from "./home-shell";
 import { crawlerRoutes } from "./sitemap";
 import { ICONS } from "./icons";
+import { LOCALES } from "../shared/i18n/core";
 import { findByName } from "./users/repo";
 import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
+import { IMPORT_WORKER_PATH } from "../shared/import-worker";
 
-type Asset = { body: ArrayBuffer; type: string; staff: boolean };
+type Asset = { file: ReturnType<typeof Bun.file>; staff: boolean };
 const DIST = "dist";
 const FOREVER = "max-age=31536000, immutable";
 
@@ -27,7 +30,7 @@ async function load() {
   for (const name of names) {
     const path = `assets/${name}`;
     const file = Bun.file(`${DIST}/${path}`);
-    assets.set(`/${path}`, { body: await file.arrayBuffer(), type: file.type, staff: staffOnly.has(path) });
+    assets.set(`/${path}`, { file, staff: staffOnly.has(path) });
   }
   return { assets, html: await page.text(), guestHome: await Bun.file(`${DIST}/home.html`).text() };
 }
@@ -39,16 +42,51 @@ const policy = (nonce: string) =>
 const escapeScript = (json: string) =>
   json.replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
 
+function compileShell(html: string, lang: string) {
+  const parts = html.split(
+    /(<html lang="en">|<title>[^<]*<\/title>|<div id=["']?root["']?>|<\/head>|<script(?=[\s>]))/g
+  );
+  return (scheme: string, head: string, content: string, data: string, nonce: string) => {
+    const nonceAttr = ` nonce="${nonce}"`;
+    return parts
+      .map((part, index) => {
+        if (index % 2 === 0) return part;
+        switch (part) {
+          case '<html lang="en">':
+            return `<html lang="${lang}"${scheme}>`;
+          case "</head>":
+            return `<script${nonceAttr}>window.__ME=${data}</script></head>`;
+          case "<script":
+            return `<script${nonceAttr}`;
+          default:
+            return part.startsWith("<title>") ? head : part + content;
+        }
+      })
+      .join("");
+  };
+}
+
 export async function appRoutes() {
   const { assets, html, guestHome } = await load();
+  const renderShell = compileShell(html, "en");
+  const guestShells = new Map(
+    await Promise.all(
+      LOCALES.map(async (locale) => {
+        const keys = Object.keys(SHELL_LABELS) as (keyof typeof SHELL_LABELS)[];
+        const entries = await Promise.all(keys.map(async (key) => [key, escape(await commonText(locale, key))]));
+        const labels = Object.fromEntries(entries) as Record<keyof typeof SHELL_LABELS, string>;
+        return [locale, compileShell(localizeGuestHome(guestHome, labels), locale)] as const;
+      })
+    )
+  );
   const missing = () => new Response("Not found", { status: 404 });
 
   // The authenticated shell embeds the viewer and must stay private.
   const shell = async (req: Request) => {
     const url = new URL(req.url);
     const doc = url.pathname.replace(/\/+$/, "").toLowerCase();
-    if ((doc === "/developers" || doc === "/help") && req.headers.get("accept")?.includes("text/markdown")) {
-      return docMarkdown(req, doc);
+    if (doc === "/developers" || doc === "/help") {
+      return docResponse(req, doc);
     }
     const match = /^\/user\/([^/]+)/.exec(url.pathname);
     if (match) {
@@ -61,35 +99,16 @@ export async function appRoutes() {
       if (location)
         return new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
     }
-    const [{ user: viewer, actor }, found] = await Promise.all([
-      viewerOf(req).catch(() => ({ user: null, actor: null })),
-      pageSeo(url),
-    ]);
-    const data = escapeScript(JSON.stringify({ user: viewer ? await me(viewer, actor) : null }));
+    const { user: viewer, actor } = await viewerOf(req).catch(() => ({ user: null, actor: null }));
+    const [found, user] = await Promise.all([pageSeo(url, !!viewer), viewer ? me(viewer, actor) : null]);
+    const data = escapeScript(JSON.stringify({ user }));
     const scheme = viewer?.theme === "dark" || viewer?.theme === "light" ? ` data-scheme="${viewer.theme}"` : "";
     const home = /^\/+$/u.test(url.pathname);
     const publicHome = home && !viewer;
     const seo = home && viewer ? { ...found, title: TITLES.home } : found;
     const nonce = crypto.randomUUID().replaceAll("-", "");
-    let page = publicHome ? guestHome : html;
-    let pageLang = "en";
-    if (publicHome) {
-      const locale = requestLocale(req);
-      pageLang = locale;
-      const labels = {} as Record<keyof typeof SHELL_LABELS, string>;
-      await Promise.all(
-        (Object.keys(SHELL_LABELS) as (keyof typeof SHELL_LABELS)[]).map(async (key) => {
-          labels[key] = escape(await commonText(locale, key));
-        })
-      );
-      page = localizeGuestHome(page, labels);
-    }
-    page = page
-      .replace('<html lang="en">', () => `<html lang="${pageLang}"${scheme}>`)
-      .replace(/<title>[^<]*<\/title>/, () => seoHead(seo))
-      .replace(/<div id=["']?root["']?>/, (root) => (publicHome ? root : root + seoContent(seo)))
-      .replace("</head>", () => `<script>window.__ME=${data}</script></head>`)
-      .replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`);
+    const render = publicHome ? guestShells.get(requestLocale(req))! : renderShell;
+    const page = render(scheme, seoHead(seo, nonce), publicHome ? "" : seoContent(seo), data, nonce);
     const headers = new Headers({
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": policy(nonce),
@@ -106,31 +125,25 @@ export async function appRoutes() {
     return new Response(page, { headers, status });
   };
 
-  const metadata = async (req: Request) => {
-    const target = new URL(req.url).searchParams.get("path") || "/";
-    const url = new URL(req.url);
-    const path = target.startsWith("/") ? new URL(url.origin + target) : new URL(url.origin);
-    return new Response(seoHead(await pageSeo(path)), {
-      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
-    });
-  };
-
   const asset = async (req: Request) => {
     const path = new URL(req.url).pathname;
     const found = assets.get(path);
     if (!found) return missing();
-    if (!found.staff) {
-      return new Response(found.body, {
-        headers: {
-          "Content-Type": found.type,
-          "Cache-Control": path === "/assets/social-card.png" ? "public, max-age=86400" : `public, ${FOREVER}`,
-        },
-      });
+    if (found.staff) {
+      const { actor: viewer } = await viewerOf(req);
+      if (!viewer || !isStaff(viewer)) return missing();
     }
-    const { actor: viewer } = await viewerOf(req);
-    if (!viewer || !isStaff(viewer)) return missing();
-    return new Response(found.body, {
-      headers: { "Content-Type": found.type, "Cache-Control": `private, ${FOREVER}`, Vary: "Cookie" },
+    const { file } = found;
+    const stat = await file.stat().catch(() => null);
+    if (!stat) return missing();
+    const etag = `W/"${stat.size}-${stat.mtimeMs}"`;
+    let lifetime = FOREVER;
+    if (path === "/assets/social-card.png") lifetime = "max-age=86400";
+    if (path === IMPORT_WORKER_PATH) lifetime = "no-cache";
+    return revalidate(req, file, etag, {
+      "Content-Type": file.type,
+      "Cache-Control": `${found.staff ? "private" : "public"}, ${lifetime}`,
+      ...(found.staff && { Vary: "Cookie" }),
     });
   };
 
@@ -141,5 +154,5 @@ export async function appRoutes() {
     })
   );
 
-  return { ...crawlerRoutes, ...icons, "/page-metadata": metadata, "/assets/*": asset, "/*": shell };
+  return { ...crawlerRoutes, ...icons, "/assets/*": asset, "/*": shell };
 }

@@ -28,6 +28,38 @@ const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCas
 
 const regionNames = () => new Intl.DisplayNames([locale()], { type: "region" });
 
+const COUNTRY_SUGGESTION_LIMIT = 25;
+
+const aliasesByCode = new Map<string, string[]>();
+for (const [alias, code] of Object.entries(COUNTRY_ALIASES)) {
+  const aliases = aliasesByCode.get(code) ?? [];
+  aliases.push(fold(alias));
+  aliasesByCode.set(code, aliases);
+}
+
+function buildCountryIndex(lang: string) {
+  const names = new Intl.DisplayNames([lang], { type: "region" });
+  const byCode = new Map<string, string>();
+  const byLocal = new Map<string, string>();
+  const entries = COUNTRIES.map(({ code, name }) => {
+    const local = names.of(code) ?? name;
+    byCode.set(code, local);
+    byLocal.set(local.toLowerCase(), code);
+    return { code, local, foldedLocal: fold(local), foldedEnglish: fold(name), aliases: aliasesByCode.get(code) ?? [] };
+  });
+  return { entries, byCode, byLocal };
+}
+
+const countryIndexes = new Map<string, ReturnType<typeof buildCountryIndex>>();
+
+function countryIndex(lang: string) {
+  const cached = countryIndexes.get(lang);
+  if (cached) return cached;
+  const index = buildCountryIndex(lang);
+  countryIndexes.set(lang, index);
+  return index;
+}
+
 function localCountry(name: string) {
   const code = countryCode(name);
   return code ? (regionNames().of(code) ?? name) : name;
@@ -215,38 +247,51 @@ export function PlaceInput({
   );
 }
 
+let countryEventCounts: Promise<Map<string, number> | undefined> | undefined;
+
+function loadCountryEventCounts() {
+  countryEventCounts ??= api<EventPlaces>("/events/places?field=country").then(
+    ({ items }) => {
+      const counts = new Map<string, number>();
+      for (const place of items) {
+        const code = countryCode(place.name);
+        if (code) counts.set(code, (counts.get(code) ?? 0) + place.count);
+      }
+      return counts;
+    },
+    () => {
+      countryEventCounts = undefined;
+      return undefined;
+    }
+  );
+  return countryEventCounts;
+}
+
 export function CountryInput({
   value,
   onChange,
-  eventCounts = true,
+  eventCounts = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   eventCounts?: boolean;
 }) {
-  const [counts, setCounts] = useState<Map<string, number>>(new Map());
+  const [loadedCounts, setCounts] = useState<Map<string, number>>();
+  const counts = eventCounts ? loadedCounts : undefined;
   useEffect(() => {
     if (!eventCounts) return;
-    api<EventPlaces>("/events/places?field=country").then(
-      (r) => {
-        const m = new Map<string, number>();
-        for (const p of r.items) {
-          const c = countryCode(p.name);
-          if (c) m.set(c, (m.get(c) ?? 0) + p.count);
-        }
-        setCounts(m);
-      },
-      () => {}
-    );
+    let active = true;
+    void loadCountryEventCounts().then((result) => {
+      if (active) setCounts(result);
+    });
+    return () => {
+      active = false;
+    };
   }, [eventCounts]);
   const lang = locale();
-  const localized = useMemo(() => {
-    const names = regionNames();
-    return COUNTRIES.map((c) => ({ ...c, local: names.of(c.code) ?? c.name }));
-  }, [lang]);
-  const byLocal = useMemo(() => new Map(localized.map((c) => [c.local.toLowerCase(), c.code])), [localized]);
+  const { entries, byCode, byLocal } = countryIndex(lang);
   const codeOf = (s: string) => countryCode(s) ?? byLocal.get(s.trim().toLowerCase());
-  const localName = (c: string) => localized.find((x) => x.code === c)?.local ?? "";
+  const localName = (c: string) => byCode.get(c) ?? "";
   const code = countryCode(value);
   const [text, setText] = useState(code ? localName(code) : value);
   useEffect(() => {
@@ -256,18 +301,22 @@ export function CountryInput({
     });
   }, [value, code]);
   const ranked = useMemo(() => {
-    const events = (c: { code: string }) => counts.get(c.code) ?? 0;
-    return [...localized].sort((a, b) => events(b) - events(a) || a.local.localeCompare(b.local, lang));
-  }, [counts, localized, lang]);
+    const events = (c: { code: string }) => counts?.get(c.code) ?? 0;
+    return [...entries].sort((a, b) => events(b) - events(a) || a.local.localeCompare(b.local, lang));
+  }, [counts, entries, lang]);
   const q = fold(text.trim());
   const picked = !!code && codeOf(text) === code;
-  const matches = (c: { code: string; name: string; local: string }) =>
-    fold(c.local).includes(q) ||
-    fold(c.name).includes(q) ||
-    Object.entries(COUNTRY_ALIASES).some(([a, k]) => k === c.code && a.startsWith(q));
-  const rows: Row[] = ranked
-    .filter((c) => !q || picked || matches(c))
-    .map((c) => ({ key: c.code, label: c.local, count: counts.get(c.code) ?? 0, icon: <Flag code={c.code} /> }));
+  const query = picked ? "" : q;
+  const rows = useMemo(() => {
+    const matches: Row[] = [];
+    for (const { code, local, foldedLocal, foldedEnglish, aliases } of ranked) {
+      const matchesName = foldedLocal.includes(query) || foldedEnglish.includes(query);
+      if (!matchesName && !aliases.some((alias) => alias.startsWith(query))) continue;
+      matches.push({ key: code, label: local, count: counts?.get(code) ?? 0, icon: <Flag code={code} /> });
+      if (matches.length === COUNTRY_SUGGESTION_LIMIT) break;
+    }
+    return matches;
+  }, [counts, query, ranked]);
   const type = (v: string) => {
     setText(v);
     const c = codeOf(v);

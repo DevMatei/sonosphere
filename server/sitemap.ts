@@ -95,12 +95,41 @@ const sources = {
 };
 
 const xml = (root: "urlset" | "sitemapindex", entry: "url" | "sitemap", paths: string[]) =>
-  new Response(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<${root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...new Set(paths)].map((path) => `<${entry}><loc>${escape(absolute(path))}</loc></${entry}>`).join("\n")}\n</${root}>`,
-    { headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=900" } }
-  );
+  `<?xml version="1.0" encoding="UTF-8"?>\n<${root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...new Set(paths)].map((path) => `<${entry}><loc>${escape(absolute(path))}</loc></${entry}>`).join("\n")}\n</${root}>`;
+
+const xmlResponse = (body: string) =>
+  new Response(body, {
+    headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=900" },
+  });
 
 const filename = (kind: string, page: number) => `/sitemaps/${kind}-${page}.xml`;
+
+async function indexPaths() {
+  const paths = await Promise.all(
+    Object.entries(sources).map(async ([kind, { table }]) => {
+      // Seek to the first ID past each bucket, skipping gaps without scanning the bucket's rows.
+      const rows = await db.execute<{ page: number }>(sql`
+        WITH RECURSIVE buckets(page) AS (
+          (SELECT (${table.id} - 1) / ${size}::int FROM ${table}
+           WHERE ${table.id} > 0 ORDER BY ${table.id} LIMIT 1)
+          UNION ALL
+          SELECT next.page FROM buckets
+          CROSS JOIN LATERAL (
+            SELECT (${table.id} - 1) / ${size}::int AS page FROM ${table}
+            WHERE ${table.id} > (buckets.page + 1)::bigint * ${size}::int
+            ORDER BY ${table.id} LIMIT 1
+          ) AS next
+        )
+        SELECT page FROM buckets ORDER BY page
+      `);
+      return rows.map(({ page }) => filename(kind, page));
+    })
+  );
+  return ["/sitemaps/pages.xml", ...paths.flat()];
+}
+
+let index: Promise<string> | undefined;
+let indexExpiresAt = 0;
 
 export const crawlerRoutes = {
   "/robots.txt": () =>
@@ -108,19 +137,21 @@ export const crawlerRoutes = {
       headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" },
     }),
   "/sitemap.xml": async () => {
-    const paths = await Promise.all(
-      Object.entries(sources).map(async ([kind, { table }]) => {
-        const bucket = sql<number>`((${table.id} - 1) / ${size})`.mapWith(Number).as("bucket");
-        const rows = await db
-          .selectDistinct({ bucket })
-          .from(table)
-          .orderBy((fields) => fields.bucket);
-        return rows.map((row) => filename(kind, row.bucket));
-      })
-    );
-    return xml("sitemapindex", "sitemap", ["/sitemaps/pages.xml", ...paths.flat()]);
+    if (!index || Date.now() >= indexExpiresAt) {
+      indexExpiresAt = Infinity;
+      index = indexPaths()
+        .then((paths) => {
+          indexExpiresAt = Date.now() + 3 * 60 * 60 * 1000;
+          return xml("sitemapindex", "sitemap", paths);
+        })
+        .catch((error) => {
+          index = undefined;
+          throw error;
+        });
+    }
+    return xmlResponse(await index);
   },
-  "/sitemaps/pages.xml": () => xml("urlset", "url", Object.keys(landing)),
+  "/sitemaps/pages.xml": () => xmlResponse(xml("urlset", "url", Object.keys(landing))),
   "/sitemaps/*": async (req: Request) => {
     const [, kind, page] = /^\/sitemaps\/([a-z]+)-(\d{1,6})\.xml$/.exec(new URL(req.url).pathname) ?? [];
     if (!kind || !Object.hasOwn(sources, kind)) return new Response("Not found", { status: 404 });
@@ -128,6 +159,6 @@ export const crawlerRoutes = {
     const first = Number(page) * size;
     if (first >= 2147483647) return new Response("Not found", { status: 404 });
     const urls = await paths(and(gt(table.id, first), lte(table.id, Math.min(first + size, 2147483647)))!);
-    return xml("urlset", "url", urls);
+    return xmlResponse(xml("urlset", "url", urls));
   },
 };

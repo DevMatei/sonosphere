@@ -1,5 +1,6 @@
 import {
   isValidElement,
+  useMemo,
   useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -19,11 +20,13 @@ import { Pagination } from "@astryxdesign/core/Pagination";
 import { Ico } from "./icons";
 import { t } from "./i18n";
 
-const SERVER_PATHS = /^(https?:|\/api\/|\/discord$)/;
+const SERVER_PATHS = /^(https?:|\/api\/|\/discord$|\/(?:help|developers)(?:[/?#]|$))/;
+
+export const isServerLink = (href: string) => SERVER_PATHS.test(href);
 
 /** Lets Astryx links navigate through the router instead of reloading. */
 export const RouteLink = ({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) => {
-  if (SERVER_PATHS.test(href || "")) return <a href={href} {...rest} />;
+  if (isServerLink(href || "")) return <a href={href} {...rest} />;
   return <RouterLink to={href || ""} {...rest} />;
 };
 
@@ -54,7 +57,9 @@ export function Button({ kind = "", children, disabled, loading, type, title, hr
   else if (k.includes("danger")) variant = "destructive";
   const extra = k.filter((c) => !["btn", "ghost", "danger", "small"].includes(c));
   const className = [solid ? "" : "bare", ...extra].filter(Boolean).join(" ") || undefined;
-  const label = rest["aria-label"] || textOf(children).replace(/\s+/g, " ").trim() || title || t("common.button");
+  const ariaLabel = rest["aria-label"];
+  const text = useMemo(() => (ariaLabel ? "" : textOf(children).replace(/\s+/g, " ").trim()), [ariaLabel, children]);
+  const label = ariaLabel || text || title || t("common.button");
   const link = href ? { href, ...(download ? { download: true } : {}) } : { type: type ?? "submit" };
   // Astryx's props leave out `title`, but it passes extra props on to the <button>
   const dom = { ...rest, title };

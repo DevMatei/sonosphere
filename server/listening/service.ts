@@ -1,9 +1,11 @@
 import { findItem, resolveTrack, type TrackNames, type TrackRef } from "../catalog/repo";
+import type { Tx } from "../db/client";
 import { clockOf, localDay, midnight, type Zone } from "../time";
 import { billing } from "../catalog/billing";
 import { correct } from "../corrections/service";
 import { bad } from "../http";
 import { tr, type ErrorKey } from "../i18n";
+import { getJson, setJson } from "../kv";
 import type { Locale } from "../../shared/i18n/core";
 import { saveRecordingMbids, tracksOfRecordings } from "../listenbrainz/repo";
 import { clean, norm, now } from "../util";
@@ -24,7 +26,6 @@ import {
   type Report,
   type ReportType,
   type ScrobbleResult,
-  streaks,
 } from "../../shared/listening";
 
 /** Nothing about it has been checked yet. */
@@ -98,7 +99,8 @@ export async function scrobbleMany(
   userId: number,
   inputs: ScrobbleInput[],
   source = "web",
-  locale: Locale = "en"
+  locale: Locale = "en",
+  checkpoint?: Parameters<typeof repo.recordScrobbles>[3]
 ): Promise<ScrobbleResult[]> {
   const refused = (key: ErrorKey, trackId?: number) => ({
     accepted: false as const,
@@ -130,7 +132,8 @@ export async function scrobbleMany(
   const filed = await repo.recordScrobbles(
     userId,
     checked.filter((c) => "playedAt" in c),
-    source
+    source,
+    checkpoint
   );
   if (filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
   if (source !== "import") {
@@ -217,44 +220,52 @@ export async function report(userId: number, type: ReportType, offset: number, z
   }
   const cur: repo.Scope = { userId, from: start, to: end, viewerId };
   const prev: repo.Scope = { userId, from: prevStart, to: start };
-  const bucketRows = await repo.series(cur, type === "year" || type === "all" ? "month" : "day", await clockOf(z));
+  const clock = await clockOf(z);
+  const [bucketRows, hourRows, fresh, totals, previous, listeningSeconds, topArtists, topAlbums, topTracks, tags] =
+    await Promise.all([
+      repo.series(cur, type === "year" || type === "all" ? "month" : "day", clock),
+      repo.series(cur, "hour", clock),
+      repo.newArtists(userId, start, end),
+      repo.counts(cur),
+      type === "all"
+        ? Promise.resolve({ playcount: 0, artists: 0, albums: 0, tracks: 0, listeners: 0 })
+        : repo.counts(prev),
+      repo.listeningSeconds(userId, start, end),
+      repo.topArtists(cur, 10),
+      repo.topAlbums(cur, 10),
+      repo.topTracks(cur, 10),
+      repo.playedTags(userId, start, end),
+    ]);
   const buckets = new Map(bucketRows.map((r) => [String(r.k), r.c]));
-  const hourRows = await repo.series(cur, "hour", await clockOf(z));
   const hours = new Map(hourRows.map((r) => [Number(r.k), r.c]));
-  const fresh = await repo.newArtists(userId, start, end);
   return {
     type,
     offset: type === "all" ? 0 : offset,
     start,
     end,
-    totals: await repo.counts(cur),
-    previous:
-      type === "all" ? { playcount: 0, artists: 0, albums: 0, tracks: 0, listeners: 0 } : await repo.counts(prev),
-    listeningSeconds: await repo.listeningSeconds(userId, start, end),
+    totals,
+    previous,
+    listeningSeconds,
     buckets: keys.map((k, i) => ({ key: k, label: labels[i], count: buckets.get(k) || 0 })),
     clock: Array.from({ length: 24 }, (_, h) => ({ hour: h, count: hours.get(h) || 0 })),
-    topArtists: (await repo.topArtists(cur, 10)).items,
-    topAlbums: (await repo.topAlbums(cur, 10)).items,
-    topTracks: (await repo.topTracks(cur, 10)).items,
+    topArtists: topArtists.items,
+    topAlbums: topAlbums.items,
+    topTracks: topTracks.items,
     newArtists: { count: fresh.length, items: fresh.slice(0, 6) },
-    tags: await repo.playedTags(userId, start, end),
+    tags,
   };
 }
 
 /** Days in a row with a scrobble, up to today or yesterday in the viewer's time zone. */
 export async function currentStreak(userId: number, z: Zone): Promise<number> {
   const today = localDay(z).toISOString().slice(0, 10);
-  const first = await repo.firstScrobble(userId);
-  const oldestSpan = first ? Math.ceil((now() - first) / 86_400) + 2 : 64;
-  // most streaks are short, so look back a little and widen only while the run reaches the window's edge
-  for (let span = 64; ; span *= 4) {
-    const rows = await repo.series({ userId, from: now() - span * 86400 }, "day", await clockOf(z));
-    const dates = rows.map((r) => String(r.k));
-    const latest = dates.at(-1);
-    if (!latest || daysBetween(latest, today) > 1) return 0;
-    const { last } = streaks(dates);
-    if (last < span - 1 || span >= oldestSpan) return last;
-  }
+  const clock = await clockOf(z);
+  const key = `streak:${userId}:${clock}:${today}`;
+  const cached = await getJson<number>(key);
+  if (cached !== null) return cached;
+  const streak = await repo.currentStreak(userId, today, clock);
+  await setJson(key, streak, 3 * 60_000);
+  return streak;
 }
 
 /** Daily scrobbles for one calendar year plus all-time streaks, in the listener's time zone. */
@@ -262,36 +273,37 @@ export async function stats(userId: number, offset: number, z: Zone, viewerId = 
   const localNow = localDay(z);
   const today = localNow.toISOString().slice(0, 10);
   const year = localNow.getUTCFullYear() - offset;
-  const all = (await repo.series({ userId, viewerId }, "day", await clockOf(z))).map((r) => ({
-    date: String(r.k),
-    count: r.c,
-  }));
-  const { longest, last } = streaks(all.map((d) => d.date));
-  const latest = all.at(-1)?.date;
-  const days = all.filter((d) => d.date.startsWith(`${year}-`));
-  const plays = days.reduce((sum, d) => sum + d.count, 0);
   const scope: repo.Scope = {
     userId,
     viewerId,
     from: midnight(z, year, 0, 1),
     to: midnight(z, year + 1, 0, 1),
   };
+  const clock = await clockOf(z);
+  // Pad the UTC bounds so a shifted or repeated local midnight can't drop a play.
+  const dayScope = {
+    userId,
+    from: Date.UTC(year, 0, 0) / 1000,
+    to: Date.UTC(year + 1, 0, 2) / 1000,
+  };
+  const [rows, summary] = await Promise.all([repo.series(dayScope, "day", clock), repo.streakSummary(userId, clock)]);
+  const days = rows.map((r) => ({ date: String(r.k), count: r.c })).filter((d) => d.date.startsWith(`${year}-`));
+  const plays = days.reduce((sum, d) => sum + d.count, 0);
   const top = plays ? (await repo.topArtists(scope, 10)).items : [];
   return {
     year,
-    firstYear: Number((all[0]?.date ?? today).slice(0, 4)),
+    firstYear: summary.firstYear ?? localNow.getUTCFullYear(),
     today,
     days,
-    activeDays: all.length,
-    longestStreak: longest,
-    currentStreak: latest && daysBetween(latest, today) <= 1 ? last : 0,
+    activeDays: summary.activeDays,
+    longestStreak: { days: summary.longestDays, end: summary.longestEnd },
+    currentStreak: summary.lastEnd && daysBetween(summary.lastEnd, today) <= 1 ? summary.lastDays : 0,
     topShare: plays ? Math.min(1, top.reduce((sum, a) => sum + a.playcount, 0) / plays) : 0,
   };
 }
 
 export async function milestones(userId: number, viewerId = 0): Promise<Milestones> {
-  const scope = { userId, viewerId };
-  const [{ total }, firsts] = await Promise.all([repo.recent(scope, 1, 0, true), repo.firstPlays(userId, viewerId)]);
+  const [total, firsts] = await Promise.all([repo.recentTotal({ userId }), repo.firstPlays(userId, viewerId)]);
   const items = await repo.milestonePlays(
     userId,
     MILESTONES.filter((n) => n <= total),
@@ -315,32 +327,32 @@ export async function blasts(userId: number, offset: number, z: Zone, viewerId =
   const firstYear = firstPlay ? localDay(z, firstPlay).getUTCFullYear() : centre.getUTCFullYear();
   const years = [];
   for (let year = centre.getUTCFullYear() - 1; year >= firstYear; year--) years.push(year);
-  const all = await Promise.all(
-    years.map(async (year) => {
-      const [m, d] = [centre.getUTCMonth(), centre.getUTCDate()];
-      const mid = Date.UTC(year, m, d) / 1000;
-      const scope: repo.Scope = {
-        userId,
-        viewerId,
-        from: midnight(z, year, m, d - 3),
-        to: midnight(z, year, m, d + 4),
-      };
-      const [counts, artists, tracks] = await Promise.all([
-        repo.counts(scope),
-        repo.topArtists(scope, 5),
-        repo.topTracks(scope, 5),
-      ]);
-      return {
-        year,
-        from: isoDay(mid - 3 * DAY),
-        to: isoDay(mid + 3 * DAY),
-        playcount: counts.playcount,
-        topArtists: artists.items,
-        topTracks: tracks.items,
-      };
-    })
-  );
-  return { date: isoDay(centre.getTime() / 1000), years: all.filter((y) => y.playcount) };
+  const [m, d] = [centre.getUTCMonth(), centre.getUTCDate()];
+  const results: Blasts["years"] = [];
+  const batchSize = 4;
+  for (let i = 0; i < years.length; i += batchSize) {
+    const batch = await Promise.all(
+      years.slice(i, i + batchSize).map(async (year) => {
+        const scope: repo.Scope = {
+          userId,
+          viewerId,
+          from: midnight(z, year, m, d - 3),
+          to: midnight(z, year, m, d + 4),
+        };
+        const playcount = await repo.playcount(scope);
+        if (!playcount) return null;
+
+        const [topArtists, topTracks] = await Promise.all([
+          repo.topArtistsWithoutTotal(scope, 5),
+          repo.topTracksWithoutTotal(scope, 5),
+        ]);
+        const mid = Date.UTC(year, m, d) / 1000;
+        return { year, from: isoDay(mid - 3 * DAY), to: isoDay(mid + 3 * DAY), playcount, topArtists, topTracks };
+      })
+    );
+    results.push(...batch.filter((year) => year !== null));
+  }
+  return { date: isoDay(centre.getTime() / 1000), years: results };
 }
 
 /** Keeps an album only when one is named. */
@@ -361,7 +373,7 @@ export async function editScrobbles(src: repo.Scrobble, scope: EditScope, input:
 }
 
 /** Returns how many were newly loved. */
-export async function importLoved(userId: number, list: unknown[]): Promise<number> {
+export async function importLoved(userId: number, list: unknown[], tx?: Tx): Promise<number> {
   const entries: { artist: string; track: string; lovedAt: number }[] = [];
   for (const item of list) {
     const t: { artist?: unknown; track?: unknown; timestamp?: unknown } =
@@ -373,7 +385,7 @@ export async function importLoved(userId: number, list: unknown[]): Promise<numb
     const fixed = correct(artist, track);
     entries.push({ artist: fixed.artist, track: fixed.track, lovedAt: ts > OLDEST && ts <= now() ? ts : now() });
   }
-  return repo.loveTracks(userId, entries);
+  return repo.loveTracks(userId, entries, tx);
 }
 
 export async function importListenBrainz(

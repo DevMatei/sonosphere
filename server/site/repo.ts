@@ -112,8 +112,12 @@ export async function insertAudit(row: typeof auditLog.$inferInsert): Promise<vo
   await db.insert(auditLog).values(row);
 }
 
-export async function insertAuditTx(conn: Conn, row: typeof auditLog.$inferInsert): Promise<void> {
-  await conn.insert(auditLog).values(row);
+export async function insertAuditTx(
+  conn: Conn,
+  row: typeof auditLog.$inferInsert | (typeof auditLog.$inferInsert)[]
+): Promise<void> {
+  if (Array.isArray(row) && !row.length) return;
+  await conn.insert(auditLog).values(Array.isArray(row) ? row : [row]);
 }
 
 // Anything unreadable is an empty object.

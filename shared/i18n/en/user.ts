@@ -79,6 +79,8 @@ export default {
   library: "Library",
   scrobbleCount: { one: "{count} scrobble", other: "{count} scrobbles" },
   scrobblesWord: { one: "scrobble", other: "scrobbles" },
+  latestScrobbles: "Latest scrobbles",
+  firstLibraryPage: "First page",
   artistCount: { one: "{count} artist", other: "{count} artists" },
   albumCount: { one: "{count} album", other: "{count} albums" },
   trackCount: { one: "{count} track", other: "{count} tracks" },

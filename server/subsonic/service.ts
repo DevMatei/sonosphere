@@ -4,23 +4,26 @@ import { bad, fail, HttpError, limit } from "../http";
 import { seal, unseal } from "../seal";
 import * as repo from "./repo";
 import { parseServerUrl } from "../music/url";
-import { requireReachable } from "../music/reach";
-import { pinnedFetch } from "../music/pinned";
+import { PinnedAddressError, pinnedFetch } from "../music/pinned";
 import { cachedMatches, forgetMatches, rememberMatches } from "../music/matches";
 import { albumWebUrl, pickSongs } from "../../shared/subsonic";
 import type { MusicMatch } from "../../shared/music-match";
-import type { SubsonicAuth, SubsonicConnectBody, SubsonicSource, SubsonicStatus } from "../../shared/subsonic";
+import type { SubsonicAuth, SubsonicConnectBody, SubsonicSource } from "../../shared/subsonic";
 
 const VERSION = "1.16.1";
 const CLIENT = "Sonosphere";
 const SEARCHES_PER_HOUR = 240;
 
 type Credentials = { url: string; username: string; password: string };
-type Attempt =
-  | { kind: "ok"; body: Record<string, unknown> }
-  | { kind: "auth" }
-  | { kind: "missing" }
-  | { kind: "failed" };
+type Attempt = { kind: "ok"; body: Record<string, unknown> } | { kind: "auth" } | { kind: "missing" };
+
+function checkRequestError(error: unknown): void {
+  if (error instanceof HttpError) throw error;
+  if (error instanceof PinnedAddressError) {
+    if (error.state === "private") fail(400, "musicServerPrivateAddress");
+    fail(502, "musicServerUnreachable");
+  }
+}
 
 function credentialsOf(link: repo.Link): Credentials {
   const password = unseal(link.password);
@@ -56,7 +59,6 @@ async function attemptJson(
   extra: Record<string, string>,
   token: boolean
 ): Promise<Attempt> {
-  await requireReachable(credentials.url);
   const query = authQuery(credentials, token);
   for (const [key, value] of Object.entries(extra)) query.set(key, value);
   let response: Response;
@@ -66,7 +68,7 @@ async function attemptJson(
       signal: AbortSignal.timeout(10_000),
     });
   } catch (e) {
-    if (e instanceof HttpError) throw e;
+    checkRequestError(e);
     return fail(502, "musicServerUnreachable");
   }
   const reply = asObject(asObject(await response.json().catch(() => null))?.["subsonic-response"]);
@@ -84,18 +86,17 @@ async function attemptJson(
 async function jsonCall(
   credentials: Credentials,
   method: string,
-  extra: Record<string, string> = {}
+  extra: Record<string, string> = {},
+  preferredToken = true
 ): Promise<{ body: Record<string, unknown>; token: boolean }> {
-  const first = await attemptJson(credentials, method, extra, true);
-  if (first.kind === "ok") return { body: first.body, token: true };
-  if (first.kind === "auth") {
-    const second = await attemptJson(credentials, method, extra, false);
-    if (second.kind === "ok") return { body: second.body, token: false };
-    if (second.kind === "auth") return fail(400, "musicServerAuthFailed");
-    if (second.kind === "missing") return { body: {}, token: false };
+  let token = preferredToken;
+  let result = await attemptJson(credentials, method, extra, token);
+  if (result.kind === "auth") {
+    token = !token;
+    result = await attemptJson(credentials, method, extra, token);
   }
-  if (first.kind === "missing") return { body: {}, token: true };
-  return fail(502, "musicServerRequestFailed");
+  if (result.kind === "auth") return fail(400, "musicServerAuthFailed");
+  return { body: result.kind === "ok" ? result.body : {}, token };
 }
 
 export async function verify(
@@ -117,7 +118,7 @@ export async function verify(
   };
 }
 
-export async function connect(userId: number, input: SubsonicConnectBody): Promise<SubsonicStatus> {
+export async function connect(userId: number, input: SubsonicConnectBody): Promise<void> {
   const server = parseServerUrl(input.url);
   if (!server.ok) return bad("invalidMusicServerUrl");
   const username = clean(input.username, 100);
@@ -132,20 +133,6 @@ export async function connect(userId: number, input: SubsonicConnectBody): Promi
     createdAt: now(),
   });
   forgetMatches("subsonic", userId);
-  return status(userId);
-}
-
-export async function status(userId: number): Promise<SubsonicStatus> {
-  const link = await repo.findLink(userId);
-  if (!link) return { connected: false };
-  return {
-    connected: true,
-    url: link.url,
-    username: link.username,
-    name: link.name,
-    version: link.version,
-    openSubsonic: link.openSubsonic,
-  };
 }
 
 export async function disconnect(userId: number): Promise<void> {
@@ -153,9 +140,7 @@ export async function disconnect(userId: number): Promise<void> {
   forgetMatches("subsonic", userId);
 }
 
-export async function auth(userId: number): Promise<SubsonicAuth> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
+export async function auth(link: repo.Link): Promise<SubsonicAuth> {
   const query = authQuery(credentialsOf(link), true);
   return {
     kind: "subsonic",
@@ -172,21 +157,20 @@ async function search(link: repo.Link, artist: string, track: string): Promise<M
   const hit = cachedMatches("subsonic", link.userId, artist, track);
   if (hit) return hit;
   await limit(`music-search:${link.userId}`, SEARCHES_PER_HOUR, 3600);
-  const { body, token } = await jsonCall(credentialsOf(link), "search3", {
+  const options = {
     query: `${artist} ${track}`.slice(0, 500),
     artistCount: "0",
     albumCount: "0",
     songCount: "20",
-  });
-  if (token !== link.tokenAuth) await repo.setTokenAuth(link.userId, token);
+  };
+  const { body, token } = await jsonCall(credentialsOf(link), "search3", options, link.tokenAuth);
+  if (token !== link.tokenAuth) await repo.setTokenAuth(link, token);
   const songs = pickSongs(asObject(body.searchResult3)?.song, artist, track);
   rememberMatches("subsonic", link.userId, artist, track, songs);
   return songs;
 }
 
-export async function source(userId: number, artist: string, track: string): Promise<SubsonicSource> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
+export async function source(link: repo.Link, artist: string, track: string): Promise<SubsonicSource> {
   const [song] = await search(link, artist, track);
   if (!song) return fail(404, "musicServerNoMatch");
   return {
@@ -215,7 +199,7 @@ async function streamRequest(
     });
   } catch (e) {
     clearTimeout(timer);
-    if (e instanceof HttpError) throw e;
+    checkRequestError(e);
     return { kind: "failed" };
   }
   clearTimeout(timer);
@@ -243,54 +227,32 @@ async function errorCode(response: Response): Promise<number> {
   return Number(/<error[^>]*\bcode="(\d+)"/.exec(text)?.[1]) || 0;
 }
 
-async function streamIds(link: repo.Link, ids: string[], range: string | null): Promise<Response> {
+export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
   const credentials = credentialsOf(link);
-  await requireReachable(credentials.url);
-  let failed = false;
   const deadline = Date.now() + 20_000;
-  for (const id of ids.slice(0, 8)) {
-    let authFailed = true;
-    for (const token of [true, false]) {
-      const left = deadline - Date.now();
-      if (left <= 0) return failed ? fail(502, "musicServerRequestFailed") : fail(404, "musicServerNoMatch");
-      const result = await streamRequest(credentials, id, token, range, Math.min(15_000, left));
-      if (result.kind === "audio") {
-        const headers = new Headers({
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "private, no-store",
-          "Content-Disposition": "inline",
-        });
-        for (const name of ["content-type", "content-length", "content-range", "etag", "last-modified"]) {
-          const value = result.response.headers.get(name);
-          if (value) headers.set(name, value);
-        }
-        return new Response(result.response.body, { status: result.response.status, headers });
-      }
-      if (result.kind !== "auth") {
-        authFailed = false;
-        failed ||= result.kind === "failed";
-        break;
-      }
-    }
-    if (authFailed) return fail(400, "musicServerAuthFailed");
+  let token = link.tokenAuth;
+  let result = await streamRequest(credentials, id, token, range, 15_000);
+  if (result.kind === "auth") {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return fail(404, "musicServerNoMatch");
+    token = !token;
+    result = await streamRequest(credentials, id, token, range, Math.min(15_000, remaining));
   }
-  return failed ? fail(502, "musicServerRequestFailed") : fail(404, "musicServerNoMatch");
-}
+  if (result.kind === "auth") return fail(400, "musicServerAuthFailed");
+  if (result.kind === "missing") return fail(404, "musicServerNoMatch");
+  if (result.kind !== "audio") return fail(502, "musicServerRequestFailed");
 
-export async function stream(userId: number, artist: string, track: string, range: string | null): Promise<Response> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
-  const songs = await search(link, artist, track);
-  if (!songs.length) return fail(404, "musicServerNoMatch");
-  return streamIds(
-    link,
-    songs.map((song) => song.id),
-    range
-  );
-}
-
-export async function streamById(userId: number, id: string, range: string | null): Promise<Response> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
-  return streamIds(link, [id], range);
+  if (token !== link.tokenAuth && result.response.ok) {
+    await repo.setTokenAuth(link, token).catch(() => {});
+  }
+  const headers = new Headers({
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+    "Content-Disposition": "inline",
+  });
+  for (const name of ["content-type", "content-length", "content-range", "etag", "last-modified"]) {
+    const value = result.response.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(result.response.body, { status: result.response.status, headers });
 }

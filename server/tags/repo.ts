@@ -1,6 +1,5 @@
-import { and, count, countDistinct, desc, eq, ne, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
-import { db, transact, type Tx } from "../db/client";
+import { and, count, countDistinct, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { db, transactRetry, type Tx } from "../db/client";
 import { artists, taggings, tags, userArtists } from "../db/schema";
 import { norm, now } from "../util";
 import type { TagCount, TaggedArtist } from "../../shared/tags";
@@ -15,6 +14,34 @@ export async function topTags(type: string, id: number, limit = 10): Promise<Tag
     .groupBy(tags.id)
     .orderBy(desc(weight), tags.name)
     .limit(limit);
+}
+
+export async function topTagNamesByItem(type: string, ids: number[], limit: number): Promise<Map<number, string[]>> {
+  const byItem = new Map<number, string[]>();
+  if (!ids.length) return byItem;
+
+  const rank = sql<number>`row_number() OVER (
+    PARTITION BY ${taggings.itemId} ORDER BY SUM(${taggings.weight}) DESC, ${tags.name}
+  )`.as("rank");
+  const ranked = db
+    .select({ itemId: taggings.itemId, name: tags.name, rank })
+    .from(taggings)
+    .innerJoin(tags, eq(tags.id, taggings.tagId))
+    .where(and(eq(taggings.itemType, type), inArray(taggings.itemId, ids)))
+    .groupBy(taggings.itemId, tags.id)
+    .as("ranked_tags");
+  const rows = await db
+    .select({ itemId: ranked.itemId, name: ranked.name })
+    .from(ranked)
+    .where(lte(ranked.rank, limit))
+    .orderBy(ranked.itemId, ranked.rank);
+
+  for (const { itemId, name } of rows) {
+    const names = byItem.get(itemId);
+    if (names) names.push(name);
+    else byItem.set(itemId, [name]);
+  }
+  return byItem;
 }
 
 // Tags are stored in their normalised form.
@@ -43,14 +70,27 @@ export async function myTags(userId: number | undefined, type: string, id: numbe
 }
 
 export async function addTags(userId: number, type: string, id: number, names: string[]): Promise<void> {
-  await transact(async (tx) => {
-    for (const name of names) {
-      const tagId = await getOrCreateTagTx(tx, name);
-      await tx
-        .insert(taggings)
-        .values({ userId, tagId, itemType: type, itemId: id, createdAt: now() })
-        .onConflictDoNothing();
-    }
+  const normalized = [...new Set(names.map(norm))].sort();
+  if (!normalized.length) return;
+
+  await transactRetry(async (tx) => {
+    await tx
+      .insert(tags)
+      .values(normalized.map((name) => ({ name, nameNorm: name })))
+      .onConflictDoNothing({ target: tags.nameNorm });
+
+    // A separate statement can see tags inserted by concurrent transactions that won the conflict.
+    const rows = await tx
+      .select({ tagId: tags.id })
+      .from(tags)
+      .where(inArray(tags.nameNorm, normalized))
+      .orderBy(tags.id);
+
+    const createdAt = now();
+    await tx
+      .insert(taggings)
+      .values(rows.map(({ tagId }) => ({ userId, tagId, itemType: type, itemId: id, createdAt })))
+      .onConflictDoNothing();
   });
 }
 
@@ -69,23 +109,31 @@ export async function removeTag(userId: number, type: string, id: number, name: 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
 export async function taggedArtists(tagId: number, limit: number): Promise<TaggedArtist[]> {
-  const tagCount = sql<number>`SUM(${taggings.weight})`.as("tagCount");
-  const listeners =
-    sql<number>`((SELECT COUNT(*) FROM ${userArtists} WHERE ${userArtists.artistId} = ${artists.id}) + ${artists.baseListeners})`.as(
-      "listeners"
-    );
-  const playcount =
-    sql<number>`((SELECT COALESCE(SUM(${userArtists.plays}), 0) FROM ${userArtists} WHERE ${userArtists.artistId} = ${artists.id}) + ${artists.basePlaycount})`.as(
-      "playcount"
-    );
-  return db
-    .select({ id: artists.id, name: artists.name, image: artists.imageId, tagCount, listeners, playcount })
-    .from(taggings)
-    .innerJoin(artists, eq(artists.id, taggings.itemId))
-    .where(and(eq(taggings.tagId, tagId), eq(taggings.itemType, "artist")))
-    .groupBy(artists.id)
-    .orderBy(desc(tagCount), desc(listeners))
-    .limit(limit);
+  // Keep weight ties at the cutoff so listener totals can still break them.
+  return db.execute<TaggedArtist>(sql`
+    WITH candidates AS (
+      SELECT ${artists.id} AS id, SUM(${taggings.weight}) AS weight
+      FROM ${taggings}
+      JOIN ${artists} ON ${artists.id} = ${taggings.itemId}
+      WHERE ${taggings.tagId} = ${tagId} AND ${taggings.itemType} = 'artist'
+      GROUP BY ${artists.id}
+      ORDER BY weight DESC
+      FETCH FIRST (${limit}) ROWS WITH TIES
+    )
+    SELECT ${artists.id}, ${artists.name}, ${artists.imageId} AS image,
+      candidates.weight AS "tagCount",
+      ${artists.baseListeners} + totals.listeners AS listeners,
+      ${artists.basePlaycount} + totals.plays AS playcount
+    FROM candidates
+    JOIN ${artists} ON ${artists.id} = candidates.id
+    CROSS JOIN LATERAL (
+      SELECT COUNT(*) AS listeners, COALESCE(SUM(${userArtists.plays}), 0) AS plays
+      FROM ${userArtists}
+      WHERE ${userArtists.artistId} = candidates.id
+    ) AS totals
+    ORDER BY candidates.weight DESC, listeners DESC, ${artists.id}
+    LIMIT ${limit}
+  `);
 }
 
 export const taggingCount = (tagId: number): Promise<number> =>
@@ -101,41 +149,48 @@ export const taggerCount = (tagId: number): Promise<number> =>
 
 // Tags most often found on the same items as this one.
 export async function relatedTags(tagId: number, limit: number): Promise<TagCount[]> {
-  const x = alias(taggings, "x");
-  const y = alias(taggings, "y");
-  const shared = count().as("count");
+  const items = db
+    .select({ itemType: taggings.itemType, itemId: taggings.itemId, uses: count().as("source_uses") })
+    .from(taggings)
+    .where(eq(taggings.tagId, tagId))
+    .groupBy(taggings.itemType, taggings.itemId)
+    .as("items");
+
+  const neighbors = db
+    .select({ tagId: taggings.tagId, uses: count().as("neighbor_uses") })
+    .from(taggings)
+    .where(and(eq(taggings.itemType, items.itemType), eq(taggings.itemId, items.itemId), ne(taggings.tagId, tagId)))
+    .groupBy(taggings.tagId)
+    .as("neighbors");
+
+  // Preserve the count of tagging pairs without materializing the pairs.
+  const shared = sql<number>`SUM(${items.uses} * ${neighbors.uses})`.mapWith(Number).as("count");
   return db
     .select({ name: tags.name, count: shared })
-    .from(x)
-    .innerJoin(y, and(eq(y.itemType, x.itemType), eq(y.itemId, x.itemId), ne(y.tagId, x.tagId)))
-    .innerJoin(tags, eq(tags.id, y.tagId))
-    .where(eq(x.tagId, tagId))
+    .from(items)
+    .innerJoinLateral(neighbors, sql`true`)
+    .innerJoin(tags, eq(tags.id, neighbors.tagId))
     .groupBy(tags.id)
     .orderBy(desc(shared))
     .limit(limit);
 }
 
-// Inside the subquery `taggings` is its own scope, so `tag_id` is always the
-// subquery's column and `id` the outer tag's, whether Drizzle qualifies the names (joins) or not (single-table selects).
-const uses = sql<number>`(SELECT COUNT(*) FROM ${taggings} WHERE ${taggings.tagId} = ${tags.id})`;
-
 // An exact match first, then names starting with `q`, then the most used.
 export async function matchingTags(q: string, limit: number): Promise<TagCount[]> {
   const esc = q.replace(/[\\%_]/g, (m) => "\\" + m);
-  const n = uses.as("count");
   const contains = sql`${tags.nameNorm} LIKE ${`%${esc}%`} ESCAPE '\\'`;
   const starts = sql`${tags.nameNorm} LIKE ${`${esc}%`} ESCAPE '\\'`;
   return db
-    .select({ name: tags.name, count: n })
+    .select({ name: tags.name, count: tags.useCount })
     .from(tags)
     .where(contains)
-    .orderBy(desc(sql`(${eq(tags.nameNorm, q)})`), desc(sql`(${starts})`), desc(n), tags.name)
+    .orderBy(desc(sql`(${eq(tags.nameNorm, q)})`), desc(sql`(${starts})`), desc(tags.useCount), tags.name)
     .limit(limit);
 }
 
 export async function recentTags(userId: number, limit: number): Promise<TagCount[]> {
   return db
-    .select({ name: tags.name, count: uses })
+    .select({ name: tags.name, count: tags.useCount })
     .from(taggings)
     .innerJoin(tags, eq(tags.id, taggings.tagId))
     .where(eq(taggings.userId, userId))
@@ -145,6 +200,9 @@ export async function recentTags(userId: number, limit: number): Promise<TagCoun
 }
 
 export async function popularTags(limit: number): Promise<TagCount[]> {
-  const n = uses.as("count");
-  return db.select({ name: tags.name, count: n }).from(tags).orderBy(desc(n), tags.name).limit(limit);
+  return db
+    .select({ name: tags.name, count: tags.useCount })
+    .from(tags)
+    .orderBy(desc(tags.useCount), tags.name)
+    .limit(limit);
 }

@@ -96,7 +96,15 @@ export type DmEvent =
   | { t: "dm-typing"; threadId: number }
   | { t: "dm-react"; threadId: number; id: number; reactions: DmReaction[] }
   | { t: "dm-group-react"; groupId: number; id: number; reactions: DmReaction[] }
-  | { t: "dm-group"; group: DmGroup; message: DmGroupMessage; counts: DmCounts }
+  | {
+      t: "dm-group";
+      groupId: number;
+      message: DmGroupMessage;
+      counts: DmCounts;
+      unread: number;
+      group?: Pick<DmGroup, "id" | "title" | "owner" | "members">;
+      toast?: { from: DmUser; name: string };
+    }
   | { t: "dm-group-gone"; groupId: number; counts: DmCounts }
   | { t: "dm-group-deleted"; groupId: number; id: number; counts: DmCounts }
   | { t: "dm-group-typing"; groupId: number; name: string };

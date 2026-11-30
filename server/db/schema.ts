@@ -48,6 +48,16 @@ export const images = pgTable(
   (table) => [index("images_uploader").on(table.uploaderId)]
 );
 
+export const siteStorage = pgTable("site_storage", {
+  id: integer().primaryKey(),
+  used: big("used").notNull().default(0),
+});
+
+export const userImageStorage = pgTable("user_image_storage", {
+  userId: integer("user_id").primaryKey(),
+  used: big("used").notNull(),
+});
+
 export const users = pgTable(
   "users",
   {
@@ -181,11 +191,7 @@ export const mailLog = pgTable(
     clickedAt: integer("clicked_at"),
     opens: integer().default(0).notNull(),
   },
-  (t) => [
-    index("mail_log_sent").on(t.sentAt),
-    index("mail_log_queued").on(t.queuedAt),
-    index("mail_log_delivered").on(t.deliveredAt),
-  ]
+  (t) => [index("mail_log_queued").on(t.queuedAt), index("mail_log_delivered").on(t.deliveredAt)]
 );
 
 export const oauthAccounts = pgTable(
@@ -285,6 +291,7 @@ export const artists = pgTable(
     imageId: text("image_id").references(() => images.id, { onDelete: "set null" }),
     createdAt: integer("created_at").notNull(),
     baseListeners: big("base_listeners").default(0).notNull(),
+    localListeners: big("local_listeners").default(0).notNull(),
     basePlaycount: big("base_playcount").default(0).notNull(),
     mbid: text(),
     spotifyId: text("spotify_id"),
@@ -376,6 +383,9 @@ export const catalogueImages = pgTable(
       .references(() => images.id, { onDelete: "cascade" }),
     uploaderId: integer("uploader_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: integer("created_at").notNull(),
+    score: integer().notNull().default(0),
+    up: integer().notNull().default(0),
+    down: integer().notNull().default(0),
     artistRef: kindRef("item_type", "item_id", "artist", () => artists.id),
     albumRef: kindRef("item_type", "item_id", "album", () => albums.id),
   },
@@ -447,6 +457,8 @@ export const tracks = pgTable(
     albumId: integer("album_id").references(() => albums.id, { onDelete: "set null" }),
     createdAt: integer("created_at").notNull(),
     baseListeners: big("base_listeners").default(0).notNull(),
+    localListeners: big("local_listeners").default(0).notNull(),
+    localPlaycount: big("local_playcount").default(0).notNull(),
     basePlaycount: big("base_playcount").default(0).notNull(),
     metaAt: integer("meta_at"),
     spAt: integer("sp_at"),
@@ -539,22 +551,36 @@ export const scrobbles = pgTable(
     index("scrobbles_album").on(table.albumId, table.playedAt),
     index("scrobbles_track").on(table.trackId, table.playedAt),
     index("scrobbles_artist").on(table.artistId, table.playedAt),
-    index("scrobbles_user_time").on(table.userId, table.playedAt),
+    index("scrobbles_user_time").on(table.userId, table.playedAt, table.id),
     unique().on(table.userId, table.trackId, table.playedAt),
   ]
 );
 
-export const nowPlaying = pgTable("now_playing", {
+export const userLastScrobbles = pgTable("user_last_scrobbles", {
   userId: integer("user_id")
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
-  trackId: integer("track_id")
-    .notNull()
-    .references(() => tracks.id, { onDelete: "cascade" }),
-  albumId: integer("album_id"),
-  startedAt: integer("started_at").notNull(),
-  expiresAt: integer("expires_at").notNull(),
+  scrobbleId: integer("scrobble_id").notNull(),
+  trackId: integer("track_id").notNull(),
+  artistId: integer("artist_id").notNull(),
+  playedAt: integer("played_at").notNull(),
 });
+
+export const nowPlaying = pgTable(
+  "now_playing",
+  {
+    userId: integer("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackId: integer("track_id")
+      .notNull()
+      .references(() => tracks.id, { onDelete: "cascade" }),
+    albumId: integer("album_id"),
+    startedAt: integer("started_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [index("now_playing_expires").on(table.expiresAt)]
+);
 
 export const lovedTracks = pgTable(
   "loved_tracks",
@@ -569,7 +595,7 @@ export const lovedTracks = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.trackId], name: "loved_tracks_user_id_track_id_pk" }),
-    index("loved_tracks_track_idx").on(table.trackId),
+    index("loved_tracks_track_time").on(table.trackId, table.createdAt),
     index("loved_tracks_user_created_track").on(table.userId, table.createdAt, table.trackId),
   ]
 );
@@ -598,6 +624,7 @@ export const tags = pgTable(
   {
     id: integer().primaryKey().generatedByDefaultAsIdentity(),
     name: text().notNull(),
+    useCount: big("use_count").default(0).notNull(),
     nameNorm: text("name_norm").notNull().unique(),
   },
   (table) => [index("tags_name_trgm").using("gin", table.nameNorm.op("gin_trgm_ops"))]
@@ -910,12 +937,14 @@ export const notifications = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     type: text().notNull(),
     actorId: integer("actor_id").references(() => users.id, { onDelete: "cascade" }),
+    ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
     data: text().default("{}").notNull(),
     read: boolean().default(false).notNull(),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [
     index("notifications_user").on(table.userId, table.createdAt),
+    index("notifications_owner").on(table.ownerId).where(sql`${table.ownerId} is not null`),
     index("notifications_unread_user").on(table.userId).where(sql`${table.read} = false`),
   ]
 );
@@ -1026,7 +1055,10 @@ export const blocks = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.blockerId, table.blockedId], name: "blocks_blocker_id_blocked_id_pk" })]
+  (table) => [
+    primaryKey({ columns: [table.blockerId, table.blockedId], name: "blocks_blocker_id_blocked_id_pk" }),
+    index("blocks_blocked").on(table.blockedId),
+  ]
 );
 
 export const reports = pgTable(
@@ -1136,7 +1168,10 @@ export const auditLog = pgTable(
     data: text().default("{}").notNull(),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [index("audit_subject").on(table.subjectId, table.createdAt), index("audit_time").on(table.createdAt)]
+  (table) => [
+    index("audit_subject").on(table.subjectId, table.createdAt),
+    index("audit_time").on(table.createdAt.desc(), table.id.desc()),
+  ]
 );
 
 export const modNotes = pgTable(
@@ -1431,8 +1466,10 @@ export const spotifyLinks = pgTable(
     accessToken: text("access_token").notNull(),
     refreshToken: text("refresh_token").notNull(),
     expiresAt: integer("expires_at").notNull(),
-    // played_at (ms) of the newest play already imported
+    // Newest played_at (ms) in the completed import range.
     cursor: big("cursor").default(0).notNull(),
+    recentBefore: big("recent_before"),
+    recentHead: big("recent_head"),
     recentAt: integer("recent_at").default(0).notNull(),
     playingAt: integer("playing_at").default(0).notNull(),
     importedAt: integer("imported_at"),

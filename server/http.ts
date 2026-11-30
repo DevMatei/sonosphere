@@ -2,11 +2,14 @@ import type { users } from "./db/schema";
 import { impersonating, viewerOf } from "./auth/session";
 export { tokenOf } from "./auth/session";
 import { cacheAnonymousAtEdge } from "./edge-cache";
-import { attempt, hits } from "./kv";
+import { attempt, hits, hitWindows, rateWindows, type RateWindow } from "./kv";
+
+import { ifNoneMatch, weakEtag } from "./etag";
 import { isStaff } from "./site/roles";
 import { audit } from "./site/audit";
 import { requestLocale, tr, type ErrorKey } from "./i18n";
 import type { Params } from "../shared/i18n/core";
+import { compilePath, RouteIndex } from "./route-index";
 
 /** The message is a key in the errors catalog, shown in the language of whoever made the request. */
 export class HttpError extends Error {
@@ -46,17 +49,19 @@ type Options = {
   jsonOnly?: boolean;
 };
 
+type Route = { method: Method; re: RegExp; key: string; fn: Handler; jsonOnly: boolean; edgeMaxAge?: number };
+
 export class Router {
-  private routes: { method: Method; re: RegExp; fn: Handler; jsonOnly: boolean; edgeMaxAge?: number }[] = [];
+  private index = new RouteIndex<Route>();
   constructor(private opts: Options = {}) {}
 
   /** `:name` segments in the path arrive in order as c.params. */
   on<R>(method: Method, path: string, fn: Handler<R>, options?: { edgeMaxAge?: number }) {
-    const pattern = (this.opts.prefix ?? "") + path.replace(/:\w+/g, "([^/]+)");
-    this.routes.push({ method, re: new RegExp(`^${pattern}$`), fn, jsonOnly: !!this.opts.jsonOnly, ...options });
+    const { re, key } = compilePath(path, this.opts.prefix);
+    this.index.add({ method, re, key, fn, jsonOnly: !!this.opts.jsonOnly, ...options });
   }
   include(...others: Router[]) {
-    for (const o of others) this.routes.push(...o.routes);
+    for (const o of others) this.index.include(o.index);
     return this;
   }
   get<R>(path: string, fn: Handler<R>, options?: { edgeMaxAge?: number }) {
@@ -79,8 +84,7 @@ export class Router {
       if (req.method !== "GET" && crossSite(req, url)) fail(403, "crossSiteRefused");
       const { user, actor } = await viewerOf(req);
       await budget(req, url, user);
-      for (const r of this.routes) {
-        if (r.method !== req.method) continue;
+      for (const r of this.index.candidates(req.method, url.pathname)) {
         const m = r.re.exec(url.pathname);
         if (!m) continue;
         // the body and query are left out: they can carry passwords and tokens
@@ -110,7 +114,13 @@ export class Router {
         const json = JSON.stringify(out);
         if (r.edgeMaxAge) {
           headers.set("Vary", "Cookie, Authorization");
-          if (!user && !actor) cacheAnonymousAtEdge(req, headers, r.edgeMaxAge);
+          if (!user && !actor) {
+            cacheAnonymousAtEdge(req, headers, r.edgeMaxAge);
+            const etag = weakEtag(json);
+            headers.set("ETag", etag);
+            if (ifNoneMatch(req.headers.get("if-none-match"), etag))
+              return new Response(null, { status: 304, headers });
+          }
         }
         return new Response(json, { headers });
       }
@@ -154,6 +164,16 @@ export async function throttle(
   if (wait) throw new HttpError(429, msg, wait);
 }
 
+type EndpointWindow = RateWindow & { message: ErrorKey };
+
+export async function limitWindows(...windows: EndpointWindow[]): Promise<void> {
+  const waits = await rateWindows(windows);
+  const rejected = waits.findIndex((wait) => wait !== 0);
+  if (rejected !== -1) {
+    throw new HttpError(429, windows[rejected]!.message, Math.max(0, waits[rejected]!));
+  }
+}
+
 // Site-wide request budget against scraping. Pictures have their own limit (images/routes.ts).
 const READS = {
   visitor: [
@@ -190,11 +210,10 @@ async function budget(req: Request, url: URL, user: Viewer | null): Promise<void
   else if (user && url.pathname.startsWith("/api/import")) rules = [];
   else rules = WRITES;
   const kind = isRead ? "r" : "w";
-  const waits = await Promise.all([
-    ...rules.map(([max, secs]) => hits(`api-${kind}:${who}`, max, secs)),
-    ...PER_ADDRESS.map(([max, secs]) => hits(`api-ip:${ip}`, max, secs)),
+  const wait = await hitWindows([
+    ...rules.map(([max, secs]) => [`api-${kind}:${who}`, max, secs] as const),
+    ...PER_ADDRESS.map(([max, secs]) => [`api-ip:${ip}`, max, secs] as const),
   ]);
-  const wait = Math.max(...waits);
   if (wait) throw new HttpError(429, SLOW, wait);
 }
 

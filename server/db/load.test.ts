@@ -18,6 +18,7 @@ type Plan = {
   "Node Type": string;
   "Relation Name"?: string;
   "Index Name"?: string;
+  "Index Cond"?: string;
   Plans?: Plan[];
 };
 const statements: Query[] = [];
@@ -199,6 +200,59 @@ describe.skipIf(!database && !valkey)("database load", () => {
     expect(plan.some((node) => node["Relation Name"] === "scrobbles" && node["Node Type"] === "Seq Scan")).toBe(false);
     expect(statements.some((q) => q.text.includes('from "user_tracks"'))).toBe(true);
   }, 8_000);
+
+  test("deep timeline cursor seeks into the index without counting the history", async () => {
+    statements.length = 0;
+    const boundary = 70_000;
+    const played = (i: number) => at - 8 * 86400 - i * 240 - 2;
+    const recent = "/api/user/recent?name=perf2&limit=2";
+    const page = await request<UserRecent>(users, `${recent}&before=${played(boundary)},2147483647`);
+    expect(page.items.map((row) => row.playedAt)).toEqual([played(boundary), played(boundary + 1)]);
+    expect(page.total).toBeUndefined();
+    expect(page.before).toBeDefined();
+    const next = await request<UserRecent>(users, `${recent}&before=${page.before}`);
+    expect(next.items.map((row) => row.playedAt)).toEqual([played(boundary + 2), played(boundary + 3)]);
+    expect(statements.some((q) => /count\(|from "user_tracks"/.test(q.text))).toBe(false);
+    const query = statements.find(timelineQuery)!;
+    expect(query.text).not.toContain("offset");
+    const index = (await explain(query)).find((node) => node["Index Name"] === "scrobbles_user_time");
+    expect(index?.["Index Cond"]).toContain("ROW(played_at, id)");
+  });
+
+  test("relay worker batches due listens and leaves a cooling-down user's queue intact", async () => {
+    const playedAt = at - 60;
+    async function queue(userId: number, timestamp: number) {
+      const id = await mirrors.relayMirrorStore.queue(userId, {
+        type: "single",
+        listens: [{ artist: "Artist 1", track: "Track 1", timestamp, mbid: null, client: "perf" }],
+      });
+      await mirrors.relayMirrorStore.accept(id);
+      return id;
+    }
+
+    const retry = await queue(3, playedAt);
+    const waiting = await queue(3, playedAt + 1);
+    await pg`UPDATE relay_mirrors SET attempts = 1, next_at = ${at + 3600} WHERE id = ${retry}`;
+    const first = await queue(4, playedAt);
+    const second = await queue(4, playedAt + 1);
+    statements.length = 0;
+
+    await mirrors.runRelayDrain();
+
+    const inserts = statements.filter((q) => q.text.startsWith('insert into "scrobbles"'));
+    expect(inserts).toHaveLength(1);
+    expect(
+      await pg`SELECT id FROM scrobbles WHERE user_id = 4 AND played_at IN (${playedAt}, ${playedAt + 1})`
+    ).toHaveLength(2);
+    expect(await pg`SELECT id FROM relay_mirrors WHERE id IN (${first}, ${second})`).toHaveLength(0);
+    const pending = await pg<{ id: number }[]>`
+      SELECT id FROM relay_mirrors WHERE id IN (${retry}, ${waiting}) ORDER BY id`;
+    expect(pending.map((row) => row.id)).toEqual([retry, waiting]);
+
+    await pg`UPDATE relay_mirrors SET next_at = ${at} WHERE id = ${retry}`;
+    await mirrors.runRelayDrain();
+    expect(await pg`SELECT id FROM relay_mirrors WHERE id IN (${retry}, ${waiting})`).toHaveLength(0);
+  });
 
   test("relay worker allows one overlapping tick while a player timeline stays responsive", async () => {
     const playedAt = at - 30;

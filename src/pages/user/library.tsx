@@ -1,22 +1,69 @@
 import { Username } from "../../ui/username";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input } from "../../kit";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api, artistUrl, date, invalidateAll, enc, num, qs, useApi, userUrl } from "../../lib";
 import { t, tx } from "../../i18n";
-import { Art, Async, DateRange, Empty, Pager, Section, Stat, useAction, useRange } from "../../ui/base";
+import { Art, Async, DateRange, Empty, Section, Stat, useAction, useRange } from "../../ui/base";
 import { BarChart, weekTrend } from "../../ui/charts";
 import { Grid, RankList, TrackList, type TrackRow } from "../../ui/lists";
 import { ScrobbleMenu } from "../../ui/scrobble-menu";
 import type { RecentTrack, ScrobblesDeleted, TopAlbum, TopArtist, TopTrack } from "../../../shared/listening";
 import type { UserArtistLibrary, UserRecent, UserTop } from "../../../shared/users";
+import { scrobbleAnchor } from "../../../shared/paths";
 
-// One cached path serves either /user/recent or /user/top (by `kind`), so rows are told apart by shape.
-type LibraryRow = RecentTrack | TopArtist | TopAlbum | TopTrack;
-const isRecent = (i: LibraryRow): i is RecentTrack => "playedAt" in i;
-const isArtist = (i: LibraryRow): i is TopArtist => !("title" in i);
-const isAlbum = (i: LibraryRow): i is TopAlbum => "title" in i && !("duration" in i);
-const isTopTrack = (i: LibraryRow): i is TopTrack => "duration" in i && "listeners" in i;
+// The deferred API response can still contain rows from the previous tab.
+function classifyRows(data: UserRecent | UserTop | null, kind: string) {
+  const items: (RecentTrack | TopArtist | TopAlbum | TopTrack)[] = data?.items ?? [];
+  if (kind === "scrobbles") {
+    const recent: RecentTrack[] = [];
+    const ids: number[] = [];
+    for (const row of items) {
+      if (!("playedAt" in row)) continue;
+      recent.push(row);
+      ids.push(row.id);
+    }
+    return { kind: "scrobbles" as const, items: recent, ids };
+  }
+  if (kind === "artists") {
+    return { kind: "artists" as const, items: items.filter((row): row is TopArtist => !("title" in row)) };
+  }
+  if (kind === "albums") {
+    return {
+      kind: "albums" as const,
+      items: items.filter((row): row is TopAlbum => "title" in row && !("duration" in row)),
+    };
+  }
+  return {
+    kind: "tracks" as const,
+    items: items.filter((row): row is TopTrack => "duration" in row && "listeners" in row),
+  };
+}
+
+const scrobbleRowId = (row: RecentTrack) => scrobbleAnchor(row.id);
+
+const ScrobbleCheckbox = memo(function ScrobbleCheckbox({
+  row,
+  checked,
+  onPick,
+}: {
+  row: RecentTrack;
+  checked: boolean;
+  onPick: (id: number, on: boolean, shift: boolean) => void;
+}) {
+  return (
+    <Input
+      type="checkbox"
+      aria-label={t("user.selectTrack", { title: row.title })}
+      checked={checked}
+      onChange={(e) => {
+        // React derives checkbox changes from clicks, so shiftKey lives on the native event.
+        const shift = e.nativeEvent instanceof MouseEvent && e.nativeEvent.shiftKey;
+        onPick(row.id, e.target.checked, shift);
+      }}
+    />
+  );
+});
 
 export function rangeIds(ids: number[], anchor: number | null, target: number): number[] {
   const a = anchor === null ? -1 : ids.indexOf(anchor);
@@ -39,7 +86,7 @@ function kindCount(kind: string, count: number) {
 }
 
 function summary(d: UserRecent | UserTop, kind: string) {
-  if ("hidden" in d) return "";
+  if ("hidden" in d || d.total === undefined) return "";
   if (kind === "scrobbles") return t("user.scrobbleCount", { count: d.total });
   const total = kindCount(kind, d.total);
   if (!("counts" in d && d.counts)) return total;
@@ -48,30 +95,39 @@ function summary(d: UserRecent | UserTop, kind: string) {
 
 export function Library({ name, mine }: { name: string; mine: boolean }) {
   const kind = useParams().kind || "scrobbles";
-  const selectedScrobble = useLocation().state?.selectedScrobble;
+  const { hash, state } = useLocation();
+  const selectedScrobble = state?.selectedScrobble;
+  const linkedScrobble = kind === "scrobbles" ? /^#scrobble-(\d+)$/.exec(hash)?.[1] : undefined;
   const base = `${userUrl(name)}/library`;
-  const [sp] = useSearchParams();
-  const page = Number(sp.get("page")) || 1;
-  const params = { name, page, limit: 50, ...useRange() };
+  const [sp, setSp] = useSearchParams();
+  const before = kind === "scrobbles" ? sp.get("before") : null;
+  const page = Math.max(1, Math.floor(Number(sp.get("page"))) || 1);
+  const range = useRange();
+  const params = { name, page, limit: 50, ...range };
   const q = useApi<UserRecent | UserTop>(
-    kind === "scrobbles" ? `/user/recent${qs(params)}` : `/user/top${qs({ ...params, kind })}`
+    kind === "scrobbles"
+      ? `/user/recent${qs({ ...params, scrobble: linkedScrobble, before })}`
+      : `/user/top${qs({ ...params, kind })}`
   );
   const [picked, setPicked] = useState<Set<number> | null>(null);
   const anchor = useRef<number | null>(null);
   const [confirm, setConfirm] = useState(false);
   const bulk = useAction();
 
-  const stopPicking = () => {
+  const rows = useMemo(() => classifyRows(q.data, kind), [q.data, kind]);
+  const recentIds = rows.kind === "scrobbles" ? rows.ids : undefined;
+  const stopPicking = useCallback(() => {
     anchor.current = null;
     setPicked(null);
     setConfirm(false);
-  };
+  }, []);
 
   useEffect(() => {
     stopPicking();
     if (
       mine &&
       kind === "scrobbles" &&
+      !before &&
       page === 1 &&
       typeof selectedScrobble === "number" &&
       Number.isSafeInteger(selectedScrobble) &&
@@ -83,40 +139,45 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
       // keep the router's key/idx and leave its in-memory location alone so this visit keeps the seed.
       window.history.replaceState({ ...window.history.state, usr: null }, "");
     }
-  }, [name, mine, kind, page, selectedScrobble]);
+  }, [
+    name,
+    mine,
+    kind,
+    page,
+    before,
+    range.period,
+    range.from,
+    range.to,
+    selectedScrobble,
+    linkedScrobble,
+    stopPicking,
+  ]);
 
-  const pick = (id: number, on: boolean) => {
-    anchor.current = id;
-    setConfirm(false);
-    setPicked((prev) => {
-      const n = new Set(prev);
-      if (on) n.add(id);
-      else n.delete(id);
-      return n;
-    });
-  };
+  const hasLinkedScrobble = useMemo(
+    () => linkedScrobble && recentIds?.some((id) => String(id) === linkedScrobble),
+    [linkedScrobble, recentIds]
+  );
+  useEffect(() => {
+    if (hasLinkedScrobble) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [hash, hasLinkedScrobble]);
 
-  // Shift-click gives every row between the anchor and this one the state this click produces,
-  // so shift-unchecking deselects a range too. The anchor then moves to this row, so the next
-  // shift-click ranges from here (select Xtal…Karma Police, then shift-uncheck back to Hyperballad).
-  const pickRange = (id: number, on: boolean) => {
-    const ids = rangeIds(
-      (q.data?.items.filter(isRecent) ?? []).map((r) => r.id),
-      anchor.current,
-      id
-    );
-    if (!ids.length) return pick(id, on);
-    anchor.current = id;
-    setConfirm(false);
-    setPicked((prev) => {
-      const n = new Set(prev);
-      for (const x of ids) {
-        if (on) n.add(x);
-        else n.delete(x);
-      }
-      return n;
-    });
-  };
+  const pick = useCallback(
+    (id: number, on: boolean, shift = false) => {
+      const range = shift && recentIds ? rangeIds(recentIds, anchor.current, id) : [];
+      // The anchor moves even when shift-clicking to deselect a range.
+      anchor.current = id;
+      setConfirm(false);
+      setPicked((prev) => {
+        const next = new Set(prev);
+        for (const selected of range.length ? range : [id]) {
+          if (on) next.add(selected);
+          else next.delete(selected);
+        }
+        return next;
+      });
+    },
+    [recentIds]
+  );
 
   const removePicked = () =>
     bulk.run(async () => {
@@ -125,10 +186,20 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
       invalidateAll();
     });
 
-  const search = sp.toString() ? `?${new URLSearchParams([...sp].filter(([k]) => k !== "page"))}` : "";
+  const filters = new URLSearchParams(sp);
+  filters.delete("page");
+  filters.delete("before");
+  const search = filters.size ? `?${filters}` : "";
+  const go = (nextPage?: number, cursor?: string) => {
+    const next = new URLSearchParams(filters);
+    if (nextPage && nextPage > 1) next.set("page", String(nextPage));
+    if (cursor) next.set("before", cursor);
+    setSp(next);
+    window.scrollTo({ top: 0 });
+  };
   const rank = (page - 1) * 50 + 1;
 
-  const bulkBar = (d: UserRecent | UserTop) => {
+  const bulkBar = (ids: number[]) => {
     if (!picked) {
       return (
         <Button kind="btn ghost small" type="button" onClick={() => setPicked(new Set())}>
@@ -136,11 +207,11 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
         </Button>
       );
     }
-    const all = picked.size === d.items.length;
+    const all = picked.size === ids.length;
     const toggleAll = () => {
       anchor.current = null;
       setConfirm(false);
-      setPicked(new Set(all ? [] : d.items.map((r: LibraryRow) => r.id)));
+      setPicked(new Set(all ? [] : ids));
     };
     return (
       <>
@@ -165,49 +236,49 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
     );
   };
 
-  const rowActions = (r: TrackRow<RecentTrack>) => {
-    if (r._np || !picked) return null;
-    return (
-      <Input
-        type="checkbox"
-        aria-label={t("user.selectTrack", { title: r.title })}
-        checked={picked.has(r.id)}
-        onChange={(e) => {
-          // React derives a checkbox's change from the click, so the native event carries shiftKey.
-          const shift = e.nativeEvent instanceof MouseEvent && e.nativeEvent.shiftKey;
-          if (shift) pickRange(r.id, e.target.checked);
-          else pick(r.id, e.target.checked);
-        }}
-      />
-    );
-  };
+  const rowActions = useCallback(
+    (row: TrackRow<RecentTrack>) => {
+      if (row._np || !picked) return null;
+      return <ScrobbleCheckbox row={row} checked={picked.has(row.id)} onPick={pick} />;
+    },
+    [picked, pick]
+  );
 
-  const list = (d: UserRecent | UserTop) => {
-    if ("hidden" in d) return <Empty>{tx("user.historyPrivate", { name: <Username name={name} /> })}</Empty>;
-    if (kind === "scrobbles") {
+  const onSelect = useCallback(
+    (row: RecentTrack, e: { shiftKey: boolean }) => pick(row.id, !picked?.has(row.id), e.shiftKey),
+    [picked, pick]
+  );
+
+  const timeActions = useCallback(
+    (row: RecentTrack) => <ScrobbleMenu row={row} onSelect={() => pick(row.id, true)} />,
+    [pick]
+  );
+
+  const data = q.data;
+  const selecting = mine && !q.loading && picked !== null;
+  const actions = selecting ? rowActions : undefined;
+  const selectRow = selecting ? onSelect : undefined;
+  const menu = mine && !q.loading && !selecting ? timeActions : undefined;
+  const list = useMemo(() => {
+    if (!data) return null;
+    if ("hidden" in data) return <Empty>{tx("user.historyPrivate", { name: <Username name={name} /> })}</Empty>;
+    if (rows.kind === "scrobbles") {
       return (
         <TrackList
-          items={d.items.filter(isRecent)}
-          nowPlaying={"nowPlaying" in d ? d.nowPlaying : null}
+          items={rows.items}
+          nowPlaying={"nowPlaying" in data ? data.nowPlaying : null}
           time
-          actions={mine && picked ? rowActions : undefined}
-          onSelect={
-            mine && picked
-              ? (r, e) => {
-                  const on = !picked.has(r.id);
-                  if (e.shiftKey) pickRange(r.id, on);
-                  else pick(r.id, on);
-                }
-              : undefined
-          }
-          timeActions={mine && !picked ? (r) => <ScrobbleMenu row={r} onSelect={() => pick(r.id, true)} /> : undefined}
+          rowId={scrobbleRowId}
+          actions={actions}
+          onSelect={selectRow}
+          timeActions={menu}
         />
       );
     }
-    if (kind === "artists") return <LibraryArtists items={d.items.filter(isArtist)} name={name} rank={rank} />;
-    if (kind === "albums") return <RankList kind="album" items={d.items.filter(isAlbum)} rank={rank} />;
-    return <TrackList items={d.items.filter(isTopTrack)} rank={rank} count="playcount" />;
-  };
+    if (rows.kind === "artists") return <LibraryArtists items={rows.items} name={name} rank={rank} />;
+    if (rows.kind === "albums") return <RankList kind="album" items={rows.items} rank={rank} />;
+    return <TrackList items={rows.items} rank={rank} count="playcount" />;
+  }, [data, rows, name, rank, actions, selectRow, menu]);
 
   return (
     <>
@@ -219,17 +290,43 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
             </Link>
           ))}
         </nav>
-        <DateRange />
+        {!linkedScrobble && <DateRange />}
       </div>
       <Async q={q}>
-        {(d) => (
-          <>
-            <p className="muted">{summary(d, kind)}</p>
-            {mine && kind === "scrobbles" && d.items.length > 0 && <div className="bulk-bar">{bulkBar(d)}</div>}
-            {list(d)}
-            <Pager total={d.total} limit={50} />
-          </>
-        )}
+        {(d) => {
+          const label = summary(d, kind);
+          const nextBefore = "before" in d ? d.before : undefined;
+          const more = kind === "scrobbles" ? !!nextBefore : "more" in d && d.more;
+          const back = before || page > 1;
+          return (
+            <>
+              {label && <p className="muted">{label}</p>}
+              {mine && !q.loading && recentIds && recentIds.length > 0 && (
+                <div className="bulk-bar">{bulkBar(recentIds)}</div>
+              )}
+              {list}
+              {!linkedScrobble && !("hidden" in d) && (back || more) && (
+                <div className="pager">
+                  {back && (
+                    <Button disabled={q.loading} onClick={() => go()}>
+                      {before ? t("user.latestScrobbles") : t("user.firstLibraryPage")}
+                    </Button>
+                  )}
+                  {!before && page > 2 && d.items.length > 0 && (
+                    <Button disabled={q.loading} onClick={() => go(page - 1)}>
+                      {t("music.previous")}
+                    </Button>
+                  )}
+                  {more && (
+                    <Button disabled={q.loading} onClick={() => go(nextBefore ? undefined : page + 1, nextBefore)}>
+                      {t("music.next")}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        }}
       </Async>
     </>
   );

@@ -1,6 +1,7 @@
-import { and, eq, notExists, sql } from "drizzle-orm";
+import { aliasedTable, and, eq, gt, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { discordRichPresence, users } from "../db/schema";
+import { albums, artists, discordRichPresence, nowPlaying, tracks, users } from "../db/schema";
+import { now } from "../util";
 import type { PresencePreferences } from "../../shared/discord";
 
 export type Link = typeof discordRichPresence.$inferSelect;
@@ -32,20 +33,38 @@ export async function dropLink(userId: number): Promise<void> {
   await db.delete(discordRichPresence).where(eq(discordRichPresence.userId, userId));
 }
 
-/** Links that should currently show presence: on, working, not banned. */
-export const workingLinks = (): Promise<Link[]> =>
-  db
-    .select()
-    .from(discordRichPresence)
+const trackAlbum = aliasedTable(albums, "track_album");
+
+export function playingLinks(userId?: number) {
+  return db
+    .select({
+      link: discordRichPresence,
+      playing: {
+        trackId: tracks.id,
+        title: tracks.title,
+        duration: tracks.duration,
+        artist: artists.name,
+        album: albums.title,
+        image: sql<string | null>`COALESCE(${albums.imageId}, ${trackAlbum.imageId}, ${artists.imageId})`,
+        startedAt: nowPlaying.startedAt,
+      },
+    })
+    .from(nowPlaying)
+    .innerJoin(discordRichPresence, eq(discordRichPresence.userId, nowPlaying.userId))
+    .innerJoin(users, eq(users.id, nowPlaying.userId))
+    .innerJoin(tracks, eq(tracks.id, nowPlaying.trackId))
+    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .leftJoin(albums, eq(albums.id, sql`COALESCE(${nowPlaying.albumId}, ${tracks.albumId})`))
+    .leftJoin(trackAlbum, eq(trackAlbum.id, tracks.albumId))
     .where(
       and(
+        userId === undefined ? undefined : eq(nowPlaying.userId, userId),
+        gt(nowPlaying.expiresAt, now()),
         eq(discordRichPresence.on, true),
         eq(discordRichPresence.broken, false),
-        notExists(
-          db
-            .select({ one: sql`1` })
-            .from(users)
-            .where(and(eq(users.id, discordRichPresence.userId), eq(users.banned, true)))
-        )
+        eq(users.banned, false)
       )
     );
+}
+
+export type PlayingLink = Awaited<ReturnType<typeof playingLinks>>[number];

@@ -1,5 +1,7 @@
+CREATE INDEX IF NOT EXISTS "blocks_blocked" ON "blocks" USING btree ("blocked_id");
+--> statement-breakpoint
 -- Aggregate inserted plays once per statement instead of upserting three tallies per row.
-CREATE FUNCTION scrobble_tally_bulk_add() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION scrobble_tally_bulk_add() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM pg_advisory_xact_lock(727007, added.track_id)
   FROM (SELECT DISTINCT track_id FROM added_scrobbles WHERE track_id IS NOT NULL) AS added
@@ -23,7 +25,7 @@ BEGIN
   RETURN NULL;
 END $$;
 --> statement-breakpoint
-DROP TRIGGER scrobbles_tally_ai ON scrobbles;
+DROP TRIGGER IF EXISTS scrobbles_tally_ai ON scrobbles;
 --> statement-breakpoint
 CREATE TRIGGER scrobbles_tally_ai AFTER INSERT ON scrobbles
 REFERENCING NEW TABLE AS added_scrobbles

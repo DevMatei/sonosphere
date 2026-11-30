@@ -1,35 +1,43 @@
+import { withLoved } from "../listening/loved";
 import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
-import { db, transact } from "../db/client";
+import { db, transact, type Tx } from "../db/client";
+import { matches } from "../db/dialect";
 import { albums, artists, playlists, playlistTracks, tracks, users } from "../db/schema";
-import { lovedBy } from "../users/repo";
-import { first, now } from "../util";
+import { first, like, now } from "../util";
 import type { PlaylistCard, PlaylistTrack } from "../../shared/playlists";
-import { fail } from "../http";
+import { fail, missing } from "../http";
 
 const PLAYLIST_MAX = 1000;
 
 export type Playlist = typeof playlists.$inferSelect;
 type PlaylistWithOwner = Playlist & { owner: string; banned: boolean };
 
-export async function playlistCount(userId: number): Promise<number> {
-  const [r] = await db.select({ n: count() }).from(playlists).where(eq(playlists.userId, userId));
+function playlistFilter(userId: number, search: string) {
+  return and(eq(playlists.userId, userId), search ? matches(playlists.title, like(search)) : undefined);
+}
+
+export async function playlistCount(userId: number, search: string): Promise<number> {
+  const [r] = await db.select({ n: count() }).from(playlists).where(playlistFilter(userId, search));
   return r?.n ?? 0;
 }
 
-export async function playlistsOf(userId: number, limit: number, offset: number): Promise<PlaylistCard[]> {
+export async function playlistsOf(
+  userId: number,
+  limit: number,
+  offset: number,
+  search: string
+): Promise<PlaylistCard[]> {
   const rows = await db
     .select({
       id: playlists.id,
       title: playlists.title,
       description: playlists.description,
       createdAt: playlists.createdAt,
-      trackCount: count(playlistTracks.playlistId),
+      trackCount: db.$count(playlistTracks, eq(playlistTracks.playlistId, playlists.id)),
     })
     .from(playlists)
-    .leftJoin(playlistTracks, eq(playlistTracks.playlistId, playlists.id))
-    .where(eq(playlists.userId, userId))
-    .groupBy(playlists.id)
+    .where(playlistFilter(userId, search))
     .orderBy(desc(playlists.createdAt), desc(playlists.id))
     .limit(limit)
     .offset(offset);
@@ -70,8 +78,8 @@ export const findOwnPlaylist = (id: number, userId: number): Promise<Playlist | 
       .limit(1)
   );
 
-export function tracksOn(playlistId: number, viewerId: number | undefined): Promise<PlaylistTrack[]> {
-  return db
+export async function tracksOn(playlistId: number, viewerId: number | undefined): Promise<PlaylistTrack[]> {
+  const page = await db
     .select({
       entryId: playlistTracks.id,
       id: tracks.id,
@@ -80,7 +88,6 @@ export function tracksOn(playlistId: number, viewerId: number | undefined): Prom
       artist: artists.name,
       album: albums.title,
       image: trackImage(),
-      loved: lovedBy(viewerId),
     })
     .from(playlistTracks)
     .innerJoin(tracks, eq(tracks.id, playlistTracks.trackId))
@@ -89,6 +96,7 @@ export function tracksOn(playlistId: number, viewerId: number | undefined): Prom
     .where(eq(playlistTracks.playlistId, playlistId))
     .orderBy(asc(playlistTracks.position), asc(playlistTracks.id))
     .limit(PLAYLIST_MAX);
+  return withLoved(page, viewerId, "id");
 }
 
 export async function createPlaylist(userId: number, title: string, description: string): Promise<number> {
@@ -120,23 +128,29 @@ export async function createFilledPlaylist(
   });
 }
 
-export async function updatePlaylist(id: number, title: string, description: string): Promise<void> {
-  await db.update(playlists).set({ title, description }).where(eq(playlists.id, id));
+export async function updatePlaylist(id: number, fields: { title?: string; description?: string }): Promise<void> {
+  await db.update(playlists).set(fields).where(eq(playlists.id, id));
 }
 
 export async function deletePlaylist(id: number): Promise<void> {
   await db.delete(playlists).where(eq(playlists.id, id));
 }
 
-export async function appendTrack(playlistId: number, trackId: number): Promise<void> {
+export async function appendTrack(playlistId: number, resolveTrackId: (tx: Tx) => Promise<number>): Promise<void> {
   await transact(async (tx) => {
     // one add at a time per playlist, so the cap and positions hold
-    await tx.select({ id: playlists.id }).from(playlists).where(eq(playlists.id, playlistId)).for("update");
+    const [playlist] = await tx
+      .select({ id: playlists.id })
+      .from(playlists)
+      .where(eq(playlists.id, playlistId))
+      .for("update");
+    if (!playlist) missing("playlistNotFound");
     const [last] = await tx
       .select({ p: sql<number>`COALESCE(MAX(${playlistTracks.position}), 0)`, n: count() })
       .from(playlistTracks)
       .where(eq(playlistTracks.playlistId, playlistId));
     if ((last?.n ?? 0) >= PLAYLIST_MAX) fail(400, "playlistFull", { max: PLAYLIST_MAX });
+    const trackId = await resolveTrackId(tx);
     await tx.insert(playlistTracks).values({ playlistId, trackId, position: (last?.p ?? 0) + 1, addedAt: now() });
   });
 }

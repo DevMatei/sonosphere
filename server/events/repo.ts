@@ -1,18 +1,14 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { getOrCreateArtistTx } from "../catalog/repo";
-import { db, transact } from "../db/client";
+import { db, transact, type Tx } from "../db/client";
 import { matches } from "../db/dialect";
-import { artists, eventArtists, eventAttendance, events, userArtists, users } from "../db/schema";
+import { eventArtists, eventAttendance, events, shouts, userArtists, users } from "../db/schema";
 import { publicCols } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { like, now } from "../util";
-import {
-  canSuggestEventPlace,
-  type Attendance,
-  type EventArtist,
-  type EventPlace,
-  type EventSummary,
-} from "../../shared/events";
+import { canSuggestEventPlace, type Attendance, type EventPlace, type EventSummary } from "../../shared/events";
 import type { PublicUser } from "../../shared/users";
+import { eventLineups } from "./lineup";
 
 /** Every field narrows the list. */
 export type Filter = {
@@ -86,12 +82,6 @@ function matching(f: Filter): SQL | undefined {
   return and(...c);
 }
 
-const headCount = (status: Attendance) =>
-  db
-    .select({ c: count() })
-    .from(eventAttendance)
-    .where(and(eq(eventAttendance.eventId, events.id), eq(eventAttendance.status, status)));
-
 export async function listEvents(
   f: Filter,
   viewerId: number | undefined,
@@ -99,10 +89,6 @@ export async function listEvents(
   limit: number,
   offset = 0
 ): Promise<EventSummary[]> {
-  const mine = db
-    .select({ status: eventAttendance.status })
-    .from(eventAttendance)
-    .where(and(eq(eventAttendance.eventId, events.id), eq(eventAttendance.userId, viewerId || 0)));
   const rows = await db
     .select({
       id: events.id,
@@ -117,9 +103,6 @@ export async function listEvents(
       url: events.url,
       creator: users.username,
       source: events.source,
-      going: sql<number>`${headCount("going")}`,
-      interested: sql<number>`${headCount("interested")}`,
-      status: sql<Attendance | null>`${mine}`,
     })
     .from(events)
     .leftJoin(users, eq(users.id, events.creatorId))
@@ -130,20 +113,31 @@ export async function listEvents(
   if (!rows.length) return [];
 
   const eventIds = rows.map((event) => event.id);
-  const lineup = await db
-    .select({ eventId: eventArtists.eventId, name: artists.name, image: artists.imageId })
-    .from(eventArtists)
-    .innerJoin(artists, eq(artists.id, eventArtists.artistId))
-    .where(inArray(eventArtists.eventId, eventIds))
-    .orderBy(asc(eventArtists.eventId), asc(eventArtists.position));
+  const [artistsByEvent, attendance] = await Promise.all([
+    eventLineups(eventIds),
+    db
+      .select({
+        eventId: eventAttendance.eventId,
+        going: sql`count(*) filter (where ${eventAttendance.status} = 'going')`.mapWith(Number),
+        interested: sql`count(*) filter (where ${eventAttendance.status} = 'interested')`.mapWith(Number),
+        status: sql<Attendance | null>`max(${eventAttendance.status}) filter (where ${eventAttendance.userId} = ${viewerId ?? null})`,
+      })
+      .from(eventAttendance)
+      .where(inArray(eventAttendance.eventId, eventIds))
+      .groupBy(eventAttendance.eventId),
+  ]);
 
-  const artistsByEvent = new Map<number, EventArtist[]>();
-  for (const { eventId, ...artist } of lineup) {
-    const eventLineup = artistsByEvent.get(eventId);
-    if (eventLineup) eventLineup.push(artist);
-    else artistsByEvent.set(eventId, [artist]);
-  }
-  return rows.map((event) => ({ ...event, artists: artistsByEvent.get(event.id) ?? [] }));
+  const attendanceByEvent = new Map(attendance.map((row) => [row.eventId, row]));
+  return rows.map((event) => {
+    const summary = attendanceByEvent.get(event.id);
+    return {
+      ...event,
+      going: summary?.going ?? 0,
+      interested: summary?.interested ?? 0,
+      status: summary?.status ?? null,
+      artists: artistsByEvent.get(event.id) ?? [],
+    };
+  });
 }
 
 export const countEvents = async (f: Filter): Promise<number> => {
@@ -152,14 +146,16 @@ export const countEvents = async (f: Filter): Promise<number> => {
 };
 
 /** The latest 40 people who gave this answer. */
-export const attendees = (eventId: number, status: Attendance): Promise<PublicUser[]> =>
-  db
-    .select(publicCols)
-    .from(eventAttendance)
-    .innerJoin(users, eq(users.id, eventAttendance.userId))
-    .where(and(eq(eventAttendance.eventId, eventId), eq(eventAttendance.status, status), eq(users.banned, false)))
-    .orderBy(desc(eventAttendance.createdAt))
-    .limit(40);
+export const attendees = async (eventId: number, status: Attendance): Promise<PublicUser[]> =>
+  withCosmetics(
+    await db
+      .select(publicCols)
+      .from(eventAttendance)
+      .innerJoin(users, eq(users.id, eventAttendance.userId))
+      .where(and(eq(eventAttendance.eventId, eventId), eq(eventAttendance.status, status), eq(users.banned, false)))
+      .orderBy(desc(eventAttendance.createdAt))
+      .limit(40)
+  );
 
 type NewEvent = {
   title: string;
@@ -206,13 +202,19 @@ export async function updateEvent(id: number, e: NewEvent, artistNames: string[]
   });
 }
 
-export const deleteOwnEvent = async (id: number, creatorId: number): Promise<boolean> => {
-  const deleted = await db
+export async function deleteEventTx(tx: Tx, id: number, creatorId?: number): Promise<boolean> {
+  const [deleted] = await tx
     .delete(events)
-    .where(and(eq(events.id, id), eq(events.creatorId, creatorId)))
+    .where(and(eq(events.id, id), creatorId === undefined ? undefined : eq(events.creatorId, creatorId)))
     .returning({ id: events.id });
-  return deleted.length > 0;
-};
+  if (!deleted && creatorId !== undefined) return false;
+
+  await tx.delete(shouts).where(and(eq(shouts.targetType, "event"), eq(shouts.targetId, id)));
+  return !!deleted;
+}
+
+export const deleteOwnEvent = (id: number, creatorId: number): Promise<boolean> =>
+  transact((tx) => deleteEventTx(tx, id, creatorId));
 
 /** Null withdraws the answer. */
 export async function setAttendance(eventId: number, userId: number, status: Attendance | null): Promise<void> {
@@ -229,23 +231,57 @@ export async function setAttendance(eventId: number, userId: number, status: Att
     .onConflictDoUpdate({ target: [eventAttendance.eventId, eventAttendance.userId], set: { status, createdAt } });
 }
 
-/** Suggestions for the add form, most used first. Countries come all at once (there are few). */
-export async function places(field: "venue" | "city" | "country", q: string): Promise<EventPlace[]> {
+type PlaceField = "venue" | "city" | "country";
+const placeCacheMs = 5 * 60_000;
+const placeCache = new Map<PlaceField, { rows: EventPlace[]; expiresAt: number }>();
+const placeRefreshes = new Map<PlaceField, Promise<EventPlace[]>>();
+
+async function loadPlaces(field: PlaceField): Promise<EventPlace[]> {
   const col = events[field];
   const n = sql<number>`count(*)::int`;
+  const nonempty = sql`${col} <> ''`;
   if (field === "country") {
-    const nonempty = sql`${col} <> ''`;
-    return db.select({ name: col, count: n }).from(events).where(nonempty).groupBy(col).orderBy(desc(n));
+    return db.select({ name: col, count: n }).from(events).where(nonempty).groupBy(col).orderBy(desc(n), asc(col));
   }
-  if (!canSuggestEventPlace(q)) return [];
-  // the most common city and country seen with each name
+  // The most common city and country seen with each name.
   const city = sql<string>`mode() within group (order by ${events.city})`;
   const country = sql<string>`mode() within group (order by ${events.country})`;
   return db
     .select({ name: col, count: n, ...(field === "venue" && { city }), country })
     .from(events)
-    .where(matches(col, like(q)))
+    .where(nonempty)
     .groupBy(col)
-    .orderBy(desc(n), asc(col))
-    .limit(8);
+    .orderBy(desc(n), asc(col));
+}
+
+function cachedPlaces(field: PlaceField): Promise<EventPlace[]> {
+  const cached = placeCache.get(field);
+  if (cached && Date.now() < cached.expiresAt) return Promise.resolve(cached.rows);
+  const pending = placeRefreshes.get(field);
+  if (pending) return pending;
+
+  const refresh = loadPlaces(field)
+    .then((rows) => {
+      placeCache.set(field, { rows, expiresAt: Date.now() + placeCacheMs });
+      return rows;
+    })
+    .finally(() => placeRefreshes.delete(field));
+  placeRefreshes.set(field, refresh);
+  return refresh;
+}
+
+/** Suggestions for the add form, most used first. Countries come all at once (there are few). */
+export async function places(field: PlaceField, q: string): Promise<EventPlace[]> {
+  if (field !== "country" && !canSuggestEventPlace(q)) return [];
+  const rows = await cachedPlaces(field);
+  if (field === "country") return rows;
+
+  const query = q.toLowerCase();
+  const items: EventPlace[] = [];
+  for (const row of rows) {
+    if (!row.name.toLowerCase().includes(query)) continue;
+    items.push(row);
+    if (items.length === 8) break;
+  }
+  return items;
 }

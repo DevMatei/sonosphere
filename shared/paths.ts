@@ -12,6 +12,7 @@ export const artistUrl = (artist: string) => `/music/${enc(artist)}`;
 export const albumUrl = (artist: string, album: string) => `/music/${enc(artist)}/${enc(album)}`;
 export const trackUrl = (artist: string, track: string) => `/music/${enc(artist)}/_/${enc(track)}`;
 export const userUrl = (name: string) => `/user/${encodeURIComponent(name)}`;
+export const scrobbleAnchor = (id: number) => `scrobble-${id}`;
 export const SHORT_KINDS = { a: "artist", r: "album", t: "track" } as const;
 export const shortUrl = (path: string) => `https://sonosp.here/${path}`;
 export const shortMusicUrl = (letter: keyof typeof SHORT_KINDS, id: number) => shortUrl(`${letter}/${id.toString(36)}`);

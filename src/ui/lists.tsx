@@ -1,5 +1,5 @@
 import { Ico } from "../icons";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "../kit";
 import { Link, useNavigate } from "react-router-dom";
 import { ago, albumUrl, api, artistUrl, dateTime, dur, num, tagUrl, trackUrl, useAuth, userUrl } from "../lib";
@@ -79,6 +79,7 @@ export function TrackList<R extends Row>({
   nowPlaying,
   actions,
   timeActions,
+  rowId,
   onSelect,
   numbered,
   compact,
@@ -92,19 +93,68 @@ export function TrackList<R extends Row>({
   nowPlaying?: Row | null;
   actions?: (row: TrackRow<R>) => ReactNode;
   timeActions?: (row: R) => ReactNode;
+  rowId?: (row: R) => string;
   onSelect?: (row: R, e: { shiftKey: boolean }) => void;
   numbered?: boolean;
   compact?: boolean;
 }) {
-  const rows: TrackRow<R>[] = nowPlaying ? [{ ...nowPlaying, _np: true }, ...items] : items;
-  const max = count ? Math.max(1, ...items.map((i) => i[count] || 0)) : 1;
-  const queue: PTrack[] = rows.map((r) => ({
-    title: r.title,
-    artist: r.artist,
-    album: r.album,
-    image: r.image,
-    duration: r.duration,
-  }));
+  const rows = useMemo<TrackRow<R>[]>(
+    () => (nowPlaying ? [{ ...nowPlaying, _np: true }, ...items] : items),
+    [items, nowPlaying]
+  );
+  const max = useMemo(() => (count ? items.reduce((m, i) => Math.max(m, i[count] || 0), 1) : 1), [items, count]);
+  const queue = useMemo<PTrack[]>(
+    () =>
+      rows.map((r) => ({
+        title: r.title,
+        artist: r.artist,
+        album: r.album,
+        image: r.image,
+        duration: r.duration,
+      })),
+    [rows]
+  );
+  const body = useMemo(
+    () =>
+      rows.map((r, i) => (
+        <TrackListRow
+          key={r.id ?? `${r.artist}-${r.title}-${i}`}
+          row={r}
+          index={i}
+          queue={queue}
+          max={max}
+          count={count}
+          rank={rank}
+          time={time}
+          showArtist={showArtist}
+          showDuration={showDuration}
+          nowPlaying={nowPlaying}
+          actions={actions}
+          timeActions={timeActions}
+          rowId={rowId}
+          onSelect={onSelect}
+          numbered={numbered}
+          compact={compact}
+        />
+      )),
+    [
+      rows,
+      queue,
+      max,
+      count,
+      rank,
+      time,
+      showArtist,
+      showDuration,
+      nowPlaying,
+      actions,
+      timeActions,
+      rowId,
+      onSelect,
+      numbered,
+      compact,
+    ]
+  );
   if (!rows.length) return <Empty>{t("user.noTracks")}</Empty>;
   return (
     <table className={compact ? "chartlist slim" : "chartlist"}>
@@ -123,117 +173,151 @@ export function TrackList<R extends Row>({
           {time && <th scope="col">{t("user.colPlayed")}</th>}
         </tr>
       </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr
-            key={r.id ?? `${r.artist}-${r.title}-${i}`}
-            className={r._np ? "now" : onSelect ? "selectable" : ""}
-            onMouseDownCapture={
-              onSelect && !r._np
-                ? (e) => {
-                    if (e.button !== 0) return;
-                    const target = e.target as Element;
-                    // In-app links navigate on mousedown, before the selection click.
-                    if (target.closest("a")) e.preventDefault();
-                    // Shift-click must not highlight row text while range-selecting; leave controls alone.
-                    else if (e.shiftKey && !target.closest("button, input, label")) e.preventDefault();
-                  }
-                : undefined
-            }
-            onClickCapture={
-              onSelect && !r._np
-                ? (e) => {
-                    if ((e.target as Element).closest("button, input, label")) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onSelect(r, { shiftKey: e.shiftKey });
-                  }
-                : undefined
-            }
-            onContextMenu={
-              timeActions && !r._np
-                ? (e) => {
-                    if (e.defaultPrevented) return;
-                    const trigger = e.currentTarget.querySelector<HTMLElement>("[data-scrobble-context-trigger]");
-                    if (!trigger) return;
-                    e.preventDefault();
-                    // ContextMenu cannot wrap table rows, so forward their cursor coordinates.
-                    trigger.dispatchEvent(
-                      new MouseEvent("contextmenu", {
-                        bubbles: true,
-                        cancelable: true,
-                        clientX: e.clientX,
-                        clientY: e.clientY,
-                        detail: e.detail,
-                        button: 2,
-                      })
-                    );
-                  }
-                : undefined
-            }
-          >
-            {(rank !== undefined || numbered) && (
-              <td className="c-rank">{numbered ? r.position : rank! + i - (nowPlaying ? 1 : 0)}</td>
-            )}
-            <td className="c-play">
-              <PlayButton queue={queue} index={i} />
-            </td>
-            <td className="c-art">
-              <Link
-                to={r.album ? albumUrl(r.artist, r.album) : trackUrl(r.artist, r.title)}
-                aria-label={r.album || r.title}
-                tabIndex={-1}
-              >
-                <Art image={r.image} />
-              </Link>
-            </td>
-            {!compact && (
-              <td className="c-love">
-                <LoveButton track={r} loved={!!r.loved} />
-              </td>
-            )}
-            <td className="c-name">
-              <Link className="strong" to={trackUrl(r.artist, r.title)}>
-                {r.title}
-              </Link>
-              {showArtist && (
-                <Link className="muted" to={artistUrl(r.artist)}>
-                  {r.artist}
-                </Link>
-              )}
-            </td>
-            {showDuration && <td className="c-dur">{dur(r.duration || 0)}</td>}
-            {actions && <td className="c-actions">{actions(r)}</td>}
-            {count && (
-              <CountCell value={r[count] || 0} max={max} unit={unitWord(count, r[count] || 0)} plain={compact} />
-            )}
-            {time && (
-              <td className="c-time">
-                <div className="track-tail">
-                  {r._np ? (
-                    <span className="np">
-                      {t("user.scrobblingNow")}{" "}
-                      <i className="eq">
-                        <i />
-                        <i />
-                        <i />
-                      </i>
-                    </span>
-                  ) : (
-                    <>
-                      <span className="track-time" title={dateTime(r.playedAt!)}>
-                        {ago(r.playedAt!)}
-                      </span>
-                      {timeActions && <div className="track-time-actions">{timeActions(r)}</div>}
-                    </>
-                  )}
-                </div>
-              </td>
-            )}
-          </tr>
-        ))}
-      </tbody>
+      <tbody>{body}</tbody>
     </table>
+  );
+}
+
+export function TrackListRow<R extends Row>({
+  row: r,
+  index: i,
+  queue,
+  max,
+  count,
+  rank,
+  time,
+  showArtist = true,
+  showDuration,
+  nowPlaying,
+  actions,
+  timeActions,
+  rowId,
+  onSelect,
+  numbered,
+  compact,
+}: {
+  row: TrackRow<R>;
+  index: number;
+  queue: PTrack[];
+  max: number;
+  count?: "playcount" | "listeners";
+  rank?: number;
+  time?: boolean;
+  showArtist?: boolean;
+  showDuration?: boolean;
+  nowPlaying?: Row | null;
+  actions?: (row: TrackRow<R>) => ReactNode;
+  timeActions?: (row: R) => ReactNode;
+  rowId?: (row: R) => string;
+  onSelect?: (row: R, e: { shiftKey: boolean }) => void;
+  numbered?: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <tr
+      id={r._np ? undefined : rowId?.(r)}
+      className={r._np ? "now" : onSelect ? "selectable" : ""}
+      onMouseDownCapture={
+        onSelect && !r._np
+          ? (e) => {
+              if (e.button !== 0) return;
+              const target = e.target as Element;
+              // In-app links navigate on mousedown, before the selection click.
+              if (target.closest("a")) e.preventDefault();
+              // Shift-click must not highlight row text while range-selecting; leave controls alone.
+              else if (e.shiftKey && !target.closest("button, input, label")) e.preventDefault();
+            }
+          : undefined
+      }
+      onClickCapture={
+        onSelect && !r._np
+          ? (e) => {
+              if ((e.target as Element).closest("button, input, label")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onSelect(r, { shiftKey: e.shiftKey });
+            }
+          : undefined
+      }
+      onContextMenu={
+        timeActions && !r._np
+          ? (e) => {
+              if (e.defaultPrevented) return;
+              const trigger = e.currentTarget.querySelector<HTMLElement>("[data-scrobble-context-trigger]");
+              if (!trigger) return;
+              e.preventDefault();
+              // ContextMenu cannot wrap table rows, so forward their cursor coordinates.
+              trigger.dispatchEvent(
+                new MouseEvent("contextmenu", {
+                  bubbles: true,
+                  cancelable: true,
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                  detail: e.detail,
+                  button: 2,
+                })
+              );
+            }
+          : undefined
+      }
+    >
+      {(rank !== undefined || numbered) && (
+        <td className="c-rank">{numbered ? r.position : rank! + i - (nowPlaying ? 1 : 0)}</td>
+      )}
+      <td className="c-play">
+        <PlayButton queue={queue} index={i} />
+      </td>
+      <td className="c-art">
+        <Link
+          to={r.album ? albumUrl(r.artist, r.album) : trackUrl(r.artist, r.title)}
+          aria-label={r.album || r.title}
+          tabIndex={-1}
+        >
+          <Art image={r.image} />
+        </Link>
+      </td>
+      {!compact && (
+        <td className="c-love">
+          <LoveButton track={r} loved={!!r.loved} />
+        </td>
+      )}
+      <td className="c-name">
+        <Link className="strong" to={trackUrl(r.artist, r.title)}>
+          {r.title}
+        </Link>
+        {showArtist && (
+          <Link className="muted" to={artistUrl(r.artist)}>
+            {r.artist}
+          </Link>
+        )}
+      </td>
+      {showDuration && <td className="c-dur">{dur(r.duration || 0)}</td>}
+      {actions && <td className="c-actions">{actions(r)}</td>}
+      {count && <CountCell value={r[count] || 0} max={max} unit={unitWord(count, r[count] || 0)} plain={compact} />}
+      {time && (
+        <td className="c-time">
+          <div className="track-tail">
+            {r._np ? (
+              <span className="np">
+                {t("user.scrobblingNow")}{" "}
+                <i className="eq">
+                  <i />
+                  <i />
+                  <i />
+                </i>
+              </span>
+            ) : (
+              <>
+                <span className="track-time" title={dateTime(r.playedAt!)}>
+                  {ago(r.playedAt!)}
+                </span>
+                {timeActions && <div className="track-time-actions">{timeActions(r)}</div>}
+              </>
+            )}
+          </div>
+        </td>
+      )}
+    </tr>
   );
 }
 

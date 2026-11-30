@@ -4,7 +4,7 @@ import { bad, missing, oneOf, paging, Router, throttle } from "../http";
 import { hiddenFrom, requireVisibleUser } from "../users/service";
 import { clean } from "../util";
 import * as repo from "./repo";
-import { requireOwn, templateTracks, trackToAdd } from "./service";
+import { appendTrack, requireOwn, templateTracks, trackToAdd } from "./service";
 import {
   type PlaylistCreated,
   type PlaylistOk,
@@ -19,9 +19,10 @@ export const router = new Router();
 router.get<UserPlaylists>("/api/user/playlists", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q, 50, 1000);
+  const search = clean(c.q.get("q"), 100);
   return {
-    items: await repo.playlistsOf(u.id, pg.limit, pg.offset),
-    total: await repo.playlistCount(u.id),
+    items: await repo.playlistsOf(u.id, pg.limit, pg.offset, search),
+    total: await repo.playlistCount(u.id, search),
     limit: pg.limit,
   };
 });
@@ -44,7 +45,7 @@ router.post<PlaylistCreated>("/api/playlists", async (c) => {
   const u = confirmed(poster(c));
   const title = clean(c.body.title, 100) || bad("givePlaylistTitle");
   // created with its first track in one go, so a failed add leaves no empty playlist
-  const first = c.body.trackId === undefined ? null : await trackToAdd({ trackId: c.body.trackId });
+  const first = c.body.trackId === undefined ? null : await trackToAdd(c.body.trackId);
   await throttle(`playlist:${u.id}`, 30, 86_400, "tooManyPlaylistsToday");
   const description = String(c.body.description || "")
     .trim()
@@ -67,11 +68,11 @@ router.post<PlaylistCreated>("/api/playlists/template", async (c) => {
 
 router.patch<PlaylistOk>("/api/playlist/:id", async (c) => {
   const p = await requireOwn(Number(c.params[0]), confirmed(poster(c)).id);
-  const title = clean(c.body.title ?? p.title, 100) || p.title;
-  const description = String(c.body.description ?? p.description)
-    .trim()
-    .slice(0, 500);
-  await repo.updatePlaylist(p.id, title, description);
+  const title = clean(c.body.title, 100) || undefined;
+  const description = c.body.description == null ? undefined : String(c.body.description).trim().slice(0, 500);
+  if (title !== undefined || description !== undefined) {
+    await repo.updatePlaylist(p.id, { title, description });
+  }
   return { ok: true };
 });
 
@@ -83,7 +84,7 @@ router.delete<PlaylistOk>("/api/playlist/:id", async (c) => {
 
 router.post<PlaylistOk>("/api/playlist/:id/tracks", async (c) => {
   const p = await requireOwn(Number(c.params[0]), confirmed(poster(c)).id);
-  await repo.appendTrack(p.id, await trackToAdd(c.body));
+  await appendTrack(p.id, c.body);
   return { ok: true };
 });
 

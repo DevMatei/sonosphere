@@ -1,11 +1,11 @@
 import { need } from "../guards";
 import { bad, missing, oneOf, paging, Router, throttle } from "../http";
 import { range } from "../listening/period";
-import { counts, nowPlaying, recent, siteTop, topAlbums } from "../listening/repo";
+import { counts, firstScrobble, friendPlay, siteTop, topAlbumsByArtist } from "../listening/repo";
 import { requireItem } from "../catalog/service";
 import { isDislikeKind } from "../recommend/dislikes";
 import { setDislike } from "../recommend/repo";
-import { feedback, recommendations } from "../recommend/service";
+import { feedback, recommendations, type Feedback } from "../recommend/service";
 import { listEvents } from "../events/repo";
 import { now } from "../util";
 import * as repo from "./repo";
@@ -13,6 +13,7 @@ import {
   LEADER_BOARDS,
   LEADER_PERIODS,
   type Charts,
+  type ChartsOverview,
   type FriendActivity,
   type Friends,
   type Home,
@@ -40,6 +41,32 @@ router.get<Charts>("/api/charts", async (c) => {
   return { ...top, ...pg };
 });
 
+router.get<ChartsOverview>(
+  "/api/charts/overview",
+  async (c) => {
+    const viewerId = c.user?.id;
+    const [from, to] = range(c.q);
+    const pg = paging(c.q, 10);
+    const [tracks, artists, albums, tags, events, popularTags] = await Promise.all([
+      siteTop("tracks", { from, to, viewerId }, pg.limit, pg.offset),
+      siteTop("artists", { from, to }, pg.limit, pg.offset),
+      siteTop("albums", { from, to }, pg.limit, pg.offset),
+      repo.tagChart(pg.limit, pg.offset),
+      repo.upcomingEvents(now(), viewerId, 4),
+      repo.popularTags(18),
+    ]);
+    return {
+      tracks: tracks.items,
+      artists: artists.items,
+      albums: albums.items,
+      tags,
+      events,
+      popularTags,
+    };
+  },
+  { edgeMaxAge: 30 }
+);
+
 // Those playing now first, then the most recent.
 async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
   const followees = await repo.openFollowees(viewerId);
@@ -48,9 +75,8 @@ async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
     found.push(
       ...(await Promise.all(
         followees.slice(i, i + 20).map(async (user): Promise<FriendActivity | null> => {
-          const playing = await nowPlaying(user.id, viewerId);
-          const track = playing ?? (await recent({ userId: user.id, viewerId }, 1)).items[0];
-          return track ? { user, track, nowPlaying: !!playing } : null;
+          const play = await friendPlay(user.id);
+          return play ? { user, ...play } : null;
         })
       ))
     );
@@ -89,33 +115,58 @@ router.get<Home>(
       stats,
     };
     if (viewerId) {
-      const [friends, friendLoves, thisWeek, lastWeek] = await Promise.all([
-        friendActivity(viewerId),
+      const [friendLoves, weekTotals] = await Promise.all([
         repo.friendLoves(viewerId, 8).then((rows) => wantCovers(rows, (r) => r.id)),
-        counts({ userId: viewerId, from: since }),
-        counts({ userId: viewerId, from: since - WEEK, to: since }),
+        repo.weekTotals(viewerId, since, since - WEEK),
       ]);
-      out.friends = friends;
       out.friendLoves = friendLoves;
-      out.week = { now: thisWeek.playcount, before: lastWeek.playcount };
+      out.week = weekTotals;
     }
     return out;
   },
   { edgeMaxAge: 30 }
 );
 
+const PAYLOAD_FOR = 60_000;
+type RecommendedPayload = Omit<Recommended, "listened">;
+const payloads = new Map<number, { stamp: string; at: number; v: Promise<RecommendedPayload> }>();
+
+async function loadRecommended(userId: number, fb: Feedback): Promise<RecommendedPayload> {
+  const { artists, tracks } = await recommendations(userId, userId, 30, 30, fb);
+  const shown = artists.slice(0, 18);
+  // what they play most, or what is being recommended to them, is on the bill
+  const [events, tops] = await Promise.all([
+    listEvents({ from: now(), fanOf: userId, alsoFanOf: artists.map((a) => a.id) }, userId, "asc", 20),
+    topAlbumsByArtist(
+      shown.map((a) => a.id),
+      4
+    ),
+  ]);
+  // each artist's best album they haven't waved away, so a dismissal makes room for the next one
+  const albums: TopAlbum[] = shown.flatMap((a) => {
+    const album = tops.get(a.id)?.find((x) => !fb.albums.has(x.id));
+    return album ? [album] : [];
+  });
+  return { artists, tracks, albums, events };
+}
+
+function recommendedPayload(userId: number, fb: Feedback): Promise<RecommendedPayload> {
+  const cached = payloads.get(userId);
+  if (cached && cached.stamp === fb.stamp && Date.now() - cached.at < PAYLOAD_FOR) return cached.v;
+  if (payloads.size > 1000) payloads.clear();
+  const entry = { stamp: fb.stamp, at: Date.now(), v: loadRecommended(userId, fb) };
+  payloads.set(userId, entry);
+  entry.v.catch(() => {
+    if (payloads.get(userId) === entry) payloads.delete(userId);
+  });
+  return entry.v;
+}
+
 router.get<Recommended>("/api/recommended", async (c) => {
   const u = need(c);
-  const fb = await feedback(u.id);
-  const { artists, tracks } = await recommendations(u.id, u.id, 30, 30, fb);
-  // what they play most, or what is being recommended to them, is on the bill
-  const mine = { from: now(), fanOf: u.id, alsoFanOf: artists.map((a) => a.id) };
-  const events = await listEvents(mine, u.id, "asc", 20);
-  // each artist's best album they haven't waved away, so a dismissal makes room for the next one
-  const tops = await Promise.all(artists.slice(0, 18).map((a) => topAlbums({ artistId: a.id, global: true }, 4)));
-  const albums: TopAlbum[] = tops.flatMap((t) => t.items.find((a) => !fb.albums.has(a.id)) ?? []);
-  const listened = (await counts({ userId: u.id })).playcount > 0;
-  return { artists, tracks, albums, events, listened };
+  const [fb, first] = await Promise.all([feedback(u.id), firstScrobble(u.id)]);
+  const payload = await recommendedPayload(u.id, fb);
+  return { ...payload, listened: first !== null };
 });
 
 router.post<{ dismissed: boolean }>("/api/recommended/dismiss", async (c) => {

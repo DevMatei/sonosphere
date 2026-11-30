@@ -1,8 +1,8 @@
 import type { Server, ServerWebSocket } from "bun";
-import { sessionUser, viewerOf } from "./auth/session";
+import { sessionActorIds, viewerOf } from "./auth/session";
 import { crossSite, ipOf, tokenOf } from "./http";
 import { hits, publish, subscribe } from "./kv";
-import { findById, findByName } from "./users/repo";
+import { findById, findByName, type User } from "./users/repo";
 import { canSee } from "./users/service";
 import type { ListeningEvent } from "../shared/live";
 import * as Sentry from "@sentry/bun";
@@ -22,7 +22,12 @@ export type SocketData = {
 };
 type Sock = ServerWebSocket<SocketData>;
 const sockets = new Map<number, Set<Sock>>();
+const listeningSockets = new Map<number, Set<Sock>>();
 const MAX_PER_USER = 6;
+const UPGRADE_WINDOW_SECONDS = 60;
+const MAX_BLOCKED_IPS = 10_000;
+let blockedWindow = -1;
+const blockedIps = new Set<string>();
 /** Handlers must check every field other than `t`. */
 type ClientMessage = { t: string; [key: string]: unknown };
 let onClient: (userId: number, msg: ClientMessage) => void = () => {};
@@ -30,16 +35,34 @@ export const onClientMessage = (fn: typeof onClient) => {
   onClient = fn;
 };
 
-// browsers attach cookies to cross-site WebSocket handshakes, so this is what stops another site opening a socket as the visitor
+// Once the shared quota rejects an IP, further requests cannot pass until the window resets.
+async function upgradeWait(ip: string) {
+  const windowMs = UPGRADE_WINDOW_SECONDS * 1000;
+  const now = Date.now();
+  const window = Math.floor(now / windowMs);
+  if (window !== blockedWindow) {
+    blockedIps.clear();
+    blockedWindow = window;
+  }
+  const resetsAt = (window + 1) * windowMs;
+  if (blockedIps.has(ip)) return Math.ceil((resetsAt - now) / 1000);
+
+  const wait = await hits(`ws:${ip}`, 30, UPGRADE_WINDOW_SECONDS);
+  if (wait && blockedWindow === window && Date.now() < resetsAt && blockedIps.size < MAX_BLOCKED_IPS) {
+    blockedIps.add(ip);
+  }
+  return wait;
+}
 
 export async function upgrade(req: Request, server: Server<SocketData>): Promise<Response | undefined> {
+  // Browsers attach cookies to cross-site WebSocket handshakes.
   if (!req.headers.get("origin") || crossSite(req, new URL(req.url))) return new Response("Forbidden", { status: 403 });
-  const wait = await hits(`ws:${ipOf(req)}`, 30, 60);
+  const ip = ipOf(req);
+  const wait = await upgradeWait(ip);
   if (wait) return new Response("Too many connections", { status: 429, headers: { "Retry-After": String(wait) } });
   const token = tokenOf(req);
-  const { user, actor } = await viewerOf(req);
+  const { user, actor } = await viewerOf(req, true);
   if (token && !actor) return new Response("Unauthorized", { status: 401 });
-  const ip = ipOf(req);
   const connections = user
     ? (sockets.get(user.id)?.size ?? 0)
     : [...(sockets.get(0) ?? [])].filter((ws) => ws.data.ip === ip).length;
@@ -63,6 +86,16 @@ const closeQuietly = (ws: Sock, reason: string) => {
     ws.close(1008, reason);
   } catch {}
 };
+
+function clearListening(ws: Sock) {
+  for (const id of ws.data.listening) {
+    const set = listeningSockets.get(id);
+    if (!set) continue;
+    set.delete(ws);
+    if (!set.size) listeningSockets.delete(id);
+  }
+  ws.data.listening.clear();
+}
 
 export const websocket = {
   maxPayloadLength: 1024,
@@ -107,17 +140,24 @@ export const websocket = {
       )
         return;
       const version = ++d.listenVersion;
-      d.listening.clear();
+      clearListening(ws);
       Promise.all(msg.names.map((name) => findByName(name as string)))
         .then((users) => {
           if (version !== d.listenVersion) return;
           d.listening = new Set(users.filter((u) => u && !u.banned).map((u) => u!.id));
           // Refresh after subscribing as well, closing the gap between the initial GET and subscription.
-          for (const id of d.listening)
+          for (const id of d.listening) {
+            let set = listeningSockets.get(id);
+            if (!set) {
+              set = new Set();
+              listeningSockets.set(id, set);
+            }
+            set.add(ws);
             deliverListening(ws, id, "scrobbles").catch((e) => {
               console.error("live listening:", e);
               Sentry.captureException(e);
             });
+          }
         })
         .catch((e) => {
           console.error("live subscriptions:", e);
@@ -138,6 +178,8 @@ export const websocket = {
     }
   },
   close(ws: Sock) {
+    ws.data.listenVersion++;
+    clearListening(ws);
     const set = sockets.get(ws.data.userId);
     if (!set) return;
     set.delete(ws);
@@ -163,14 +205,10 @@ subscribe("live", (raw) => {
   }
   if ("listening" in m) {
     for (const fn of listeningSubscribers) fn(m.listening);
-    for (const set of sockets.values())
-      for (const ws of set) {
-        if (ws.data.listening.has(m.listening))
-          deliverListening(ws, m.listening, m.change).catch((e) => {
-            console.error("live listening:", e);
-            Sentry.captureException(e);
-          });
-      }
+    fanoutListening(m.listening, m.change).catch((e) => {
+      console.error("live listening:", e);
+      Sentry.captureException(e);
+    });
     return;
   }
   const set = sockets.get(m.u);
@@ -197,20 +235,31 @@ export function push(userId: number, event: object) {
   send({ u: userId, e: event });
 }
 
-async function deliverListening(ws: Sock, userId: number, change: ListeningEvent["change"]) {
-  const [target, viewer] = await Promise.all([findById(userId), ws.data.userId ? findById(ws.data.userId) : null]);
+function sendListening(ws: Sock, target: User, change: ListeningEvent["change"]) {
   if (
-    !target ||
     target.banned ||
-    (ws.data.userId && viewer?.id !== ws.data.userId) ||
-    !canSee(target, viewer) ||
-    !ws.data.listening.has(userId)
+    !ws.data.listening.has(target.id) ||
+    !canSee(target, ws.data.userId ? { id: ws.data.userId } : null)
   )
     return;
-  const event: ListeningEvent = { t: "listening", userId, name: target.username, change };
+  const event: ListeningEvent = { t: "listening", userId: target.id, name: target.username, change };
   try {
     ws.send(JSON.stringify(event));
   } catch {}
+}
+
+async function deliverListening(ws: Sock, userId: number, change: ListeningEvent["change"]) {
+  const target = await findById(userId);
+  if (target) sendListening(ws, target, change);
+}
+
+async function fanoutListening(userId: number, change: ListeningEvent["change"]) {
+  if (!listeningSockets.has(userId)) return;
+  const target = await findById(userId);
+  if (!target) return;
+  const set = listeningSockets.get(userId);
+  if (!set) return;
+  for (const ws of set) sendListening(ws, target, change);
 }
 
 export function listeningChanged(userId: number, change: ListeningEvent["change"]) {
@@ -223,12 +272,26 @@ export function disconnect(userId: number) {
 
 const sweep = globalThis as { __spinSocketSweep?: ReturnType<typeof setInterval> };
 clearInterval(sweep.__spinSocketSweep);
+let sweeping = false;
 sweep.__spinSocketSweep = setInterval(async () => {
-  for (const set of [...sockets.values()]) {
-    for (const ws of [...set]) {
-      if (!ws.data.userId) continue;
-      const user = await sessionUser(ws.data.token).catch(() => null);
-      if (user?.id !== ws.data.actorId) closeQuietly(ws, "Session ended");
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    const authenticated = [...sockets.entries()].flatMap(([userId, set]) => (userId ? [...set] : []));
+    const byToken = Map.groupBy(authenticated, (ws) => ws.data.token);
+    const tokens = [...byToken.keys()];
+    const batchSize = 1000;
+    for (let start = 0; start < tokens.length; start += batchSize) {
+      const batch = tokens.slice(start, start + batchSize);
+      const actors = await sessionActorIds(batch).catch(() => null);
+      for (const token of batch) {
+        const actorId = actors?.get(token);
+        for (const ws of byToken.get(token)!) {
+          if (actorId !== ws.data.actorId) closeQuietly(ws, "Session ended");
+        }
+      }
     }
+  } finally {
+    sweeping = false;
   }
 }, 60_000);

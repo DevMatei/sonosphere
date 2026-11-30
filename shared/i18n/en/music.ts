@@ -247,6 +247,8 @@ export default {
   addToPlaylistTitle: "Add “{title}” to a playlist",
   add: "Add",
   noPlaylists: "You have no playlists yet.",
+  searchPlaylists: "Search playlists",
+  noMatchingPlaylists: "No matching playlists.",
   newPlaylistTitle: "New playlist title",
   createAndAdd: "Create & add",
   setEarwormTitle: "Set as your earworm",

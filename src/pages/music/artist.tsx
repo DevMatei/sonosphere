@@ -14,6 +14,7 @@ import {
   periods,
   qs,
   short,
+  TITLES,
   trackUrl,
   useApi,
   useAuth,
@@ -185,7 +186,7 @@ export function ArtistPage({ tab }: { tab: ArtistTab }) {
   const q = useApi<ArtistData>(`/artist${qs({ name })}`);
   const { me } = useAuth();
   const [adminEdit, setAdminEdit] = useState<AdminEdit | null>(null);
-  useTitle(artistTitle(name, tab));
+  useTitle(q.error?.status === 404 ? TITLES.notFound : artistTitle(q.data?.name ?? name, tab));
   return (
     <Async q={q}>
       {(a) => {

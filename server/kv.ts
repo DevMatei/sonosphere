@@ -45,13 +45,16 @@ g.__spinKvSweep = setInterval(() => {
 }, 600_000);
 
 // sliding window as a sorted set of attempt times; an attempt over the limit is not counted
-const WINDOW = `
-local now, win, max = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
-redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - win)
-if redis.call('ZCARD', KEYS[1]) >= max then return 0 end
-redis.call('ZADD', KEYS[1], now, ARGV[4])
-redis.call('PEXPIRE', KEYS[1], win)
-return 1`;
+const SLIDING_WINDOW = `
+local function attempt(key, now, win, max, member)
+  redis.call('ZREMRANGEBYSCORE', key, 0, now - win)
+  if redis.call('ZCARD', key) >= max then return 0 end
+  redis.call('ZADD', key, now, member)
+  redis.call('PEXPIRE', key, win)
+  return 1
+end`;
+const WINDOW = `${SLIDING_WINDOW}
+return attempt(KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), ARGV[4])`;
 
 function attemptLocal(key: string, max: number, ms: number, t: number) {
   const recent = (memWindows.get(key) ?? []).filter((x) => x > t - ms);
@@ -102,11 +105,14 @@ export async function refund(key: string): Promise<void> {
 }
 
 // Increment and expiry travel together, and a counter left without one by an old failure is repaired.
-const COUNTER = `
-local n = redis.call('INCRBY', KEYS[1], ARGV[1])
-if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
-return n
-`;
+const INCREMENT = `
+local function bump(key, by, ttl)
+  local n = redis.call('INCRBY', key, by)
+  if redis.call('PTTL', key) < 0 then redis.call('PEXPIRE', key, ttl) end
+  return n
+end`;
+const COUNTER = `${INCREMENT}
+return bump(KEYS[1], ARGV[1], ARGV[2])`;
 
 const memCounts = new Map<string, { n: number; until: number }>();
 
@@ -142,15 +148,175 @@ export async function bump(key: string, by: number, ttlMs: number): Promise<numb
   return (await tryBump(key, by, ttlMs)) ?? bumpLocal(key, by, ttlMs);
 }
 
+type CounterLimit = { key: string; ttlMs: number; limit: number };
+
+const RESERVE = `
+local size, totals = tonumber(ARGV[1]), {}
+for i, key in ipairs(KEYS) do
+  local used = tonumber(redis.call('GET', key)) or 0
+  local limit = tonumber(ARGV[2 * i])
+  if limit >= 0 then size = math.min(size, limit - used) end
+  totals[i] = used
+end
+if size <= 0 then return {0} end
+for i, key in ipairs(KEYS) do
+  redis.call('INCRBY', key, size)
+  if redis.call('PTTL', key) < 0 then redis.call('PEXPIRE', key, ARGV[2 * i + 1]) end
+end
+table.insert(totals, 1, size)
+return totals`;
+
+/** Reserves up to `size` units in every counter together. Returns the reserved size and previous counts. */
+export async function reserveCounters(counters: CounterLimit[], size: number): Promise<number[]> {
+  if (client) {
+    if (ready) await ready;
+    const keys = counters.map(({ key }) => PREFIX + "n:" + key);
+    const limits = counters.flatMap(({ limit, ttlMs }) => [String(Number.isFinite(limit) ? limit : -1), String(ttlMs)]);
+    try {
+      const result = await client.send("EVAL", [RESERVE, String(keys.length), ...keys, String(size), ...limits]);
+      if (Array.isArray(result)) return result.map(Number);
+    } catch (e) {
+      warn(e);
+    }
+    return [0];
+  }
+
+  const counts = counters.map(({ key, ttlMs }) => bumpLocal(key, 0, ttlMs));
+  const reserved = Math.min(size, ...counters.map(({ limit }, i) => limit - counts[i]!));
+  if (reserved <= 0) return [0];
+  for (const { key, ttlMs } of counters) bumpLocal(key, reserved, ttlMs);
+  return [reserved, ...counts];
+}
+
 /** Fixed window. Returns 0 while within `max`, otherwise the seconds until the window resets. */
 export const hits = (key: string, max: number, seconds: number) => charge(key, 1, max, seconds);
 
 /** Charges `count` against a fixed window, for work measured in items rather than requests. */
 export async function charge(key: string, count: number, max: number, seconds: number): Promise<number> {
+  const window = fixedWindow(key, max, seconds, Date.now());
+  return windowWait(window, await bump(window.key, count, window.ttl));
+}
+
+function fixedWindow(key: string, max: number, seconds: number, now: number) {
   const ms = seconds * 1000;
-  const slot = Math.floor(Date.now() / ms);
-  if ((await bump(`w:${key}:${seconds}:${slot}`, count, ms + 1000)) <= max) return 0;
-  return Math.max(1, Math.ceil(((slot + 1) * ms - Date.now()) / 1000));
+  const slot = Math.floor(now / ms);
+  return { key: `w:${key}:${seconds}:${slot}`, ttl: ms + 1000, resets: (slot + 1) * ms, max };
+}
+
+function windowWait(window: ReturnType<typeof fixedWindow>, total: number) {
+  return total <= window.max ? 0 : Math.max(1, Math.ceil((window.resets - Date.now()) / 1000));
+}
+
+const HIT_WINDOWS = `
+local counts = {}
+for i, key in ipairs(KEYS) do
+  local n = redis.pcall('INCRBY', key, 1)
+  if type(n) == 'number' then
+    if redis.call('PTTL', key) < 0 then redis.call('PEXPIRE', key, ARGV[i]) end
+    counts[i] = n
+  else
+    counts[i] = false
+  end
+end
+return counts
+`;
+
+/** Charges every fixed window in one Valkey call and returns the longest retry delay. */
+export async function hitWindows(rules: readonly (readonly [key: string, max: number, seconds: number])[]) {
+  if (!rules.length) return 0;
+  const now = Date.now();
+  const windows = rules.map(([key, max, seconds]) => fixedWindow(key, max, seconds, now));
+  let counts: (number | null)[] = [];
+  if (client) {
+    if (ready) await ready;
+    try {
+      const keys = windows.map(({ key }) => PREFIX + "n:" + key);
+      const ttls = windows.map(({ ttl }) => String(Math.ceil(ttl)));
+      counts = (await client.send("EVAL", [HIT_WINDOWS, String(keys.length), ...keys, ...ttls])) as typeof counts;
+      if (counts.some((n) => typeof n !== "number")) warn("Could not increment a rate limit counter");
+    } catch (e) {
+      warn(e);
+    }
+  }
+  let wait = 0;
+  for (const [i, window] of windows.entries()) {
+    const n = counts[i];
+    const total = typeof n === "number" ? n : bumpLocal(window.key, 1, window.ttl);
+    wait = Math.max(wait, windowWait(window, total));
+  }
+  return wait;
+}
+
+export type RateWindow = { key: string; max: number; seconds: number; kind: "fixed" | "sliding" };
+
+const RATE_WINDOWS = `${SLIDING_WINDOW}
+${INCREMENT}
+local now, member = tonumber(ARGV[1]), ARGV[2]
+local results = {}
+for i, key in ipairs(KEYS) do
+  local offset = i * 3 - 1
+  local kind, max, ms = ARGV[offset + 1], tonumber(ARGV[offset + 2]), tonumber(ARGV[offset + 3])
+  local ok, result, allowed
+  if kind == 'sliding' then
+    ok, result = pcall(attempt, key, now, ms, max, member .. ':' .. i)
+    allowed = ok and result == 1
+  else
+    ok, result = pcall(bump, key, 1, ms + 1000)
+    allowed = ok and result <= max
+  end
+  if not ok then break end
+  results[i] = allowed and 1 or 0
+  if not allowed then break end
+end
+return results`;
+
+/** Returns 0 for an accepted window, -1 for a sliding rejection, or a fixed window's Retry-After. */
+export async function rateWindows(windows: readonly RateWindow[]): Promise<number[]> {
+  if (!windows.length) return [];
+  const now = Date.now();
+  const checks = windows.map(({ key, max, seconds, kind }) => {
+    const ms = seconds * 1000;
+    const slot = Math.floor(now / ms);
+    const storageKey = kind === "sliding" ? key : `w:${key}:${seconds}:${slot}`;
+    return { storageKey, max, ms, kind, resetAt: (slot + 1) * ms };
+  });
+
+  let results: number[] = [];
+  if (client) {
+    if (ready) await ready;
+    const keys = checks.map(({ kind, storageKey }) => PREFIX + (kind === "sliding" ? "rl:" : "n:") + storageKey);
+    const args = checks.flatMap(({ kind, max, ms }) => [kind, String(max), String(ms)]);
+    try {
+      const reply = await client.send("EVAL", [
+        RATE_WINDOWS,
+        String(keys.length),
+        ...keys,
+        String(now),
+        `${now}:${Math.random()}`,
+        ...args,
+      ]);
+      results = (reply as number[]).map(Number);
+      if (results.length < checks.length && results.at(-1) !== 0) warn("Could not check a rate limit window");
+    } catch (e) {
+      warn(e);
+    }
+  }
+
+  if (results.at(-1) !== 0) {
+    for (const { storageKey, max, ms, kind } of checks.slice(results.length)) {
+      const allowed =
+        kind === "sliding" ? attemptLocal(storageKey, max, ms, now) : bumpLocal(storageKey, 1, ms + 1000) <= max;
+      results.push(Number(allowed));
+      if (!allowed) break;
+    }
+  }
+
+  const finishedAt = Date.now();
+  return results.map((allowed, index) => {
+    if (allowed) return 0;
+    const { kind, resetAt } = checks[index]!;
+    return kind === "sliding" ? -1 : Math.max(1, Math.ceil((resetAt - finishedAt) / 1000));
+  });
 }
 
 /** `ok` is false when the shared store failed and the value came from this process's fallback. */
@@ -168,6 +334,31 @@ export async function tryGetJson<T>(key: string): Promise<{ value: T | null; ok:
 
 export async function getJson<T>(key: string): Promise<T | null> {
   return (await tryGetJson<T>(key)).value;
+}
+
+export async function getManyJson<T>(keys: readonly string[]): Promise<(T | null)[]> {
+  if (!keys.length) return [];
+  const parse = (raw: string | null) => (raw === null ? null : (JSON.parse(raw) as T));
+  if (client) {
+    if (ready) await ready;
+    try {
+      const values = (await client.send(
+        "MGET",
+        keys.map((key) => PREFIX + key)
+      )) as (string | null)[];
+      return keys.map((key, i) => {
+        try {
+          return parse(values[i] ?? null);
+        } catch (e) {
+          warn(e);
+          return parse(memGet(key));
+        }
+      });
+    } catch (e) {
+      warn(e);
+    }
+  }
+  return keys.map((key) => parse(memGet(key)));
 }
 
 export async function setJson(key: string, value: unknown, ttlMs: number): Promise<void> {

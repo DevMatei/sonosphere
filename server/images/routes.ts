@@ -1,9 +1,11 @@
 import { requireItem } from "../catalog/service";
+import { contentEtag, revalidate } from "../etag";
 import { adminOnly, confirmed, need, poster } from "../guards";
-import { bad, fail, ipOf, limit, missing, Router, type Ctx } from "../http";
-import { exclusive, getJson, setJson } from "../kv";
+import { bad, fail, ipOf, limit, limitWindows, missing, Router, type Ctx } from "../http";
+
+import { exclusive, getJson, hits, setJson } from "../kv";
 import { store } from "../storage";
-import { caps, refundRead, spendRead } from "../storage/budget";
+import { caps, spendRead } from "../storage/budget";
 import { convert, sniff } from "./process";
 import { stripGifMetadata } from "./metadata";
 import { fetchRemote, sized, type Picture } from "./remote";
@@ -31,8 +33,10 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array> {
 
 // Keep the per-user lock across conversion and saving for the user's quota check.
 async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<string> {
-  await limit(`upload:${userId}`, 20, 3600, "tooManyUploadsWaitWhile");
-  await limit(`upload-ip:${ipOf(c.req)}`, 40, 3600, "tooManyUploadsWaitWhile");
+  await limitWindows(
+    { kind: "sliding", key: `upload:${userId}`, max: 20, seconds: 3600, message: "tooManyUploadsWaitWhile" },
+    { kind: "sliding", key: `upload-ip:${ipOf(c.req)}`, max: 40, seconds: 3600, message: "tooManyUploadsWaitWhile" }
+  );
   const stored = await exclusive(`upload-lock:${userId}`, 60_000, () => convertAndSave(c, userId, preserveGif));
   return stored ?? fail(429, "tooManyUploadsWaitWhile");
 }
@@ -58,11 +62,15 @@ async function convertAndSave(c: Ctx, userId: number, preserveGif: boolean): Pro
   return repo.saveImage(img, userId);
 }
 
-const CACHE_BYTES = 64_000_000;
-const cache = new Map<string, Picture>();
+const CACHE_BYTES = 8_000_000;
+const CACHE_ENTRY_BYTES = 128_000;
+type CachedPicture = Picture & { etag: string };
+const cache = new Map<string, CachedPicture>();
+const inFlight = new Map<string, Promise<CachedPicture | null>>();
 let cached = 0;
 
-function remember(key: string, pic: Picture): Picture {
+function remember(key: string, pic: CachedPicture): CachedPicture {
+  if (pic.data.length > CACHE_ENTRY_BYTES) return pic;
   const old = cache.get(key);
   if (old) {
     cached -= old.data.length;
@@ -78,7 +86,7 @@ function remember(key: string, pic: Picture): Picture {
   return pic;
 }
 
-function recall(key: string): Picture | null {
+function recall(key: string): CachedPicture | null {
   const pic = cache.get(key);
   if (!pic) return null;
   cache.delete(key);
@@ -87,12 +95,13 @@ function recall(key: string): Picture | null {
 }
 
 async function stored(key: string): Promise<Picture | null> {
-  if (!(await spendRead())) fail(503, "picturesUnavailableRestToday");
+  const refundRead = await spendRead();
+  if (!refundRead) return fail(503, "picturesUnavailableRestToday");
   try {
     const data = await store.get(key);
     return data && { mime: "image/webp", data };
   } catch (e) {
-    await refundRead();
+    refundRead();
     throw e;
   }
 }
@@ -100,6 +109,27 @@ async function stored(key: string): Promise<Picture | null> {
 const ART_LIFE = 90 * 86400_000;
 const SPOTIFY_ART = /^https:\/\/i\.scdn\.co\/image\/[0-9a-f]{40}$/;
 const artKey = (id: string) => `art:${id}`;
+
+// Pictures bypass the shared request budget, so this window stops loops without touching Valkey per file.
+const IMAGE_BUDGET = 1500;
+const windows = new Map<string, { used: number; resetAt: number }>();
+
+async function allowPicture(ip: string): Promise<boolean> {
+  const now = Date.now();
+  let w = windows.get(ip);
+  if (!w || now >= w.resetAt) {
+    if (windows.size > 10_000) {
+      for (const [key, entry] of windows) if (now >= entry.resetAt) windows.delete(key);
+    }
+    w = { used: 0, resetAt: now + 60_000 };
+    windows.set(ip, w);
+    // one shared check per address per window keeps the replicas collectively bounded
+    if (await hits(`image-ip:${ip}`, IMAGE_BUDGET * 4, 60)) return false;
+  }
+  if (w.used >= IMAGE_BUDGET) return false;
+  w.used++;
+  return true;
+}
 
 // every picture comes from this address, whatever its source, so pages never reveal where one is kept
 async function load(id: string, small: boolean): Promise<Picture | null> {
@@ -119,20 +149,25 @@ async function load(id: string, small: boolean): Promise<Picture | null> {
   return stored(repo.fileOf(img.key, small ? "small" : "large"));
 }
 
-export async function picture(id: string, small: boolean): Promise<Picture | null> {
+export async function picture(id: string, small: boolean): Promise<CachedPicture | null> {
   const key = small ? `${id}-s` : id;
   const hit = recall(key);
   if (hit) return hit;
-  const pic = await load(id, small);
-  return pic && remember(key, pic);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const pending = load(id, small)
+    .then((pic) => pic && remember(key, { ...pic, etag: contentEtag(pic.data, pic.mime) }))
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, pending);
+  return pending;
 }
 
 router.get("/api/image/:id", async (c) => {
-  await limit(`image:${ipOf(c.req)}`, 1500, 60, "tooManyRequests");
+  if (!(await allowPicture(ipOf(c.req)))) fail(429, "tooManyRequests");
   const id = c.params[0] ?? "";
   if (!/^[0-9a-f]{32}$/.test(id)) missing("imageNotFound");
   const pic = (await picture(id, c.q.get("s") === "small")) ?? missing("imageNotFound");
-  return new Response(pic.data, { headers: { "Content-Type": pic.mime, ...IMMUTABLE } });
+  return revalidate(c.req, pic.data, pic.etag, { "Content-Type": pic.mime, ...IMMUTABLE });
 });
 
 // album art the player found on Spotify, given an address of ours like every other picture

@@ -167,7 +167,15 @@ function ScrobbleForm() {
             </Button>
           </Section>
           <Section title={t("player.otherApps")}>
-            <p>{tx("player.otherAppsText", { help: <Link to="/help">{t("player.scrobblingHelp")}</Link> })}</p>
+            <p>
+              {tx("player.otherAppsText", {
+                help: (
+                  <Link reloadDocument to="/help">
+                    {t("player.scrobblingHelp")}
+                  </Link>
+                ),
+              })}
+            </p>
           </Section>
         </div>
       </div>

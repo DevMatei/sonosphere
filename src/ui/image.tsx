@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 
-type ImageProps = {
+type ImageProps = Pick<ComponentProps<"img">, "width" | "height" | "srcSet" | "sizes"> & {
   src?: string | null;
   alt: string;
   className?: string;
@@ -22,6 +22,10 @@ function ImageState({
   fallback = null,
   errorFallback = fallback,
   loading = "lazy",
+  width,
+  height,
+  srcSet,
+  sizes,
   onLoad,
 }: ImageProps) {
   const [state, setState] = useState<"loading" | "loaded" | "error">(src ? "loading" : "error");
@@ -30,9 +34,14 @@ function ImageState({
       {state !== "loaded" && (state === "error" ? errorFallback : fallback)}
       {src && state !== "error" && (
         <img
+          sizes={sizes}
+          srcSet={srcSet}
           src={src}
           alt={alt}
+          width={width}
+          height={height}
           loading={loading}
+          decoding="async"
           aria-hidden={state !== "loaded"}
           onLoad={(e) => {
             const ok = e.currentTarget.naturalWidth > 0;

@@ -1,5 +1,5 @@
 import { Ico, Spinner } from "../../icons";
-import { Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { SiteBanner } from "../../banner";
 import { t, tx } from "../../i18n";
 import { Button } from "../../kit";
@@ -24,12 +24,13 @@ import { RecCard, Grid, RankList, TrackList } from "../../ui/lists";
 import { EventList } from "../../ui/events";
 import { TagChips } from "../../ui/tags";
 import { StationRow } from "../../player";
-import { HomeHero, HomeHeroChart, HomeHeroStats } from "./home-hero";
 import { HomeTabs, ImportPrompt, mixRecs } from "./shared";
-import { Leaderboard } from "./leaderboard";
 import type { FriendActivity, FriendLove, Friends, Home as HomeData, Recommended } from "../../../shared/home";
 import type { Blasts } from "../../../shared/listening";
 import type { UserRecent } from "../../../shared/users";
+
+const GuestHero = lazy(() => import("./home-hero"));
+const Leaderboard = lazy(() => import("./leaderboard").then((m) => ({ default: m.Leaderboard })));
 
 const WELCOME_KEY = "spin:welcome";
 
@@ -104,25 +105,52 @@ function PlayRows() {
 
 const FRIENDS_EVERY = 30_000;
 
-function FriendsListening({ initial, me }: { initial: FriendActivity[]; me: string }) {
-  const [friends, setFriends] = useState(initial);
-  useEffect(() => setFriends(initial), [initial]);
+function FriendsListening({ me }: { me: string }) {
+  const [friends, setFriends] = useState<FriendActivity[]>([]);
+  const section = useRef<HTMLElement>(null);
+  const onScreen = useRef(true);
   useEffect(() => {
-    const refresh = () => {
-      if (document.hidden) return;
-      api<Friends>("/home/friends")
-        .then((r) => setFriends(r.items))
+    const el = section.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      onScreen.current = true;
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen.current = entry.isIntersecting;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [friends.length > 0]);
+  useEffect(() => {
+    const controller = new AbortController();
+    let pending = false;
+    const refresh = async () => {
+      if (document.hidden || !onScreen.current || pending) return;
+      pending = true;
+      await api<Friends>("/home/friends", { signal: controller.signal })
+        .then((r) => {
+          if (!controller.signal.aborted) setFriends(r.items);
+        })
         .catch(() => {});
+      pending = false;
     };
+    void refresh();
     const timer = setInterval(refresh, FRIENDS_EVERY);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      controller.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
+  if (!friends.length) return null;
   return (
-    <Section title={t("music.friendsListening")} more={`${userUrl(me)}/following`} moreLabel={t("music.following")}>
+    <Section
+      sectionRef={section}
+      title={t("music.friendsListening")}
+      more={`${userUrl(me)}/following`}
+      moreLabel={t("music.following")}
+    >
       <ul className="feed">
         {friends.slice(0, 8).map((f) => (
           <li key={f.user.username}>
@@ -203,45 +231,28 @@ function FriendLoves({ items }: { items: FriendLove[] }) {
 
 export function Home() {
   const { me } = useAuth();
-  if (me) {
+  const username = me?.username;
+  useEffect(() => {
+    if (username === undefined) return;
     prefetch(RECOMMENDED);
-    prefetch(recentOf(me.username));
-  }
+    prefetch(recentOf(username));
+  }, [username]);
   useTitle(me ? TITLES.home : TITLES?.guestHome);
   return (
     <>
       {me ? (
         <HomeTabs at="home" />
       ) : (
-        <HomeHero
-          stats={
-            <Suspense fallback={null}>
-              <GuestStats />
-            </Suspense>
-          }
-          chart={
-            <Suspense fallback={<HomeHeroChart />}>
-              <GuestChart />
-            </Suspense>
-          }
-        />
+        <Suspense fallback={null}>
+          <GuestHero />
+        </Suspense>
       )}
       {!me && <SiteBanner />}
       <Suspense fallback={me ? <Spinner page /> : <div role="status" aria-label={t("music.loadingCharts")} />}>
-        <HomeContent name={me?.username} />
+        <HomeContent name={username} />
       </Suspense>
     </>
   );
-}
-
-function GuestStats() {
-  const { data } = useApi<HomeData>("/home");
-  return <HomeHeroStats users={data?.stats.users} />;
-}
-
-function GuestChart() {
-  const { data } = useApi<HomeData>("/home");
-  return <HomeHeroChart tracks={data?.trendingTracks ?? []} />;
 }
 
 function HomeContent({ name }: { name?: string }) {
@@ -260,7 +271,7 @@ function HomeContent({ name }: { name?: string }) {
                     <Suspense fallback={null}>
                       <HomeRecent name={name} />
                     </Suspense>
-                    {d.friends && d.friends.length > 0 && <FriendsListening key={name} initial={d.friends} me={name} />}
+                    <FriendsListening key={name} me={name} />
                   </>
                 )}
                 <Section title={week ? t("music.trendingArtists") : t("music.topArtists")} more="/charts">

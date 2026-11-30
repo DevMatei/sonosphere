@@ -60,6 +60,7 @@ export const feedbackWriteScore = { ...integer, enum: [0, 1] };
 export const pagingLimits = {
   listens: { defaultCount: 25, maxCount: 1000 },
   feedback: { defaultCount: 100, maxCount: 100 },
+  follows: { defaultCount: 1000, maxCount: 1000 },
   stats: { defaultCount: 25, maxCount: 100 },
 };
 export const statsRange = {
@@ -77,6 +78,7 @@ const count = ({ defaultCount, maxCount }: { defaultCount: number; maxCount: num
 const offset = query("offset", { ...integer, minimum: 0, default: 0 });
 const range = query("range", statsRange);
 const feedbackPage = [count(pagingLimits.feedback), offset, query("score", feedbackScore)];
+const followsPage = [count(pagingLimits.follows), offset];
 const statsPage = [count(pagingLimits.stats), offset, range];
 
 const trackNames = {
@@ -258,8 +260,24 @@ export const listenBrainzEndpoints = {
     security: optionalAuth,
     empty: true,
   }),
-  followers: endpoint("GET", "/user/:name/followers", docs.lbFollowers, object({ followers: array(text), user: text })),
-  following: endpoint("GET", "/user/:name/following", docs.lbFollowing, object({ following: array(text), user: text })),
+  followers: endpoint(
+    "GET",
+    "/user/:name/followers",
+    docs.lbFollowers,
+    object({ followers: array(text), user: text }),
+    {
+      parameters: followsPage,
+    }
+  ),
+  following: endpoint(
+    "GET",
+    "/user/:name/following",
+    docs.lbFollowing,
+    object({ following: array(text), user: text }),
+    {
+      parameters: followsPage,
+    }
+  ),
   follow: endpoint("POST", "/user/:name/follow", docs.lbFollow, ok, { security: listenBrainzAuth }),
   unfollow: endpoint("POST", "/user/:name/unfollow", docs.lbUnfollow, ok, { security: listenBrainzAuth }),
   setFeedback: endpoint("POST", "/feedback/recording-feedback", docs.lbSetFeedback, ok, {

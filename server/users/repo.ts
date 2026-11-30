@@ -1,8 +1,8 @@
-import { and, count, desc, eq, exists, inArray, min, or, sql } from "drizzle-orm";
+import { withLoved } from "../listening/loved";
+import { and, count, countDistinct, desc, eq, inArray, min, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
-import { flag } from "../db/dialect";
 import {
   albums,
   artists,
@@ -15,6 +15,7 @@ import {
   tags,
   trackArtists,
   tracks,
+  userLastScrobbles,
   userTracks,
   users,
 } from "../db/schema";
@@ -22,14 +23,14 @@ import { first, norm, now } from "../util";
 import type { TagCount } from "../../shared/tags";
 import { aliasUser } from "../account/usernames";
 import type { LovedTrack, Person, PublicUser, TaggedItem } from "../../shared/users";
-import { appearanceCols, userAppearance } from "./appearance";
+import { styleCols, userAppearance, withCosmetics } from "./appearance";
 
 export type User = typeof users.$inferSelect;
 
 export const openListener = () =>
   and(eq(users.hideRecent, false), eq(users.privateListening, false), eq(users.banned, false));
 export const publicCols = {
-  ...appearanceCols,
+  ...styleCols,
   id: users.id,
   username: users.username,
   realname: users.realname,
@@ -61,6 +62,9 @@ export const findByName = async (name: string): Promise<User | null> =>
   )) ?? aliasUser(name);
 export const findById = (id: number): Promise<User | null> =>
   first(db.select().from(users).where(eq(users.id, id)).limit(1));
+
+export const findByIds = (ids: number[]): Promise<User[]> =>
+  ids.length ? db.select().from(users).where(inArray(users.id, ids)) : Promise.resolve([]);
 
 export async function blockedEither(a: number, b: number): Promise<boolean> {
   const either = or(
@@ -140,7 +144,7 @@ const followingList = (userId: number) =>
     .from(follows)
     .innerJoin(users, eq(users.id, follows.followeeId))
     .where(and(eq(follows.followerId, userId), eq(users.banned, false)))
-    .orderBy(desc(follows.createdAt))
+    .orderBy(desc(follows.createdAt), follows.followeeId)
     .$dynamic();
 const followerList = (userId: number) =>
   db
@@ -148,14 +152,14 @@ const followerList = (userId: number) =>
     .from(follows)
     .innerJoin(users, eq(users.id, follows.followerId))
     .where(and(eq(follows.followeeId, userId), eq(users.banned, false)))
-    .orderBy(desc(follows.createdAt))
+    .orderBy(desc(follows.createdAt), follows.followerId)
     .$dynamic();
-export const followingOf = (userId: number): Promise<PublicUser[]> => followingList(userId);
-export const followersOf = (userId: number): Promise<PublicUser[]> => followerList(userId);
-export const followingPage = (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
-  followingList(userId).limit(limit).offset(offset);
-export const followerPage = (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
-  followerList(userId).limit(limit).offset(offset);
+export const followingOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followingList(userId));
+export const followersOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followerList(userId));
+export const followingPage = async (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
+  withCosmetics(await followingList(userId).limit(limit).offset(offset));
+export const followerPage = async (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
+  withCosmetics(await followerList(userId).limit(limit).offset(offset));
 
 export async function playcounts(ids: number[]): Promise<Map<number, number>> {
   if (!ids.length) return new Map();
@@ -188,19 +192,12 @@ export async function privateAmong(ids: number[]): Promise<Set<number>> {
 type LastTrack = NonNullable<Person["lastTrack"]>;
 export async function lastTracks(ids: number[]): Promise<Map<number, LastTrack>> {
   if (!ids.length) return new Map();
-  const last = db
-    .select({ title: tracks.title, artist: artists.name, playedAt: scrobbles.playedAt })
-    .from(scrobbles)
-    .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
-    .innerJoin(artists, eq(artists.id, scrobbles.artistId))
-    .where(eq(scrobbles.userId, users.id))
-    .orderBy(desc(scrobbles.playedAt))
-    .limit(1)
-    .as("last");
   const rows = await db
-    .select({ id: users.id, title: last.title, artist: last.artist, playedAt: last.playedAt })
+    .select({ id: users.id, title: tracks.title, artist: artists.name, playedAt: userLastScrobbles.playedAt })
     .from(users)
-    .innerJoinLateral(last, sql`true`)
+    .innerJoin(userLastScrobbles, eq(userLastScrobbles.userId, users.id))
+    .innerJoin(tracks, eq(tracks.id, userLastScrobbles.trackId))
+    .innerJoin(artists, eq(artists.id, userLastScrobbles.artistId))
     .where(and(inArray(users.id, ids), openListener()));
   return new Map(rows.map(({ id, ...t }) => [id, t]));
 }
@@ -228,27 +225,17 @@ export const journalCount = (userId: number): Promise<number> =>
   total(db.select({ c: count() }).from(journals).where(eq(journals.userId, userId)));
 
 // For selects that join `tracks`.
-export const lovedBy = (viewerId: number | undefined) =>
-  flag(
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(lovedTracks)
-        .where(and(eq(lovedTracks.userId, viewerId || 0), eq(lovedTracks.trackId, tracks.id)))
-    )
-  );
-
 export const lovedCount = (userId: number): Promise<number> =>
   total(db.select({ c: count() }).from(lovedTracks).where(eq(lovedTracks.userId, userId)));
 
-export function lovedTracksOf(
+export async function lovedTracksOf(
   userId: number,
   viewerId: number | undefined,
   limit: number,
   offset: number
 ): Promise<LovedTrack[]> {
   const l = alias(lovedTracks, "l");
-  return db
+  const page = await db
     .select({
       id: tracks.id,
       title: tracks.title,
@@ -257,7 +244,6 @@ export function lovedTracksOf(
       album: albums.title,
       image: trackImage(),
       lovedAt: l.createdAt,
-      loved: lovedBy(viewerId),
     })
     .from(l)
     .innerJoin(tracks, eq(tracks.id, l.trackId))
@@ -267,47 +253,55 @@ export function lovedTracksOf(
     .orderBy(desc(l.createdAt))
     .limit(limit)
     .offset(offset);
+  return withLoved(page, viewerId, "id");
 }
 
-export function tagsUsedBy(userId: number): Promise<TagCount[]> {
-  const uses = count().as("count");
-  return db
-    .select({ name: tags.name, count: uses })
+export async function tagsUsedCount(userId: number): Promise<number> {
+  const [row] = await db
+    .select({ total: countDistinct(taggings.tagId) })
     .from(taggings)
-    .innerJoin(tags, eq(tags.id, taggings.tagId))
-    .where(eq(taggings.userId, userId))
-    .groupBy(tags.id)
-    .orderBy(desc(uses), tags.name);
+    .where(eq(taggings.userId, userId));
+  return row.total;
 }
 
-export function taggedBy(userId: number, tagId: number): Promise<TaggedItem[]> {
-  const x = alias(taggings, "x");
-  const a = alias(artists, "a");
-  const artistName = db.select({ n: artists.name }).from(artists).where(eq(artists.id, x.itemId));
-  const albumTitle = db.select({ n: albums.title }).from(albums).where(eq(albums.id, x.itemId));
-  const trackTitle = db.select({ n: tracks.title }).from(tracks).where(eq(tracks.id, x.itemId));
-  const albumArtist = db
-    .select({ n: a.name })
-    .from(albums)
-    .innerJoin(a, eq(a.id, albums.artistId))
-    .where(eq(albums.id, x.itemId));
-  const trackArtist = db
-    .select({ n: a.name })
-    .from(tracks)
-    .innerJoin(a, eq(a.id, tracks.artistId))
-    .where(eq(tracks.id, x.itemId));
+export function tagsUsedBy(userId: number, limit: number, offset: number): Promise<TagCount[]> {
+  const uses = count().as("count");
+  const usage = db
+    .select({ tagId: taggings.tagId, count: uses })
+    .from(taggings)
+    .where(eq(taggings.userId, userId))
+    .groupBy(taggings.tagId)
+    .as("usage");
   return db
+    .select({ name: tags.name, count: usage.count })
+    .from(usage)
+    .innerJoin(tags, eq(tags.id, usage.tagId))
+    .orderBy(desc(usage.count), tags.name, tags.id)
+    .limit(limit)
+    .offset(offset);
+}
+
+export async function taggedBy(userId: number, tagId: number, limit: number, offset: number) {
+  const filter = and(eq(taggings.userId, userId), eq(taggings.tagId, tagId));
+  const total = await db.$count(taggings, filter);
+  if (offset >= total) return { items: [], total };
+
+  const artist = alias(artists, "item_artist");
+  const items: TaggedItem[] = await db
     .select({
-      type: x.itemType,
-      id: x.itemId,
-      name: sql<
-        string | null
-      >`CASE ${x.itemType} WHEN 'artist' THEN ${artistName} WHEN 'album' THEN ${albumTitle} ELSE ${trackTitle} END`,
-      artist: sql<
-        string | null
-      >`CASE ${x.itemType} WHEN 'artist' THEN NULL WHEN 'album' THEN ${albumArtist} ELSE ${trackArtist} END`,
+      type: taggings.itemType,
+      id: taggings.itemId,
+      name: sql<string | null>`COALESCE(${artists.name}, ${albums.title}, ${tracks.title})`,
+      artist: artist.name,
     })
-    .from(x)
-    .where(and(eq(x.userId, userId), eq(x.tagId, tagId)))
-    .orderBy(desc(x.createdAt));
+    .from(taggings)
+    .leftJoin(artists, and(eq(taggings.itemType, "artist"), eq(artists.id, taggings.itemId)))
+    .leftJoin(albums, and(eq(taggings.itemType, "album"), eq(albums.id, taggings.itemId)))
+    .leftJoin(tracks, and(eq(taggings.itemType, "track"), eq(tracks.id, taggings.itemId)))
+    .leftJoin(artist, eq(artist.id, sql`COALESCE(${albums.artistId}, ${tracks.artistId})`))
+    .where(filter)
+    .orderBy(desc(taggings.createdAt), taggings.itemType, taggings.itemId)
+    .limit(limit)
+    .offset(offset);
+  return { items, total };
 }

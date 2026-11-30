@@ -31,7 +31,12 @@ mock.module("../site/roles", () => ({
   isAdmin: (u: Viewer | null) => !!u && !u.banned && u.isAdmin,
 }));
 mock.module("../site/audit", () => ({ audit: async () => {} }));
-mock.module("../kv", () => ({ attempt: async () => true, hits: async () => 0 }));
+mock.module("../kv", () => ({
+  attempt: async () => true,
+  hits: async () => 0,
+  hitWindows: async () => 0,
+  rateWindows: async () => [],
+}));
 mock.module("../auth/turnstile", () => ({ checkTurnstile: async () => {} }));
 mock.module("../compat/repo", () => ({
   createSession: async (token: string, appId: number, userId: number) => {

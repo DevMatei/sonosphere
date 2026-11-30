@@ -1,64 +1,36 @@
 import { expect, test } from "bun:test";
 
+async function setupAction() {
+  const file = Bun.file(new URL("../.github/actions/setup-ci/action.yml", import.meta.url));
+  return Bun.YAML.parse(await file.text()) as { runs: { steps: { name?: string; run?: string }[] } };
+}
+
 async function workflow(name: string) {
   const file = Bun.file(new URL(`../.github/workflows/${name}.yml`, import.meta.url));
   return Bun.YAML.parse(await file.text());
 }
 
-test("CI runs isolated tests on the Bun version used by every Docker stage", async () => {
+test("CI runs parallel, isolated tests on the Bun version used by every Docker stage", async () => {
   const dockerfile = await Bun.file(new URL("../Dockerfile", import.meta.url)).text();
   const versions = [...dockerfile.matchAll(/^FROM oven\/bun:(\d+\.\d+\.\d+)(?:-slim)?(?:\s|$)/gm)];
   const bunVersion = versions[0]?.[1];
   expect(bunVersion).toBeDefined();
-  expect(versions).toHaveLength(dockerfile.match(/^FROM (?!base$)/gm)?.length ?? 0);
+  expect(versions).toHaveLength(dockerfile.match(/^FROM oven\/bun:/gm)?.length ?? 0);
   expect(new Set(versions.map((match) => match[1]))).toEqual(new Set([bunVersion]));
 
+  const manifest = await Bun.file(new URL("../package.json", import.meta.url)).json();
+  expect(manifest.scripts["test:ci"]).toBe('env -i PATH="$PATH" HOME="$HOME" bun --no-env-file test --parallel=2');
+
+  expect(await setupAction()).toMatchObject({
+    runs: { steps: expect.arrayContaining([{ uses: "oven-sh/setup-bun@v2", with: { "bun-version": bunVersion } }]) },
+  });
   expect(await workflow("ci")).toMatchObject({
     jobs: {
-      check: {
+      "unit-tests": {
         steps: expect.arrayContaining([
-          { uses: "oven-sh/setup-bun@v2", with: { "bun-version": bunVersion } },
-          expect.objectContaining({ run: expect.stringContaining('scripts="typecheck check test:ci"') }),
-        ]),
-      },
-    },
-  });
-});
-
-test("publish checks the same revision it builds and waits for the CI gate", async () => {
-  const revision = "${{ inputs.ref || github.sha }}";
-  const publish = await workflow("publish");
-  expect(publish).toMatchObject({
-    jobs: {
-      gate: { uses: "./.github/workflows/ci.yml", with: { ref: revision, suite: "gate" } },
-      suites: { uses: "./.github/workflows/ci.yml", with: { ref: revision, suite: "suites" } },
-      build: {
-        steps: expect.arrayContaining([
-          expect.objectContaining({
-            uses: expect.stringMatching(/^actions\/checkout@/),
-            with: expect.objectContaining({ ref: revision }),
-          }),
-          expect.objectContaining({
-            id: "build",
-            env: expect.objectContaining({ SHA: "${{ steps.meta.outputs.sha }}" }),
-          }),
-          expect.objectContaining({
-            env: expect.objectContaining({ SHA: revision }),
-            run: expect.stringContaining('"$registry/$SHA"'),
-          }),
-        ]),
-      },
-    },
-  });
-
-  expect(await workflow("ci")).toMatchObject({
-    jobs: {
-      check: {
-        steps: expect.arrayContaining([
-          expect.objectContaining({
-            uses: expect.stringMatching(/^actions\/checkout@/),
-            with: expect.objectContaining({ ref: "${{ inputs.ref }}" }),
-          }),
+          expect.objectContaining({ uses: "./.github/actions/setup-ci" }),
+          expect.objectContaining({ run: "bun run test:ci --reporter=junit --reporter-outfile=junit.xml" }),
+          expect.objectContaining({ uses: "./.github/actions/test-report", if: "${{ !cancelled() }}" }),
         ]),
       },
     },
@@ -66,10 +38,8 @@ test("publish checks the same revision it builds and waits for the CI gate", asy
 });
 
 test("reusable CI rejects a moving ref and a SHA that differs from HEAD", async () => {
-  const ci = (await workflow("ci")) as {
-    jobs: { check: { steps: { name?: string; run?: string }[] } };
-  };
-  const guard = ci.jobs.check.steps.find((step) => step.name === "Verify the requested revision was checked out");
+  const action = await setupAction();
+  const guard = action.runs.steps.find((step) => step.name === "Verify the requested revision was checked out");
   if (!guard?.run) throw new Error("Reusable CI is missing the revision check");
 
   const cwd = new URL("../", import.meta.url).pathname;

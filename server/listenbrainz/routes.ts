@@ -6,14 +6,13 @@ import { eq } from "drizzle-orm";
 import { confirmed } from "../guards";
 import { bad, fail, HttpError, ipOf, limit } from "../http";
 import { bump } from "../kv";
-import { appIdByKey } from "../apps/repo";
-import { sessionUser } from "../compat/repo";
+import { sessionUserByAppKey } from "../compat/repo";
 import { siteTop, top, counts, nowPlaying, deleteScrobble, setLoved, type Scope } from "../listening/repo";
 import { names } from "../listening/service";
 import { canSee, canSeeCharts } from "../users/service";
 import { notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
-import { currentId } from "../site/short";
+import { currentId, currentIds } from "../site/short";
 import { findLink } from "../spotify/repo";
 import * as users from "../users/repo";
 import { clean, isObject, now, UUID } from "../util";
@@ -100,15 +99,11 @@ async function body(req: Request): Promise<Json> {
 
 // --- who is asking ---
 
-let appId: number | null = null;
-
 async function tokenUser(req: Request, q: URLSearchParams): Promise<User | null> {
   const header = req.headers.get("authorization") ?? "";
   const token = header.replace(/^(token|bearer)\s+/i, "").trim() || q.get("token") || "";
   if (!token) return null;
-  appId ??= await appIdByKey("listenbrainz");
-  const id = appId && (await sessionUser(token, appId));
-  const u = id ? await users.findById(id) : null;
+  const u = await sessionUserByAppKey(token, "listenbrainz");
   return u && !u.banned ? u : fail(401, "invalidAuthorizationToken");
 }
 
@@ -261,12 +256,16 @@ on(endpoints.similarTo, async (c) => {
 
 on(endpoints.followers, async (c) => {
   const u = await named(c.params[0]!);
-  return { followers: (await users.followersOf(u.id)).map((f) => f.username), user: u.username };
+  const { count, offset } = paging(c.q, pagingLimits.follows);
+  const followers = await users.followerPage(u.id, count, offset);
+  return { followers: followers.map((f) => f.username), user: u.username };
 });
 
 on(endpoints.following, async (c) => {
   const u = await named(c.params[0]!);
-  return { following: (await users.followingOf(u.id)).map((f) => f.username), user: u.username };
+  const { count, offset } = paging(c.q, pagingLimits.follows);
+  const following = await users.followingPage(u.id, count, offset);
+  return { following: following.map((f) => f.username), user: u.username };
 });
 
 on(endpoints.follow, async (c) => {
@@ -291,21 +290,24 @@ on(endpoints.unfollow, async (c) => {
 // --- feedback (loves) ---
 
 async function feedback(loves: repo.Love[], withMeta: boolean) {
-  const mbids = await repo.recordingsOf(loves.map((l) => l.trackId));
-  return Promise.all(
-    loves.map(async (l) => {
-      const f: Json = {
-        created: l.at,
-        recording_mbid: mbids.get(l.trackId) ?? null,
-        recording_msid: msid(l.trackId),
-        score: 1,
-        user_id: l.username,
-      };
-      const meta = withMeta && (await repo.trackListen(l.trackId));
-      if (meta) f.track_metadata = trackMetadata(meta);
-      return f;
-    })
-  );
+  const trackIds = [...new Set(loves.map((l) => l.trackId))];
+  const [mbids, metadata] = await Promise.all([
+    repo.recordingsOf(trackIds),
+    withMeta ? repo.trackListens(trackIds) : [],
+  ]);
+  const metadataByTrack = new Map(metadata.map((row) => [row.trackId, row]));
+  return loves.map((l) => {
+    const f: Json = {
+      created: l.at,
+      recording_mbid: mbids.get(l.trackId) ?? null,
+      recording_msid: msid(l.trackId),
+      score: 1,
+      user_id: l.username,
+    };
+    const meta = metadataByTrack.get(l.trackId);
+    if (meta) f.track_metadata = trackMetadata(meta);
+    return f;
+  });
 }
 
 const score = (q: URLSearchParams) => {
@@ -339,13 +341,26 @@ on(endpoints.userFeedback, async (c) => {
 async function forRecordings(c: Ctx, msids: unknown[], mbids: unknown[]) {
   const u = await named(c.params[0]!);
   if (msids.length + mbids.length > maxFeedbackRecordings) bad("tooManyRecordingsAskAbout");
-  const asked: { msid: string | null; mbid: string | null; trackId: number | null }[] = [];
-  for (const m of msids) asked.push({ msid: uuid(m), mbid: null, trackId: await trackOf(m, null) });
-  for (const m of mbids) asked.push({ msid: null, mbid: uuid(m), trackId: await trackOf(null, m) });
-  const known = asked.flatMap((a) => (a.trackId ? [a.trackId] : []));
+  const asked = [
+    ...msids.map((m) => ({ msid: uuid(m), mbid: null })),
+    ...mbids.map((m) => ({ msid: null, mbid: uuid(m) })),
+  ].map((a) => ({ ...a, localId: msidTrack(a.msid ?? a.mbid), externalMbid: mbidOf(a.mbid) }));
+
+  const localIds = asked.flatMap(({ localId }) => (localId && localId <= 2 ** 31 - 1 ? [localId] : []));
+  const externalMbids = asked.flatMap(({ externalMbid }) => (externalMbid ? [externalMbid] : []));
+  const [localTracks, externalTracks] = await Promise.all([
+    currentIds("track", localIds),
+    repo.tracksOfRecordings(externalMbids),
+  ]);
+  const resolved = asked.map(({ msid, mbid, localId, externalMbid }) => ({
+    msid,
+    mbid,
+    trackId: localId ? localTracks.get(localId) : externalMbid ? externalTracks.get(externalMbid) : undefined,
+  }));
+  const known = resolved.flatMap(({ trackId }) => (trackId ? [trackId] : []));
   const loved = canSeeCharts(u, await c.viewer()) ? await repo.lovesAmong(u.id, known) : [];
   const at = new Map(loved.map((l) => [l.trackId, l.at]));
-  const feedback = asked.map((a) => ({
+  const feedback = resolved.map((a) => ({
     created: (a.trackId && at.get(a.trackId)) || null,
     recording_msid: a.msid,
     recording_mbid: a.mbid,

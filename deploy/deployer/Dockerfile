@@ -1,4 +1,4 @@
 FROM docker:26-cli
 RUN apk add --no-cache git curl jq
-COPY deploy.sh /deploy.sh
+COPY deploy.sh release-paths.sh /
 CMD ["sh", "/deploy.sh"]

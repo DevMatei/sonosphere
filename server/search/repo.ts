@@ -1,20 +1,11 @@
-import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { withLoved as withTrackLove } from "../listening/loved";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
-import { flag, matches } from "../db/dialect";
-import {
-  albums,
-  artists,
-  lovedTracks,
-  taggings,
-  tags,
-  tracks,
-  userAlbums,
-  userArtists,
-  userTracks,
-  users,
-} from "../db/schema";
-import { publicCols } from "../users/repo";
+import { matches } from "../db/dialect";
+import { albums, artists, tags, tracks, userAlbums, users } from "../db/schema";
+import { playcounts, publicCols } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { like } from "../util";
 import type { FoundAlbum, FoundArtist, FoundTrack, FoundUser } from "../../shared/search";
 import type { TagCount } from "../../shared/tags";
@@ -29,58 +20,50 @@ const inOrder = <T extends { id: number }>(ids: number[], rows: T[]) => {
 };
 
 function artistRows() {
-  const listeners = sql<number>`(COUNT(${userArtists.artistId}) + ${artists.baseListeners})`.as("listeners");
-  const rows = db
-    .select({ id: artists.id, name: artists.name, image: artists.imageId, listeners })
-    .from(artists)
-    .leftJoin(userArtists, eq(userArtists.artistId, artists.id))
-    .groupBy(artists.id)
-    .$dynamic();
-  return { rows, listeners };
+  const listeners = sql<number>`(${artists.localListeners} + ${artists.baseListeners})`.mapWith(Number).as("listeners");
+  return db.select({ id: artists.id, name: artists.name, image: artists.imageId, listeners }).from(artists);
 }
 
-export const artistsById = async (ids: number[]) =>
-  inOrder(ids, await artistRows().rows.where(inArray(artists.id, ids)));
+export const artistsById = async (ids: number[]) => inOrder(ids, await artistRows().where(inArray(artists.id, ids)));
 
 export function searchArtists({ term, limit, offset }: Query): Promise<FoundArtist[]> {
-  const { rows, listeners } = artistRows();
-  return rows
+  return artistRows()
     .where(matches(artists.nameNorm, like(term)))
-    .orderBy(desc(eq(artists.nameNorm, term)), desc(listeners), artists.id)
+    .orderBy(
+      desc(eq(artists.nameNorm, term)),
+      desc(sql`similarity(${artists.nameNorm}, ${term})`),
+      sql`listeners DESC`,
+      artists.id
+    )
     .limit(limit)
     .offset(offset);
 }
 
 function albumRows() {
-  const listeners = sql<number>`(COUNT(${userAlbums.albumId}) + ${albums.baseListeners})`.as("listeners");
-  const rows = db
+  const listeners = sql<number>`(${albums.baseListeners} + (
+    SELECT COUNT(*) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}
+  ))`.as("listeners");
+  return db
     .select({ id: albums.id, title: albums.title, image: albums.imageId, artist: artists.name, listeners })
     .from(albums)
-    .innerJoin(artists, eq(artists.id, albums.artistId))
-    .leftJoin(userAlbums, eq(userAlbums.albumId, albums.id))
-    .groupBy(albums.id, artists.id)
-    .$dynamic();
-  return { rows, listeners };
+    .innerJoin(artists, eq(artists.id, albums.artistId));
 }
 
-export const albumsById = async (ids: number[]) => inOrder(ids, await albumRows().rows.where(inArray(albums.id, ids)));
+export const albumsById = async (ids: number[]) => inOrder(ids, await albumRows().where(inArray(albums.id, ids)));
 
 export function searchAlbums({ term, limit, offset }: Query): Promise<FoundAlbum[]> {
-  const { rows, listeners } = albumRows();
-  return rows
+  return albumRows()
     .where(matches(albums.titleNorm, like(term)))
-    .orderBy(desc(eq(albums.titleNorm, term)), desc(listeners), albums.id)
+    .orderBy(desc(eq(albums.titleNorm, term)), sql`listeners DESC`, albums.id)
     .limit(limit)
     .offset(offset);
 }
 
-function trackRows(viewerId: number) {
-  const loved = db
-    .select({ one: sql`1` })
-    .from(lovedTracks)
-    .where(and(eq(lovedTracks.userId, viewerId), eq(lovedTracks.trackId, tracks.id)));
-  const listeners = sql<number>`(COUNT(${userTracks.trackId}) + ${tracks.baseListeners})`.as("listeners");
-  const rows = db
+type PublicTrack = Omit<FoundTrack, "loved">;
+
+function trackRows() {
+  const listeners = sql<number>`(${tracks.baseListeners} + ${tracks.localListeners})`.mapWith(Number).as("listeners");
+  return db
     .select({
       id: tracks.id,
       title: tracks.title,
@@ -89,53 +72,49 @@ function trackRows(viewerId: number) {
       album: albums.title,
       image: trackImage(),
       listeners,
-      playcount: sql<number>`(COALESCE(SUM(${userTracks.plays}), 0) + ${tracks.basePlaycount})`.as("playcount"),
-      loved: flag(exists(loved)),
+      playcount: sql<number>`(${tracks.basePlaycount} + ${tracks.localPlaycount})`.mapWith(Number),
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .leftJoin(userTracks, eq(userTracks.trackId, tracks.id))
-    .groupBy(tracks.id, artists.id, albums.id)
-    .$dynamic();
-  return { rows, listeners };
+    .leftJoin(albums, eq(albums.id, tracks.albumId));
 }
 
-export const tracksById = async (ids: number[], viewerId: number) =>
-  inOrder(ids, await trackRows(viewerId).rows.where(inArray(tracks.id, ids)));
+export const tracksById = async (ids: number[]) => inOrder(ids, await trackRows().where(inArray(tracks.id, ids)));
 
-export function searchTracks({ term, limit, offset }: Query, viewerId: number): Promise<FoundTrack[]> {
-  const { rows, listeners } = trackRows(viewerId);
-  return rows
+export function searchTracks({ term, limit, offset }: Query): Promise<PublicTrack[]> {
+  return trackRows()
     .where(matches(tracks.titleNorm, like(term)))
-    .orderBy(desc(eq(tracks.titleNorm, term)), desc(listeners), tracks.id)
+    .orderBy(desc(eq(tracks.titleNorm, term)), sql`listeners DESC`, tracks.id)
     .limit(limit)
     .offset(offset);
 }
+
+export const withLoved = (page: PublicTrack[], viewerId?: number): Promise<FoundTrack[]> =>
+  withTrackLove(page, viewerId, "id");
 
 export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> {
-  const uses = sql<number>`COUNT(${taggings.tagId})`.mapWith(Number).as("count");
   return db
-    .select({ name: tags.name, count: uses })
+    .select({ name: tags.name, count: tags.useCount })
     .from(tags)
-    .leftJoin(taggings, eq(taggings.tagId, tags.id))
     .where(matches(tags.nameNorm, like(term)))
-    .groupBy(tags.id)
-    .orderBy(desc(uses), tags.id)
+    .orderBy(desc(tags.useCount), tags.id)
     .limit(limit)
     .offset(offset);
 }
 
-export function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
-  const playcount = sql<number>`COALESCE(SUM(${userTracks.plays}), 0)`.as("playcount");
-  const named = or(matches(users.usernameNorm, like(term)), matches(sql`lower(${users.realname})`, like(term)));
-  return db
-    .select({ ...publicCols, playcount })
+export async function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
+  const realname = sql`lower(${users.realname})`;
+  const pattern = like(term);
+  const named = or(matches(users.usernameNorm, pattern), matches(realname, pattern));
+  const exact = or(eq(users.usernameNorm, term), eq(realname, term));
+  const rows = await db
+    .select({ ...publicCols, privateListening: users.privateListening })
     .from(users)
-    .leftJoin(userTracks, and(eq(userTracks.userId, users.id), eq(users.privateListening, false)))
     .where(and(named, eq(users.banned, false)))
-    .groupBy(users.id)
-    .orderBy(desc(playcount), users.id)
+    .orderBy(desc(sql`coalesce(${exact}, false)`), users.id)
     .limit(limit)
     .offset(offset);
+
+  const counts = await playcounts(rows.filter((row) => !row.privateListening).map((row) => row.id));
+  return withCosmetics(rows.map(({ privateListening, ...row }) => ({ ...row, playcount: counts.get(row.id) ?? 0 })));
 }

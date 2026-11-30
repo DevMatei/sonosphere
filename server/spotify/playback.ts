@@ -18,8 +18,12 @@ export const mirroredKey = (userId: number) => `spotify-playing:${userId}`;
 export class PlaybackCache {
   private entries = new Map<number, PositionFetch>();
 
+  peek(userId: number): PositionFetch | undefined {
+    return this.entries.get(userId);
+  }
+
   get(userId: number, generation: string): PositionFetch | undefined {
-    const entry = this.entries.get(userId);
+    const entry = this.peek(userId);
     return entry?.generation === generation ? entry : undefined;
   }
 

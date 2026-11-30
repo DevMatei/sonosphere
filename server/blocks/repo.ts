@@ -2,16 +2,19 @@ import { and, desc, eq, or } from "drizzle-orm";
 import { db, transact } from "../db/client";
 import { blocks, follows, users } from "../db/schema";
 import { publicCols } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { now } from "../util";
 import type { Blocks } from "../../shared/blocks";
 
-export const blockedBy = (userId: number): Promise<Blocks["items"]> =>
-  db
-    .select({ ...publicCols, blockedAt: blocks.createdAt })
-    .from(blocks)
-    .innerJoin(users, eq(users.id, blocks.blockedId))
-    .where(eq(blocks.blockerId, userId))
-    .orderBy(desc(blocks.createdAt));
+export const blockedBy = async (userId: number): Promise<Blocks["items"]> =>
+  withCosmetics(
+    await db
+      .select({ ...publicCols, blockedAt: blocks.createdAt })
+      .from(blocks)
+      .innerJoin(users, eq(users.id, blocks.blockedId))
+      .where(eq(blocks.blockerId, userId))
+      .orderBy(desc(blocks.createdAt))
+  );
 
 export async function block(blockerId: number, blockedId: number): Promise<void> {
   await transact(async (tx) => {

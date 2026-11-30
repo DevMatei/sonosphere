@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { findAlbum, findArtist, findItem, findTag, findTrack, hasLoved } from "../catalog/repo";
 import { correct, mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { coarse, range } from "../listening/period";
-import { counts, nowPlaying, recent, setLoved, top } from "../listening/repo";
+import { counts, nowPlaying, recentWithArt, setLoved, top } from "../listening/repo";
 import { resolve, scrobbleMany, setNowPlaying, type ScrobbleInput } from "../listening/service";
 import { similarArtists, similarTracks } from "../recommend/service";
 import { confirmed } from "../guards";
@@ -69,7 +69,6 @@ function period(p: Params, name: unknown = p.period): [number, number] {
   return range(query);
 }
 
-const md5 = (s: string) => createHash("md5").update(s, "utf8").digest("hex");
 const UNSIGNED = ["format", "callback", "api_sig"];
 
 function signed(c: Call): void {
@@ -79,7 +78,11 @@ function signed(c: Call): void {
     .sort()
     .map((k) => k + String(c.p[k]))
     .join("");
-  if (md5(base + app.secret) !== String(c.p.api_sig || "").toLowerCase()) fail(13, "Invalid method signature supplied");
+  const signature = String(c.p.api_sig || "").toLowerCase();
+  if (signature.length !== 32 || /[^0-9a-f]/.test(signature)) fail(13, "Invalid method signature supplied");
+  if (!timingSafeEqual(Bun.MD5.hash(base + app.secret), Buffer.from(signature, "hex"))) {
+    fail(13, "Invalid method signature supplied");
+  }
 }
 
 async function session(c: Call): Promise<number> {
@@ -272,12 +275,31 @@ function countryOf(p: Params): string {
 
 const GEO_TTL = 15 * 60_000;
 
-async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+async function cached<T>(key: string, load: () => Promise<T>, ttl = GEO_TTL): Promise<T> {
   const hit = await getJson<T>(key);
   if (hit) return hit;
   const fresh = await load();
-  await setJson(key, fresh, GEO_TTL);
+  await setJson(key, fresh, ttl);
   return fresh;
+}
+
+function artistInfo(artistId: number) {
+  return cached(
+    `compat:artist-info:${artistId}`,
+    async () => {
+      const [totals, wiki] = await Promise.all([counts({ artistId }), latestWiki("artist", artistId)]);
+      return { totals, wiki };
+    },
+    60_000
+  );
+}
+
+async function artistUserStats(username: unknown, artistId: number, me: number | undefined) {
+  if (!username) return {};
+  const listener = await userOf(username);
+  if (!listeningOpen(listener, me)) return {};
+  const theirs = await counts({ artistId, userId: listener.id });
+  return { userplaycount: String(theirs.playcount) };
 }
 
 const tagsOpen = async (c: Call, u: User) => listeningOpen(u, c.p.sk ? await session(c) : undefined);
@@ -435,7 +457,7 @@ const methods: Record<string, Method> = {
     if (u.id !== me && (u.hideRecent || u.privateListening)) {
       return { recenttracks: { track: [], "@attr": attr({ user: u.username }, c.pg, 0) } };
     }
-    const r = await recent({ userId: u.id, from, to }, c.pg.limit, c.pg.offset);
+    const r = await recentWithArt({ userId: u.id, from, to }, c.pg.limit, c.pg.offset);
     const np = c.pg.page === 1 ? await nowPlaying(u.id) : null;
     const plays = r.items.map((t) =>
       playShape(c, t, { date: { uts: String(t.playedAt), "#text": shortDate(t.playedAt) } })
@@ -483,15 +505,15 @@ const methods: Record<string, Method> = {
     const me = c.p.sk ? await session(c) : undefined;
     const u = await userOf(c.p.user, me);
     const hidden = !!shut(u, me);
-    const total = hidden ? 0 : await lovedCount(u.id);
-    const rows = hidden ? [] : await repo.lovedPage(u.id, c.pg.limit, c.pg.offset);
+    const [total, rows] = hidden
+      ? ([0, []] as const)
+      : await Promise.all([lovedCount(u.id), repo.lovedPage(u.id, c.pg.limit, c.pg.offset)]);
     const track = rows.map((t) => ({ ...trackShape(c)(t), date: { uts: String(t.at), "#text": shortDate(t.at) } }));
     return { lovedtracks: { track, "@attr": attr({ user: u.username }, c.pg, total) } };
   },
   "user.getfriends": async (c) => {
     const u = await userOf(c.p.user);
-    const total = await followingCount(u.id);
-    const rows = await repo.friendsPage(u.id, c.pg.limit, c.pg.offset);
+    const [total, rows] = await Promise.all([followingCount(u.id), repo.friendsPage(u.id, c.pg.limit, c.pg.offset)]);
     const user = rows.map((f) => ({
       name: f.username,
       realname: f.realname,
@@ -514,11 +536,11 @@ const methods: Record<string, Method> = {
     if (type !== "artist" && type !== "album" && type !== "track")
       fail(6, "Invalid parameters - Your request is missing a required parameter");
     const open = await tagsOpen(c, u);
-    const total = open ? await repo.personalTagCount(u.id, g.id, type) : 0;
-    const attributes = attr({ user: u.username, tag: g.name }, c.pg, total);
-    if (!open) return { taggings: { [`${type}s`]: { [type]: [] }, "@attr": attributes } };
+    const attributes = (total: number) => attr({ user: u.username, tag: g.name }, c.pg, total);
+    if (!open) return { taggings: { [`${type}s`]: { [type]: [] }, "@attr": attributes(0) } };
+    const count = repo.personalTagCount(u.id, g.id, type);
     if (type === "artist") {
-      const rows = await repo.personalTagArtists(u.id, g.id, c.pg.limit, c.pg.offset);
+      const [total, rows] = await Promise.all([count, repo.personalTagArtists(u.id, g.id, c.pg.limit, c.pg.offset)]);
       const artist = rows.map((a) => ({
         name: a.name,
         mbid: "",
@@ -526,10 +548,10 @@ const methods: Record<string, Method> = {
         streamable: "0",
         image: img(a.image, c.origin),
       }));
-      return { taggings: { artists: { artist }, "@attr": attributes } };
+      return { taggings: { artists: { artist }, "@attr": attributes(total) } };
     }
     if (type === "album") {
-      const rows = await repo.personalTagAlbums(u.id, g.id, c.pg.limit, c.pg.offset);
+      const [total, rows] = await Promise.all([count, repo.personalTagAlbums(u.id, g.id, c.pg.limit, c.pg.offset)]);
       const album = rows.map((a) => ({
         name: a.title,
         artist: { name: a.artist, mbid: "", url: artistUrl(c, a.artist) },
@@ -537,9 +559,9 @@ const methods: Record<string, Method> = {
         url: albumUrl(c, a.artist, a.title),
         image: img(a.image, c.origin),
       }));
-      return { taggings: { albums: { album }, "@attr": attributes } };
+      return { taggings: { albums: { album }, "@attr": attributes(total) } };
     }
-    const rows = await repo.personalTagTracks(u.id, g.id, c.pg.limit, c.pg.offset);
+    const [total, rows] = await Promise.all([count, repo.personalTagTracks(u.id, g.id, c.pg.limit, c.pg.offset)]);
     const track = rows.map((t) => ({
       name: t.title,
       artist: { name: t.artist, mbid: "", url: artistUrl(c, t.artist) },
@@ -548,7 +570,7 @@ const methods: Record<string, Method> = {
       streamable: "0",
       image: img(t.image, c.origin),
     }));
-    return { taggings: { tracks: { track }, "@attr": attributes } };
+    return { taggings: { tracks: { track }, "@attr": attributes(total) } };
   },
   "user.getweeklyartistchart": async (c) => {
     const me = c.p.sk ? await session(c) : undefined;
@@ -616,15 +638,13 @@ const methods: Record<string, Method> = {
   "artist.getinfo": async (c) => {
     const me = c.p.sk ? await session(c) : undefined;
     const a = await artistOf(c.p);
-    const n = await counts({ artistId: a.id });
-    const wiki = await latestWiki("artist", a.id);
-    const listener = c.p.username ? await userOf(c.p.username) : null;
-    let mine = {};
-    if (listener && listeningOpen(listener, me)) {
-      const theirs = await counts({ artistId: a.id, userId: listener.id });
-      mine = { userplaycount: String(theirs.playcount) };
-    }
-    const similar = (await similarArtists(a.id, 5)).map((s) => ({
+    const [{ totals, wiki }, mine, related, tags] = await Promise.all([
+      artistInfo(a.id),
+      artistUserStats(c.p.username, a.id, me),
+      similarArtists(a.id, 5),
+      tagsShape(c, "artist", a.id),
+    ]);
+    const similar = related.map((s) => ({
       name: s.name,
       url: artistUrl(c, s.name),
       image: img(s.image, c.origin),
@@ -638,9 +658,9 @@ const methods: Record<string, Method> = {
         image: img(a.imageId, c.origin),
         streamable: "0",
         ontour: "0",
-        stats: { listeners: String(n.listeners), playcount: String(n.playcount), ...mine },
+        stats: { listeners: String(totals.listeners), playcount: String(totals.playcount), ...mine },
         similar: { artist: similar },
-        tags: await tagsShape(c, "artist", a.id),
+        tags,
         bio: { published: wiki ? longDate(wiki.createdAt) : "", summary: content.slice(0, 300), content },
       },
     };
@@ -673,10 +693,13 @@ const methods: Record<string, Method> = {
   },
   "artist.search": async (c) => {
     const pattern = searchFor(c.p.artist);
-    const rows = await repo.searchArtists(pattern, c.pg.limit, c.pg.offset);
+    const [rows, total] = await Promise.all([
+      repo.searchArtists(pattern, c.pg.limit, c.pg.offset),
+      repo.countArtists(pattern),
+    ]);
     return {
       results: searchResults(c.p.artist, {
-        "opensearch:totalResults": String(await repo.countArtists(pattern)),
+        "opensearch:totalResults": String(total),
         "opensearch:startIndex": String(c.pg.offset),
         "opensearch:itemsPerPage": String(c.pg.limit),
         artistmatches: { artist: rows.map(artistShape(c)) },
@@ -686,9 +709,12 @@ const methods: Record<string, Method> = {
 
   "album.getinfo": async (c) => {
     const al = await albumOf(c.p);
-    const n = await counts({ albumId: al.id });
-    const wiki = await latestWiki("album", al.id);
-    const list = await repo.albumTrackList(al.id);
+    const [n, wiki, list, tags] = await Promise.all([
+      counts({ albumId: al.id }),
+      latestWiki("album", al.id),
+      repo.albumTrackList(al.id),
+      tagsShape(c, "album", al.id),
+    ]);
     const track = list.map((t) => ({
       name: t.title,
       duration: t.duration,
@@ -706,7 +732,7 @@ const methods: Record<string, Method> = {
         listeners: String(n.listeners),
         playcount: String(n.playcount),
         tracks: { track },
-        tags: await tagsShape(c, "album", al.id),
+        tags,
         wiki: wikiShape(wiki),
       },
     };
@@ -721,7 +747,10 @@ const methods: Record<string, Method> = {
   },
   "album.search": async (c) => {
     const pattern = searchFor(c.p.album);
-    const rows = await repo.searchAlbums(pattern, c.pg.limit, c.pg.offset);
+    const [rows, total] = await Promise.all([
+      repo.searchAlbums(pattern, c.pg.limit, c.pg.offset),
+      repo.countAlbums(pattern),
+    ]);
     const album = rows.map((a) => ({
       name: a.title,
       artist: a.artist,
@@ -730,7 +759,7 @@ const methods: Record<string, Method> = {
     }));
     return {
       results: searchResults(c.p.album, {
-        "opensearch:totalResults": String(await repo.countAlbums(pattern)),
+        "opensearch:totalResults": String(total),
         albummatches: { album },
       }),
     };

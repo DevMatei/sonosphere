@@ -10,7 +10,6 @@ import { TrackList, UserList } from "../../ui/lists";
 import { ReportButton } from "../../ui/shoutbox";
 import type { ObsessionRemoved, Obsessions as ObsessionList } from "../../../shared/obsessions";
 import { type PlaylistCreated, TEMPLATE_IDS, type TemplateId, type UserPlaylists } from "../../../shared/playlists";
-import type { TagCount } from "../../../shared/tags";
 import type {
   Neighbours as NeighbourList,
   People as PeopleList,
@@ -20,9 +19,6 @@ import type {
 } from "../../../shared/users";
 
 const sixCols: CSSProperties & { "--cols": number } = { "--cols": 6 };
-// /user/tags returns the tags used, or with `tag` set, the things tagged with it.
-const isTagged = (i: TagCount | TaggedItem): i is TaggedItem => "type" in i;
-const isTagCount = (i: TagCount | TaggedItem): i is TagCount => !isTagged(i);
 
 type Person = PeopleList["items"][number];
 type Neighbour = NeighbourList["items"][number];
@@ -304,10 +300,11 @@ function taggedUrl(i: TaggedItem) {
 
 export function UserTags({ name }: { name: string }) {
   const [tag, setTag] = useParam("tag");
-  const q = useApi<UserTagList>(`/user/tags${qs({ name, tag })}`);
+  const [page] = useParam("page", "1");
+  const q = useApi<UserTagList>(`/user/tags${qs({ name, tag, page: Number(page) || 1 })}`);
 
   const body = (d: UserTagList) => {
-    if (tag) {
+    if ("tagged" in d) {
       return (
         <>
           <div className="toolbar">
@@ -317,7 +314,7 @@ export function UserTags({ name }: { name: string }) {
             </Button>
           </div>
           <ul className="plain">
-            {d.items.filter(isTagged).map((i) => (
+            {d.items.map((i) => (
               <li key={i.type + i.id}>
                 <span className="badge">{taggedType(i)}</span>{" "}
                 <Link className="strong" to={taggedUrl(i)}>
@@ -327,18 +324,22 @@ export function UserTags({ name }: { name: string }) {
               </li>
             ))}
           </ul>
+          <Pager total={d.total} limit={d.limit} />
         </>
       );
     }
-    if (!d.items.length) return <Empty>{tx("user.notTagged", { name: <Username name={name} /> })}</Empty>;
+    if (!d.total) return <Empty>{tx("user.notTagged", { name: <Username name={name} /> })}</Empty>;
     return (
-      <div className="chips">
-        {d.items.filter(isTagCount).map((tc) => (
-          <Button key={tc.name} kind="chip" onClick={() => setTag(tc.name)}>
-            {tc.name} <b>{tc.count}</b>
-          </Button>
-        ))}
-      </div>
+      <>
+        <div className="chips">
+          {d.items.map((tc) => (
+            <Button key={tc.name} kind="chip" onClick={() => setTag(tc.name)}>
+              {tc.name} <b>{tc.count}</b>
+            </Button>
+          ))}
+        </div>
+        <Pager total={d.total} limit={d.limit} />
+      </>
     );
   };
 

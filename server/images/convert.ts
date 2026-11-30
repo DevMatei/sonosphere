@@ -1,8 +1,9 @@
+import { IMAGE_EDGES } from "../../shared/images";
+
 const Image = Bun.Image;
 Image.backend = "bun"; // Bun's bundled decoders, never system codecs
 
 const MAX_PIXELS = 40_000_000;
-export const SIZES = { large: 1200, small: 300 } as const;
 
 const OPTIONS = { maxPixels: MAX_PIXELS, autoOrient: true };
 
@@ -14,8 +15,8 @@ function webp(input: Uint8Array, edge: number, quality: number) {
 }
 
 async function convert(input: Uint8Array) {
-  const large = stripWebpMetadata(await webp(input, SIZES.large, 82));
-  const small = stripWebpMetadata(await webp(input, SIZES.small, 78));
+  const large = stripWebpMetadata(await webp(input, IMAGE_EDGES.large, 82));
+  const small = stripWebpMetadata(await webp(input, IMAGE_EDGES.small, 78));
   const { width, height } = await new Image(large, OPTIONS).metadata();
   return {
     width,

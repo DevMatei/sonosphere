@@ -1,5 +1,6 @@
 name: CI
 
+# Keep check runs present on every pull request, including docs-only changes.
 on:
   pull_request:
     branches:
@@ -14,7 +15,7 @@ on:
         required: true
         type: string
       suite:
-        description: "gate runs only what blocks a deploy, suites runs everything else; empty runs both"
+        description: Select the deploy gate or the remaining suites
         required: false
         type: string
 
@@ -26,105 +27,235 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    if: inputs.suite != 'suites'
+  changes:
+    if: inputs.ref == ''
+    uses: ./.github/workflows/changes.yml
+
+  summary:
+    if: ${{ !cancelled() }}
+    needs:
+      - changes
+      - check
+      - frontend-regressions
+      - unit-tests
+      - deployment-regressions
+      - migrations
+      - audit
+      - postgres
+      - database-load
+      - listening-regressions
+      - auth-regression
+      - browser
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 2
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+      RUN_FULL: ${{ inputs.ref != '' || needs.changes.outputs.run-full == 'true' }}
+      CHANGES_RESULT: ${{ needs.changes.result }}
+      CHANGES_OUTPUT: ${{ needs.changes.outputs.run-full }}
+      SUITE: ${{ inputs.suite }}
+      TEST_REF: ${{ inputs.ref }}
+    steps:
+      - run: |
+          skipped=0
+          if [[ -z "$TEST_REF" ]]; then
+            [[ "$CHANGES_RESULT" == success ]]
+            [[ "$CHANGES_OUTPUT" == true || "$CHANGES_OUTPUT" == false ]]
+          else
+            [[ "$CHANGES_RESULT" == skipped ]]
+          fi
+          for result in $RESULTS; do
+            case "$result" in
+              success) ;;
+              skipped) skipped=$((skipped + 1)) ;;
+              *) exit 1 ;;
+            esac
+          done
+          if [[ "$RUN_FULL" == true ]]; then
+            if [[ -n "$TEST_REF" ]]; then
+              case "$SUITE" in
+                gate) [[ "$skipped" == 9 ]] ;;
+                suites) [[ "$skipped" == 4 ]] ;;
+                *) [[ "$skipped" == 1 ]] ;;
+              esac
+            else
+              [[ "$skipped" == 0 ]]
+            fi
+          fi
+
+  check:
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'suites' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-          fetch-depth: 0
-
-      - name: Verify the requested revision was checked out
-        if: inputs.ref != ''
-        env:
-          EXPECTED_SHA: ${{ inputs.ref }}
-        run: |
-          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ]; then
-            echo "Reusable CI requires the full SHA of the commit it checks out."
-            exit 1
-          fi
-
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
-
+          expected-sha: ${{ inputs.ref }}
       - run: bun install --frozen-lockfile
+        timeout-minutes: 3
+      - name: Cache TypeScript build info
+        uses: actions/cache@v5
+        with:
+          path: .cache/typecheck/main.tsbuildinfo
+          key: ${{ runner.os }}-${{ runner.arch }}-typecheck-${{ hashFiles('bun.lock', 'tsconfig.json') }}-${{ inputs.ref || github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-typecheck-${{ hashFiles('bun.lock', 'tsconfig.json') }}-
+      - run: bun run typecheck
+        timeout-minutes: 3
+      - run: bun run check
+        timeout-minutes: 2
 
-      # Together these gate every deploy, so they share the runner's cores instead of queueing.
-      - name: Typecheck, lint and test
+  frontend-regressions:
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CHROME_FOR_TESTING_VERSION: "138.0.7204.183"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
+      - run: bun run build
+        timeout-minutes: 4
+      - name: Cache Chrome for Testing and ChromeDriver
+        id: chrome-for-testing
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/chrome-for-testing
+          key: ${{ runner.os }}-${{ runner.arch }}-chrome-for-testing-${{ env.CHROME_FOR_TESTING_VERSION }}
+      - name: Install pinned Chrome for Testing and ChromeDriver
+        if: steps.chrome-for-testing.outputs.cache-hit != 'true'
+        timeout-minutes: 2
+        working-directory: ${{ runner.temp }}
         run: |
-          scripts="typecheck check test:ci"
-          for script in $scripts; do
-            (bun run "$script" > "$RUNNER_TEMP/$script.log" 2>&1 || touch "$RUNNER_TEMP/$script.failed") &
+          base_url="https://storage.googleapis.com/chrome-for-testing-public/${CHROME_FOR_TESTING_VERSION}/linux64"
+          for archive in chrome-linux64 chromedriver-linux64; do
+            curl --fail --silent --show-error --location --retry 2 "$base_url/$archive.zip" --output "$archive.zip"
+            unzip -q "$archive.zip" -d chrome-for-testing
           done
-          wait
-          status=0
-          for script in $scripts; do
-            if [ -e "$RUNNER_TEMP/$script.failed" ]; then
-              echo "::error::bun run $script failed"
-              status=1
-            fi
-            echo "::group::bun run $script"
-            cat "$RUNNER_TEMP/$script.log"
-            echo "::endgroup::"
-          done
-          exit $status
+      - name: Frontend regressions
+        timeout-minutes: 4
+        env:
+          CHROME_BIN: ${{ runner.temp }}/chrome-for-testing/chrome-linux64/chrome
+          CHROMEDRIVER: ${{ runner.temp }}/chrome-for-testing/chromedriver-linux64/chromedriver
+          FRONTEND_REGRESSION_ARTIFACTS: frontend-regression-results
+        run: bun scripts/frontend-regressions.ts
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: frontend-regression-results
+          path: frontend-regression-results/
+          if-no-files-found: ignore
 
+  unit-tests:
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'suites' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
+      - run: bun run test:ci --reporter=junit --reporter-outfile=junit.xml
+        timeout-minutes: 4
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
+
+  deployment-regressions:
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
+      - name: Deployment regressions
+        timeout-minutes: 3
+        run: |
+          bash deploy/tests/deployer.sh
+          bash deploy/tests/database.sh
+          bun --no-env-file deploy/tests/replicas.ts
+
+  migrations:
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'suites' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - name: Cache successful migration check
+        id: migration-check
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/migrations-verified
+          key: ${{ runner.os }}-${{ runner.arch }}-migrations-verified-${{ hashFiles('drizzle.config.ts', 'server/db/schema.ts', 'server/db/migrations/**', 'package.json', 'bun.lock', '.github/actions/setup-ci/action.yml', '.github/workflows/ci.yml') }}
+      - run: bun install --frozen-lockfile
+        if: steps.migration-check.outputs.cache-hit != 'true'
+        timeout-minutes: 3
       - name: Migrations match the schema
+        if: steps.migration-check.outputs.cache-hit != 'true'
+        timeout-minutes: 2
+        env:
+          MIGRATIONS_VERIFIED: ${{ runner.temp }}/migrations-verified
         run: |
           bun run db:generate
           if [ -n "$(git status --porcelain -- server/db/migrations)" ]; then
             echo "server/db/schema.ts changed without a migration. Run bun run db:generate and commit it."
             exit 1
           fi
+          touch "$MIGRATIONS_VERIFIED"
 
+  audit:
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
       - run: bun audit --audit-level=high
-
-  frontend:
-    if: inputs.suite != 'gate'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun run build
-      - name: Frontend regressions
-        env:
-          CHROME_BIN: /usr/bin/google-chrome
-        run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" bun scripts/frontend-regressions.ts
-
-  deployment:
-    if: inputs.suite != 'gate'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - name: Deployment regressions
-        run: |
-          bash deploy/tests/deployer.sh
-          bash deploy/tests/database.sh
-          bun --no-env-file deploy/tests/replicas.ts
+        timeout-minutes: 2
 
   postgres:
-    if: inputs.suite != 'gate'
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: sonosphere_test
           POSTGRES_PASSWORD: sonosphere_test
@@ -136,38 +267,8 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun --no-env-file test server/db/postgres.test.ts
-        env:
-          SONOSPHERE_TEST_POSTGRES: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_test
-
-  background-jobs:
-    if: inputs.suite != 'gate'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: sonosphere_background_test
-          POSTGRES_USER: sonosphere_test
-          POSTGRES_PASSWORD: fixture
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U sonosphere_test -d sonosphere_background_test"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 15
       valkey:
-        image: valkey/valkey:8.1
+        image: valkey/valkey:8.1@sha256:5032c4dd7abe08d6fd9382054608183e2bf1f7e3895ef619b8784698454325f7
         ports:
           - 6379/tcp
         options: >-
@@ -179,84 +280,80 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-
       - run: bun install --frozen-lockfile
-      - run: bun --no-env-file test server/background-jobs.integration.test.ts
+        timeout-minutes: 3
+      - name: Create isolated suite databases
+        id: fixtures
+        timeout-minutes: 1
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U sonosphere_test -d sonosphere_test <<'SQL'
+          CREATE DATABASE sonosphere_background_test;
+          CREATE DATABASE sonosphere_social_test;
+          CREATE DATABASE son283_test;
+          SQL
+
+      - name: PostgreSQL regressions
+        run: bun --no-env-file test --reporter=junit --reporter-outfile=postgres.xml server/db/postgres.test.ts
+        timeout-minutes: 4
+        env:
+          SONOSPHERE_TEST_POSTGRES: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
+        with:
+          suite: postgres
+          path: postgres.xml
+
+      - name: Background jobs
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: bun --no-env-file test --reporter=junit --reporter-outfile=background-jobs.xml server/background-jobs.integration.test.ts
+        timeout-minutes: 3
         env:
           SONOSPHERE_BACKGROUND_TEST: "1"
-          BACKGROUND_TEST_DATABASE_URL: postgres://sonosphere_test:fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_background_test
+          BACKGROUND_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_background_test
           BACKGROUND_TEST_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
+        with:
+          suite: background-jobs
+          path: background-jobs.xml
 
-  social-regressions:
-    if: inputs.suite != 'gate'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:17
+      - name: Social regressions
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: bun --no-env-file test --reporter=junit --reporter-outfile=social-regressions.xml server/social.integration.test.ts
+        timeout-minutes: 4
         env:
-          POSTGRES_USER: sonosphere
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: sonosphere_social_test
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd="pg_isready -U sonosphere -d sonosphere_social_test"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-    steps:
-      - uses: actions/checkout@v7
+          SONOSPHERE_SOCIAL_TEST_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_social_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
         with:
-          ref: ${{ inputs.ref || github.sha }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun --no-env-file test server/social.integration.test.ts
-        env:
-          SONOSPHERE_SOCIAL_TEST_URL: postgres://sonosphere:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_social_test
+          suite: social-regressions
+          path: social-regressions.xml
 
-  catalog-regressions:
-    if: inputs.suite != 'gate'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    services:
-      postgres:
-        image: postgres:17
+      - name: Catalog regressions
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: bun --no-env-file test --reporter=junit --reporter-outfile=catalog-regressions.xml server/catalog/catalog.integration.test.ts
+        timeout-minutes: 3
         env:
-          POSTGRES_DB: son283_test
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d son283_test"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 15
-    steps:
-      - uses: actions/checkout@v7
+          CATALOG_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/son283_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
         with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun --no-env-file test server/catalog/catalog.integration.test.ts
-        env:
-          CATALOG_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/son283_test
+          suite: catalog-regressions
+          path: catalog-regressions.xml
 
   database-load:
-    if: inputs.suite != 'gate'
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_DB: sonosphere_perf
           POSTGRES_PASSWORD: perf
@@ -268,7 +365,7 @@ jobs:
           --health-timeout 5s
           --health-retries 15
       valkey:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc
         ports:
           - 6379/tcp
         options: >-
@@ -286,13 +383,18 @@ jobs:
           bun-version: 1.4.5
 
       - run: bun install --frozen-lockfile
-      - run: bun test server/db/load.test.ts
+        timeout-minutes: 3
+      - run: bun test --reporter=junit --reporter-outfile=junit.xml server/db/load.test.ts
+        timeout-minutes: 5
         env:
           SONOSPHERE_PERF_DATABASE_URL: postgres://postgres:perf@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_perf
           SONOSPHERE_PERF_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   listening-regressions:
-    if: inputs.suite != 'gate'
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -318,12 +420,17 @@ jobs:
           bun-version: 1.4.5
 
       - run: bun install --frozen-lockfile
-      - run: bun test server/listening/regressions.test.ts
+        timeout-minutes: 3
+      - run: bun test --reporter=junit --reporter-outfile=junit.xml server/listening/regressions.test.ts
+        timeout-minutes: 4
         env:
           LISTENING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_listening_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   auth-regression:
-    if: inputs.suite != 'gate'
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -348,12 +455,17 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun --no-env-file test --isolate server/auth/routes.integration.test.ts server/auth/valkey.integration.test.ts
+        timeout-minutes: 3
+      - run: bun --no-env-file test --isolate --reporter=junit --reporter-outfile=junit.xml server/auth/routes.integration.test.ts server/auth/valkey.integration.test.ts
+        timeout-minutes: 4
         env:
           AUTH_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_auth_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
 
   browser:
-    if: inputs.suite != 'gate'
+    needs: changes
+    if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -374,17 +486,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-          fetch-depth: 0
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
 
       - run: bun install --frozen-lockfile
+        timeout-minutes: 3
       - run: bun run build
+        timeout-minutes: 4
       - run: bun install --cwd e2e
-      - run: bun --bun e2e/node_modules/.bin/playwright install --only-shell chromium
-      - run: bun --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts
+        timeout-minutes: 3
+      - run: bun --bun e2e/node_modules/.bin/playwright install --with-deps chromium
+        timeout-minutes: 5
+      - run: bun --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts --reporter=line,junit
+        timeout-minutes: 8
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit.xml
 
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -392,3 +510,6 @@ jobs:
           name: browser-test-results
           path: e2e/test-results/
           if-no-files-found: ignore
+
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}

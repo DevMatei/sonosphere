@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { db, transact, type Conn } from "../../db/client";
 import { oauthAccounts, users } from "../../db/schema";
 import { first, now } from "../../util";
@@ -13,14 +13,27 @@ export const findLink = (provider: string, subject: string): Promise<Link | null
       .where(and(eq(oauthAccounts.provider, provider), eq(oauthAccounts.subject, subject)))
       .limit(1)
   );
-export const linkOf = (userId: number, provider: string): Promise<Link | null> =>
+export const findLinkedUser = (provider: string, subject: string) =>
   first(
     db
-      .select()
+      .select({ link: oauthAccounts, user: users })
       .from(oauthAccounts)
-      .where(and(eq(oauthAccounts.userId, userId), eq(oauthAccounts.provider, provider)))
+      .leftJoin(users, eq(users.id, oauthAccounts.userId))
+      .where(and(eq(oauthAccounts.provider, provider), eq(oauthAccounts.subject, subject)))
       .limit(1)
   );
+
+export const linksForCallback = (provider: string, subject: string, userId: number): Promise<Link[]> =>
+  db
+    .select()
+    .from(oauthAccounts)
+    .where(
+      and(
+        eq(oauthAccounts.provider, provider),
+        or(eq(oauthAccounts.subject, subject), eq(oauthAccounts.userId, userId))
+      )
+    );
+
 export const linksOf = (userId: number): Promise<Link[]> =>
   db.select().from(oauthAccounts).where(eq(oauthAccounts.userId, userId));
 

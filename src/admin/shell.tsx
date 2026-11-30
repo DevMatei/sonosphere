@@ -1,20 +1,25 @@
-import { Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes } from "react-router-dom";
 import { Ico } from "../icons";
 import { useAuth, useTitle } from "../lib";
 import { Empty, Pane } from "../ui/base";
 import { COUNT, cx, useRole, type AdminKey, type Role } from "./common";
 import { t } from "./i18n";
-import { Dashboard } from "./dashboard";
-import { DebugTools } from "./debug-tools";
-import { Reports } from "./reports";
-import { FlagCount, Messages, Transcript } from "./messages";
-import { Users, UserDetail } from "./users";
-import { Content } from "./content";
-import { Catalogue } from "./catalogue";
-import { Audit } from "./audit";
-import { SiteSettings } from "./settings";
-import { ChangelogEditor, ChangelogPosts } from "./changelog";
+
+const Dashboard = lazy(() => import("./dashboard").then((m) => ({ default: m.Dashboard })));
+const DebugTools = lazy(() => import("./debug-tools").then((m) => ({ default: m.DebugTools })));
+const Reports = lazy(() => import("./reports").then((m) => ({ default: m.Reports })));
+const FlagCount = lazy(() => import("./messages").then((m) => ({ default: m.FlagCount })));
+const Messages = lazy(() => import("./messages").then((m) => ({ default: m.Messages })));
+const Transcript = lazy(() => import("./messages").then((m) => ({ default: m.Transcript })));
+const Users = lazy(() => import("./users").then((m) => ({ default: m.Users })));
+const UserDetail = lazy(() => import("./user-detail").then((m) => ({ default: m.UserDetail })));
+const Content = lazy(() => import("./content").then((m) => ({ default: m.Content })));
+const Catalogue = lazy(() => import("./catalogue").then((m) => ({ default: m.Catalogue })));
+const Audit = lazy(() => import("./audit").then((m) => ({ default: m.Audit })));
+const SiteSettings = lazy(() => import("./settings").then((m) => ({ default: m.SiteSettings })));
+const ChangelogEditor = lazy(() => import("./changelog").then((m) => ({ default: m.ChangelogEditor })));
+const ChangelogPosts = lazy(() => import("./changelog").then((m) => ({ default: m.ChangelogPosts })));
 
 const SECTIONS: [string, AdminKey, boolean][] = [
   ["/admin", "admin.navDashboard", false],

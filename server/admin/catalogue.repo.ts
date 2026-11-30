@@ -18,7 +18,7 @@ import {
   type AnyColumn,
   type SQL,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import {
   albumFolds,
@@ -58,10 +58,11 @@ import type {
   OrphanItem,
 } from "../../shared/admin-content";
 import { auditTx } from "../site/audit";
-import { bad } from "../http";
+import { bad, missing } from "../http";
 import { now } from "../util";
 import { getOrCreateTrackTx } from "../catalog/repo";
-import { moveEntriesTx, syncMainTx } from "../images/gallery";
+import { movePairs, moveRefsTx, type ItemMove } from "../catalog/moves";
+import { moveEntriesTx, syncAlbumMainsTx, syncMainTx } from "../images/gallery";
 
 export type Kind = CatalogueKind;
 export type Actor = { id: number | null; username: string };
@@ -111,12 +112,34 @@ const artistPlays = () =>
       .where(eq(userArtists.artistId, artists.id))
   ).as("scrobbles");
 
-const albumOrArtist = (pattern: string) => or(matches(albums.titleNorm, pattern), matches(artists.nameNorm, pattern));
-const trackOrArtist = (pattern: string) => or(matches(tracks.titleNorm, pattern), matches(artists.nameNorm, pattern));
+function matchingReleaseIds(table: typeof albums | typeof tracks, pattern: string) {
+  return db
+    .select({ id: table.id })
+    .from(table)
+    .where(matches(table.titleNorm, pattern))
+    .union(
+      db
+        .select({ id: table.id })
+        .from(artists)
+        .innerJoin(table, eq(table.artistId, artists.id))
+        .where(matches(artists.nameNorm, pattern))
+    );
+}
+
+function searchPage(table: ReturnType<typeof tableOf>, label: AnyPgColumn, filter: SQL, pg: Page) {
+  return db
+    .select({ id: table.id })
+    .from(table)
+    .where(filter)
+    .orderBy(label, table.id)
+    .limit(pg.limit)
+    .offset(pg.offset)
+    .as("search_page");
+}
 
 export async function search(kind: Kind, pattern: string, pg: Page): Promise<CatalogueItem[]> {
   if (kind === "artist") {
-    const plays = artistPlays();
+    const page = searchPage(artists, artists.nameNorm, matches(artists.nameNorm, pattern), pg);
     return db
       .select({
         id: artists.id,
@@ -125,15 +148,14 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
         createdAt: artists.createdAt,
         tracks: artistTracks(),
         albums: artistAlbums(),
-        scrobbles: plays,
+        scrobbles: artistPlays(),
       })
       .from(artists)
-      .where(matches(artists.nameNorm, pattern))
-      .orderBy(desc(plays), artists.nameNorm)
-      .limit(pg.limit)
-      .offset(pg.offset);
+      .innerJoin(page, eq(page.id, artists.id))
+      .orderBy(artists.nameNorm, artists.id);
   }
   if (kind === "album") {
+    const page = searchPage(albums, albums.titleNorm, inArray(albums.id, matchingReleaseIds(albums, pattern)), pg);
     const plays = number(
       db
         .select({ c: tally(userAlbums.plays) })
@@ -153,11 +175,10 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
       })
       .from(albums)
       .innerJoin(artists, eq(artists.id, albums.artistId))
-      .where(albumOrArtist(pattern))
-      .orderBy(desc(plays), albums.titleNorm)
-      .limit(pg.limit)
-      .offset(pg.offset);
+      .innerJoin(page, eq(page.id, albums.id))
+      .orderBy(albums.titleNorm, albums.id);
   }
+  const page = searchPage(tracks, tracks.titleNorm, inArray(tracks.id, matchingReleaseIds(tracks, pattern)), pg);
   const plays = number(
     db
       .select({ c: tally(userTracks.plays) })
@@ -176,32 +197,16 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .where(trackOrArtist(pattern))
-    .orderBy(desc(plays), tracks.titleNorm)
-    .limit(pg.limit)
-    .offset(pg.offset);
+    .innerJoin(page, eq(page.id, tracks.id))
+    .orderBy(tracks.titleNorm, tracks.id);
 }
 
 export function searchCount(kind: Kind, pattern: string): Promise<number> {
   if (kind === "artist") {
     return total(db.select({ c: count() }).from(artists).where(matches(artists.nameNorm, pattern)));
   }
-  if (kind === "album") {
-    return total(
-      db
-        .select({ c: count() })
-        .from(albums)
-        .innerJoin(artists, eq(artists.id, albums.artistId))
-        .where(albumOrArtist(pattern))
-    );
-  }
-  return total(
-    db
-      .select({ c: count() })
-      .from(tracks)
-      .innerJoin(artists, eq(artists.id, tracks.artistId))
-      .where(trackOrArtist(pattern))
-  );
+  const ids = matchingReleaseIds(kind === "album" ? albums : tracks, pattern).as("matching_ids");
+  return total(db.select({ c: count() }).from(ids));
 }
 
 export const artistNames = () => db.select({ id: artists.id, name: artists.name }).from(artists).orderBy(artists.id);
@@ -218,62 +223,43 @@ export const artistsWithCounts = (ids: number[]): Promise<DuplicateArtist[]> =>
     .from(artists)
     .where(sql`${artists.id} = ANY(${sql.param(ids)}::int[])`);
 
-// Tags, wiki, shouts and lock.
-async function moveItemRefsTx(tx: Tx, type: Kind, src: number, dst: number): Promise<void> {
-  const g = alias(taggings, "g");
-  const l = alias(wikiLocks, "l");
-  const sameTagging = and(
-    sql`COALESCE(${g.userId}, 0) = COALESCE(${taggings.userId}, 0)`,
-    eq(g.tagId, taggings.tagId),
-    eq(g.itemType, type),
-    eq(g.itemId, dst)
-  );
-  const srcTaggings = and(eq(taggings.itemType, type), eq(taggings.itemId, src));
-  await tx
-    .update(taggings)
-    .set({ itemId: dst })
-    .where(and(srcTaggings, notExists(tx.select({ one }).from(g).where(sameTagging))));
-  await tx.delete(taggings).where(srcTaggings);
+async function moveItemRefsTx(tx: Tx, type: Kind, pairs: SQL): Promise<void> {
+  const item = sql`ref.item_type = ${type}`;
+  await tx.execute(sql`
+    INSERT INTO ${taggings} (user_id, tag_id, item_type, item_id, created_at, weight)
+    SELECT t.user_id, t.tag_id, t.item_type, move.target, t.created_at, t.weight
+    FROM ${pairs} JOIN ${taggings} t ON t.item_type = ${type} AND t.item_id = move.source
+    ON CONFLICT DO NOTHING
+  `);
+  await tx.execute(sql`
+    DELETE FROM ${taggings} t USING ${pairs} WHERE t.item_type = ${type} AND t.item_id = move.source
+  `);
 
-  const [top] = await tx
-    .select({ v: sql<number>`COALESCE(MAX(${wikis.version}), 0)` })
-    .from(wikis)
-    .where(and(eq(wikis.itemType, type), eq(wikis.itemId, src)));
-  const srcTop = top?.v ?? 0;
-  if (srcTop) {
-    // the destination's versions move above the source's history so its text stays current
-    await tx
-      .update(wikis)
-      .set({ version: sql`${wikis.version} + ${srcTop}` })
-      .where(and(eq(wikis.itemType, type), eq(wikis.itemId, dst)));
-    await tx
-      .update(wikis)
-      .set({ itemId: dst })
-      .where(and(eq(wikis.itemType, type), eq(wikis.itemId, src)));
-  }
-
-  await tx
-    .update(shouts)
-    .set({ targetId: dst })
-    .where(and(eq(shouts.targetType, type), eq(shouts.targetId, src)));
-
-  const dstLocked = tx
-    .select({ one })
-    .from(l)
-    .where(and(eq(l.itemType, type), eq(l.itemId, dst)));
-  const srcLock = and(eq(wikiLocks.itemType, type), eq(wikiLocks.itemId, src));
-  await tx
-    .update(wikiLocks)
-    .set({ itemId: dst })
-    .where(and(srcLock, notExists(dstLocked)));
-  await tx.delete(wikiLocks).where(srcLock);
+  // Stage shifted destination versions below zero to avoid collisions with their old keys.
+  await tx.execute(sql`
+    UPDATE ${wikis} d SET version = -d.version - history.latest
+    FROM ${pairs}
+    JOIN LATERAL (
+      SELECT MAX(s.version) AS latest FROM ${wikis} s WHERE s.item_type = ${type} AND s.item_id = move.source
+    ) history ON history.latest > 0
+    WHERE d.item_type = ${type} AND d.item_id = move.target
+  `);
+  await tx.execute(sql`
+    UPDATE ${wikis} d SET version = -d.version
+    FROM ${pairs} WHERE d.item_type = ${type} AND d.item_id = move.target AND d.version < 0
+  `);
+  await moveRefsTx(tx, pairs, wikis.itemId, item);
+  await moveRefsTx(tx, pairs, shouts.targetId, sql`ref.target_type = ${type}`);
+  await moveRefsTx(tx, pairs, wikiLocks.itemId, item, [wikiLocks.itemType]);
 }
 
 // Earlier moves into the source follow it, so every old id points straight at a live row.
-async function recordMoveTx(tx: Tx, kind: Kind, src: number, dst: number): Promise<void> {
-  const into = and(eq(catalogueMoves.kind, kind), eq(catalogueMoves.toId, src));
-  await tx.update(catalogueMoves).set({ toId: dst }).where(into);
-  await tx.insert(catalogueMoves).values({ kind, fromId: src, toId: dst, movedAt: now() });
+async function recordMovesTx(tx: Tx, kind: Kind, pairs: SQL): Promise<void> {
+  await moveRefsTx(tx, pairs, catalogueMoves.toId, sql`ref.kind = ${kind}`);
+  await tx.execute(sql`
+    INSERT INTO ${catalogueMoves} (kind, from_id, to_id, moved_at)
+    SELECT ${kind}, move.source, move.target, ${now()} FROM ${pairs}
+  `);
 }
 
 export async function artistMove(source: number) {
@@ -297,127 +283,99 @@ export async function artistMergeState(ids: number[]) {
 
 const atLeast = (column: AnyColumn, n: number) => sql`CASE WHEN ${column} < ${n} THEN ${n} ELSE ${column} END`;
 
-async function moveTrackPlaysTx(tx: Tx, moves: { id: number; twin: number }[], artistId: number) {
+async function mergeTracksTx(tx: Tx, moves: ItemMove[]) {
   if (!moves.length) return;
-  const sources = moves.map(({ id }) => id);
-  const targets = moves.map(({ twin }) => twin);
+  const pairs = movePairs(moves);
   await tx.execute(sql`
-    UPDATE ${scrobbles} AS play
-    SET track_id = move.target, artist_id = ${artistId}
-    FROM unnest(${sql.param(sources)}::int[], ${sql.param(targets)}::int[]) AS move(source, target)
+    INSERT INTO ${trackArtists} (track_id, artist_id, position)
+    SELECT move.target, credit.artist_id, credit.position FROM ${pairs}
+    JOIN ${tracks} d ON d.id = move.target
+    JOIN ${trackArtists} credit ON credit.track_id = move.source AND credit.artist_id <> d.artist_id
+    ON CONFLICT DO NOTHING
+  `);
+
+  await tx.execute(sql`
+    UPDATE ${scrobbles} play SET track_id = move.target, artist_id = d.artist_id
+    FROM ${pairs} JOIN ${tracks} d ON d.id = move.target
     WHERE play.track_id = move.source AND NOT EXISTS (
       SELECT 1 FROM ${scrobbles} AS saved
       WHERE saved.track_id = move.target AND saved.user_id = play.user_id AND saved.played_at = play.played_at
     )
   `);
-  await tx.delete(scrobbles).where(sql`${scrobbles.trackId} = ANY(${sql.param(sources)}::int[])`);
+  await tx.execute(sql`DELETE FROM ${scrobbles} play USING ${pairs} WHERE play.track_id = move.source`);
+
+  await moveRefsTx(tx, pairs, lovedTracks.trackId, undefined, [lovedTracks.userId]);
+  await moveRefsTx(tx, pairs, albumTracks.trackId, undefined, [albumTracks.albumId]);
+  for (const column of [playlistTracks.trackId, recordingMbids.trackId, obsessions.trackId, nowPlaying.trackId]) {
+    await moveRefsTx(tx, pairs, column);
+  }
+  await moveItemRefsTx(tx, "track", pairs);
+  await tx.execute(sql`
+    UPDATE ${tracks} d SET
+      base_playcount = d.base_playcount + s.base_playcount,
+      base_listeners = GREATEST(d.base_listeners, s.base_listeners),
+      duration = CASE WHEN d.duration = 0 THEN s.duration ELSE d.duration END,
+      album_id = COALESCE(d.album_id, s.album_id)
+    FROM ${pairs} JOIN ${tracks} s ON s.id = move.source WHERE d.id = move.target
+  `);
+  await recordMovesTx(tx, "track", pairs);
+  await tx.execute(sql`DELETE FROM ${tracks} s USING ${pairs} WHERE s.id = move.source`);
 }
 
-async function mergeTrackTx(tx: Tx, src: number, dst: number, playsMoved = false): Promise<void> {
-  const [s] = await tx.select().from(tracks).where(eq(tracks.id, src));
-  const [d] = await tx.select().from(tracks).where(eq(tracks.id, dst));
-  if (!s || !d) return;
-  const lv = alias(lovedTracks, "lv");
-  const at = alias(albumTracks, "at");
-
-  await tx
-    .insert(trackArtists)
-    .select(
-      tx
-        .select({
-          trackId: sql<number>`${dst}`.as("track_id"),
-          artistId: trackArtists.artistId,
-          position: trackArtists.position,
-        })
-        .from(trackArtists)
-        .where(and(eq(trackArtists.trackId, src), ne(trackArtists.artistId, d.artistId)))
-    )
-    .onConflictDoNothing();
-
-  // a play already on the destination (same listener, same second) is a duplicate and is dropped
-  if (!playsMoved) await moveTrackPlaysTx(tx, [{ id: src, twin: dst }], d.artistId);
-
-  const dupLove = tx
-    .select({ one })
-    .from(lv)
-    .where(and(eq(lv.userId, lovedTracks.userId), eq(lv.trackId, dst)));
-  await tx
-    .update(lovedTracks)
-    .set({ trackId: dst })
-    .where(and(eq(lovedTracks.trackId, src), notExists(dupLove)));
-  await tx.delete(lovedTracks).where(eq(lovedTracks.trackId, src));
-
-  const dupListing = tx
-    .select({ one })
-    .from(at)
-    .where(and(eq(at.albumId, albumTracks.albumId), eq(at.trackId, dst)));
-  await tx
-    .update(albumTracks)
-    .set({ trackId: dst })
-    .where(and(eq(albumTracks.trackId, src), notExists(dupListing)));
-  await tx.delete(albumTracks).where(eq(albumTracks.trackId, src));
-
-  await tx.update(playlistTracks).set({ trackId: dst }).where(eq(playlistTracks.trackId, src));
-  await tx.update(recordingMbids).set({ trackId: dst }).where(eq(recordingMbids.trackId, src));
-  await tx.update(obsessions).set({ trackId: dst }).where(eq(obsessions.trackId, src));
-  await tx.update(nowPlaying).set({ trackId: dst }).where(eq(nowPlaying.trackId, src));
-  await moveItemRefsTx(tx, "track", src, dst);
-  await tx
-    .update(tracks)
-    .set({
-      basePlaycount: sql`${tracks.basePlaycount} + ${s.basePlaycount}`,
-      baseListeners: atLeast(tracks.baseListeners, s.baseListeners),
-      duration: sql`CASE WHEN ${tracks.duration} = 0 THEN ${s.duration} ELSE ${tracks.duration} END`,
-      albumId: sql`COALESCE(${tracks.albumId}, ${s.albumId})`,
-    })
-    .where(eq(tracks.id, dst));
-  await recordMoveTx(tx, "track", src, dst);
-  await tx.delete(tracks).where(eq(tracks.id, src));
-}
-
-async function mergeAlbumTx(tx: Tx, src: number, dst: number): Promise<void> {
-  const [s] = await tx.select().from(albums).where(eq(albums.id, src));
-  if (!s) return;
-  await moveEntriesTx(tx, "album", src, dst);
-  const at = alias(albumTracks, "at");
-  await tx.update(tracks).set({ albumId: dst }).where(eq(tracks.albumId, src));
-  const dupListing = tx
-    .select({ one })
-    .from(at)
-    .where(and(eq(at.albumId, dst), eq(at.trackId, albumTracks.trackId)));
-  await tx
-    .update(albumTracks)
-    .set({ albumId: dst })
-    .where(and(eq(albumTracks.albumId, src), notExists(dupListing)));
-  await tx.delete(albumTracks).where(eq(albumTracks.albumId, src));
-  await tx.update(scrobbles).set({ albumId: dst }).where(eq(scrobbles.albumId, src));
-  await tx.update(nowPlaying).set({ albumId: dst }).where(eq(nowPlaying.albumId, src));
-  await moveItemRefsTx(tx, "album", src, dst);
-  await tx.update(albumFolds).set({ albumId: dst }).where(eq(albumFolds.albumId, src));
-  await tx
-    .insert(albumFolds)
-    .values({ artistId: s.artistId, titleNorm: s.titleNorm, albumId: dst })
-    .onConflictDoUpdate({ target: [albumFolds.artistId, albumFolds.titleNorm], set: { albumId: dst } });
-  await tx
-    .update(albums)
-    .set({
-      basePlaycount: sql`${albums.basePlaycount} + ${s.basePlaycount}`,
-      baseListeners: atLeast(albums.baseListeners, s.baseListeners),
-      imageId: sql`COALESCE(${albums.imageId}, ${s.imageId})`,
-      releaseDate: sql`COALESCE(${albums.releaseDate}, ${s.releaseDate})`,
-    })
-    .where(eq(albums.id, dst));
-  await syncMainTx(tx, "album", dst);
-  await recordMoveTx(tx, "album", src, dst);
-  await tx.delete(albums).where(eq(albums.id, src));
+async function mergeAlbumsTx(tx: Tx, moves: ItemMove[]) {
+  if (!moves.length) return;
+  const pairs = movePairs(moves);
+  await moveEntriesTx(tx, "album", pairs);
+  await moveRefsTx(tx, pairs, albumTracks.albumId, undefined, [albumTracks.trackId]);
+  for (const column of [tracks.albumId, scrobbles.albumId, nowPlaying.albumId, albumFolds.albumId]) {
+    await moveRefsTx(tx, pairs, column);
+  }
+  await moveItemRefsTx(tx, "album", pairs);
+  await tx.execute(sql`
+    INSERT INTO ${albumFolds} (artist_id, title_norm, album_id)
+    SELECT s.artist_id, s.title_norm, move.target FROM ${pairs} JOIN ${albums} s ON s.id = move.source
+    ON CONFLICT (artist_id, title_norm) DO UPDATE SET album_id = EXCLUDED.album_id
+  `);
+  await tx.execute(sql`
+    UPDATE ${albums} d SET
+      base_playcount = d.base_playcount + s.base_playcount,
+      base_listeners = GREATEST(d.base_listeners, s.base_listeners),
+      image_id = COALESCE(d.image_id, s.image_id),
+      release_date = COALESCE(d.release_date, s.release_date)
+    FROM ${pairs} JOIN ${albums} s ON s.id = move.source WHERE d.id = move.target
+  `);
+  await syncAlbumMainsTx(tx, pairs);
+  await recordMovesTx(tx, "album", pairs);
+  await tx.execute(sql`DELETE FROM ${albums} s USING ${pairs} WHERE s.id = move.source`);
 }
 
 // Albums and tracks the target already has under the same title are merged; the rest move over as they are.
 export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{ merged: number; moved: number }> {
-  const [s] = await tx.select().from(artists).where(eq(artists.id, src));
+  const rows = await tx
+    .select()
+    .from(artists)
+    .where(inArray(artists.id, [src, dst]))
+    .orderBy(artists.id)
+    .for("update");
+  const s = rows.find((row) => row.id === src);
   let merged = 0;
   let moved = 0;
   if (!s) return { merged, moved };
+  if (rows.length !== 2) missing("artistNotFound");
+
+  // Use the same item locks as standalone merges and gallery edits before moving child rows.
+  await tx
+    .select({ id: albums.id })
+    .from(albums)
+    .where(inArray(albums.artistId, [src, dst]))
+    .orderBy(albums.id)
+    .for("update");
+  await tx
+    .select({ id: tracks.id })
+    .from(tracks)
+    .where(inArray(tracks.artistId, [src, dst]))
+    .orderBy(tracks.id)
+    .for("update");
 
   const dstTracks = alias(tracks, "dst_tracks");
   const srcTracks = await tx
@@ -426,12 +384,9 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
     .leftJoin(dstTracks, and(eq(dstTracks.artistId, dst), eq(dstTracks.titleNorm, tracks.titleNorm)))
     .where(eq(tracks.artistId, src))
     .orderBy(tracks.id);
-  const trackMoves = srcTracks.flatMap(({ id, twin }) => (twin === null ? [] : [{ id, twin }]));
-  await moveTrackPlaysTx(tx, trackMoves, dst);
-  for (const t of trackMoves) {
-    await mergeTrackTx(tx, t.id, t.twin, true);
-    merged++;
-  }
+  const trackMoves = srcTracks.flatMap(({ id, twin }) => (twin === null ? [] : [{ source: id, target: twin }]));
+  await mergeTracksTx(tx, trackMoves);
+  merged += trackMoves.length;
   const movableTracks = srcTracks.filter((t) => t.twin === null).map((t) => t.id);
   if (movableTracks.length) {
     await tx
@@ -448,11 +403,9 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
     .leftJoin(dstAlbums, and(eq(dstAlbums.artistId, dst), eq(dstAlbums.titleNorm, albums.titleNorm)))
     .where(eq(albums.artistId, src))
     .orderBy(albums.id);
-  for (const a of srcAlbums) {
-    if (a.twin === null) continue;
-    await mergeAlbumTx(tx, a.id, a.twin);
-    merged++;
-  }
+  const albumMoves = srcAlbums.flatMap(({ id, twin }) => (twin === null ? [] : [{ source: id, target: twin }]));
+  await mergeAlbumsTx(tx, albumMoves);
+  merged += albumMoves.length;
   const movableAlbums = srcAlbums.filter((a) => a.twin === null).map((a) => a.id);
   if (movableAlbums.length) {
     await tx
@@ -517,8 +470,9 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
     .where(and(eq(eventArtists.artistId, src), notExists(dupEvent)));
   await tx.delete(eventArtists).where(eq(eventArtists.artistId, src));
 
-  await moveItemRefsTx(tx, "artist", src, dst);
-  await moveEntriesTx(tx, "artist", src, dst);
+  const pairs = movePairs([{ source: src, target: dst }]);
+  await moveItemRefsTx(tx, "artist", pairs);
+  await moveEntriesTx(tx, "artist", pairs);
   await tx
     .update(artists)
     .set({
@@ -528,7 +482,7 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
     })
     .where(eq(artists.id, dst));
   await syncMainTx(tx, "artist", dst);
-  await recordMoveTx(tx, "artist", src, dst);
+  await recordMovesTx(tx, "artist", pairs);
   await tx.delete(artists).where(eq(artists.id, src));
   return { merged, moved };
 }
@@ -642,35 +596,25 @@ export async function merge(
     let detail: MergeDetail = {};
     let changed = [dst];
     if (kind === "artist") {
-      await tx
-        .select({ id: artists.id })
-        .from(artists)
-        .where(inArray(artists.id, [src, dst]))
-        .orderBy(artists.id)
-        .for("update");
       detail = await mergeArtistTx(tx, src, dst);
     } else if (kind === "album") {
-      await tx
+      const rows = await tx
         .select({ id: albums.id })
         .from(albums)
         .where(inArray(albums.id, [src, dst]))
         .orderBy(albums.id)
         .for("update");
-      await mergeAlbumTx(tx, src, dst);
+      if (rows.length === 2) await mergeAlbumsTx(tx, [{ source: src, target: dst }]);
       changed = [];
     } else {
-      await tx
-        .select({ id: tracks.id })
+      const rows = await tx
+        .select({ id: tracks.artistId })
         .from(tracks)
         .where(inArray(tracks.id, [src, dst]))
         .orderBy(tracks.id)
         .for("update");
-      const rows = await tx
-        .select({ id: tracks.artistId })
-        .from(tracks)
-        .where(inArray(tracks.id, [src, dst]));
       changed = rows.map((t) => t.id);
-      await mergeTrackTx(tx, src, dst);
+      if (rows.length === 2) await mergeTracksTx(tx, [{ source: src, target: dst }]);
     }
     await auditTx(tx, actor, entry(detail));
     return { detail, artists: [...new Set(changed)] };

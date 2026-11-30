@@ -4,7 +4,7 @@ import type { MeResponse } from "../../shared/auth";
 import type { ActiveSessions } from "../../shared/sessions";
 import type { TotpRecovery, TotpSetup } from "../../shared/totp";
 import type { Mail } from "../mail";
-import { users } from "../db/schema";
+import { emailTokens, mailLog, scrobbles, users } from "../db/schema";
 import { totpCode } from "./totp-code";
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
@@ -18,9 +18,9 @@ const mail: Mail[] = [];
 const restore: (() => void)[] = [];
 let client = 0;
 
-function request(path: string, body?: Record<string, unknown>, cookie?: string) {
+function request(path: string, body?: Record<string, unknown>, cookie?: string, method = body ? "POST" : "GET") {
   return new Request(`${origin}${path}`, {
-    method: body ? "POST" : "GET",
+    method,
     headers: {
       "X-Forwarded-For": `192.0.2.${client}`,
       ...(cookie ? { Cookie: cookie } : {}),
@@ -164,6 +164,30 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     await expectViewer(original, "passworduser");
   });
 
+  test("profile PATCH validates the entire request before starting an email change", async () => {
+    const sid = await signup("profileuser");
+    const patch = (body: Record<string, unknown>) => api.handle(request("/api/me", body, sid, "PATCH"));
+    const email = "new-profile@example.test";
+    const original = (await expectViewer(sid, "profileuser"))!;
+    const changeTokens = () => db.select().from(emailTokens).where(eq(emailTokens.email, email));
+    const approvalMail = () => db.select().from(mailLog).where(eq(mailLog.to, original.email));
+
+    expect((await patch({ email, hideRecent: "true" })).status).toBe(400);
+    expect((await patch({ email, realname: "Unverified" })).status).toBe(403);
+    expect(await changeTokens()).toHaveLength(0);
+    expect(await approvalMail()).toHaveLength(0);
+
+    const saved = await patch({ email, hideRecent: true });
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).user).toMatchObject({ email: original.email, pendingEmail: email, hideRecent: true });
+    expect(await changeTokens()).toMatchObject([{ kind: "change-approve", userId: original.id }]);
+    expect(await approvalMail()).toHaveLength(1);
+
+    const theme = await patch({ theme: "dark" });
+    expect(theme.status).toBe(200);
+    expect((await theme.json()).user).toMatchObject({ theme: "dark", pendingEmail: email, hideRecent: true });
+  });
+
   test("Google OAuth completes a verified signup and signs the linked user in on their next visit", async () => {
     const path = "/api/auth/oauth/google";
     const start = () => call(`${path}/start?next=/settings/account`);
@@ -296,6 +320,40 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     await expectViewer(admin, "fixtureadmin");
   });
 
+  test("recent RSS links resolve the exact play after it leaves the first page", async () => {
+    const sid = await signup("feedlistener");
+    const recent = "/api/user/recent?name=feedlistener";
+    const feed = "/api/feeds/feedlistener/recent";
+    const played = await call("/api/scrobble", { artist: "Feed Artist", track: "Earlier play" }, sid);
+    expect(played.status).toBe(200);
+    const { items } = (await (await call(recent)).json()) as { items: { id: number }[] };
+    const id = items[0]!.id;
+    const url = `${origin}/user/feedlistener/library#scrobble-${id}`;
+    const rss = await (await call(feed)).text();
+    expect(rss).toContain(`<link>${url}</link>`);
+    expect(rss).toContain(`<guid isPermaLink="false">${url}</guid>`);
+
+    const [play] = await db.select().from(scrobbles).where(eq(scrobbles.id, id));
+    const { userId, trackId, artistId, playedAt } = play!;
+    await db
+      .insert(scrobbles)
+      .values(Array.from({ length: 50 }, (_, i) => ({ userId, trackId, artistId, playedAt: playedAt + i + 1 })));
+    const latest = (await (await call(recent)).json()) as { items: { id: number }[]; total: number };
+    expect(latest.total).toBe(51);
+    expect(latest.items.map((item) => item.id)).not.toContain(id);
+    const linked = `${recent}&scrobble=${id}`;
+    expect(await (await call(linked)).json()).toMatchObject({ items: [{ id, title: "Earlier play" }], total: 1 });
+
+    await signup("otherfeedlistener");
+    expect(await (await call(`/api/user/recent?name=otherfeedlistener&scrobble=${id}`)).json()).toMatchObject({
+      items: [],
+      total: 0,
+    });
+    await db.update(users).set({ hideRecent: true }).where(eq(users.username, "feedlistener"));
+    expect(await (await call(linked)).json()).toMatchObject({ items: [], hidden: true });
+    expect((await call(feed)).status).toBe(403);
+  });
+
   test("hide-recent keeps charts public; private listening restricts both to the owner", async () => {
     const sid = await signup("privateuser");
     const other = await signup("otheruser");
@@ -305,6 +363,8 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     const filter = eq(users.username, "privateuser");
     const recent = "/api/user/recent?name=privateuser";
     const top = "/api/user/top?name=privateuser&kind=tracks";
+    const profile = "/api/user?name=privateuser";
+    const profileDetails = "/api/user/details?name=privateuser&overview=1";
     const nowPlaying = publicPlayingRoutes["/api/user/nowplaying"]!;
     const playing = "/api/user/nowplaying?name=privateuser";
     const expectVisibility = async (path: string, hidden: boolean, cookie?: string) => {
@@ -316,6 +376,14 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     };
 
     await expectVisibility(recent, false);
+    const core = await call(`${profile}&core=1`);
+    expect(core.status).toBe(200);
+    const coreBody = await core.json();
+    expect(coreBody).toMatchObject({ playcount: 1, artistCount: 1, trackCount: 1 });
+    expect(coreBody).not.toHaveProperty("streak");
+    const full = await call(profile);
+    expect(full.status).toBe(200);
+    expect(await full.json()).toMatchObject({ playcount: 1, streak: 1, taste: null, obsession: null });
     expect((await nowPlaying(request(playing)))?.status).toBe(200);
     await db.update(users).set({ hideRecent: true }).where(filter);
     await expectVisibility(recent, true, other);
@@ -326,9 +394,16 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     await expectVisibility(top, true, other);
     await expectVisibility(recent, false, sid);
     await expectVisibility(top, false, sid);
+    const privateDetails = await call(profileDetails, undefined, other);
+    expect(privateDetails.status).toBe(200);
+    expect(await privateDetails.json()).toMatchObject({ streak: 0, taste: null });
+    const ownerDetails = await call(profileDetails, undefined, sid);
+    expect(ownerDetails.status).toBe(200);
+    expect(await ownerDetails.json()).toMatchObject({ streak: 1, taste: null });
     expect((await nowPlaying(request(playing, undefined, sid)))?.status).toBe(403);
 
     await db.update(users).set({ banned: true }).where(filter);
     expect((await call(recent, undefined, other)).status).toBe(404);
+    expect((await call(profileDetails, undefined, other)).status).toBe(404);
   });
 });

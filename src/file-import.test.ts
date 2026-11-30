@@ -60,6 +60,16 @@ function zip(entries: [name: string, text: string, declaredSize?: number][]) {
   return new File([...localFiles, central, end], "export.zip");
 }
 
+test("imports a top-level loved list from a neutral filename", async () => {
+  const file = new File([JSON.stringify({ loved: [row] })], "export.json");
+  expect(await parseImportFile(file)).toEqual({ kind: "loved", rows: [row] });
+});
+
+test("keeps scrobble wrapper precedence when a loved list is also present", async () => {
+  const file = new File([JSON.stringify({ scrobbles: [row], loved: [standardRow] })], "export.json");
+  expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", rows: [row] });
+});
+
 test("recognizes renamed Spotify history and keeps only valid music plays of at least 30 seconds", async () => {
   const history = [
     null,
@@ -97,6 +107,15 @@ test("reads Spotify Account Data ZIPs and ignores podcast exports", async () => 
   const file = zip([
     ["Spotify Account Data/StreamingHistory_music_0.json", JSON.stringify([standard])],
     ["Spotify Account Data/StreamingHistory_podcast_0.json", "unused", 0xffffffff],
+  ]);
+  expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", spotify: true, rows: [standardRow] });
+});
+
+test("falls back to standard Spotify history when extended history has no eligible plays", async () => {
+  const file = zip([
+    ["Streaming_History_Audio_0.json", "[]"],
+    ["Streaming_History_Audio_1.json", JSON.stringify([{ ...extended, ms_played: 29_999 }])],
+    ["StreamingHistory_music_0.json", JSON.stringify([standard])],
   ]);
   expect(await parseImportFile(file)).toEqual({ kind: "scrobbles", spotify: true, rows: [standardRow] });
 });

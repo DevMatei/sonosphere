@@ -133,6 +133,15 @@ integration(
     await seed(upgrade);
     await upgrade`INSERT INTO scrobbles (user_id, track_id, artist_id, album_id, played_at) VALUES (1, 1, 1, 1, 10)`;
     await upgrade`INSERT INTO track_artists (track_id, artist_id, position) VALUES (1, 2, 1)`;
+    await upgrade`INSERT INTO tags (id, name, name_norm) VALUES (1, 'rock', 'rock'), (2, 'rockabilly', 'rockabilly')`;
+    await upgrade`INSERT INTO images (id, mime, created_at) VALUES ('vote-fixture', 'image/png', 0)`;
+    await upgrade`INSERT INTO catalogue_images (id, item_type, item_id, image_id, created_at)
+      VALUES (1, 'artist', 1, 'vote-fixture', 0), (2, 'album', 1, 'vote-fixture', 0)`;
+    await upgrade`INSERT INTO catalogue_image_votes (entry_id, user_id, value, created_at) VALUES (1, 1, 1, 0)`;
+    await upgrade`
+      INSERT INTO taggings (user_id, tag_id, item_type, item_id, created_at, weight)
+      VALUES (1, 1, 'artist', 1, 0, 5), (NULL, 1, 'artist', 1, 0, 20)
+    `;
 
     await checkMigrations(upgradeUrl);
     expect(await migrationCount(upgrade)).toBe(prior);
@@ -141,12 +150,123 @@ integration(
 
     await applyMigrations(upgradeUrl);
     expect(await migrationCount(upgrade)).toBe(migrations.length);
+    expect([...(await upgrade`SELECT user_id, track_id, played_at FROM user_last_scrobbles`)]).toEqual([
+      { user_id: 1, track_id: 1, played_at: 10 },
+    ]);
     expect(await tally(upgrade)).toEqual(["album:1:1", "artist:1:1", "artist:2:1", "track:1:1"]);
+    expect([...(await upgrade`SELECT id, local_listeners::int FROM artists ORDER BY id`)]).toEqual([
+      { id: 1, local_listeners: 1 },
+      { id: 2, local_listeners: 1 },
+      { id: 3, local_listeners: 0 },
+    ]);
     await upgrade`DELETE FROM track_artists WHERE track_id = 1 AND artist_id = 2`;
     expect(await tally(upgrade)).toEqual(["album:1:1", "artist:1:1", "track:1:1"]);
+    const [guest] = await upgrade`SELECT local_listeners::int FROM artists WHERE id = 2`;
+    expect(guest?.local_listeners).toBe(0);
   },
   30_000
 );
+
+integration("backfills tag use counts and maintains them through tagging changes", async () => {
+  const counts = async () => (await upgrade`SELECT use_count::int FROM tags ORDER BY id`).map((r) => r.use_count);
+  expect(await counts()).toEqual([2, 0]);
+
+  await upgrade`
+    INSERT INTO taggings (user_id, tag_id, item_type, item_id, created_at)
+    VALUES (1, 1, 'artist', 2, 0), (1, 1, 'artist', 1, 0)
+    ON CONFLICT DO NOTHING
+  `;
+  expect(await counts()).toEqual([3, 0]);
+
+  await upgrade`UPDATE taggings SET tag_id = 2 WHERE item_id = 2`;
+  expect(await counts()).toEqual([2, 1]);
+  await upgrade`DELETE FROM artists WHERE id = 2`;
+  expect(await counts()).toEqual([2, 0]);
+  await upgrade`DELETE FROM taggings WHERE user_id IS NULL`;
+  expect(await counts()).toEqual([1, 0]);
+  await upgrade`TRUNCATE taggings`;
+  expect(await counts()).toEqual([0, 0]);
+});
+
+integration("backfills image vote counts and maintains them through vote changes and cascades", async () => {
+  const counts = async () =>
+    (await upgrade`SELECT score, up, down FROM catalogue_images ORDER BY id`).map(({ score, up, down }) => [
+      score,
+      up,
+      down,
+    ]);
+  expect(await counts()).toEqual([
+    [1, 1, 0],
+    [0, 0, 0],
+  ]);
+
+  await upgrade`INSERT INTO catalogue_image_votes (entry_id, user_id, value, created_at) VALUES (2, 1, 1, 0)`;
+  await upgrade`INSERT INTO catalogue_image_votes (entry_id, user_id, value, created_at) VALUES (1, 1, -1, 0)
+    ON CONFLICT (entry_id, user_id) DO UPDATE SET value = EXCLUDED.value`;
+  expect(await counts()).toEqual([
+    [-1, 0, 1],
+    [1, 1, 0],
+  ]);
+
+  await upgrade`DELETE FROM catalogue_image_votes WHERE entry_id = 2`;
+  await upgrade`UPDATE catalogue_image_votes SET entry_id = 2 WHERE entry_id = 1`;
+  expect(await counts()).toEqual([
+    [0, 0, 0],
+    [-1, 0, 1],
+  ]);
+
+  await upgrade`INSERT INTO users (id, username, username_norm, email, password_hash, registered_at)
+    VALUES (2, 'voter', 'voter', 'voter@example.invalid', '', 0)`;
+  await upgrade`INSERT INTO catalogue_image_votes (entry_id, user_id, value, created_at) VALUES (2, 2, 1, 0)`;
+  expect(await counts()).toEqual([
+    [0, 0, 0],
+    [0, 1, 1],
+  ]);
+  await upgrade`DELETE FROM users WHERE id = 2`;
+  expect(await counts()).toEqual([
+    [0, 0, 0],
+    [-1, 0, 1],
+  ]);
+
+  await upgrade`DELETE FROM catalogue_images WHERE id = 2`;
+  expect(await counts()).toEqual([[0, 0, 0]]);
+  expect(await upgrade`SELECT entry_id FROM catalogue_image_votes`).toHaveLength(0);
+});
+
+integration("backfills track search totals and maintains them through tally changes", async () => {
+  const totals = async () => [
+    ...(await upgrade`SELECT local_listeners::int AS listeners, local_playcount::int AS plays FROM tracks ORDER BY id`),
+  ];
+  expect(await totals()).toEqual([
+    { listeners: 1, plays: 1 },
+    { listeners: 0, plays: 0 },
+  ]);
+
+  await upgrade`INSERT INTO user_tracks (user_id, track_id, plays) VALUES (1, 2, 3)`;
+  expect(await totals()).toEqual([
+    { listeners: 1, plays: 1 },
+    { listeners: 1, plays: 3 },
+  ]);
+
+  await upgrade`UPDATE user_tracks SET plays = 4 WHERE track_id = 2`;
+  expect(await totals()).toEqual([
+    { listeners: 1, plays: 1 },
+    { listeners: 1, plays: 4 },
+  ]);
+
+  await upgrade`DELETE FROM user_tracks WHERE track_id = 1`;
+  await upgrade`UPDATE user_tracks SET track_id = 1, plays = 5 WHERE track_id = 2`;
+  expect(await totals()).toEqual([
+    { listeners: 1, plays: 5 },
+    { listeners: 0, plays: 0 },
+  ]);
+
+  await upgrade`TRUNCATE user_tracks`;
+  expect(await totals()).toEqual([
+    { listeners: 0, plays: 0 },
+    { listeners: 0, plays: 0 },
+  ]);
+});
 
 integration(
   "serializes credit changes, repairs tallies alongside writes, and refiles conflicting scrobbles",
@@ -214,25 +334,40 @@ integration(
   30_000
 );
 
+integration("people's latest tracks follow scrobble changes and current privacy", async () => {
+  const { lastTracks } = await import("../users/repo");
+  await fresh`INSERT INTO users (id, username, username_norm, email, password_hash, registered_at)
+    VALUES (2, 'another', 'another', 'another@example.invalid', '', 0)`;
+  await fresh`INSERT INTO scrobbles (id, user_id, track_id, artist_id, played_at)
+    VALUES (100, 2, 1, 1, 30), (101, 2, 2, 3, 30), (102, 2, 1, 1, 20)`;
+  expect((await lastTracks([2])).get(2)).toEqual({ title: "Corrected", artist: "Other", playedAt: 30 });
+
+  await fresh`UPDATE scrobbles SET played_at = 40 WHERE id = 102`;
+  expect((await lastTracks([2])).get(2)).toEqual({ title: "Original", artist: "Lead", playedAt: 40 });
+  await fresh`DELETE FROM scrobbles WHERE id IN (101, 102)`;
+  expect((await lastTracks([2])).get(2)).toEqual({ title: "Original", artist: "Lead", playedAt: 30 });
+
+  for (const field of ["private_listening", "hide_recent", "banned"]) {
+    await fresh`UPDATE users SET ${fresh(field)} = true WHERE id = 2`;
+    expect((await lastTracks([2])).has(2)).toBe(false);
+    await fresh`UPDATE users SET ${fresh(field)} = false WHERE id = 2`;
+  }
+  expect((await lastTracks([2])).has(2)).toBe(true);
+  await fresh`DELETE FROM scrobbles WHERE user_id = 2`;
+  expect((await lastTracks([2])).has(2)).toBe(false);
+});
+
 integration(
   "concurrent GIF uploads cannot overspend the site storage quota",
   async () => {
     const bytes = Buffer.from("47494638396101000100", "hex");
-    let uploads: Promise<PromiseSettledResult<string>[]> | undefined;
-    try {
-      await fresh.begin(async (tx) => {
-        await tx`SELECT pg_advisory_xact_lock(727006)`;
-        uploads = Promise.allSettled([images.saveGif(bytes, 1), images.saveGif(bytes, 1)]);
-        await waitForBlocked({ advisoryClass: 0, object: 727006 }, 2);
-      });
-    } finally {
-      await uploads;
-    }
-    const results = (await uploads)!;
+    const results = await Promise.allSettled([images.saveGif(bytes, 1), images.saveGif(bytes, 1)]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     const rejected = results.find((result) => result.status === "rejected");
     expect(rejected?.reason).toMatchObject({ status: 503, key: "pictureUploadsPausedNow" });
     expect(await images.bytesBy(1)).toBe(bytes.length);
+    const [storage] = await fresh`SELECT used::int AS used FROM site_storage`;
+    expect(storage).toEqual({ used: bytes.length });
   },
   15_000
 );

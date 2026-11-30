@@ -1,6 +1,6 @@
 import { fullTitle, titles } from "../shared/titles";
-import { createContext, useContext, useDeferredValue, useEffect, useReducer, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
+import { createContext, startTransition, useContext, useDeferredValue, useEffect, useReducer, useRef } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import type { DmClientMessage, DmEvent } from "../shared/dm";
 import type { Me } from "../shared/auth";
 import type { ListenMessage, ListeningEvent } from "../shared/live";
@@ -60,7 +60,7 @@ export const qs = (o: Record<string, string | number | boolean | null | undefine
   return s ? "?" + s : "";
 };
 
-// Every GET is cached by path. React keeps the old tree while the next one suspends, so views never drop
+// GET replies are cached by path. React keeps the old tree while the next one suspends, so views never drop
 // to a loading state.
 export type ApiError = Error & { status?: number };
 type Entry = {
@@ -73,45 +73,141 @@ type Entry = {
   dirty?: boolean;
   at: number;
   subs: Set<() => void>;
+  listeningName?: string;
+  refreshOnNowPlaying?: boolean;
 };
 const cache = new Map<string, Entry>();
+const listeningPaths = /^\/user(?:\/details|\/recent|\/top|\/report|\/library\/artist)?$/;
+const listeningEntries = new Map<string, Map<string, Entry>>();
+const idleLimit = 128;
+const idleTtl = 5 * 60_000;
+const idle = new Map<string, number>();
+let evictionTimer: ReturnType<typeof setTimeout> | undefined;
 
-// Preloads the pictures a prefetched reply refers to, so the page arrives with its artwork.
-const seen = new Set<string>();
-function pictures(data: unknown, budget = { left: 24 }) {
-  if (!data || typeof data !== "object") return;
-  for (const [k, v] of Object.entries(data)) {
-    if (budget.left <= 0) return;
-    if (typeof v === "string" && /image$/i.test(k) && /^[0-9a-f]{32}$/.test(v)) {
-      if (seen.has(v)) continue;
-      seen.add(v);
-      budget.left--;
-      new Image().src = imageUrl(v, "small");
-    } else if (v && typeof v === "object") {
-      pictures(v, budget);
+const pendingNotifications = new Set<Entry>();
+
+function notify(entry: Entry) {
+  if (!entry.subs.size) return;
+  const queued = pendingNotifications.size > 0;
+  pendingNotifications.add(entry);
+  if (queued) return;
+  queueMicrotask(() => {
+    startTransition(() => {
+      for (const e of pendingNotifications) e.subs.forEach((f) => f());
+      pendingNotifications.clear();
+    });
+  });
+}
+
+function indexListening(path: string, entry: Entry) {
+  const url = new URL(path, location.origin);
+  if (!listeningPaths.test(url.pathname)) return;
+  const name = url.searchParams.get("name")?.toLowerCase();
+  if (!name) return;
+
+  entry.listeningName = name;
+  entry.refreshOnNowPlaying = url.pathname === "/user" || url.pathname === "/user/recent";
+  let entries = listeningEntries.get(name);
+  if (!entries) {
+    entries = new Map();
+    listeningEntries.set(name, entries);
+  }
+  entries.set(path, entry);
+}
+
+function dropCached(path: string) {
+  const name = cache.get(path)?.listeningName;
+  cache.delete(path);
+  idle.delete(path);
+  if (!name) return;
+  const entries = listeningEntries.get(name);
+  entries?.delete(path);
+  if (entries?.size === 0) listeningEntries.delete(name);
+}
+
+function evictIdle() {
+  clearTimeout(evictionTimer);
+  evictionTimer = undefined;
+  const now = Date.now();
+  for (const [path, until] of idle) {
+    if (idle.size <= idleLimit && until > now) {
+      evictionTimer = setTimeout(evictIdle, until - now);
+      break;
     }
+    dropCached(path);
   }
 }
 
-function load(path: string, preloadPictures = false): Entry {
+function retainIdle(path: string, entry: Entry) {
+  if (entry.subs.size || entry.promise || cache.get(path) !== entry) return;
+  idle.delete(path);
+  idle.set(path, Date.now() + idleTtl);
+  evictIdle();
+}
+
+export function canPrefetch() {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } };
+  return !connection?.saveData && connection?.effectiveType !== "2g" && connection?.effectiveType !== "slow-2g";
+}
+
+const recentArtwork = new Set<string>();
+const artworkLimit = 128;
+
+function prefetchCover(path: string, data: unknown) {
+  const endpoint = path.split("?", 1)[0];
+  if (endpoint !== "/artist" && endpoint !== "/album" && endpoint !== "/track") return;
+  if (!canPrefetch() || !data || typeof data !== "object") return;
+
+  const { image, artistImage } = data as { image?: unknown; artistImage?: unknown };
+  const id = image ?? (endpoint !== "/artist" ? artistImage : undefined);
+  if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) return;
+
+  const cached = recentArtwork.delete(id);
+  recentArtwork.add(id);
+  if (cached) return;
+  if (recentArtwork.size > artworkLimit) {
+    const oldest = recentArtwork.values().next();
+    if (!oldest.done) recentArtwork.delete(oldest.value);
+  }
+
+  const link = document.createElement("link");
+  link.rel = "preload";
+  link.as = "image";
+  link.fetchPriority = "low";
+  link.href = imageUrl(id);
+  link.onload = () => link.remove();
+  link.onerror = () => {
+    recentArtwork.delete(id);
+    link.remove();
+  };
+  document.head.append(link);
+}
+
+function load(path: string, preloadArtwork = false): Entry {
   let entry = cache.get(path);
   if (!entry) {
     entry = { at: 0, gen: 0, subs: new Set() };
+    indexListening(path, entry);
     cache.set(path, entry);
   }
   const e = entry;
   if (e.promise) return e;
+  idle.delete(path);
   const gen = ++e.gen;
   const controller = new AbortController();
   e.controller = controller;
+  let changed = false;
   const onData = (data: unknown) => {
+    changed = !Object.is(e.data, data) || e.error !== undefined;
     e.data = data;
     e.error = undefined;
-    if (preloadPictures && !e.subs.size) pictures(data);
+    if (preloadArtwork && !e.subs.size) prefetchCover(path, data);
   };
   // a failed refresh keeps what is on screen
   const onError = (error: ApiError) => {
-    if (e.data === undefined) e.error = error;
+    if (e.data !== undefined) return;
+    changed = e.error !== error;
+    e.error = error;
   };
   const p: Promise<void> = api<unknown>(path, { signal: controller.signal })
     .then(
@@ -127,11 +223,12 @@ function load(path: string, preloadPictures = false): Entry {
       e.at = Date.now();
       e.promise = undefined;
       e.controller = undefined;
-      e.subs.forEach((f) => f());
+      if (changed) notify(e);
       if (e.dirty) {
         e.dirty = false;
         load(path);
       }
+      retainIdle(path, e);
     });
   e.promise = p;
   return e;
@@ -143,22 +240,26 @@ function stale(e: Entry) {
   e.controller?.abort();
   e.controller = undefined;
   e.promise = undefined;
+  e.dirty = false;
   e.at = 0;
 }
 
 export const prefetch = (path: string, options?: { artwork?: boolean }) => {
+  if (!canPrefetch()) return;
   const e = cache.get(path);
   if (!e || (!e.promise && Date.now() - e.at > 30000)) load(path, options?.artwork);
+  else retainIdle(path, e);
 };
 
-/** The viewer changed: drop data from the old viewer at once and refetch what is on screen. */
+/** The viewer changed: drop data from the old viewer at once; mounted views fetch again when they next render. */
 export function invalidateAll() {
+  idle.clear();
+  evictIdle();
   for (const [path, e] of cache) {
     stale(e);
     e.data = undefined;
     e.error = undefined;
-    if (e.subs.size) load(path);
-    else cache.delete(path);
+    if (!e.subs.size) dropCached(path);
   }
 }
 
@@ -168,7 +269,7 @@ export function invalidate(path: string) {
   if (!e) return;
   stale(e);
   if (e.subs.size) load(path);
-  else cache.delete(path);
+  else dropCached(path);
 }
 
 /** Read a cached GET. `T` is the reply type from shared/. */
@@ -183,11 +284,14 @@ export function useApi<T>(path: string | null) {
     // since the last render; recreate it so subscribing can't throw.
     const e = cache.get(shown) ?? load(shown);
     e.subs.add(bump);
+    idle.delete(shown);
+    if (e !== entry) bump();
     scheduleSubscriptions();
     // Revisits show the cached copy at once, then refresh quietly unless it was just fetched on hover.
     if (!e.promise && Date.now() - e.at > 10000) load(shown);
     return () => {
       e.subs.delete(bump);
+      retainIdle(shown, e);
       scheduleSubscriptions();
     };
   }, [shown]);
@@ -204,7 +308,7 @@ export function useApi<T>(path: string | null) {
   const setData = (data: T) => {
     if (!entry) return;
     entry.data = data;
-    entry.subs.forEach((f) => f());
+    notify(entry);
   };
   return {
     data: (entry?.data ?? null) as T | null,
@@ -252,9 +356,23 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export const num = (n: number | undefined | null) => (n ?? 0).toLocaleString(locale());
-export const short = (n: number | undefined | null) =>
-  new Intl.NumberFormat(locale(), { notation: "compact", maximumFractionDigits: 1 }).format(n ?? 0);
+function localizedFormatter<T>(create: (language: ReturnType<typeof locale>) => T) {
+  let cached: { language: ReturnType<typeof locale>; formatter: T } | undefined;
+  return () => {
+    const language = locale();
+    if (!cached || cached.language !== language) cached = { language, formatter: create(language) };
+    return cached.formatter;
+  };
+}
+
+const numberFormatter = localizedFormatter((language) => new Intl.NumberFormat(language));
+const compactFormatter = localizedFormatter(
+  (language) => new Intl.NumberFormat(language, { notation: "compact", maximumFractionDigits: 1 })
+);
+const relativeFormatter = localizedFormatter((language) => new Intl.RelativeTimeFormat(language));
+
+export const num = (n: number | undefined | null) => numberFormatter().format(n ?? 0);
+export const short = (n: number | undefined | null) => compactFormatter().format(n ?? 0);
 export const dur = (sec: number) => {
   if (sec <= 0) return "";
   return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
@@ -262,16 +380,32 @@ export const dur = (sec: number) => {
 export function ago(ts: number) {
   const d = Date.now() / 1000 - ts;
   if (d < 60) return t("common.justNow");
-  const rtf = new Intl.RelativeTimeFormat(locale());
-  if (d < 3600) return rtf.format(-Math.floor(d / 60), "minute");
-  if (d < 86400) return rtf.format(-Math.floor(d / 3600), "hour");
-  if (d < 86400 * 7) return rtf.format(-Math.floor(d / 86400), "day");
+  if (d < 3600) return relativeFormatter().format(-Math.floor(d / 60), "minute");
+  if (d < 86400) return relativeFormatter().format(-Math.floor(d / 3600), "hour");
+  if (d < 86400 * 7) return relativeFormatter().format(-Math.floor(d / 86400), "day");
   return dateTime(ts);
 }
 const DATE_OPTS: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
-export const date = (ts: number, opts = DATE_OPTS) => new Date(ts * 1000).toLocaleDateString(locale(), opts);
-export const dateTime = (ts: number) =>
-  new Date(ts * 1000).toLocaleString(locale(), { ...DATE_OPTS, hour: "2-digit", minute: "2-digit" });
+const dateFormatter = localizedFormatter((language) => new Intl.DateTimeFormat(language, DATE_OPTS));
+const monthFormatter = localizedFormatter((language) => new Intl.DateTimeFormat(language, { month: "short" }));
+const dateTimeFormatter = localizedFormatter(
+  (language) => new Intl.DateTimeFormat(language, { ...DATE_OPTS, hour: "2-digit", minute: "2-digit" })
+);
+export const date = (ts: number, opts?: Intl.DateTimeFormatOptions) => {
+  const value = new Date(ts * 1000);
+  if (opts || Number.isNaN(value.getTime())) return value.toLocaleDateString(locale(), opts ?? DATE_OPTS);
+  return dateFormatter().format(value);
+};
+export const dateTime = (ts: number) => {
+  const value = new Date(ts * 1000);
+  if (Number.isNaN(value.getTime())) return value.toLocaleString(locale());
+  return dateTimeFormatter().format(value);
+};
+export const dateMonth = (ts: number) => {
+  const value = new Date(ts * 1000);
+  if (Number.isNaN(value.getTime())) return value.toLocaleDateString(locale());
+  return monthFormatter().format(value);
+};
 type EventWhen = { startsAt: number; timezone: string | null; timeKnown: boolean };
 /** In the venue's own time zone, which is the time on the ticket. */
 export const eventTime = (e: EventWhen, opts: Intl.DateTimeFormatOptions = DATE_OPTS) => {
@@ -306,13 +440,11 @@ export function useParam(name: string, def = ""): [string, (v: string) => void] 
   return [sp.get(name) || def, set];
 }
 
-export let titledPath = "";
 export function useTitle(title: string | null | undefined) {
+  const { pathname } = useLocation();
   useEffect(() => {
-    if (!title) return;
-    document.title = fullTitle(title);
-    titledPath = window.location.pathname;
-  }, [title]);
+    if (title) document.title = fullTitle(title);
+  }, [pathname, title]);
 }
 
 // One WebSocket per tab while signed in or viewing listening data.
@@ -327,19 +459,19 @@ let liveTimer: ReturnType<typeof setTimeout> | undefined;
 let livePing: ReturnType<typeof setInterval> | undefined;
 let subscriptionTimer: ReturnType<typeof setTimeout> | undefined;
 let listeningNames: string[] = [];
-const listeningPaths = /^\/user(?:\/recent|\/top|\/report|\/library\/artist)?$/;
 
 function scheduleSubscriptions() {
   clearTimeout(subscriptionTimer);
   subscriptionTimer = setTimeout(() => {
-    const names = new Set<string>();
-    for (const [path, entry] of cache) {
-      if (!entry.subs.size) continue;
-      const url = new URL(path, location.origin);
-      const name = url.searchParams.get("name");
-      if (name && listeningPaths.test(url.pathname)) names.add(name.toLowerCase());
+    const names: string[] = [];
+    for (const [name, entries] of listeningEntries) {
+      for (const entry of entries.values()) {
+        if (!entry.subs.size) continue;
+        names.push(name);
+        break;
+      }
     }
-    const next = [...names].sort().slice(0, 8);
+    const next = names.sort().slice(0, 8);
     if (JSON.stringify(next) === JSON.stringify(listeningNames)) return;
     listeningNames = next;
     liveSend({ t: "listen", names: listeningNames });
@@ -349,6 +481,18 @@ function scheduleSubscriptions() {
 
 const pendingListening = new Map<string, ListeningEvent["change"]>();
 let listeningTimer: ReturnType<typeof setTimeout> | undefined;
+
+function refreshListeningEntries(name: string, change: ListeningEvent["change"]) {
+  const entries = listeningEntries.get(name);
+  if (!entries) return;
+  for (const [path, entry] of entries) {
+    if (change === "nowplaying" && !entry.refreshOnNowPlaying) continue;
+    if (!entry.subs.size) invalidate(path);
+    else if (entry.promise) entry.dirty = true;
+    else load(path);
+  }
+}
+
 export function refreshListening(name: string, change: ListeningEvent["change"] = "scrobbles") {
   const key = name.toLowerCase();
   if (pendingListening.get(key) !== "scrobbles") pendingListening.set(key, change);
@@ -357,15 +501,7 @@ export function refreshListening(name: string, change: ListeningEvent["change"] 
     listeningTimer = undefined;
     const changes = new Map(pendingListening);
     pendingListening.clear();
-    for (const [path, entry] of cache) {
-      const url = new URL(path, location.origin);
-      const change = changes.get((url.searchParams.get("name") ?? "").toLowerCase());
-      if (!change || !listeningPaths.test(url.pathname)) continue;
-      if (change === "nowplaying" && !["/user", "/user/recent"].includes(url.pathname)) continue;
-      if (!entry.subs.size) cache.delete(path);
-      else if (entry.promise) entry.dirty = true;
-      else load(path);
-    }
+    for (const [name, change] of changes) refreshListeningEntries(name, change);
   }, 150);
 }
 
@@ -467,5 +603,5 @@ export function mutate<T>(path: string, fn: (data: T) => T) {
   if (!e || e.data === undefined) return;
   e.data = fn(e.data as T);
   e.at = Date.now();
-  e.subs.forEach((f) => f());
+  notify(e);
 }

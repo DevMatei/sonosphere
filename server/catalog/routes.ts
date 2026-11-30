@@ -49,8 +49,12 @@ router.get<ArtistAlbums>(
     const a = await requireArtist(c.q.get("name"));
     const pg = paging(c.q, 48);
     const singles = c.q.get("type") === "singles";
-    const items = wantBare("album", await repo.discography(a.id, singles, pg.limit, pg.offset), (r) => r.id);
-    return { items, total: await repo.albumCount(a.id, singles), ...pg };
+    const [albums, total] = await Promise.all([
+      repo.discography(a.id, singles, pg.limit, pg.offset),
+      repo.albumCount(a.id, singles),
+    ]);
+    const items = wantBare("album", albums, (r) => r.id);
+    return { items, total, ...pg };
   },
   { edgeMaxAge: 60 }
 );
@@ -73,21 +77,29 @@ router.get<ArtistListeners>(
   { edgeMaxAge: 60 }
 );
 
-router.get<AlbumPage>("/api/album", async (c) => {
-  const artist = c.q.get("artist") || "";
-  const title = c.q.get("album") || "";
-  const al = await albumOrImport(artist, title, c.user, () => requireAlbum(artist, title));
-  refresh(c.user, "album", al);
-  return albumPage(al, c.user?.id ?? 0);
-});
+router.get<AlbumPage>(
+  "/api/album",
+  async (c) => {
+    const artist = c.q.get("artist") || "";
+    const title = c.q.get("album") || "";
+    const al = await albumOrImport(artist, title, c.user, () => requireAlbum(artist, title));
+    refresh(c.user, "album", al);
+    return albumPage(al, c.user?.id ?? 0);
+  },
+  { edgeMaxAge: 60 }
+);
 
-router.get<TrackPage>("/api/track", async (c) => {
-  const artist = c.q.get("artist") || "";
-  const title = c.q.get("track") || "";
-  const t = await trackOrImport(artist, title, c.user, () => requireTrack(artist, title));
-  refresh(c.user, "track", t);
-  return trackPage(t, c.user?.id ?? 0);
-});
+router.get<TrackPage>(
+  "/api/track",
+  async (c) => {
+    const artist = c.q.get("artist") || "";
+    const title = c.q.get("track") || "";
+    const t = await trackOrImport(artist, title, c.user, () => requireTrack(artist, title));
+    refresh(c.user, "track", t);
+    return trackPage(t, c.user?.id ?? 0);
+  },
+  { edgeMaxAge: 60 }
+);
 
 router.get<TrackLinks>("/api/track/links", async (c) => {
   await throttle(`track-links:${c.user?.id ?? ipOf(c.req)}`, 20, 60);

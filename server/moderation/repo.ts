@@ -22,6 +22,7 @@ import {
   type GroupRemoved,
 } from "../dm/groups.repo";
 import { dropJournalTx } from "../journals/repo";
+import { deleteEventTx } from "../events/repo";
 import { deleteShoutTx } from "../shouts/delete";
 import { parseObject } from "../site/repo";
 import { now } from "../util";
@@ -226,11 +227,6 @@ export async function reportTargetTx(conn: Conn, type: string, id: number): Prom
 
 export const reportTarget = (type: string, id: number): Promise<ReportTarget | null> => reportTargetTx(db, type, id);
 
-async function dropEventTx(tx: Tx, id: number): Promise<void> {
-  await tx.delete(shouts).where(and(eq(shouts.targetType, "event"), eq(shouts.targetId, id)));
-  await tx.delete(events).where(eq(events.id, id));
-}
-
 // For a direct message it hides rather than deletes, and returns who to tell: pass that to
 // `announceRemoved` from server/dm/service.ts after commit.
 export async function removeContentTx(
@@ -242,7 +238,7 @@ export async function removeContentTx(
   if (type === "shout") await deleteShoutTx(tx, id);
   else if (type === "wiki") await tx.delete(wikis).where(eq(wikis.id, id));
   else if (type === "journal") await dropJournalTx(tx, id);
-  else if (type === "event") await dropEventTx(tx, id);
+  else if (type === "event") await deleteEventTx(tx, id);
   else if (type === "playlist") await tx.delete(playlists).where(eq(playlists.id, id));
   else if (type === "obsession") await tx.delete(obsessions).where(eq(obsessions.id, id));
   else if (type === "dm") return softDeleteTx(tx, id, by, now());
@@ -259,10 +255,9 @@ export async function closeReportsTx(
   by: number,
   why = ""
 ): Promise<number> {
-  const closed = await conn
+  const result = await conn
     .update(reports)
     .set({ status: "closed", outcome, resolvedBy: by, resolvedAt: now(), resolutionNote: why })
-    .where(and(eq(reports.status, "open"), eq(reports.targetType, type), eq(reports.targetId, id)))
-    .returning({ id: reports.id });
-  return closed.length;
+    .where(and(eq(reports.status, "open"), eq(reports.targetType, type), eq(reports.targetId, id)));
+  return result.count;
 }

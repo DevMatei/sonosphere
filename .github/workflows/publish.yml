@@ -19,10 +19,17 @@ permissions:
   packages: write
 
 jobs:
+  changes:
+    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && inputs.ref == ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/changes.yml
+
   # Only the fast checks block a deploy; the slower suites report to Discord if they fail. They start after the gate
   # so the free plan's 20 concurrent jobs never queue the gate or the build behind them.
   gate:
-    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
+    needs: changes
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -60,7 +67,8 @@ jobs:
           }' | curl -s -o /dev/null --max-time 10 -H "content-type: application/json" -d @- "$WEBHOOK"
 
   build:
-    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
+    needs: changes
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -161,7 +169,7 @@ jobs:
           type=$(grep -i '^content-type:' "$RUNNER_TEMP/headers" | cut -d' ' -f2 | tr -d '\r')
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
           for _ in $(seq 600); do
-            state=$(gh api "$jobs" --jq '.jobs[] | select(.name | endswith("gate / check")) | .conclusion // "pending"')
+            state=$(gh api "$jobs" --jq '.jobs[] | select(.name | endswith("gate / summary")) | .conclusion // "pending"')
             case "$state" in
               success) break;;
               pending|"") sleep 1;;

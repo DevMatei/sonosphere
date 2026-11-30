@@ -3,7 +3,19 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button, Input } from "../../kit";
 import { Markdown, MdEditor, plainMd } from "../../md";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ago, api, date, dateTime, invalidateAll, qs, useApi, userUrl } from "../../lib";
+import {
+  ago,
+  api,
+  date,
+  dateTime,
+  invalidateAll,
+  journalTitle,
+  qs,
+  TITLES,
+  useApi,
+  userUrl,
+  useTitle,
+} from "../../lib";
 import { t } from "../../i18n";
 import { Async, Avatar, Empty, Pager, Section, useAction } from "../../ui/base";
 import { UserLabels } from "../../ui/user-labels";
@@ -65,6 +77,8 @@ export function Journal({ name, mine }: { name: string; mine: boolean }) {
 
 export function JournalPost({ name, id, mine }: { name: string; id: number; mine: boolean }) {
   const q = useApi<JournalPostData>(`/journal/${id}`);
+  const title = q.data ? journalTitle(q.data.title, q.data.author.username) : null;
+  useTitle(q.error?.status === 404 ? TITLES.notFound : title);
   const nav = useNavigate();
   const base = `${userUrl(name)}/journal`;
   const [confirm, setConfirm] = useState(false);

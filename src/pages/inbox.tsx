@@ -15,8 +15,30 @@ export function Inbox() {
 
   useEffect(() => {
     const unread = q.data?.items.filter((n) => !n.read).map((n) => n.id) ?? [];
-    if (unread.length) api<NotificationsRead>("/notifications/read", { body: { ids: unread } }).then(refresh);
-  }, [q.data]);
+    if (!unread.length) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    async function acknowledge(retriesLeft: number) {
+      try {
+        await api<NotificationsRead>("/notifications/read", { body: { ids: unread }, signal });
+      } catch (error) {
+        if (signal.aborted || !retriesLeft) return;
+        const status = (error as { status?: number }).status;
+        if (status && status < 500 && status !== 408 && status !== 429) return;
+        retry = setTimeout(() => void acknowledge(retriesLeft - 1), 1000 * (3 - retriesLeft));
+        return;
+      }
+      if (!signal.aborted) refresh();
+    }
+
+    void acknowledge(2);
+    return () => {
+      clearTimeout(retry);
+      controller.abort();
+    };
+  }, [q.data, refresh]);
 
   return (
     <div className="wrap page narrow">

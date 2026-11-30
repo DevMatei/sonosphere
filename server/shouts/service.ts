@@ -46,6 +46,7 @@ export async function post(
       body: body.slice(0, 140),
       journalId: it.row.id,
       title: it.row.title,
+      ownerId: it.row.userId,
     });
   }
   if (parent && parent.authorId !== owner) {

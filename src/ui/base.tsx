@@ -1,7 +1,7 @@
 import { Lockup, Mark } from "./brand";
 import { Ico, Spinner } from "../icons";
-import { Suspense, useRef, useState, type ReactNode } from "react";
-import { Button, Pages, Select } from "../kit";
+import { memo, Suspense, useRef, useState, type ReactNode, type Ref } from "react";
+import { Button, Pages, RouteLink, Select } from "../kit";
 import { Link, NavLink, useSearchParams } from "react-router-dom";
 import { DatePicker } from "../datepicker";
 import { imageUrl, periods, useParam, userUrl, type ApiError } from "../lib";
@@ -62,6 +62,7 @@ export function Section({
   aside,
   foot,
   sub,
+  sectionRef,
   children,
 }: {
   title: ReactNode;
@@ -70,26 +71,27 @@ export function Section({
   aside?: ReactNode;
   foot?: boolean;
   sub?: boolean;
+  sectionRef?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   const Heading = sub ? "h3" : "h2";
   return (
-    <section className={sub ? "section sub" : "section"}>
+    <section ref={sectionRef} className={sub ? "section sub" : "section"}>
       <header className="section-head">
-        <Heading>{more ? <Link to={more}>{title}</Link> : title}</Heading>
+        <Heading>{more ? <RouteLink href={more}>{title}</RouteLink> : title}</Heading>
         {aside}
         {more && !foot && (
-          <Link className="more" to={more}>
+          <RouteLink className="more" href={more}>
             {moreLabel} <Ico.Right />
-          </Link>
+          </RouteLink>
         )}
       </header>
       {children}
       {more && foot && (
         <p className="more-link">
-          <Link className="more" to={more}>
+          <RouteLink className="more" href={more}>
             {moreLabel} <Ico.Right />
-          </Link>
+          </RouteLink>
         </p>
       )}
     </section>
@@ -143,6 +145,7 @@ export function DateRange({ def = "overall" }: { def?: string }) {
       if (v) n.set(k, v);
       else n.delete(k);
       n.delete("page");
+      n.delete("before");
       return n;
     });
 
@@ -151,6 +154,8 @@ export function DateRange({ def = "overall" }: { def?: string }) {
       const n = new URLSearchParams(prev);
       n.delete("from");
       n.delete("to");
+      n.delete("page");
+      n.delete("before");
       return n;
     });
 
@@ -240,7 +245,7 @@ export function useAction() {
     );
   return { busy, run, note, error };
 }
-export const Avatar = ({
+export const Avatar = memo(function Avatar({
   user,
   size = 40,
   plain,
@@ -248,12 +253,19 @@ export const Avatar = ({
   user: UserAppearance & { username: string; image?: string | null };
   size?: number;
   plain?: boolean;
-}) =>
-  plain ? (
-    <span className="avatar" style={{ width: size, height: size }} aria-hidden>
+}) {
+  const picture = <Art image={user.image} kind="user" />;
+  const inner =
+    size < 40 ? (
+      picture
+    ) : (
       <CosmeticAvatar name={user.username} size={size} appearance={user}>
-        <Art image={user.image} kind="user" />
+        {picture}
       </CosmeticAvatar>
+    );
+  return plain ? (
+    <span className="avatar" style={{ width: size, height: size }} aria-hidden>
+      {inner}
     </span>
   ) : (
     <Link
@@ -262,11 +274,10 @@ export const Avatar = ({
       style={{ width: size, height: size }}
       aria-label={user.username}
     >
-      <CosmeticAvatar name={user.username} size={size} appearance={user}>
-        <Art image={user.image} kind="user" />
-      </CosmeticAvatar>
+      {inner}
     </Link>
   );
+});
 
 export const Logo = () => (
   <span className="wordmark" role="img" aria-label="sonosphere">

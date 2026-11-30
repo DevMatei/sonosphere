@@ -128,9 +128,7 @@ async function request(link: repo.Link, path: string): Promise<Response> {
   return response;
 }
 
-export async function auth(userId: number): Promise<JellyfinAuth> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
+export async function auth(link: repo.Link): Promise<JellyfinAuth> {
   await requireReachable(link.url);
   return {
     kind: "jellyfin",
@@ -162,9 +160,7 @@ async function search(link: repo.Link, artist: string, track: string): Promise<M
   return matches;
 }
 
-export async function source(userId: number, artist: string, track: string): Promise<JellyfinSource> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
+export async function source(link: repo.Link, artist: string, track: string): Promise<JellyfinSource> {
   const [match] = await search(link, artist, track);
   if (!match) return fail(404, "musicServerNoMatch");
   return {
@@ -173,9 +169,7 @@ export async function source(userId: number, artist: string, track: string): Pro
   };
 }
 
-export async function streamById(userId: number, id: string, range: string | null): Promise<Response> {
-  const link = await repo.findLink(userId);
-  if (!link) return fail(404, "musicServerNotConnected");
+export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
   await requireReachable(link.url);
   const play = async (token: string) => {
     const query = new URLSearchParams({ static: "true", api_key: token });
@@ -188,7 +182,7 @@ export async function streamById(userId: number, id: string, range: string | nul
   };
   let response = await play(await tokenFor(link));
   if (response.status === 401) {
-    tokens.delete(userId);
+    tokens.delete(link.userId);
     response = await play(await tokenFor(link, true));
   }
   if (response.status === 404) return fail(404, "musicServerNoMatch");

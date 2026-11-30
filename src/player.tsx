@@ -1,11 +1,14 @@
-import { DotsSixVertical } from "@phosphor-icons/react";
-import { Ico } from "./icons";
+import { Ico, DotsSixVertical } from "./icons";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  type Context,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -122,7 +125,13 @@ function save(s: State, userId: number | null) {
     if (s.index < 0 || !s.queue[s.index]) return localStorage.removeItem(key);
     const from = Math.max(0, s.index - 20);
     const v: Saved = {
-      queue: s.queue.slice(from, s.index + 80),
+      queue: s.queue.slice(from, s.index + 80).map(({ title, artist, album, image, duration }) => ({
+        title,
+        artist,
+        album: album ?? undefined,
+        image: image ?? undefined,
+        duration,
+      })),
       index: s.index - from,
       station: s.station,
       position: s.position,
@@ -138,23 +147,36 @@ function save(s: State, userId: number | null) {
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
-type Player = {
-  state: State;
+type PlayerActions = {
   play: (q: PTrack[], i?: number, at?: number) => void;
   playStation: (path: string) => Promise<void>;
   toggle: () => void;
   seek: (sec: number) => void;
+};
+type Player = PlayerActions & {
+  state: State;
   isCurrent: (t: PTrack) => boolean;
 };
-const Ctx = createContext<Player | null>(null);
-export const usePlayer = () => {
-  const p = useContext(Ctx);
-  if (!p) throw new Error("The player is used outside <PlayerProvider>");
-  return p;
+/** What a list button needs: changes with the track or playback, not with every progress tick. */
+type Now = { track: PTrack | undefined; playing: boolean; status: Status; station: Station | null };
+const ActionsCtx = createContext<PlayerActions | null>(null);
+const StateCtx = createContext<State | null>(null);
+const NowCtx = createContext<Now | null>(null);
+const useRequired = <T,>(ctx: Context<T | null>) => {
+  const value = useContext(ctx);
+  if (!value) throw new Error("The player is used outside <PlayerProvider>");
+  return value;
 };
 const same = (a?: PTrack, b?: PTrack) => !!a && !!b && a.title === b.title && a.artist === b.artist;
+export const usePlayer = (): Player => {
+  const state = useRequired(StateCtx);
+  const actions = useRequired(ActionsCtx);
+  return { ...actions, state, isCurrent: (t) => same(state.queue[state.index], t) };
+};
 
 type Availability = Record<PlaybackSource, boolean | null>;
+const unknownSources: Availability = { youtube: true, music: null, spotify: null };
+const guestSources: Availability = { youtube: true, music: false, spotify: false };
 const usable = (order: PlaybackSource[], available: Availability) => order.filter((s) => available[s] !== false);
 
 // The parts of the YouTube IFrame API used here (no @types package is installed).
@@ -207,6 +229,7 @@ function loadYouTube(): Promise<YTApi> {
 type SpotifyLink = {
   out: SpotifyOut | null;
   opening: Promise<SpotifyOut | null> | null;
+  owner: number | undefined;
   off: boolean;
   uri: string;
   moved: boolean;
@@ -216,11 +239,26 @@ type SpotifyLink = {
   external: boolean;
 };
 
+const newSpotifyLink = (owner?: number): SpotifyLink => ({
+  out: null,
+  opening: null,
+  owner,
+  off: false,
+  uri: "",
+  moved: false,
+  played: "",
+  external: false,
+});
+
 const trackKey = (t: PTrack) => `${t.artist}\n${t.title}`.toLowerCase();
+const SPOTIFY_IDLE_MS = 5 * 60_000;
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth();
-  const [state, setState] = useState<State>(() => loadSaved(me?.id ?? null));
+  const userId = me?.id ?? null;
+  const owner = useRef({ id: userId });
+  const [state, setState] = useState<State>(() => loadSaved(userId));
+  const [seekCount, setSeekCount] = useState(0);
   const [embedBlocked, setEmbedBlocked] = useState<string | null>(null);
   const ref = useRef(state);
   ref.current = state;
@@ -234,14 +272,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const orderRef = useRef(order);
   const orderSave = useRef({ chain: Promise.resolve(), n: 0 });
   orderRef.current = order;
-  const [available, setAvailable] = useState<Availability>({
-    youtube: true,
-    music: null,
-    spotify: null,
-  });
+  const [checked, setChecked] = useState<{ userId: number; sources: Availability } | null>(null);
+  const [requestedFor, setRequestedFor] = useState<number | null>(null);
+  const available = !me ? guestSources : checked && checked.userId === me.id ? checked.sources : unknownSources;
   const availableRef = useRef(available);
   availableRef.current = available;
   const [sourceCheck, setSourceCheck] = useState(0);
+  const requestSources = () => {
+    if (meRef.current) setRequestedFor(meRef.current.id);
+  };
   const musicAuthRef = useRef<{ key: string; value: MusicAuth } | null>(null);
   const directOff = useRef(false);
   // videos still to try for this track: some can't be embedded
@@ -256,12 +295,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // tries the current track's next source when the one playing it fails
   const fallBack = useRef(() => {});
 
+  const sp = useRef(newSpotifyLink(me?.id));
+  const closeSpotify = (owner = meRef.current?.id) => {
+    const previous = sp.current;
+    const link = newSpotifyLink(owner);
+    if (owner === previous.owner) link.off = previous.off;
+    sp.current = link;
+    previous.out?.close();
+  };
+
   useEffect(
     () => () => {
       run.current.token++;
       fallBack.current = () => {};
-      sp.current.out?.close();
-      sp.current.out = null;
       audio.current?.pause();
       try {
         yt.current?.destroy?.();
@@ -270,17 +316,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
     []
   );
-
-  // Connected on the first play, and given up on for the session if the link can't play.
-  const sp = useRef<SpotifyLink>({
-    out: null,
-    opening: null,
-    off: false,
-    uri: "",
-    moved: false,
-    played: "",
-    external: false,
-  });
 
   // Playback sent to this device from another Spotify app takes over the player.
   const adopt = (cur: SdkTrack & { id: string }, artist: string, st: SdkState) => {
@@ -309,7 +344,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const url = cur.album.images[0]?.url;
     if (!url) return;
     artId(url).then((art) => {
-      if (!art || s.uri !== cur.uri) return;
+      if (!art || sp.current !== s || s.uri !== cur.uri) return;
       setState((v) => (v.spotify ? { ...v, spotify: { ...v.spotify, art } } : v));
     });
   };
@@ -350,40 +385,58 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
 
   const spotify = (): Promise<SpotifyOut | null> => {
+    const owner = meRef.current?.id;
+    if (owner === undefined || availableRef.current.spotify === false) return Promise.resolve(null);
     const s = sp.current;
-    if (s.off || !meRef.current) return Promise.resolve(null);
+    if (s.off || s.owner !== owner) return Promise.resolve(null);
     if (s.out) return Promise.resolve(s.out);
+    const current = () => sp.current === s && meRef.current?.id === owner;
     const lost = () => {
+      if (!current()) return;
       s.off = true;
-      s.out?.close();
-      s.out = null;
+      closeSpotify();
       spotifyFailed();
     };
     return (s.opening ??= openSpotify({
-      owner: String(meRef.current.id),
-      state: onSpotify,
+      owner: String(owner),
+      current,
+      state: (state) => {
+        if (current()) onSpotify(state);
+      },
       lost,
-      failed: spotifyFailed,
+      failed: () => {
+        if (current()) spotifyFailed();
+      },
     })
       .catch(() => null)
       .then((out) => {
+        if (!current()) {
+          out?.close();
+          return null;
+        }
         s.opening = null;
         s.out = out;
         if (!out) s.off = true;
         return out;
       }));
   };
-  // Connected up front so this device shows up in the listener's other Spotify apps; a different account means a different link.
-  useEffect(() => {
-    spotify();
-    return () => {
-      const s = sp.current;
-      s.out?.close();
-      s.out = null;
-      s.off = false;
+  useEffect(
+    () => () => {
+      closeSpotify();
       resetSpotifyToken();
-    };
-  }, [me?.id]);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!state.spotify || state.playing || state.status !== "ready") return;
+    const link = sp.current;
+    const token = run.current.token;
+    const timer = setTimeout(() => {
+      if (sp.current === link && run.current.token === token && !ref.current.playing) closeSpotify();
+    }, SPOTIFY_IDLE_MS);
+    return () => clearTimeout(timer);
+  }, [state.spotify, state.playing, state.status]);
 
   // Which sources this account can use. Unknown while the check runs, so they are still worth trying.
   useEffect(() => {
@@ -391,6 +444,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       resetSpotifyToken();
       musicAuthRef.current = null;
       directOff.current = false;
+      setChecked(null);
       setSourceCheck((n) => n + 1);
     };
     window.addEventListener("spin:playback-source", bumped);
@@ -406,12 +460,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [me?.id]);
 
   useEffect(() => {
-    if (!me) {
-      const only: Availability = { youtube: true, music: false, spotify: false };
-      availableRef.current = only;
-      setAvailable(only);
-      return;
-    }
+    if (!me || requestedFor !== me.id) return;
+    const userId = me.id;
     let dead = false;
     Promise.all([
       api<MusicStatus>("/music").then(
@@ -423,15 +473,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         () => null
       ),
     ]).then(([music, spotify]) => {
-      if (dead) return;
-      const next: Availability = { youtube: true, music, spotify };
-      availableRef.current = next;
-      setAvailable(next);
+      if (dead || meRef.current?.id !== userId) return;
+      setChecked({ userId, sources: { youtube: true, music, spotify } });
     });
     return () => {
       dead = true;
     };
-  }, [me?.id, sourceCheck]);
+  }, [me?.id, requestedFor, sourceCheck]);
 
   // A station tops itself up before it runs dry, skipping tracks heard in the last couple of batches.
   const refill = () => {
@@ -455,10 +503,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Kept for the page, so every track does not ask for it again.
   const musicAuth = async (): Promise<MusicAuth | null> => {
     if (!meRef.current) return null;
+    const account = owner.current;
     const key = String(meRef.current.id);
     const cached = musicAuthRef.current;
     if (cached?.key === key) return cached.value;
     const value = await api<MusicAuth>("/music/auth").catch(() => null);
+    if (owner.current !== account) return null;
     if (value) musicAuthRef.current = { key, value };
     return value;
   };
@@ -521,12 +571,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const start = (queue: PTrack[], index: number, at = 0) => {
+  const start = (queue: PTrack[], index: number, at = 0, preferred?: PlaybackSource) => {
     const t = queue[index];
     // after a reload, carry on with the source the track was playing on
-    const resumed = ref.current.status === "saved" ? ref.current.source : null;
+    const resumed = preferred ?? (ref.current.status === "saved" ? ref.current.source : null);
+    const owner = meRef.current?.id;
     const token = ++run.current.token;
-    const stale = () => run.current.token !== token;
+    const stale = () => run.current.token !== token || meRef.current?.id !== owner;
     setEmbedBlocked(null);
     from.current = at;
     run.current.listened = 0;
@@ -546,24 +597,35 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
 
     if (!t) {
+      closeSpotify();
       station.current = null;
       setState(empty);
       if (meRef.current) api<Ok>("/nowplaying", { body: { stop: true } }).catch(() => {});
       return;
     }
+    requestSources();
     const st = station.current;
-    setState({ ...empty, queue, index, playing: true, station: st && { path: st.path, title: st.title } });
+    setState({
+      ...empty,
+      queue,
+      index,
+      position: at,
+      playing: true,
+      station: st && { path: st.path, title: st.title },
+    });
     if (st && index >= queue.length - 3) refill();
 
     const playSpotify = async () => {
       const out = await spotify();
       if (!out || stale()) return false;
       const hit = await out.find(t.artist, t.title);
-      if (!hit || stale()) return false;
+      if (!hit || stale() || sp.current.out !== out) return false;
       sp.current.uri = hit.uri;
       sp.current.played = hit.uri;
       sp.current.moved = false;
-      if (!(await out.play(hit.uri, from.current * 1000)) || stale()) {
+      const played = await out.play(hit.uri, from.current * 1000);
+      if (stale() || sp.current.out !== out) return false;
+      if (!played) {
         sp.current.uri = "";
         return false;
       }
@@ -641,9 +703,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       trying = true;
       try {
         for (let source = tryOrder.shift(); source; source = tryOrder.shift()) {
-          if (await players[source]().catch(() => false)) return;
+          const played = await players[source]().catch(() => false);
           if (stale()) return;
+          if (!played) continue;
+          if (source !== "spotify") closeSpotify();
+          return;
         }
+        closeSpotify();
         setState((s) => ({ ...s, status: "missing", playing: false, source: null }));
       } finally {
         trying = false;
@@ -653,34 +719,43 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
   const next = () => start(ref.current.queue, ref.current.index + 1);
 
-  const reorder = (next: PlaybackSource[]) => {
+  const reorder = (next: PlaybackSource[], selected?: PlaybackSource) => {
     const previous = orderRef.current;
-    if (!meRef.current || next.join() === previous.join()) return;
+    if (!meRef.current) return;
+    const s = ref.current;
+    const restart = (preferred?: PlaybackSource) => {
+      if (s.index >= 0) start(s.queue, s.index, live(s.status) ? s.position : from.current, preferred);
+    };
+    if (next.join() === previous.join()) {
+      if (selected && selected !== s.source) restart(selected);
+      return;
+    }
     orderRef.current = next;
     setOrder(next);
     // saved one at a time, and only the newest reply touches what is shown
-    const n = ++orderSave.current.n;
-    orderSave.current.chain = orderSave.current.chain.then(() =>
-      api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
+    const writes = orderSave.current;
+    const n = ++writes.n;
+    writes.chain = writes.chain.then(() => {
+      if (writes !== orderSave.current) return;
+      return api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
         .then((r) => {
-          if (n === orderSave.current.n) setMe(r.user);
+          if (writes === orderSave.current && n === writes.n) setMe(r.user);
         })
         .catch(() => {
-          if (n !== orderSave.current.n) return;
+          if (writes !== orderSave.current || n !== writes.n) return;
           orderRef.current = previous;
           setOrder(previous);
-        })
-    );
-    const s = ref.current;
+        });
+    });
     const first = (o: PlaybackSource[]) => usable(o, availableRef.current)[0];
-    if (s.index >= 0 && first(next) !== first(previous))
-      start(s.queue, s.index, live(s.status) ? s.position : from.current);
+    if (first(next) !== first(previous) || (selected && selected !== s.source)) restart(selected ?? first(next));
   };
 
   // Create the embedded player once, then just swap videos in it.
   useEffect(() => {
     const id = state.videoId;
     if (!id) return;
+    const account = owner.current;
     if (yt.current?.loadVideoById) {
       yt.current.loadVideoById(id, from.current);
       return;
@@ -688,7 +763,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     let dead = false;
     let ready = false;
     const fail = () => {
-      if (dead || ready) return;
+      if (dead || ready || owner.current !== account) return;
       const s = ref.current;
       if (s.videoId !== id || s.source !== "youtube" || s.status !== "ready") return;
       const t = s.queue[s.index];
@@ -705,13 +780,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
     };
     loadYouTube().then((YT) => {
-      if (dead || !mount.current || yt.current) {
+      if (dead || owner.current !== account || !mount.current || yt.current) {
         clearTimeout(timer);
         return;
       }
       const el = document.createElement("div");
       mount.current.appendChild(el);
       const onStateChange = (e: { data: number }) => {
+        if (owner.current !== account) return;
         if (e.data === YT.PlayerState.ENDED) next();
         else if (e.data === YT.PlayerState.PLAYING) {
           started();
@@ -720,6 +796,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       };
       // removed, private or not embeddable: try the next candidate, then the next source
       const onError = () => {
+        if (owner.current !== account) return;
         clearTimeout(timer);
         const t = ref.current.queue[ref.current.index];
         const gone = cands.current[0];
@@ -741,7 +818,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         height: "100%",
         host: "https://www.youtube-nocookie.com",
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, start: Math.floor(from.current) },
-        events: { onReady: started, onStateChange, onError },
+        events: {
+          onReady: () => {
+            if (owner.current === account) started();
+          },
+          onStateChange,
+          onError,
+        },
       });
     });
     return () => {
@@ -753,12 +836,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Once a second while playing: move the progress line and count listening time towards a scrobble.
   useEffect(() => {
     if (!state.playing || state.status !== "ready") return;
+    const account = owner.current;
     const tickSpotify = async () => {
-      const st = await sp.current.out?.state();
-      if (!st || !isTrack(st.track_window.current_track, sp.current.uri)) return;
+      const link = sp.current;
+      const st = await link.out?.state();
+      if (!st || sp.current !== link || !isTrack(st.track_window.current_track, link.uri)) return;
       setState((v) => (v.spotify ? { ...v, position: st.position / 1000, length: st.duration / 1000 } : v));
     };
     const tick = () => {
+      if (owner.current !== account) return;
       const s = ref.current;
       const t = s.queue[s.index];
       if (!t) return;
@@ -811,12 +897,79 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [state.playing, state.status, state.index, state.source]);
+  }, [userId, state.playing, state.status, state.index, state.source]);
 
-  // saved on every change of track, and every few seconds of progress
+  const cancelSave = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (owner.current.id === userId) return;
+    cancelSave.current?.();
+    cancelSave.current = null;
+    save(ref.current, owner.current.id);
+    owner.current = { id: userId };
+    closeSpotify(me?.id);
+    resetSpotifyToken();
+    run.current = { token: run.current.token + 1, listened: 0, startedAt: 0, nextTry: 0 };
+    stationSeq.current++;
+    fallBack.current = () => {};
+    cands.current = [];
+    orderSave.current = { chain: Promise.resolve(), n: 0 };
+    const nextOrder = me?.playbackOrder ?? [...PLAYBACK_SOURCES];
+    orderRef.current = nextOrder;
+    setOrder(nextOrder);
+    setRequestedFor(null);
+    setChecked(null);
+    setEmbedBlocked(null);
+    const player = audio.current;
+    player?.pause();
+    player?.removeAttribute("src");
+    player?.load();
+    try {
+      yt.current?.destroy?.();
+    } catch {}
+    yt.current = null;
+    const saved = loadSaved(userId);
+    ref.current = saved;
+    station.current = saved.station && { ...saved.station, loading: false };
+    from.current = saved.position;
+    setState(saved);
+  }, [userId]);
+  const flushSave = useCallback(() => {
+    cancelSave.current?.();
+    cancelSave.current = null;
+    if (owner.current.id === userId) save(ref.current, userId);
+  }, [userId]);
+  const scheduleSave = useCallback(() => {
+    if (cancelSave.current) return;
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(flushSave, { timeout: 1000 });
+      cancelSave.current = () => window.cancelIdleCallback(id);
+    } else {
+      const id = window.setTimeout(flushSave, 0);
+      cancelSave.current = () => window.clearTimeout(id);
+    }
+  }, [flushSave]);
+  const currentTrack = state.queue[state.index];
   useEffect(() => {
-    save(ref.current, me?.id ?? null);
-  }, [me?.id, state.queue, state.index, state.station, state.videoId, state.music, Math.floor(state.position / 5)]);
+    scheduleSave();
+  }, [scheduleSave, currentTrack, state.index, state.station, state.playing, state.status, state.source, seekCount]);
+
+  useEffect(() => {
+    if (!state.playing) return;
+    const timer = window.setInterval(scheduleSave, 20_000);
+    return () => window.clearInterval(timer);
+  }, [scheduleSave, state.playing]);
+
+  useEffect(() => {
+    const pageHide = () => {
+      if (cancelSave.current || ref.current.playing) flushSave();
+    };
+    window.addEventListener("pagehide", pageHide);
+    return () => {
+      window.removeEventListener("pagehide", pageHide);
+      cancelSave.current?.();
+      cancelSave.current = null;
+    };
+  }, [flushSave]);
 
   const seek = (sec: number) => {
     const s = ref.current;
@@ -833,11 +986,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         } catch {}
     }
     setState((v) => ({ ...v, position: sec }));
+    setSeekCount((count) => count + 1);
   };
   const toggle = () => {
     const s = ref.current;
     if (s.status === "saved") return start(s.queue, s.index, s.position);
-    if (s.spotify) return sp.current.out?.toggle();
+    if (s.spotify) {
+      if (sp.current.out) return sp.current.out.toggle();
+      return start(s.queue, s.index, s.position, "spotify");
+    }
     if (s.source === "music") {
       const player = audio.current;
       if (!player) return;
@@ -857,7 +1014,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
   const close = () => {
     start([], 0);
-    sp.current.out?.pause();
     const player = audio.current;
     if (player) {
       player.pause();
@@ -878,15 +1034,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const track = s.queue[s.index];
     if (!track) return;
     const at = player.currentTime || s.position;
+    const token = run.current.token;
     player.pause();
     const giveUp = () => {
+      if (run.current.token !== token) return;
       from.current = at;
       setState((v) => ({ ...v, source: null, status: "finding", playing: false }));
       fallBack.current();
     };
     if (!s.music?.direct) return giveUp();
     // the browser lost the server: try the same track through the proxy before another source
-    const token = run.current.token;
     setState((v) => ({ ...v, status: "finding", playing: false }));
     api<MusicSource>(`/music/source${qs({ artist: track.artist, track: track.title })}`)
       .then(async (source) => {
@@ -901,26 +1058,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       })
       .catch(giveUp);
   };
-  const value = {
-    state,
-    play: (q: PTrack[], i = 0, at = 0) => {
-      stationSeq.current++;
-      station.current = null;
-      start(q, i, at);
-    },
-    playStation: async (path: string) => {
-      const token = ++stationSeq.current;
-      const r = await api<StationReply>(path);
-      if (stationSeq.current !== token) return;
-      station.current = { path, title: r.title, loading: false };
-      start(r.tracks, 0);
-    },
-    toggle,
-    seek,
-    isCurrent: (t: PTrack) => same(state.queue[state.index], t),
-  };
-
+  // Actions read the latest state through refs, so one object can serve every render.
+  const actions = useMemo<PlayerActions>(
+    () => ({
+      play: (q, i = 0, at = 0) => {
+        stationSeq.current++;
+        station.current = null;
+        start(q, i, at);
+      },
+      playStation: async (path) => {
+        const token = ++stationSeq.current;
+        const r = await api<StationReply>(path);
+        if (stationSeq.current !== token) return;
+        station.current = { path, title: r.title, loading: false };
+        start(r.tracks, 0);
+      },
+      toggle,
+      seek,
+    }),
+    []
+  );
   const track = state.queue[state.index];
+  const now = useMemo<Now>(
+    () => ({ track, playing: state.playing, status: state.status, station: state.station }),
+    [track, state.playing, state.status, state.station]
+  );
   const hasNext = state.index < state.queue.length - 1;
   const showCover =
     (state.status === "ready" && (state.spotify || state.source === "music")) || state.status === "saved";
@@ -934,100 +1096,110 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     track?.image;
   const coverSrc = cover ? (/^https?:\/\//.test(cover) ? cover : imageUrl(cover)) : null;
   return (
-    <Ctx.Provider value={value}>
-      {children}
-      <div
-        className={track ? "vplayer" : "vplayer off"}
-        role="region"
-        aria-label={t("player.player")}
-        aria-hidden={!track}
-      >
-        <button type="button" className="vplayer-x" aria-label={t("player.closePlayer")} onClick={close}>
-          <Ico.X />
-        </button>
-        <div className="vplayer-screen">
+    <ActionsCtx.Provider value={actions}>
+      <StateCtx.Provider value={state}>
+        <NowCtx.Provider value={now}>
+          {children}
           <div
-            className="vplayer-video"
-            ref={mount}
-            style={{ visibility: state.status === "ready" && state.source === "youtube" ? "visible" : "hidden" }}
-          />
-          {showCover && <Cover key={`${state.index}:${state.status}:${state.spotify?.id}`} src={coverSrc} />}
-          {!showCover && state.status === "missing" && embedBlocked ? (
-            <div className="vplayer-blank vplayer-blocked">
-              <p>{t("player.youtubeBlocked")}</p>
-              <a href={`https://www.youtube.com/watch?v=${embedBlocked}`} target="_blank" rel="noreferrer">
-                {t("player.watchOnYouTube")}
-              </a>
-            </div>
-          ) : (
-            !showCover &&
-            state.status !== "ready" && (
-              <div className="vplayer-blank">
-                <Mark />
-              </div>
-            )
-          )}
-        </div>
-        <audio
-          ref={audio}
-          preload="metadata"
-          onPlay={() => {
-            if (ref.current.source === "music") setState((v) => (v.playing ? v : { ...v, playing: true }));
-          }}
-          onPause={() => {
-            const s = ref.current;
-            if (s.source === "music" && s.status === "ready" && !audio.current?.ended)
-              setState((v) => (v.playing ? { ...v, playing: false } : v));
-          }}
-          onEnded={() => {
-            if (ref.current.source === "music" && ref.current.status === "ready") next();
-          }}
-          onError={audioFailed}
-        />
-        <SeekBar position={state.position} length={live(state.status) ? state.length : 0} onSeek={seek} />
-        {track && (
-          <div className="vplayer-bar">
-            <div className="vplayer-meta">
-              {state.station && (
-                <small>
-                  <Ico.Scrobble /> {state.station.title}
-                </small>
-              )}
-              <TrackMeta
-                track={track}
-                status={state.status}
-                scrobbled={!!me && state.scrobbled}
-                source={state.source}
-                order={order}
-                available={available}
-                canSwitch={!!me}
-                onReorder={reorder}
+            className={track ? "vplayer" : "vplayer off"}
+            role="region"
+            aria-label={t("player.player")}
+            aria-hidden={!track}
+          >
+            <button type="button" className="vplayer-x" aria-label={t("player.closePlayer")} onClick={close}>
+              <Ico.X />
+            </button>
+            <div className="vplayer-screen">
+              <div
+                className="vplayer-video"
+                ref={mount}
+                style={{ visibility: state.status === "ready" && state.source === "youtube" ? "visible" : "hidden" }}
               />
+              {showCover && <Cover key={`${state.index}:${state.status}:${state.spotify?.id}`} src={coverSrc} />}
+              {!showCover && state.status === "missing" && embedBlocked ? (
+                <div className="vplayer-blank vplayer-blocked">
+                  <p>{t("player.youtubeBlocked")}</p>
+                  <a href={`https://www.youtube.com/watch?v=${embedBlocked}`} target="_blank" rel="noreferrer">
+                    {t("player.watchOnYouTube")}
+                  </a>
+                </div>
+              ) : (
+                !showCover &&
+                state.status !== "ready" && (
+                  <div className="vplayer-blank">
+                    <Mark />
+                  </div>
+                )
+              )}
             </div>
-            <button type="button" aria-label={t("player.previousTrack")} disabled={!live(state.status)} onClick={prev}>
-              <Ico.Prev />
-            </button>
-            <button
-              type="button"
-              aria-label={state.playing ? t("player.pause") : t("player.play")}
-              disabled={!live(state.status)}
-              onClick={toggle}
-            >
-              {state.playing ? <Ico.Pause /> : <Ico.Play />}
-            </button>
-            <button type="button" aria-label={t("player.nextTrack")} disabled={!hasNext} onClick={next}>
-              <Ico.Next />
-            </button>
-            <ExternalLink
-              track={track}
-              spotifyId={state.spotify?.id}
-              videoId={state.videoId}
-              music={state.source === "music" ? state.music : null}
+            <audio
+              ref={audio}
+              preload="metadata"
+              onPlay={() => {
+                if (ref.current.source === "music") setState((v) => (v.playing ? v : { ...v, playing: true }));
+              }}
+              onPause={() => {
+                const s = ref.current;
+                if (s.source === "music" && s.status === "ready" && !audio.current?.ended)
+                  setState((v) => (v.playing ? { ...v, playing: false } : v));
+              }}
+              onEnded={() => {
+                if (ref.current.source === "music" && ref.current.status === "ready") next();
+              }}
+              onError={audioFailed}
             />
+            <SeekBar position={state.position} length={live(state.status) ? state.length : 0} onSeek={seek} />
+            {track && (
+              <div className="vplayer-bar">
+                <div className="vplayer-meta">
+                  {state.station && (
+                    <small>
+                      <Ico.Scrobble /> {state.station.title}
+                    </small>
+                  )}
+                  <TrackMeta
+                    track={track}
+                    status={state.status}
+                    scrobbled={!!me && state.scrobbled}
+                    source={state.source}
+                    order={order}
+                    available={available}
+                    canSwitch={!!me}
+                    onReorder={reorder}
+                    onOpenSources={requestSources}
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label={t("player.previousTrack")}
+                  disabled={!live(state.status)}
+                  onClick={prev}
+                >
+                  <Ico.Prev />
+                </button>
+                <button
+                  type="button"
+                  aria-label={state.playing ? t("player.pause") : t("player.play")}
+                  disabled={!live(state.status)}
+                  onClick={toggle}
+                >
+                  {state.playing ? <Ico.Pause /> : <Ico.Play />}
+                </button>
+                <button type="button" aria-label={t("player.nextTrack")} disabled={!hasNext} onClick={next}>
+                  <Ico.Next />
+                </button>
+                <ExternalLink
+                  track={track}
+                  spotifyId={state.spotify?.id}
+                  videoId={state.videoId}
+                  music={state.source === "music" ? state.music : null}
+                />
+              </div>
+            )}
           </div>
-        )}
-      </div>
-    </Ctx.Provider>
+        </NowCtx.Provider>
+      </StateCtx.Provider>
+    </ActionsCtx.Provider>
   );
 }
 
@@ -1046,6 +1218,7 @@ function TrackMeta({
   available,
   canSwitch,
   onReorder,
+  onOpenSources,
 }: {
   track: PTrack;
   status: Status;
@@ -1054,7 +1227,8 @@ function TrackMeta({
   order: PlaybackSource[];
   available: Availability;
   canSwitch: boolean;
-  onReorder: (order: PlaybackSource[]) => void;
+  onReorder: (order: PlaybackSource[], selected?: PlaybackSource) => void;
+  onOpenSources: () => void;
 }) {
   const menu = (
     <SourceMenu
@@ -1063,6 +1237,7 @@ function TrackMeta({
       available={available}
       canSwitch={canSwitch}
       onReorder={onReorder}
+      onOpenSources={onOpenSources}
     />
   );
   if (status === "missing")
@@ -1108,12 +1283,14 @@ function SourceMenu({
   available,
   canSwitch,
   onReorder,
+  onOpenSources,
 }: {
   playing: PlaybackSource | null;
   order: PlaybackSource[];
   available: Availability;
   canSwitch: boolean;
-  onReorder: (order: PlaybackSource[]) => void;
+  onReorder: (order: PlaybackSource[], selected?: PlaybackSource) => void;
+  onOpenSources: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<PlaybackSource[] | null>(null);
@@ -1157,7 +1334,10 @@ function SourceMenu({
         aria-expanded={open}
         aria-label={t("player.playbackSource")}
         title={t("player.playbackSource")}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) onOpenSources();
+          setOpen(!open);
+        }}
       >
         {label} <Ico.ChevDown />
       </button>
@@ -1190,7 +1370,7 @@ function SourceMenu({
                     onPointerUp={() => setGrabbed(null)}
                     onKeyDown={nudge(item)}
                   >
-                    <DotsSixVertical aria-hidden weight="bold" />
+                    <DotsSixVertical aria-hidden />
                   </button>
                   {available[item] === false ? (
                     <Link
@@ -1207,7 +1387,7 @@ function SourceMenu({
                       className="vplayer-source-item"
                       onClick={() => {
                         setOpen(false);
-                        onReorder([item, ...order.filter((s) => s !== item)]);
+                        onReorder([item, ...order.filter((s) => s !== item)], item);
                       }}
                     >
                       <span>{name}</span>
@@ -1382,12 +1562,13 @@ function SeekBar({ position, length, onSeek }: { position: number; length: numbe
 }
 
 export function PlayButton({ queue, index = 0, label }: { queue: PTrack[]; index?: number; label?: string }) {
-  const p = usePlayer();
+  const now = useRequired(NowCtx);
+  const actions = useRequired(ActionsCtx);
   const track = queue[index];
   if (!track) return null;
-  const current = p.isCurrent(track);
-  const active = current && p.state.playing;
-  const click = () => (current && live(p.state.status) ? p.toggle() : p.play(queue, index));
+  const current = same(now.track, track);
+  const active = current && now.playing;
+  const click = () => (current && live(now.status) ? actions.toggle() : actions.play(queue, index));
   if (label)
     return (
       <Button kind="btn" onClick={click}>
@@ -1426,20 +1607,22 @@ export function StationButton({
   label: string;
   ghost?: boolean;
 }) {
-  const p = usePlayer();
+  const now = useRequired(NowCtx);
+  const actions = useRequired(ActionsCtx);
   const { me } = useAuth();
   const nav = useNavigate();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const path = `/station${qs({ type, name })}`;
-  const on = p.state.station?.path === path;
-  const active = on && p.state.playing;
+  const on = now.station?.path === path;
+  const active = on && now.playing;
   const click = () => {
-    if (on && live(p.state.status)) return p.toggle();
+    if (on && live(now.status)) return actions.toggle();
     if (!me && !name) return nav("/login");
     setBusy(true);
     setError("");
-    p.playStation(path)
+    actions
+      .playStation(path)
       .catch((e) => setError(errorText(e)))
       .finally(() => setBusy(false));
   };
@@ -1466,15 +1649,16 @@ export function StationButton({
 }
 
 export function StationRow({ type, label }: { type: "library" | "recommended" | "mix"; label: string }) {
-  const p = usePlayer();
+  const now = useRequired(NowCtx);
+  const actions = useRequired(ActionsCtx);
   const [error, setError] = useState("");
   const path = `/station${qs({ type })}`;
-  const on = p.state.station?.path === path;
-  const active = on && p.state.playing;
+  const on = now.station?.path === path;
+  const active = on && now.playing;
   const click = () => {
-    if (on && live(p.state.status)) return p.toggle();
+    if (on && live(now.status)) return actions.toggle();
     setError("");
-    p.playStation(path).catch((e) => setError(errorText(e)));
+    actions.playStation(path).catch((e) => setError(errorText(e)));
   };
   return (
     <li onClick={(e) => !(e.target as Element).closest("button") && click()}>

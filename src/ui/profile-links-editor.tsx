@@ -1,7 +1,6 @@
-import { DotsSixVertical } from "@phosphor-icons/react";
 import { useState, type KeyboardEvent } from "react";
 import type { ProfileLink } from "../../shared/profile-links";
-import { Ico } from "../icons";
+import { Ico, DotsSixVertical } from "../icons";
 import { Button, Input } from "../kit";
 import { t } from "../i18n";
 import { ProfileLinkIcon } from "./profile-link-icon";
@@ -60,7 +59,7 @@ export function ProfileLinksEditor({
                 onPointerUp={() => setGrabbed(null)}
                 onKeyDown={nudge(index)}
               >
-                <DotsSixVertical className="ico" aria-hidden weight="bold" />
+                <DotsSixVertical className="ico" aria-hidden />
               </button>
               <ProfileLinkIcon url={link.url} />
               <div className="profile-link-label">

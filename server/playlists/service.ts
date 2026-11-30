@@ -1,7 +1,8 @@
+import { resolveTrackTx, withArtistEvidence } from "../catalog/repo";
 import { requireItem } from "../catalog/service";
 import { bad, missing, type Body } from "../http";
 import * as listening from "../listening/repo";
-import { resolve } from "../listening/service";
+import { names } from "../listening/service";
 import { lovedTracksOf } from "../users/repo";
 import { now } from "../util";
 import * as repo from "./repo";
@@ -10,11 +11,20 @@ import type { TemplateId } from "../../shared/playlists";
 export const requireOwn = async (id: number, userId: number): Promise<repo.Playlist> =>
   (await repo.findOwnPlaylist(id, userId)) ?? missing("playlistNotFound");
 
-// Artist and track names are added to the catalogue if new.
-export async function trackToAdd(b: Body): Promise<number> {
-  if (b.trackId) return (await requireItem("track", b.trackId, ["track"])).row.id;
-  const r = (await resolve(b)) ?? bad("artistTrackRequired");
-  return r.trackId;
+export async function trackToAdd(trackId: unknown): Promise<number> {
+  if (!trackId) bad("artistTrackRequired");
+  return (await requireItem("track", trackId, ["track"])).row.id;
+}
+
+export async function appendTrack(playlistId: number, body: Body): Promise<void> {
+  if (body.trackId) {
+    const trackId = await trackToAdd(body.trackId);
+    return repo.appendTrack(playlistId, async () => trackId);
+  }
+  const trackNames = (await names(body)) ?? bad("artistTrackRequired");
+  await withArtistEvidence((evidence) =>
+    repo.appendTrack(playlistId, async (tx) => (await resolveTrackTx(tx, trackNames, evidence)).trackId)
+  );
 }
 
 const DAY = 86400;

@@ -1,8 +1,16 @@
-node_modules
-data
-*.env
-.env
-.DS_Store
-deploy
-.git
+# Keep this list in sync with the local COPY sources in Dockerfile.
+**
+!package.json
+!bun.lock
+!shared/
+!server/
+!dist/
+
+**/node_modules
+**/.env
+**/.env.*
+**/*.env
+**/*.log
+**/.DS_Store
+server/changelog/history.gitlog
 server/db/migrations/meta/*_snapshot.json
