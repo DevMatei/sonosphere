@@ -61,8 +61,11 @@ type Route = {
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
+const ETAG_CACHE_LIMIT = 1024;
+
 export class Router {
   private index = new RouteIndex<Route>();
+  private etags = new Map<string, { expiresAt: number; etag: string }>();
   constructor(private opts: Options = {}) {}
 
   /** `:name` segments in the path arrive in order as c.params. */
@@ -129,18 +132,30 @@ export class Router {
         };
         const out = await r.fn(c);
         if (out instanceof Response) return out;
-        const json = JSON.stringify(out);
         if (r.edgeMaxAge) {
           headers.set("Vary", "Cookie, Authorization");
           if (!user && !actor) {
             cacheAnonymousAtEdge(req, headers, r.edgeMaxAge);
+            const key = `${r.method} ${url.href}`;
+            const cached = this.etags.get(key);
+            if (cached && cached.expiresAt > Date.now() && ifNoneMatch(req.headers.get("if-none-match"), cached.etag)) {
+              headers.set("ETag", cached.etag);
+              return new Response(null, { status: 304, headers });
+            }
+            const json = JSON.stringify(out);
             const etag = weakEtag(json);
             headers.set("ETag", etag);
+            if (this.etags.size >= ETAG_CACHE_LIMIT) {
+              const oldest = this.etags.keys().next().value;
+              if (oldest !== undefined) this.etags.delete(oldest);
+            }
+            this.etags.set(key, { expiresAt: Date.now() + r.edgeMaxAge * 1000, etag });
             if (ifNoneMatch(req.headers.get("if-none-match"), etag))
               return new Response(null, { status: 304, headers });
+            return new Response(json, { headers });
           }
         }
-        return new Response(json, { headers });
+        return new Response(JSON.stringify(out), { headers });
       }
       return fail(404, "notFound");
     } catch (e) {
