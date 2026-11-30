@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { usePlayer, type PTrack } from "../player";
+import { usePlayer, useProgress, type PTrack } from "../player";
 import { Section } from "./base";
 import { t } from "../i18n";
 import { api, useAuth } from "../lib";
@@ -138,6 +138,7 @@ function useSpotifyClock(track: PTrack, on: boolean): Clock | null {
 
 export function Lyrics({ track }: { track: PTrack }) {
   const p = usePlayer();
+  const progress = useProgress();
   const ref = useRef<El>(null);
   const [ready, setReady] = useState(false);
   const [found, setFound] = useState<boolean | null>(null);
@@ -188,7 +189,7 @@ export function Lyrics({ track }: { track: PTrack }) {
     el.toggleAttribute("data-reading", !following);
     if (!clock) {
       el.paused = !(current && p.state.playing);
-      el.currentTime = current ? p.state.position * 1000 : 0;
+      el.currentTime = current ? progress.position * 1000 : 0;
       return;
     }
     el.paused = !clock.playing;
@@ -196,7 +197,7 @@ export function Lyrics({ track }: { track: PTrack }) {
     if (!clock.playing) return;
     const timer = setInterval(() => (el.currentTime = clockNow(clock)), 200);
     return () => clearInterval(timer);
-  }, [ready, current, following, clock, p.state.playing, p.state.position]);
+  }, [ready, current, following, clock, p.state.playing, progress.position]);
 
   useEffect(() => {
     const box = ref.current?.shadowRoot?.querySelector(".lyrics-container");
