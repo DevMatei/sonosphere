@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { findAlbum, findArtist, findItem, findTag, findTrack, hasLoved } from "../catalog/repo";
 import { correct, mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { coarse, range } from "../listening/period";
@@ -69,7 +69,6 @@ function period(p: Params, name: unknown = p.period): [number, number] {
   return range(query);
 }
 
-const md5 = (s: string) => createHash("md5").update(s, "utf8").digest("hex");
 const UNSIGNED = ["format", "callback", "api_sig"];
 
 function signed(c: Call): void {
@@ -79,7 +78,11 @@ function signed(c: Call): void {
     .sort()
     .map((k) => k + String(c.p[k]))
     .join("");
-  if (md5(base + app.secret) !== String(c.p.api_sig || "").toLowerCase()) fail(13, "Invalid method signature supplied");
+  const signature = String(c.p.api_sig || "").toLowerCase();
+  if (signature.length !== 32 || /[^0-9a-f]/.test(signature)) fail(13, "Invalid method signature supplied");
+  if (!timingSafeEqual(Bun.MD5.hash(base + app.secret), Buffer.from(signature, "hex"))) {
+    fail(13, "Invalid method signature supplied");
+  }
 }
 
 async function session(c: Call): Promise<number> {
