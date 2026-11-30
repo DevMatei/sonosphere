@@ -183,6 +183,6 @@ router.post<FollowResult>("/api/follow", async (c) => {
   if (follow && (await repo.blockedEither(u.id, t.id))) fail(403, "cantFollowUser");
   if (!follow) await repo.unfollow(u.id, t.id);
   else if ((await repo.follow(u.id, t.id)) && !(await notifiedSince(t.id, "follow", u.id, now() - REFOLLOW_QUIET)))
-    await notify(t.id, "follow", u.id);
+    await notify(t.id, "follow", u.id, {}, true);
   return { isFollowing: follow };
 });

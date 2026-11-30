@@ -276,7 +276,7 @@ on(endpoints.follow, async (c) => {
   confirmed(me);
   if (await users.blockedEither(me.id, t.id)) fail(403, "cantFollowUser");
   if (!(await users.follow(me.id, t.id))) bad("alreadyFollowing", { follower: me.username, followee: t.username });
-  await notify(t.id, "follow", me.id);
+  await notify(t.id, "follow", me.id, {}, true);
   return { status: "ok" };
 });
 
