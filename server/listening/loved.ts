@@ -1,6 +1,17 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { lovedTracks } from "../db/schema";
+import { flag } from "../db/dialect";
+import { lovedTracks, tracks } from "../db/schema";
+
+/** A correlated `1`/`0` love flag on `tracks.id`, for folding into a page query. */
+export function lovedBy(viewerId: number | undefined) {
+  if (!viewerId) return sql<number>`0`;
+  const loved = db
+    .select({ one: sql`1` })
+    .from(lovedTracks)
+    .where(and(eq(lovedTracks.userId, viewerId), eq(lovedTracks.trackId, tracks.id)));
+  return flag(exists(loved));
+}
 
 export async function withLoved<K extends string, T extends Record<K, number>>(
   rows: T[],

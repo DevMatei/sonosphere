@@ -1,4 +1,4 @@
-import { withLoved } from "../listening/loved";
+import { lovedBy } from "../listening/loved";
 import { and, asc, count, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, transact } from "../db/client";
@@ -527,13 +527,14 @@ export async function trackCards(ids: number[], viewerId: number): Promise<TopTr
       image: trackImage(),
       playcount: sql<number>`${tracks.basePlaycount} + COALESCE(${tallies.pc}, 0)`,
       listeners: sql<number>`${tracks.baseListeners} + COALESCE(${tallies.ls}, 0)`,
+      loved: lovedBy(viewerId),
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
     .leftJoin(tallies, eq(tallies.k, tracks.id))
     .where(inArray(tracks.id, ids));
-  return withLoved(page, viewerId, "id");
+  return page;
 }
 
 type ModelInfo = { at: number; k: number; quality: number };

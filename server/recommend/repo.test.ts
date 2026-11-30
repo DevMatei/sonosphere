@@ -131,20 +131,21 @@ test("neighbourTracks materialises each neighbour's top tracks once", async () =
 test("trackCards reads play totals and listener counts in one grouped join", async () => {
   state.rows = [
     [
-      [11, "Title", 180, "Artist", "Album", null, 10, 2],
-      [12, "Other", null, "Artist", null, "cover.jpg", 4, 1],
+      [11, "Title", 180, "Artist", "Album", null, 10, 2, 1],
+      [12, "Other", null, "Artist", null, "cover.jpg", 4, 1, 0],
     ],
   ];
 
-  const cards = await repo.trackCards([11, 12], 0);
+  const cards = await repo.trackCards([11, 12], 7);
   expect(cards).toMatchObject([
-    { id: 11, playcount: 10, listeners: 2, loved: 0 },
+    { id: 11, playcount: 10, listeners: 2, loved: 1 },
     { id: 12, playcount: 4, listeners: 1, loved: 0 },
   ]);
 
   expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
   expect(query!.sql).toContain("group by");
+  expect(query!.sql).toContain('"loved_tracks"');
   expect(query!.sql).not.toContain("(SELECT SUM(plays)");
   expect(query!.sql).not.toContain("(SELECT COUNT(*)");
 });

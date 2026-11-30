@@ -1,4 +1,4 @@
-import { withLoved } from "../listening/loved";
+import { lovedBy } from "../listening/loved";
 import {
   and,
   asc,
@@ -773,13 +773,14 @@ export async function trackList(albumId: number, viewerId: number): Promise<Trac
       duration: tracks.duration,
       playcount: sql<number>`(COALESCE(${stats.plays}, 0) + ${tracks.basePlaycount})`,
       listeners: sql<number>`(COALESCE(${stats.listeners}, 0) + ${tracks.baseListeners})`,
+      loved: lovedBy(viewerId),
     })
     .from(albumTracks)
     .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))
     .leftJoin(stats, eq(stats.trackId, tracks.id))
     .where(eq(albumTracks.albumId, albumId))
     .orderBy(albumTracks.position);
-  return withLoved(rows, viewerId, "id");
+  return rows;
 }
 
 export async function albumsWithTrack(trackId: number, artist: string): Promise<TrackAlbum[]> {

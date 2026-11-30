@@ -11,7 +11,6 @@ const state = {
   queries: [] as Query[],
   events: [] as string[],
   lineups: new Map<number, unknown[]>(),
-  lovedCalls: [] as { viewerId: number; key: string }[],
   cosmeticCalls: 0,
   credits: null as boolean | null,
   comment: "",
@@ -41,10 +40,7 @@ mock.module("../db/client", () => ({
   transact: async <T>(job: (tx: Tx) => Promise<T>): Promise<T> => job(conn as unknown as Tx),
 }));
 mock.module("../listening/loved", () => ({
-  withLoved: async (rows: { id: number }[], viewerId: number, key: string) => {
-    state.lovedCalls.push({ viewerId, key });
-    return rows.map((row) => ({ ...row, loved: viewerId === 7 ? 1 : 0 }));
-  },
+  lovedBy: () => sql<number>`1`,
 }));
 mock.module("../users/repo", () => ({
   openListener: () => sql`true`,
@@ -79,7 +75,6 @@ beforeEach(() => {
   state.queries = [];
   state.events = [];
   state.lineups = new Map();
-  state.lovedCalls = [];
   state.cosmeticCalls = 0;
   state.credits = null;
   state.comment = "";
@@ -319,8 +314,8 @@ test("albumCount and trackCount read a single count and default to zero", async 
 test("trackList adds per-track stats and the viewer's loved flags in position order", async () => {
   state.rows = [
     [
-      [1, 11, "One", 200, 10, 5],
-      [2, 12, "Two", 100, 4, 2],
+      [1, 11, "One", 200, 10, 5, 1],
+      [2, 12, "Two", 100, 4, 2, 1],
     ],
   ];
 
@@ -330,7 +325,6 @@ test("trackList adds per-track stats and the viewer's loved flags in position or
     { position: 1, id: 11, title: "One", duration: 200, playcount: 10, listeners: 5, loved: 1 },
     { position: 2, id: 12, title: "Two", duration: 100, playcount: 4, listeners: 2, loved: 1 },
   ]);
-  expect(state.lovedCalls).toEqual([{ viewerId: 7, key: "id" }]);
   const [query] = state.queries;
   expect(query!.sql).toContain('from "album_tracks"');
   expect(query!.sql).toContain('order by "album_tracks"."position"');
