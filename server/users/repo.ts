@@ -247,17 +247,18 @@ const followerList = (userId: number) =>
 export const followingOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followingList(userId));
 export const followersOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followerList(userId));
 
-const lastPlay = db
-  .select({
-    title: tracks.title,
-    artist: artists.name,
-    playedAt: userLastScrobbles.playedAt,
-  })
-  .from(userLastScrobbles)
-  .innerJoin(tracks, eq(tracks.id, userLastScrobbles.trackId))
-  .innerJoin(artists, eq(artists.id, userLastScrobbles.artistId))
-  .where(and(eq(userLastScrobbles.userId, users.id), openListener()))
-  .as("last_play");
+const lastPlayQuery = () =>
+  db
+    .select({
+      title: tracks.title,
+      artist: artists.name,
+      playedAt: userLastScrobbles.playedAt,
+    })
+    .from(userLastScrobbles)
+    .innerJoin(tracks, eq(tracks.id, userLastScrobbles.trackId))
+    .innerJoin(artists, eq(artists.id, userLastScrobbles.artistId))
+    .where(and(eq(userLastScrobbles.userId, users.id), openListener()))
+    .as("last_play");
 
 type PersonRow = PublicUser & {
   privateListening: boolean;
@@ -270,6 +271,7 @@ type PersonRow = PublicUser & {
 
 const personList = (userId: number, viewerId: number | undefined, following: boolean) => {
   const otherId = following ? follows.followeeId : follows.followerId;
+  const lastPlay = lastPlayQuery();
   return db
     .select({
       ...publicCols,
