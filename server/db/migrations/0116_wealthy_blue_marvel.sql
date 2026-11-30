@@ -37,5 +37,5 @@ CREATE TRIGGER notifications_unread_delete
 AFTER DELETE ON notifications REFERENCING OLD TABLE AS changed
 FOR EACH STATEMENT EXECUTE FUNCTION sync_notification_unread();--> statement-breakpoint
 CREATE TRIGGER notifications_unread_read
-AFTER UPDATE OF read ON notifications REFERENCING OLD TABLE AS changed NEW TABLE AS updated
+AFTER UPDATE ON notifications REFERENCING OLD TABLE AS changed NEW TABLE AS updated
 FOR EACH STATEMENT EXECUTE FUNCTION sync_notification_unread();
