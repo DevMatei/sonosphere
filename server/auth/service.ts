@@ -4,7 +4,7 @@ import { bad, fail } from "../http";
 import { configAdminClaims, roleOf, syncAdmins } from "../site/roles";
 import { setting } from "../site/settings";
 import { findById, type User } from "../users/repo";
-import { norm, rid } from "../util";
+import { norm, now, rid } from "../util";
 import { pendingEmail } from "./email";
 import { passwordMatches } from "./password";
 import * as repo from "./repo";
@@ -18,14 +18,29 @@ import { usernameUnavailable } from "../account/usernames";
 import { appearanceFor } from "../users/appearance";
 import { parsePlaybackOrder } from "../../shared/playback";
 
-export async function me(u: User, actor?: User | null): Promise<Me> {
-  const [appearance, openReports, unread, dm, pending] = await Promise.all([
-    appearanceFor(u.id),
+const BADGE_CACHE_MS = 15_000;
+type Badges = { openReports: number; unread: number; dm: Awaited<ReturnType<typeof dmCounts>> };
+const badges = new Map<number, { at: number; value: Badges }>();
+
+export const clearBadgeCache = () => badges.clear();
+
+async function badgeCounts(u: User): Promise<Badges> {
+  const hit = badges.get(u.id);
+  const at = now();
+  if (hit && at - hit.at < BADGE_CACHE_MS) return hit.value;
+  const [openReports, unread, dm] = await Promise.all([
     u.isAdmin ? repo.openReportCount() : 0,
     repo.unreadCount(u.id),
     dmCounts(u.id),
-    pendingEmail(u.id),
   ]);
+  if (badges.size > 10_000) for (const [id, entry] of badges) if (at - entry.at >= BADGE_CACHE_MS) badges.delete(id);
+  badges.set(u.id, { at, value: { openReports, unread, dm } });
+  return { openReports, unread, dm };
+}
+
+export async function me(u: User, actor?: User | null): Promise<Me> {
+  const [appearance, badge, pending] = await Promise.all([appearanceFor(u.id), badgeCounts(u), pendingEmail(u.id)]);
+  const { openReports, unread, dm } = badge;
   return {
     ...appearance,
     id: u.id,

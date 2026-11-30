@@ -64,6 +64,7 @@ const state = {
   passwordOk: true,
   loginBanned: false,
   signupBanned: false,
+  badgeCalls: 0,
   calls: [] as string[],
 };
 
@@ -86,11 +87,22 @@ const repo = {
     state.calls.push("create-user");
     return state.createdUserId!;
   },
-  openReportCount: async () => state.openReports,
-  unreadCount: async () => state.unread,
+  openReportCount: async () => {
+    state.badgeCalls++;
+    return state.openReports;
+  },
+  unreadCount: async () => {
+    state.badgeCalls++;
+    return state.unread;
+  },
 };
 
-mock.module("../dm/service", () => ({ dmCounts: async () => state.dm }));
+mock.module("../dm/service", () => ({
+  dmCounts: async () => {
+    state.badgeCalls++;
+    return state.dm;
+  },
+}));
 mock.module("./ips", () => ({
   loginBanned: async () => state.loginBanned,
   refuseBannedSignup: async () => {
@@ -149,7 +161,9 @@ beforeEach(() => {
   state.passwordOk = true;
   state.loginBanned = false;
   state.signupBanned = false;
+  state.badgeCalls = 0;
   state.calls = [];
+  service.clearBadgeCache();
 });
 
 test("me returns the profile, appearance and counters", async () => {
@@ -184,6 +198,23 @@ test("me returns the profile, appearance and counters", async () => {
     hasPassword: true,
     impersonating: null,
   });
+});
+
+test("me reuses badge counts briefly instead of recounting on every visit", async () => {
+  const user = { ...base, isAdmin: true };
+  expect((await service.me(user as never)).openReports).toBe(4);
+  expect(state.badgeCalls).toBe(3);
+
+  state.openReports = 9;
+  state.unread = 8;
+  state.dm = { unread: 7, requests: 6 };
+  const again = await service.me(user as never);
+  expect(again).toMatchObject({ openReports: 4, unread: 3, dm: { unread: 2, requests: 1 } });
+  expect(state.badgeCalls).toBe(3);
+
+  service.clearBadgeCache();
+  expect((await service.me(user as never)).openReports).toBe(9);
+  expect(state.badgeCalls).toBe(6);
 });
 
 test("me falls back for invalid stored preferences and hides admin counts from members", async () => {
