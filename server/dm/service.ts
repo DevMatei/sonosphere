@@ -207,10 +207,12 @@ function threadDto(t: Thread, userId: number, parts: Parts): DmThread {
 async function shapeAll(threads: Thread[], userId: number): Promise<DmThread[]> {
   if (!threads.length) return [];
   const ids = threads.map((t) => t.id);
-  const [people, lasts, unread] = await Promise.all([
+  const outgoingRequestIds = threads.filter((t) => t.status !== "active" && t.requesterId === userId).map((t) => t.id);
+  const [people, lasts, unread, sentById] = await Promise.all([
     repo.people(threads.map((t) => otherId(t, userId))),
     repo.lastMessages(ids, userId),
     repo.unreadByThread(ids, userId),
+    repo.sentByThread(outgoingRequestIds, userId),
   ]);
   const personById = new Map(people.map((p) => [p.id, p]));
   const lastById = new Map(lasts.map((m) => [m.threadId, m]));
@@ -218,7 +220,7 @@ async function shapeAll(threads: Thread[], userId: number): Promise<DmThread[]> 
   for (const t of threads) {
     const user = personById.get(otherId(t, userId));
     if (!user) continue;
-    const sent = t.status !== "active" && t.requesterId === userId ? await repo.sentIn(t.id, userId) : undefined;
+    const sent = t.status !== "active" && t.requesterId === userId ? (sentById.get(t.id) ?? 0) : undefined;
     out.push(threadDto(t, userId, { user, last: lastById.get(t.id) ?? null, unread: unread.get(t.id) ?? 0, sent }));
   }
   return out;

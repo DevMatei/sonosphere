@@ -233,8 +233,15 @@ export async function unreadByThread(threadIds: number[], userId: number): Promi
   return new Map(rows.map((r) => [r.id, r.c]));
 }
 
-export const sentIn = async (threadId: number, userId: number): Promise<number> =>
-  (await db.select({ c: count() }).from(dmMessages).where(sentBy(threadId, userId)))[0]?.c ?? 0;
+export async function sentByThread(threadIds: number[], userId: number): Promise<Map<number, number>> {
+  if (!threadIds.length) return new Map();
+  const rows = await db
+    .select({ id: dmMessages.threadId, c: count() })
+    .from(dmMessages)
+    .where(and(inArray(dmMessages.threadId, threadIds), eq(dmMessages.senderId, userId)))
+    .groupBy(dmMessages.threadId);
+  return new Map(rows.map((r) => [r.id, r.c]));
+}
 
 /** The newest message id the client says it showed; anything else reads as nothing seen. */
 export const seenUpTo = (v: unknown): number => {
