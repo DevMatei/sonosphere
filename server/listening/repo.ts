@@ -662,7 +662,7 @@ const baseOf = {
       db.select({ l: tracks.baseListeners, p: tracks.basePlaycount }).from(tracks).where(eq(tracks.id, id)).limit(1)
     ),
 };
-const EMPTY = { playcount: 0, listeners: 0, artists: 0 };
+const EMPTY = { playcount: 0, listeners: 0, artists: 0, albums: 0, tracks: 0 };
 
 async function listenerCounts(userId: number): Promise<Counts> {
   // Track plays count each scrobble once, even when it credits multiple artists.
@@ -686,29 +686,23 @@ async function listenerCounts(userId: number): Promise<Counts> {
 
 /** All-time totals for one artist, from the running totals. */
 async function tallied(s: Scope, artistId: number): Promise<Counts> {
-  const mine = s.userId ? eq(userArtists.userId, s.userId) : undefined;
-  const totals = first(
-    db
-      .select({
-        playcount: sql<number>`COALESCE(SUM(${userArtists.plays}), 0)`,
-        listeners: countDistinct(userArtists.userId),
-        artists: countDistinct(userArtists.artistId),
-      })
-      .from(userArtists)
-      .where(and(mine, eq(userArtists.artistId, artistId)))
-  );
-  const albumCount = db
-    .select({ c: countDistinct(userAlbums.albumId) })
-    .from(albums)
-    .innerJoin(userAlbums, eq(userAlbums.albumId, albums.id))
-    .where(and(eq(albums.artistId, artistId), s.userId ? eq(userAlbums.userId, s.userId) : undefined));
-  const trackCount = db
-    .select({ c: countDistinct(userTracks.trackId) })
-    .from(tracks)
-    .innerJoin(userTracks, eq(userTracks.trackId, tracks.id))
-    .where(and(eq(tracks.artistId, artistId), s.userId ? eq(userTracks.userId, s.userId) : undefined));
-  const [r, albumTotal, trackTotal] = await Promise.all([totals, total(albumCount), total(trackCount)]);
-  return { ...(r ?? EMPTY), albums: albumTotal, tracks: trackTotal };
+  const mine = (column: SQL) => (s.userId ? sql` AND ${column} = ${s.userId}` : sql``);
+  const rows = await db.execute<Counts>(sql`
+    SELECT
+      (SELECT COALESCE(SUM(plays), 0)::int FROM ${userArtists}
+        WHERE artist_id = ${artistId}${mine(sql`${userArtists.userId}`)}) AS playcount,
+      (SELECT count(DISTINCT user_id)::int FROM ${userArtists}
+        WHERE artist_id = ${artistId}${mine(sql`${userArtists.userId}`)}) AS listeners,
+      (SELECT count(DISTINCT artist_id)::int FROM ${userArtists}
+        WHERE artist_id = ${artistId}${mine(sql`${userArtists.userId}`)}) AS artists,
+      (SELECT count(DISTINCT ua.album_id)::int FROM ${userAlbums} ua
+        JOIN ${albums} al ON al.id = ua.album_id
+        WHERE al.artist_id = ${artistId}${mine(sql`ua.user_id`)}) AS albums,
+      (SELECT count(DISTINCT ut.track_id)::int FROM ${userTracks} ut
+        JOIN ${tracks} tr ON tr.id = ut.track_id
+        WHERE tr.artist_id = ${artistId}${mine(sql`ut.user_id`)}) AS tracks
+  `);
+  return rows[0] ?? EMPTY;
 }
 
 function baseFor(s: Scope): Promise<BaseTotals> {
@@ -758,7 +752,7 @@ export async function counts(s: Scope): Promise<Counts> {
   const base = !s.userId && !s.artistIds && allTime(s) ? baseFor(s) : null;
   const [rows, b] = await Promise.all([row, base]);
   const totals = rows[0];
-  const r: Counts = { ...(totals ?? { ...EMPTY, albums: 0, tracks: 0, artists: 0 }) };
+  const r: Counts = { ...(totals ?? EMPTY) };
   // all-time totals for a single artist, album or track include any imported base totals
   if (b) {
     r.listeners += b.l;
