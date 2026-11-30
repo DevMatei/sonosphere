@@ -24,7 +24,7 @@ import { playImage, trackImage } from "../catalog/art";
 import { union, unionAll } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import { localTimestamp, timeBucket, type Bucket } from "../db/dialect";
-import { getJson, setJson } from "../kv";
+import { exclusive, getJson, setJson } from "../kv";
 import {
   albumFolds,
   albumTracks,
@@ -596,11 +596,24 @@ async function cachedSiteTop(kind: Kind, scope: Scope): Promise<SiteList> {
   const key = `${kind}:${scope.from ?? ""}:${scope.to ?? ""}`;
 
   const load = async (): Promise<{ at: number; list: SiteList }> => {
-    const shared = await getJson<{ at: number; list: SiteList }>(`site:${key}`);
+    const cacheKey = `site:${key}`;
+    const shared = await getJson<{ at: number; list: SiteList }>(cacheKey);
     if (shared && Date.now() - shared.at < SITE_TTL) return shared;
-    const fresh = { at: Date.now(), list: await top(kind, scope, SITE_DEPTH) };
-    await setJson(`site:${key}`, fresh, 10 * SITE_TTL);
-    return fresh;
+    const built = await exclusive(`site-top:${key}`, 5 * 60_000, async () => {
+      const again = await getJson<{ at: number; list: SiteList }>(cacheKey);
+      if (again && Date.now() - again.at < SITE_TTL) return again;
+      const fresh = { at: Date.now(), list: await top(kind, scope, SITE_DEPTH) };
+      await setJson(cacheKey, fresh, 10 * SITE_TTL);
+      return fresh;
+    });
+    if (built) return built;
+    if (shared) return shared;
+    for (let i = 0; i < 20; i++) {
+      await Bun.sleep(100);
+      const again = await getJson<{ at: number; list: SiteList }>(cacheKey);
+      if (again) return again;
+    }
+    return { at: Date.now(), list: await top(kind, scope, SITE_DEPTH) };
   };
 
   let hit = siteCache.get(key);
