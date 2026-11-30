@@ -113,6 +113,7 @@ export default {
   actionCatalogueTracklist: "Edited track list",
   actionCatalogueEdit: "Edited details",
   actionCatalogueOrphans: "Deleted orphans",
+  actionCatalogueDelete: "Deleted album",
   actionTagDelete: "Deleted tag",
   actionChangelogCreate: "Posted to changelog",
   actionChangelogUpdate: "Edited changelog post",
@@ -300,6 +301,12 @@ export default {
     other: "Removes the tag from {count} items, along with its wiki and wall. This can't be undone.",
   },
   deletedName: "Deleted “{name}”.",
+  deleteAlbumTitle: "Delete album “{name}”",
+  deleteAlbumBody: {
+    one: "The album page, its tags, wiki and wall go away. Its {count} scrobble and its tracks stay, without an album. This can't be undone.",
+    other:
+      "The album page, its tags, wiki and wall go away. Its {count} scrobbles and its tracks stay, without an album. This can't be undone.",
+  },
   searchTags: "Search tags",
   sort: "Sort",
   mostUsed: "Most used",

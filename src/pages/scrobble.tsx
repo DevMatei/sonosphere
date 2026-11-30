@@ -135,6 +135,7 @@ function ScrobbleForm() {
                       </>
                     )}
                   />
+                  <span className="muted small">{t("player.albumKnownOnly")}</span>
                 </label>
               </div>
               <label>

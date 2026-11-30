@@ -867,6 +867,21 @@ export const tagCount = (pattern: string | null): Promise<number> =>
   total(db.select({ c: count() }).from(tags).where(tagWhere(pattern)));
 
 // Returns how many uses the tag had.
+/** Its scrobbles and tracks stay, without an album. */
+export async function deleteAlbum(id: number, actor: Actor, entry: (scrobbles: number) => AuditEntry): Promise<void> {
+  await transactRetry(async (tx) => {
+    await tx.select({ id: albums.id }).from(albums).where(eq(albums.id, id)).for("update");
+    const moved = await tx
+      .update(scrobbles)
+      .set({ albumId: null })
+      .where(eq(scrobbles.albumId, id))
+      .returning({ id: scrobbles.id });
+    await tx.update(nowPlaying).set({ albumId: null }).where(eq(nowPlaying.albumId, id));
+    await tx.delete(albums).where(eq(albums.id, id));
+    await auditTx(tx, actor, entry(moved.length));
+  });
+}
+
 export async function deleteTag(id: number, actor: Actor, entry: (uses: number) => AuditEntry): Promise<number> {
   return transact(async (tx) => {
     const uses = await total(tx.select({ c: count() }).from(taggings).where(eq(taggings.tagId, id)));

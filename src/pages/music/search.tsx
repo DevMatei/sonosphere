@@ -141,7 +141,7 @@ export function SearchPage() {
               </Section>
             )}
             <Section title={t("music.cantFindIt")}>
-              <p className="muted">{t("music.catalogueGrows")}</p>
+              <p className="muted">{t("music.catalogueGrowsTracks")}</p>
               <Button kind="btn ghost" href="/scrobble">
                 {t("music.scrobbleTrack")}
               </Button>

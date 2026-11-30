@@ -869,7 +869,8 @@ export async function recordScrobbles(userId: number, plays: NewScrobble[], sour
       const key = JSON.stringify([play.artist, play.track, play.album, play.duration ?? 0, play.artistMbid]);
       let ref = resolved.get(key);
       if (!ref) {
-        ref = await resolveTrackTx(tx, play, cache);
+        // Typed album names are too often made up or misspelled to become pages of their own.
+        ref = await resolveTrackTx(tx, play, cache, source !== "manual");
         resolved.set(key, ref);
         if (play.album) {
           // An explicit album can fill this track's missing one, so its album-less refs must resolve again.

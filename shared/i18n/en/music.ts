@@ -230,8 +230,8 @@ export default {
   noResultsFound: "No results found for “{term}”. Anything you scrobble gets added to the catalogue automatically.",
   searchResultsFor: "Search results for “{term}”",
   cantFindIt: "Can't find it?",
-  catalogueGrows:
-    "Sonosphere's catalogue grows as people listen. Scrobble a track and its artist and album pages appear straight away.",
+  catalogueGrowsTracks:
+    "Sonosphere's catalogue grows as people listen. Scrobble a track and its artist and track pages appear straight away.",
   scrobbleTrack: "Scrobble a track",
   previous: "Previous",
   next: "Next",

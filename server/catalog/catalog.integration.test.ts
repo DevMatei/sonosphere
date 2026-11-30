@@ -1,6 +1,17 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
-import { artists, catalogueMoves, images, scrobbles, sessions, tracks, userTracks, users } from "../db/schema";
+import {
+  albums,
+  artists,
+  catalogueMoves,
+  images,
+  scrobbles,
+  sessions,
+  tracks,
+  userAlbums,
+  userTracks,
+  users,
+} from "../db/schema";
 import { digest, now, rid } from "../util";
 
 const database = process.env.CATALOG_TEST_DATABASE_URL;
@@ -129,6 +140,47 @@ suite("catalog, image and search integration", () => {
         expect.objectContaining({ kind: "track", fromId: sourceTrack, toId: targetTrack }),
       ])
     );
+  });
+
+  test("manual scrobbles only use albums that exist, and a deleted album leaves its plays", async () => {
+    const { db } = client;
+    const { recordScrobbles } = await import("../listening/repo");
+    const { deleteAlbum } = await import("../admin/catalogue.repo");
+    const userId = await addUser();
+    const artist = `Manual ${rid()}`;
+    const artistId = await metadata.addArtist(artist);
+    const albumId = await metadata.addAlbum(artistId, "Real Album", null);
+    const trackId = await metadata.addTrack(artistId, "Song", 0);
+    await metadata.attachTrack(trackId, albumId);
+
+    const [made, typed] = await recordScrobbles(
+      userId,
+      [
+        { artist, track: "Song", album: "Made Up Comp", playedAt: 200 },
+        { artist, track: "Song", album: "real album", playedAt: 201 },
+      ],
+      "manual"
+    );
+    const albumsNow = await db.select({ id: albums.id }).from(albums).where(eq(albums.artistId, artistId));
+    expect(albumsNow).toEqual([{ id: albumId }]);
+    const plays = await db
+      .select()
+      .from(scrobbles)
+      .where(inArray(scrobbles.id, [made!.id!, typed!.id!]));
+    expect(plays.map((play) => [play.albumId, play.sentAlbum])).toEqual([
+      [albumId, "Made Up Comp"],
+      [albumId, "real album"],
+    ]);
+
+    await deleteAlbum(albumId, { id: null, username: "Regression" }, (count) => {
+      expect(count).toBe(2);
+      return { action: "catalogue.delete" };
+    });
+    expect(await metadata.albumRow(albumId)).toBeNull();
+    expect(await metadata.trackRow(trackId)).toMatchObject({ albumId: null });
+    const kept = await db.select().from(scrobbles).where(eq(scrobbles.userId, userId));
+    expect(kept.map((play) => play.albumId)).toEqual([null, null]);
+    expect(await db.select().from(userAlbums).where(eq(userAlbums.userId, userId))).toEqual([]);
   });
 
   test("backfill skips known releases and complete tracks, and reclaims an interrupted stale claim", async () => {

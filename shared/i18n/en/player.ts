@@ -112,6 +112,7 @@ export default {
   artist: "Artist",
   album: "Album",
   optional: "optional",
+  albumKnownOnly: "Only albums already on Sonosphere are linked.",
   listeners: { one: "{count} listener", other: "{count} listeners" },
   listenedAt: "Listened at",
   pickMatch:

@@ -315,6 +315,21 @@ router.post<Ok>("/api/admin/catalogue/tracklist", async (c) => {
   return { ok: true };
 });
 
+router.post<Ok>("/api/admin/catalogue/album-delete", async (c) => {
+  const me = adminOnly(c);
+  const a = await item("album", Number(c.body.id));
+  const why = note(c);
+  await repo.deleteAlbum(a.id, me, (scrobbles) => ({
+    action: "catalogue.delete",
+    targetType: "album",
+    targetId: a.id,
+    label: repo.describe(a),
+    note: why,
+    data: { scrobbles },
+  }));
+  return { ok: true };
+});
+
 router.get<OrphanList>("/api/admin/catalogue/orphans", async (c) => {
   adminOnly(c);
   const kind = kindOf(c.q.get("kind") || "track");

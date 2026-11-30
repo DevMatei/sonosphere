@@ -219,6 +219,7 @@ function Browse() {
   const [merge, setMerge] = useState<CatalogueItem | null>(null);
   const [editing, setEditing] = useState<CatalogueItem | null>(null);
   const [details, setDetails] = useState<CatalogueItem | null>(null);
+  const [modal, ask] = useConfirm();
   const flash = useFlash();
   const q = useApi<CatalogueSearch>(`/admin/catalogue/search${qs({ kind, q: term, page })}`);
   const search = (e: FormEvent) => {
@@ -245,6 +246,17 @@ function Browse() {
     setDetails(null);
     finished(msg);
   };
+  const askDelete = (it: CatalogueItem) =>
+    ask({
+      title: t("admin.deleteAlbumTitle", { name: it.name }),
+      action: t("admin.delete"),
+      danger: true,
+      body: <p>{t("admin.deleteAlbumBody", { count: it.scrobbles })}</p>,
+      run: (note) =>
+        api<Ok>("/admin/catalogue/album-delete", { body: { id: it.id, note } }).then(() =>
+          finished(t("admin.deletedName", { name: it.name }))
+        ),
+    });
   return (
     <>
       <div className={FILTERBAR}>
@@ -311,6 +323,9 @@ function Browse() {
                               {" "}
                               <Button kind="link small" type="button" onClick={() => setEditing(it)}>
                                 {t("admin.trackList")}
+                              </Button>{" "}
+                              <Button kind="link small" type="button" onClick={() => askDelete(it)}>
+                                {t("admin.delete")}
                               </Button>
                             </>
                           )}
@@ -329,6 +344,7 @@ function Browse() {
       {merge && <MergeDialog kind={kind} item={merge} close={() => setMerge(null)} done={merged} />}
       {editing && <TracklistDialog item={editing} close={() => setEditing(null)} done={edited} />}
       {details && <DetailsDialog kind={kind} item={details} close={() => setDetails(null)} done={detailed} />}
+      {modal}
     </>
   );
 }

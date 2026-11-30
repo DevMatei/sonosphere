@@ -210,12 +210,8 @@ export async function getOrCreateArtistTx(tx: Tx, name: string, mbid?: string | 
   return existing.id;
 }
 
-export async function getOrCreateAlbumTx(
-  tx: Tx,
-  artistId: number,
-  title: string,
-  releaseDate: string | null = null
-): Promise<number> {
+/** The album with this title, or the one an earlier merge folded that title into. */
+async function findAlbumTx(tx: Tx, artistId: number, title: string): Promise<number | null> {
   const n = norm(title);
   const [row] = await tx
     .select({ id: albums.id })
@@ -226,7 +222,18 @@ export async function getOrCreateAlbumTx(
     .select({ id: albumFolds.albumId })
     .from(albumFolds)
     .where(and(eq(albumFolds.artistId, artistId), eq(albumFolds.titleNorm, n)));
-  if (folded) return folded.id;
+  return folded?.id ?? null;
+}
+
+export async function getOrCreateAlbumTx(
+  tx: Tx,
+  artistId: number,
+  title: string,
+  releaseDate: string | null = null
+): Promise<number> {
+  const n = norm(title);
+  const found = await findAlbumTx(tx, artistId, title);
+  if (found !== null) return found;
   const [created] = await tx
     .insert(albums)
     .values({ artistId, title: clean(title), titleNorm: n, releaseDate, createdAt: now() })
@@ -370,15 +377,23 @@ async function creditTx(tx: Tx, trackId: number, lead: number, guests: string[],
   if (rows.length) await tx.insert(trackArtists).values(rows).onConflictDoNothing();
 }
 
-export async function resolveTrackTx(tx: Tx, names: TrackNames, cache?: ResolutionCache): Promise<TrackRef> {
+/** With `newAlbums` off, an album title nobody has used yet is ignored instead of creating a page. */
+export async function resolveTrackTx(
+  tx: Tx,
+  names: TrackNames,
+  cache?: ResolutionCache,
+  newAlbums = true
+): Promise<TrackRef> {
   const artistKey = `${norm(names.artist)}\n${names.artistMbid ?? ""}`;
   const artistId = cache?.artists.get(artistKey) ?? (await getOrCreateArtistTx(tx, names.artist, names.artistMbid));
   cache?.artists.set(artistKey, artistId);
   let albumId: number | null = null;
   if (names.album) {
     const albumKey = JSON.stringify([artistId, norm(names.album)]);
-    albumId = cache?.albums.get(albumKey) ?? (await getOrCreateAlbumTx(tx, artistId, names.album));
-    cache?.albums.set(albumKey, albumId);
+    albumId =
+      cache?.albums.get(albumKey) ??
+      (newAlbums ? await getOrCreateAlbumTx(tx, artistId, names.album) : await findAlbumTx(tx, artistId, names.album));
+    if (albumId !== null) cache?.albums.set(albumKey, albumId);
   }
   const trackId = await getOrCreateTrackTx(tx, artistId, names.track, names.duration ?? 0, albumId);
   await creditTx(tx, trackId, artistId, names.guests ?? [], cache);
