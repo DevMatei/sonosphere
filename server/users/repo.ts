@@ -112,22 +112,48 @@ export async function blockedAmong(of: number[], among: number[]): Promise<Set<n
 const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 const found = async (rows: PromiseLike<unknown[]>) => (await rows).length > 0;
 
-export const followerCount = (userId: number): Promise<number> =>
-  total(
-    db
-      .select({ c: count() })
-      .from(follows)
-      .innerJoin(users, eq(users.id, follows.followerId))
-      .where(and(eq(follows.followeeId, userId), eq(users.banned, false)))
-  );
-export const followingCount = (userId: number): Promise<number> =>
-  total(
-    db
-      .select({ c: count() })
-      .from(follows)
-      .innerJoin(users, eq(users.id, follows.followeeId))
-      .where(and(eq(follows.followerId, userId), eq(users.banned, false)))
-  );
+const FOLLOW_COUNT_TTL = 60_000;
+const MAX_FOLLOW_COUNTS = 10_000;
+type FollowCounts = { followers: number; following: number };
+const followCountsCache = new Map<number, { counts: FollowCounts; expiresAt: number }>();
+const followCountsPending = new Map<number, Promise<FollowCounts>>();
+
+async function loadFollowCounts(userId: number): Promise<FollowCounts> {
+  const [row] = await db.execute<FollowCounts>(sql`
+    SELECT
+      (SELECT count(*) FROM ${follows} f JOIN ${users} u ON u.id = f.follower_id
+        WHERE f.followee_id = ${userId} AND u.banned = false)::int AS followers,
+      (SELECT count(*) FROM ${follows} f JOIN ${users} u ON u.id = f.followee_id
+        WHERE f.follower_id = ${userId} AND u.banned = false)::int AS following
+  `);
+  return row ?? { followers: 0, following: 0 };
+}
+
+export async function followCounts(userId: number): Promise<FollowCounts> {
+  const cached = followCountsCache.get(userId);
+  if (cached && cached.expiresAt > Date.now()) return cached.counts;
+  const pending = followCountsPending.get(userId);
+  if (pending) return pending;
+  const flight = loadFollowCounts(userId)
+    .then((counts) => {
+      followCountsCache.delete(userId);
+      if (followCountsCache.size >= MAX_FOLLOW_COUNTS) {
+        followCountsCache.delete(followCountsCache.keys().next().value!);
+      }
+      followCountsCache.set(userId, { counts, expiresAt: Date.now() + FOLLOW_COUNT_TTL });
+      return counts;
+    })
+    .finally(() => followCountsPending.delete(userId));
+  followCountsPending.set(userId, flight);
+  return flight;
+}
+
+const forgetFollowCounts = (...ids: number[]) => {
+  for (const id of ids) followCountsCache.delete(id);
+};
+
+export const followerCount = async (userId: number): Promise<number> => (await followCounts(userId)).followers;
+export const followingCount = async (userId: number): Promise<number> => (await followCounts(userId)).following;
 export const isFollowing = (followerId: number, followeeId: number): Promise<boolean> =>
   found(
     db
@@ -186,16 +212,20 @@ export const hasBlocked = (blockerId: number, blockedId: number): Promise<boolea
   );
 
 // False when they were followed already.
-export const follow = (followerId: number, followeeId: number): Promise<boolean> =>
-  found(
+export async function follow(followerId: number, followeeId: number): Promise<boolean> {
+  const added = await found(
     db
       .insert(follows)
       .values({ followerId, followeeId, createdAt: now() })
       .onConflictDoNothing()
       .returning({ id: follows.followeeId })
   );
+  if (added) forgetFollowCounts(followerId, followeeId);
+  return added;
+}
 export async function unfollow(followerId: number, followeeId: number): Promise<void> {
   await db.delete(follows).where(and(eq(follows.followerId, followerId), eq(follows.followeeId, followeeId)));
+  forgetFollowCounts(followerId, followeeId);
 }
 
 const followingList = (userId: number) =>

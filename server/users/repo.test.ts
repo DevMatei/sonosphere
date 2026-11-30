@@ -107,6 +107,28 @@ test("follower pages load playcounts, follow state, cosmetics and last track in 
   expect(sql).toContain("exists");
 });
 
+test("follower and following counts share one cached lookup", async () => {
+  state.rows = [[{ followers: 4, following: 5 }]];
+
+  const [followers, following] = await Promise.all([repo.followerCount(101), repo.followingCount(101)]);
+
+  expect([followers, following]).toEqual([4, 5]);
+  expect(await repo.followCounts(101)).toEqual({ followers: 4, following: 5 });
+  expect(state.queries).toHaveLength(1);
+});
+
+test("following and unfollowing forget cached counts", async () => {
+  state.rows = [[{ followers: 0, following: 0 }], [[2]], [{ followers: 1, following: 0 }]];
+  expect(await repo.followerCount(102)).toBe(0);
+  expect(await repo.follow(101, 102)).toBe(true);
+  expect(await repo.followerCount(102)).toBe(1);
+
+  state.rows = [[{ followers: 0, following: 0 }], []];
+  await repo.unfollow(101, 102);
+  expect(await repo.followerCount(102)).toBe(0);
+  expect(state.queries).toHaveLength(5);
+});
+
 test("private listeners appear without their play count unless viewing themselves", async () => {
   state.rows = [[personRow({ privateListening: true })], [personRow({ privateListening: true })]];
   const [hidden] = await repo.followerPage(9, 25, 0, 9);
