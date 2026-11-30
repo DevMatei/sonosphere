@@ -143,18 +143,25 @@ export async function latestFor(
 export const countFor = (userId: number): Promise<number> => db.$count(notifications, eq(notifications.userId, userId));
 
 function details(json: string): Record<string, unknown> {
-  const v: unknown = JSON.parse(json);
-  return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+  try {
+    const v: unknown = JSON.parse(json);
+    return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
 }
 
-export const shape = (n: NotificationRow): Notification => ({
-  id: n.id,
-  type: n.type,
-  data: n.owner ? { ...details(n.data), owner: n.owner } : details(n.data),
-  read: n.read,
-  createdAt: n.createdAt,
-  actor: { ...userAppearance(n), username: n.username, image: n.image },
-});
+export const shape = (n: NotificationRow): Notification => {
+  const data = details(n.data);
+  return {
+    id: n.id,
+    type: n.type,
+    data: n.owner ? { ...data, owner: n.owner } : data,
+    read: n.read,
+    createdAt: n.createdAt,
+    actor: { ...userAppearance(n), username: n.username, image: n.image },
+  };
+};
 
 export async function markRead(userId: number, ids: number[]): Promise<void> {
   if (!ids.length) return;
