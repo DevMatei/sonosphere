@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/bun";
-import { and, asc, count, countDistinct, desc, eq, exists, gt, gte, inArray, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, exists, gt, gte, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
@@ -9,9 +9,6 @@ import { flag } from "../db/dialect";
 import {
   albums,
   artists,
-  eventArtists,
-  eventAttendance,
-  events,
   follows,
   lovedTracks,
   scrobbles,
@@ -22,6 +19,7 @@ import {
   userTracks,
   users,
 } from "../db/schema";
+import { listEvents } from "../events/repo";
 import { openListener, publicCols, publicUser } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { now } from "../util";
@@ -90,60 +88,8 @@ export const popularTags = (limit: number): Promise<TagCount[]> =>
     .orderBy(desc(tags.useCount), tags.id)
     .limit(limit);
 
-const headCount = (status: string) => {
-  const q = db
-    .select({ c: count() })
-    .from(eventAttendance)
-    .where(and(eq(eventAttendance.eventId, events.id), eq(eventAttendance.status, status)));
-  return sql<number>`(${q})`;
-};
-
-const answerOf = (viewerId: number) => {
-  const q = db
-    .select({ status: eventAttendance.status })
-    .from(eventAttendance)
-    .where(and(eq(eventAttendance.eventId, events.id), eq(eventAttendance.userId, viewerId)));
-  return sql<EventSummary["status"]>`(${q})`;
-};
-
-const lineupOf = (eventId: number) =>
-  db
-    .select({ name: artists.name, image: artists.imageId })
-    .from(eventArtists)
-    .innerJoin(artists, eq(artists.id, eventArtists.artistId))
-    .where(eq(eventArtists.eventId, eventId))
-    .orderBy(eventArtists.position);
-
-export async function upcomingEvents(
-  from: number,
-  viewerId: number | undefined,
-  limit: number
-): Promise<EventSummary[]> {
-  const rows = await db
-    .select({
-      id: events.id,
-      title: events.title,
-      venue: events.venue,
-      city: events.city,
-      country: events.country,
-      startsAt: events.startsAt,
-      timezone: events.timezone,
-      timeKnown: events.timeKnown,
-      description: events.description,
-      url: events.url,
-      creator: users.username,
-      source: events.source,
-      going: headCount("going"),
-      interested: headCount("interested"),
-      status: answerOf(viewerId || 0),
-    })
-    .from(events)
-    .leftJoin(users, eq(users.id, events.creatorId))
-    .where(gte(events.startsAt, from))
-    .orderBy(asc(events.startsAt))
-    .limit(limit);
-  return Promise.all(rows.map(async (e) => ({ ...e, artists: await lineupOf(e.id) })));
-}
+export const upcomingEvents = (from: number, viewerId: number | undefined, limit: number): Promise<EventSummary[]> =>
+  listEvents({ from }, viewerId, "asc", limit);
 
 const SITE_TOTALS_KEY = "site-totals:v2";
 const SITE_TOTALS_FRESH = 30 * 60_000;
