@@ -7,6 +7,8 @@
 # Upgrade this deployer before the first app release that requires restored-database preflight.
 A=/opt/spin
 SRC=$A/src
+# /opt/spin belongs to root, so retry bookkeeping lives in a directory the rootless daemon's user owns.
+STATE=$A/state
 REPO=github.com/sonosphere-fm/sonosphere
 IMAGE=ghcr.io/sonosphere-fm/sonosphere
 LOG=/tmp/deploy.log
@@ -49,26 +51,26 @@ mark_deployed() {
   marker=$1.deployed
   [ "$1" != deploy ] || marker=deployed
   printf '%s\n' "$2" > "$A/$marker" || return 1
-  rm -f "$A/$1.failed" "$A/$1.retry" "$A/$1.attempts"
+  rm -f "$STATE/$1.failed" "$STATE/$1.retry" "$STATE/$1.attempts"
 }
 
 mark_failed() {
-  attempts=$(cat "$A/$1.attempts" 2>/dev/null || echo 0)
+  attempts=$(cat "$STATE/$1.attempts" 2>/dev/null || echo 0)
   attempts=$((attempts + 1))
-  echo "$attempts" > "$A/$1.attempts"
-  echo "$2" > "$A/$1.failed"
+  echo "$attempts" > "$STATE/$1.attempts"
+  echo "$2" > "$STATE/$1.failed"
   if [ "$attempts" -ge 7 ]; then
     delay=3600
   else
     delay=$((60 << (attempts - 1)))
   fi
-  echo $(( $(date +%s) + delay )) > "$A/$1.retry"
+  echo $(( $(date +%s) + delay )) > "$STATE/$1.retry"
   echo "retrying $2 in ${delay}s (attempt $attempts)"
 }
 
 waiting_to_retry() {
-  failed=$(cat "$A/$1.failed" 2>/dev/null)
-  retry=$(cat "$A/$1.retry" 2>/dev/null)
+  failed=$(cat "$STATE/$1.failed" 2>/dev/null)
+  retry=$(cat "$STATE/$1.retry" 2>/dev/null)
   [ "$2" = "$failed" ] && [ -n "$retry" ] && [ "$(date +%s)" -lt "$retry" ]
 }
 

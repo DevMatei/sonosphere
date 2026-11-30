@@ -5,7 +5,7 @@ fixture=$(mktemp -d "$PWD/deploy/tests/.fixture.XXXXXX")
 trap 'cat "$fixture/output" "$fixture/calls" >&2' ERR
 trap 'rm -r -- "$fixture"' EXIT
 export fixture
-mkdir -p "$fixture/bin" "$fixture/source/src" "$fixture/dumps"
+mkdir -p "$fixture/bin" "$fixture/source/src" "$fixture/source/state" "$fixture/dumps"
 # Relocate the production paths; all external deploy operations go through fixture commands.
 sed -e "s|/opt/spin-backup|$fixture/dumps|g" -e "s|/opt/spin|$fixture/source|g" \
   -e "s|/tmp/deploy.log|$fixture/deploy.log|g" -e "s|/tmp/backup.log|$fixture/backup.log|g" \
@@ -81,7 +81,7 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
   echo "Deploy fixture: $scenario"
   : > "$fixture/calls"
   echo previous-image > "$fixture/live"
-  rm -f "$fixture/source/"{deployed,deploy.deployed,deploy.failed,deploy.retry,deploy.attempts}
+  rm -f "$fixture/source/"{deployed,deploy.deployed} "$fixture/source/state/"{deploy.failed,deploy.retry,deploy.attempts}
   case "$scenario" in
     docs_only|pending_release) main_head=docs;;
     same_sha) echo candidate > "$fixture/source/deployed";;
@@ -154,7 +154,7 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
   esac
   case "$scenario" in
     *_failure|unhealthy_replica)
-      test "$(cat "$fixture/source/deploy.failed")" = candidate
+      test "$(cat "$fixture/source/state/deploy.failed")" = candidate
       test ! -e "$fixture/source/deployed"
       no_call 'up -d deployer';;
   esac
