@@ -11,6 +11,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  like,
   ne,
   or,
   sql,
@@ -209,14 +210,17 @@ export async function withArtistEvidence<T>(run: (evidence: ArtistEvidence) => P
   }
 }
 
-const taken = async (tx: Tx, name: string) =>
-  !!(await first(
-    tx
-      .select({ id: artists.id })
-      .from(artists)
-      .where(eq(artists.nameNorm, norm(name)))
-      .limit(1)
-  ));
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
+
+/** Suffixes already used for `name (suffix)`, read in one lookup instead of probing one name at a time. */
+async function usedDisambiguations(tx: Tx, name: string): Promise<Set<string>> {
+  const prefix = `${norm(name)} (`;
+  const rows = await tx
+    .select({ nameNorm: artists.nameNorm })
+    .from(artists)
+    .where(like(artists.nameNorm, `${escapeLike(prefix)}%`));
+  return new Set(rows.map((row) => row.nameNorm.slice(prefix.length, -1)));
+}
 
 /**
  * A known MusicBrainz id identifies the artist across spellings. For a new id that collides with a confirmed
@@ -262,7 +266,13 @@ export async function getOrCreateArtistTx(
   }
   let shown = clean(name);
   if (main) {
-    for (let i = 2; !disambig || (await taken(tx, labelled(shown, disambig))); i++) disambig = String(i);
+    const used = await usedDisambiguations(tx, shown);
+    if (!disambig) disambig = "2";
+    if (used.has(disambig.toLowerCase())) {
+      let i = 2;
+      while (used.has(String(i))) i++;
+      disambig = String(i);
+    }
     shown = labelled(shown, disambig);
   }
   const [created] = await tx

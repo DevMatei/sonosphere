@@ -93,6 +93,22 @@ test("withArtistEvidence retries with the comment and creates the disambiguated 
   expect(insert.params[4]).toBe("mbid-new");
 });
 
+test("a taken comment reads the used disambiguations and takes the next number", async () => {
+  state.rows = [[[3, "mbid-old"]], [], [["ace (japanese heavy metal band)"], ["ace (2)"]], [[9]]];
+  const evidence = {
+    credits: new Map([["3:mbid-old", true]]),
+    comments: new Map([["mbid-new", "Japanese heavy metal band"]]),
+  };
+
+  expect(await repo.getOrCreateArtistTx(conn as unknown as Tx, "ACE", "mbid-new", evidence)).toBe(9);
+
+  expect(state.queries[2]!.sql).toContain("like");
+  expect(state.queries[2]!.params).toEqual(["ace (%"]);
+  const insert = state.queries[3]!;
+  expect(insert.params[0]).toBe("ACE (3)");
+  expect(insert.params[2]).toBe("3");
+});
+
 test("an unknown MusicBrainz answer keeps the existing artist", async () => {
   state.rows = [[[3, "mbid-old"]], []];
 
