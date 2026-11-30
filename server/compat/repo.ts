@@ -1,6 +1,6 @@
 import { and, count, countDistinct, desc, eq, getTableColumns, gt, inArray, lt, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
-import { db } from "../db/client";
+import { db, type Conn } from "../db/client";
 import { matches } from "../db/dialect";
 import {
   albumTracks,
@@ -463,7 +463,7 @@ export async function geoTopTracks(
 }
 
 // Desktop sign-in tokens are valid for an hour; app sessions expire after a year idle.
-export async function dropStaleTokens(): Promise<void> {
-  await db.delete(apiTokens).where(lt(apiTokens.createdAt, now() - 3600));
-  await db.delete(apiSessions).where(lt(apiSessions.lastUsedAt, now() - IDLE));
+export async function dropStaleTokens(conn: Conn = db): Promise<void> {
+  await conn.delete(apiTokens).where(lt(apiTokens.createdAt, now() - 3600));
+  await conn.delete(apiSessions).where(lt(apiSessions.lastUsedAt, now() - IDLE));
 }

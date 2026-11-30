@@ -186,8 +186,8 @@ export async function resetPassword(token: unknown, passwordHash: string): Promi
 export const passwordChanged = (u: User) => send(mail.passwordChangedMail(userLocale(u), u.email, u.username));
 export const passwordSet = (u: User) => send(mail.passwordSetMail(userLocale(u), u.email, u.username));
 
-export async function dropExpiredEmailTokens(): Promise<void> {
-  await db.delete(emailTokens).where(lt(emailTokens.expiresAt, now()));
+export async function dropExpiredEmailTokens(conn: Conn = db): Promise<void> {
+  await conn.delete(emailTokens).where(lt(emailTokens.expiresAt, now()));
 }
 const DAY = 86400;
 const WARN_DAYS = [7, 3, 1];
@@ -207,8 +207,8 @@ const owed = (at: number) =>
     })
   );
 
-export async function warnUnverified(): Promise<void> {
-  const queued = await db.transaction(async (tx) => {
+export async function warnUnverified(conn: Conn = db): Promise<void> {
+  const queued = await conn.transaction(async (tx) => {
     const at = now();
     const due = await tx
       .select()

@@ -171,6 +171,6 @@ export async function saveRemoteImage(url: string, width: number | null, height:
   return id;
 }
 
-export async function sweepUnused(): Promise<void> {
-  await sweepUnusedDb(db, deleteFiles);
+export async function sweepUnused(conn: Conn = db): Promise<void> {
+  await sweepUnusedDb(conn, deleteFiles);
 }

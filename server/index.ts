@@ -36,7 +36,7 @@ import { startRelayDrain } from "./listenbrainz/mirrors";
 import { startMetadata } from "./metadata/service";
 import { searchJobs, startSearchSync } from "./search/sync";
 import { syncAdmins } from "./site/roles";
-import { pg, preflight } from "./db/client";
+import { housekeepingDb, housekeepingTransactRetry, pg, preflight } from "./db/client";
 import { readiness, serveReadinessSocket } from "./readiness";
 import { docsRoutes } from "./developer-docs";
 import { edgeCachePublic } from "./edge-cache";
@@ -164,18 +164,39 @@ const server = Bun.serve<SocketData>({
 const readinessServer = serveReadinessSocket(process.env.READINESS_SOCKET, checkReadiness);
 
 const housekeeping = [
-  { name: "tokens", every: 10 * 60_000, budget: 60_000, run: dropStaleTokens },
-  { name: "email-tokens", every: 10 * 60_000, budget: 60_000, run: dropExpiredEmailTokens },
-  { name: "images", every: 24 * 60 * 60_000, budget: 10 * 60_000, lane: "images-and-digests", run: sweepUnused },
-  { name: "unverified-warnings", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: warnUnverified },
+  { name: "tokens", every: 10 * 60_000, budget: 60_000, run: () => dropStaleTokens(housekeepingDb) },
+  {
+    name: "email-tokens",
+    every: 10 * 60_000,
+    budget: 60_000,
+    run: () => dropExpiredEmailTokens(housekeepingDb),
+  },
+  {
+    name: "images",
+    every: 24 * 60 * 60_000,
+    budget: 10 * 60_000,
+    lane: "images-and-digests",
+    run: () => sweepUnused(housekeepingDb),
+  },
+  {
+    name: "unverified-warnings",
+    every: 24 * 60 * 60_000,
+    budget: 5 * 60_000,
+    run: () => warnUnverified(housekeepingDb),
+  },
   { name: "unverified-purge", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: purgeUnverified },
   { name: "probation", every: 24 * 60 * 60_000, budget: 10 * 60_000, run: reviewProbation },
-  { name: "old-ips", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: dropOldIps },
-  { name: "mail-log", every: 24 * 60 * 60_000, budget: 2 * 60_000, run: dropOldMailLog },
+  { name: "old-ips", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: () => dropOldIps(housekeepingDb) },
+  { name: "mail-log", every: 24 * 60 * 60_000, budget: 2 * 60_000, run: () => dropOldMailLog(housekeepingDb) },
   { name: "discord-roles", every: 24 * 60 * 60_000, budget: 15 * 60_000, run: syncRoles },
   { name: "invite-cosmetics", every: 6 * 60 * 60_000, budget: 5 * 60_000, run: syncInviteCosmetics },
   { name: "leaderboards", every: 5 * 60_000, budget: 60_000, run: warmStandings },
-  { name: "tallies", every: 24 * 60 * 60_000, budget: 10 * 60_000, run: verifyTallies },
+  {
+    name: "tallies",
+    every: 24 * 60 * 60_000,
+    budget: 10 * 60_000,
+    run: () => verifyTallies(housekeepingDb, housekeepingTransactRetry),
+  },
 ].map(
   (job): HousekeepingJob => ({
     ...job,

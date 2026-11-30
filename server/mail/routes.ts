@@ -1,5 +1,5 @@
 import { count, eq, gte, lt, sql } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, type Conn } from "../db/client";
 import { mailLog } from "../db/schema";
 import { Router } from "../http";
 import { now } from "../util";
@@ -44,6 +44,6 @@ export async function mailStats(from: number) {
   return { sent: r?.sent ?? 0, opened: r?.opened ?? 0, clicked: r?.clicked ?? 0 };
 }
 
-export async function dropOldMailLog(): Promise<void> {
-  await db.delete(mailLog).where(lt(mailLog.queuedAt, now() - 180 * 86400));
+export async function dropOldMailLog(conn: Conn = db): Promise<void> {
+  await conn.delete(mailLog).where(lt(mailLog.queuedAt, now() - 180 * 86400));
 }

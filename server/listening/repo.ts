@@ -1764,8 +1764,10 @@ export async function playedTags(
 const TALLY_REBUILD_USERS = 500;
 
 // triggers normally keep the running totals in step with the scrobble log
-async function rebuildTallies(): Promise<void> {
-  const rows = await db.execute<{ id: number }>(sql`
+type TxRunner = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
+
+async function rebuildTallies(conn: Conn = db, run: TxRunner = transactRetry): Promise<void> {
+  const rows = await conn.execute<{ id: number }>(sql`
     SELECT user_id AS id FROM ${scrobbles}
     UNION SELECT user_id FROM ${userArtists}
     UNION SELECT user_id FROM ${userAlbums}
@@ -1778,7 +1780,7 @@ async function rebuildTallies(): Promise<void> {
       chunk.map((id) => sql`${id}::int`),
       sql`, `
     )})`;
-    await transactRetry(async (tx) => {
+    await run(async (tx) => {
       await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
       await tx.delete(userArtists).where(inArray(userArtists.userId, chunk));
       await tx.execute(sql`
@@ -1827,8 +1829,8 @@ export async function ensureTallies(): Promise<void> {
 }
 
 /** Full validation and repair, for maintenance runs rather than every boot. */
-export async function verifyTallies(): Promise<void> {
-  if (await talliesNeedRebuild(db)) await rebuildTallies();
+export async function verifyTallies(conn: Conn = db, run: TxRunner = transactRetry): Promise<void> {
+  if (await talliesNeedRebuild(conn)) await rebuildTallies(conn, run);
 }
 
 export type Scrobble = typeof scrobbles.$inferSelect;

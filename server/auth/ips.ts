@@ -156,6 +156,6 @@ export async function ipsOf(userId: number): Promise<StaffUserIp[]> {
   }));
 }
 
-export async function dropOldIps() {
-  await db.delete(userIps).where(lt(userIps.lastAt, now() - KEEP));
+export async function dropOldIps(conn: Conn = db) {
+  await conn.delete(userIps).where(lt(userIps.lastAt, now() - KEEP));
 }
