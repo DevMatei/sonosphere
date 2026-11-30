@@ -54,6 +54,8 @@ const state = {
   unplayedCalls: [] as { ids: number[]; userId: number; per: number }[],
   trackCardCalls: [] as number[][],
   similarity: 0,
+  similarityCalls: 0,
+  similarityDelay: 0,
   shared: [] as { name: string; image: string | null; weight: number }[],
 };
 
@@ -81,7 +83,11 @@ spyOn(repo, "trackCards").mockImplementation(async (ids) => {
   return [];
 });
 spyOn(repo, "dislikes").mockImplementation(async () => []);
-spyOn(repo, "userSimilarity").mockImplementation(async () => state.similarity);
+spyOn(repo, "userSimilarity").mockImplementation(async () => {
+  state.similarityCalls++;
+  if (state.similarityDelay) await Bun.sleep(state.similarityDelay);
+  return state.similarity;
+});
 spyOn(repo, "sharedArtists").mockImplementation(async () => state.shared);
 
 const service = await import("./service");
@@ -111,6 +117,8 @@ beforeEach(() => {
   state.unplayedCalls = [];
   state.trackCardCalls = [];
   state.similarity = 0;
+  state.similarityCalls = 0;
+  state.similarityDelay = 0;
   state.shared = [];
 });
 
@@ -131,4 +139,17 @@ test("recommendations reads unplayed tracks once for the union of recommended an
   expect(out.tracks).toEqual([]);
   expect(state.unplayedCalls).toEqual([{ ids: [2, 3, 1], userId: 7, per: 3 }]);
   expect(state.trackCardCalls).toEqual([[21, 22, 11, 12]]);
+});
+
+test("taste computes a shared pair once while its cache is refreshed", async () => {
+  state.similarity = 0.8;
+  state.similarityDelay = 30;
+  state.shared = [{ name: "Together", image: null, weight: 4 }];
+
+  const [one, two] = await Promise.all([service.taste(1, 2), service.taste(1, 2)]);
+
+  expect(one).toEqual({ score: 0.8, label: "Very High", artists: state.shared });
+  expect(two).toEqual(one);
+  expect(state.similarityCalls).toBe(1);
+  expect(cache.get("taste:1:2")).toEqual(one);
 });

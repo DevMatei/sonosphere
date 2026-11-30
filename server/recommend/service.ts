@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { TopTrack } from "../../shared/listening";
 import type { Neighbour, Recommendation, SimilarArtist, Taste, TasteLabel } from "../../shared/recommend";
 import { topTagNamesByItem } from "../tags/repo";
-import { getJson, setJson } from "../kv";
+import { exclusive, getJson, setJson } from "../kv";
 import { now } from "../util";
 import { withCosmetics } from "../users/appearance";
 import { dislikeWeight } from "./dislikes";
@@ -55,14 +55,33 @@ function label(score: number): TasteLabel {
   return "Very Low";
 }
 
+const TASTE_FOR = 3 * 60_000;
+const TASTE_LEASE = 5_000;
+
+async function computeTaste(a: number, b: number, key: string): Promise<Taste> {
+  const [score, artists] = await Promise.all([repo.userSimilarity(a, b), repo.sharedArtists(a, b, 5)]);
+  const match = { score, label: label(score), artists };
+  await setJson(key, match, TASTE_FOR);
+  return match;
+}
+
 export async function taste(a: number, b: number): Promise<Taste> {
   const key = `taste:${a}:${b}`;
   const cached = await getJson<Taste>(key);
   if (cached) return cached;
-  const [score, artists] = await Promise.all([repo.userSimilarity(a, b), repo.sharedArtists(a, b, 5)]);
-  const match = { score, label: label(score), artists };
-  await setJson(key, match, 3 * 60_000);
-  return match;
+  const refreshed = await exclusive(
+    key,
+    TASTE_LEASE,
+    async () => (await getJson<Taste>(key)) ?? computeTaste(a, b, key)
+  );
+  if (refreshed) return refreshed;
+  const deadline = performance.now() + 1_000;
+  while (performance.now() < deadline) {
+    const shared = await getJson<Taste>(key);
+    if (shared) return shared;
+    await Bun.sleep(20);
+  }
+  return computeTaste(a, b, key);
 }
 
 // Recommendations blend three sources (similar artists, neighbours' listening, the learned model), each weighted by
