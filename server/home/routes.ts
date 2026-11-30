@@ -183,15 +183,25 @@ router.get<Home>(
     const viewerId = c.user?.id;
     // "This week" needs enough recent listening to mean something; otherwise show the all-time lists.
     const since = now() - WEEK;
-    const busy = (await weekListeners()) >= 3;
-    const week = busy ? since : undefined;
-    const [trendingArtists, trendingTracks, trendingAlbums, tags, events, stats] = await Promise.all([
-      siteTop("artists", { from: week }, 12),
-      siteTop("tracks", { from: week, viewerId }, 10),
-      siteTop("albums", { from: week }, 6),
+    const viewer = viewerId
+      ? Promise.all([
+          repo.friendLoves(viewerId, 8).then((rows) => wantCovers(rows, (r) => r.id)),
+          repo.weekTotals(viewerId, since, since - WEEK),
+        ])
+      : null;
+    const [listeners, viewerData, tags, events, stats] = await Promise.all([
+      weekListeners(),
+      viewer,
       repo.popularTags(18),
       repo.upcomingEvents(now(), viewerId, 4),
       repo.siteTotals(),
+    ]);
+    const busy = listeners >= 3;
+    const week = busy ? since : undefined;
+    const [trendingArtists, trendingTracks, trendingAlbums] = await Promise.all([
+      siteTop("artists", { from: week }, 12),
+      siteTop("tracks", { from: week, viewerId }, 10),
+      siteTop("albums", { from: week }, 6),
     ]);
     const out: Home = {
       trendingPeriod: busy ? "week" : "overall",
@@ -202,13 +212,9 @@ router.get<Home>(
       events,
       stats,
     };
-    if (viewerId) {
-      const [friendLoves, weekTotals] = await Promise.all([
-        repo.friendLoves(viewerId, 8).then((rows) => wantCovers(rows, (r) => r.id)),
-        repo.weekTotals(viewerId, since, since - WEEK),
-      ]);
-      out.friendLoves = friendLoves;
-      out.week = weekTotals;
+    if (viewerData) {
+      out.friendLoves = viewerData[0];
+      out.week = viewerData[1];
     }
     return out;
   },

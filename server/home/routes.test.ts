@@ -23,6 +23,7 @@ const state = {
   upcomingEvents: [] as unknown[],
   popularTags: [] as unknown[],
   listeners: 0,
+  countsGate: null as Promise<void> | null,
   openFollowees: [] as PublicUser[],
   friendPlays: new Map<number, FriendPlay>(),
   siteTotals: { scrobbles: 1, users: 2, artists: 3, tracks: 4 },
@@ -77,6 +78,7 @@ mock.module("../listening/loved", () => ({
 mock.module("../listening/repo", () => ({
   counts: async (scope: unknown) => {
     state.calls.push(`counts:${JSON.stringify(scope)}`);
+    if (state.countsGate) await state.countsGate;
     return { listeners: state.listeners, plays: 0 };
   },
   firstScrobble: async (userId: number) => {
@@ -204,6 +206,7 @@ beforeEach(() => {
   state.upcomingEvents = [];
   state.popularTags = [];
   state.listeners = 0;
+  state.countsGate = null;
   state.openFollowees = [];
   state.friendPlays = new Map();
   state.siteTotals = { scrobbles: 1, users: 2, artists: 3, tracks: 4 };
@@ -440,6 +443,26 @@ test("the weekly listener count is shared between home requests", async () => {
   await request("/api/home");
 
   expect(state.calls.filter((call) => call.startsWith("counts:"))).toHaveLength(1);
+});
+
+test("the home page reads the viewer while the week's listeners are counted", async () => {
+  state.listeners = 3;
+  state.friendLoves = [{ id: 1 }];
+  let open!: () => void;
+  state.countsGate = new Promise((resolve) => {
+    open = resolve;
+  });
+
+  const pending = request("/api/home");
+  await Bun.sleep(1);
+
+  expect(state.calls).toContain("friendLoves:7:8");
+  expect(state.calls).toContain(`weekTotals:7:${NOW - WEEK}:${NOW - 2 * WEEK}`);
+
+  open();
+  const response = await pending;
+  expect(response.status).toBe(200);
+  expect((await response.json()).week).toEqual(state.weekTotals);
 });
 
 test("a busy home page uses the week and adds the viewer's friends", async () => {
