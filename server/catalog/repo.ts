@@ -371,6 +371,25 @@ function positionCache(tx: Tx): Map<number, number> {
   return cache;
 }
 
+const albumLocks = new WeakMap<Tx, Map<number, boolean>>();
+async function albumLocked(tx: Tx, albumId: number): Promise<boolean> {
+  let cache = albumLocks.get(tx);
+  if (!cache) {
+    cache = new Map();
+    albumLocks.set(tx, cache);
+  }
+  const known = cache.get(albumId);
+  if (known !== undefined) return known;
+  const [album] = await tx
+    .select({ locked: albums.tracklistLocked })
+    .from(albums)
+    .where(eq(albums.id, albumId))
+    .for("update");
+  const locked = !!album?.locked;
+  cache.set(albumId, locked);
+  return locked;
+}
+
 async function ensureTrackTx(
   tx: Tx,
   artistId: number,
@@ -401,8 +420,6 @@ async function ensureTrackTx(
   let id: number;
   let currentAlbumId: number | null;
   let listed = false;
-  let albumLocked = false;
-  let closed = false;
   let needsDuration = false;
   if (row) {
     id = row.id;
@@ -410,15 +427,6 @@ async function ensureTrackTx(
     listed = row.listed;
     needsDuration = seconds > 0 && row.duration === 0;
   } else {
-    if (albumId) {
-      const [album] = await tx
-        .select({ locked: albums.tracklistLocked })
-        .from(albums)
-        .where(eq(albums.id, albumId))
-        .for("update");
-      albumLocked = true;
-      closed = !!album?.locked;
-    }
     const [created] = await tx
       .insert(tracks)
       .values({ artistId, title: clean(title), titleNorm: n, duration: seconds, albumId, createdAt: now() })
@@ -448,20 +456,12 @@ async function ensureTrackTx(
     return { id, albumId: currentAlbumId };
   }
 
-  if (!listed && !albumLocked) {
-    const [album] = await tx
-      .select({ locked: albums.tracklistLocked })
-      .from(albums)
-      .where(eq(albums.id, albumId))
-      .for("update");
-    closed = !!album?.locked;
-  }
   if (needsDuration)
     await tx
       .update(tracks)
       .set({ duration: seconds })
       .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
-  if (!listed && closed) return { id, albumId: currentAlbumId };
+  if (!listed && (await albumLocked(tx, albumId))) return { id, albumId: currentAlbumId };
   if (currentAlbumId === null) {
     await tx
       .update(tracks)

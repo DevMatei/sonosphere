@@ -597,13 +597,13 @@ test("getOrCreateTrackTx respects a locked album track list", async () => {
 test("getOrCreateTrackTx attaches an album and lists the track at the requested position", async () => {
   state.rows = [[[11, null, 200, false]], [[false]], [], []];
 
-  expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Track", 0, 5, 4)).toBe(11);
+  expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Track", 0, 8, 4)).toBe(11);
 
   expect(state.queries[2]!.sql).toContain('update "tracks"');
-  expect(state.queries[2]!.params).toEqual([5, 11]);
+  expect(state.queries[2]!.params).toEqual([8, 11]);
   const list = state.queries[3]!;
   expect(list.sql).toContain('insert into "album_tracks"');
-  expect(list.params).toEqual([5, 11, 4]);
+  expect(list.params).toEqual([8, 11, 4]);
 });
 
 test("getOrCreateTracksTx resolves existing tracks and files new ones in bulk", async () => {
@@ -645,7 +645,7 @@ test("getOrCreateTracksTx re-reads a track created by a concurrent caller", asyn
 });
 
 test("getOrCreateTrackTx appends to the end of a new album's list", async () => {
-  state.rows = [[], [[false]], [[11]], [[4]], []];
+  state.rows = [[], [[11]], [[false]], [[4]], []];
 
   expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Track", 200, 9)).toBe(11);
 
@@ -656,9 +656,9 @@ test("getOrCreateTrackTx appends to the end of a new album's list", async () => 
 });
 
 test("getOrCreateTrackTx does not list a track on a locked new album", async () => {
-  state.rows = [[], [[true]], [[11]]];
+  state.rows = [[], [[11]], [[true]]];
 
-  expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Track", 200, 5)).toBe(11);
+  expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Track", 200, 10)).toBe(11);
   expect(state.queries).toHaveLength(3);
 });
 
@@ -697,13 +697,15 @@ test("resolveTrackTx reuses resolved artists and albums and credits a guest", as
 });
 
 test("getOrCreateTrackTx reuses the next album position within a transaction", async () => {
-  state.rows = [[], [[false]], [[11]], [[4]], [], [], [[false]], [[12]], []];
+  state.rows = [[], [[11]], [[false]], [[4]], [], [], [[12]], []];
 
   expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "One", 200, 6)).toBe(11);
   expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Two", 200, 6)).toBe(12);
 
   const maxLookups = state.queries.filter((query) => query.sql.toLowerCase().includes("coalesce(max("));
   expect(maxLookups).toHaveLength(1);
+  const locks = state.queries.filter((query) => query.sql.toLowerCase().includes("for update"));
+  expect(locks).toHaveLength(1);
   expect(
     state.queries.filter((query) => query.sql.includes('insert into "album_tracks"')).map((query) => query.params)
   ).toEqual([
