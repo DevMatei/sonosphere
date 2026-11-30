@@ -254,8 +254,8 @@ end
 table.insert(totals, 1, size)
 return totals`;
 
-/** Reserves up to `size` units in every counter together. Returns the reserved size and previous counts. */
-export async function reserveCounters(counters: CounterLimit[], size: number): Promise<number[]> {
+/** Reserves up to `size` units in every counter together. Null when the shared store could not be reached. */
+export async function tryReserveCounters(counters: CounterLimit[], size: number): Promise<number[] | null> {
   if (client) {
     if (ready) await ready;
     const keys = counters.map(({ key }) => PREFIX + "n:" + key);
@@ -266,7 +266,7 @@ export async function reserveCounters(counters: CounterLimit[], size: number): P
     } catch (e) {
       warn(e);
     }
-    return [0];
+    return null;
   }
 
   const counts = counters.map(({ key, ttlMs }) => bumpLocal(key, 0, ttlMs));
@@ -274,6 +274,11 @@ export async function reserveCounters(counters: CounterLimit[], size: number): P
   if (reserved <= 0) return [0];
   for (const { key, ttlMs } of counters) bumpLocal(key, reserved, ttlMs);
   return [reserved, ...counts];
+}
+
+/** Reserves up to `size` units in every counter together. Returns zero when no units were available. */
+export async function reserveCounters(counters: CounterLimit[], size: number): Promise<number[]> {
+  return (await tryReserveCounters(counters, size)) ?? [0];
 }
 
 /** Fixed window. Returns 0 while within `max`, otherwise the seconds until the window resets. */

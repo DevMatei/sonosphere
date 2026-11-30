@@ -26,13 +26,23 @@ async function candidateRows(conn: Conn, kind: GalleryKind, id: number): Promise
     .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, id)));
 }
 
-async function lockItem(tx: Tx, kind: GalleryKind, id: number): Promise<string | null | undefined> {
+type LockedItem = { imageId: string | null; name: string };
+
+async function lockItem(tx: Tx, kind: GalleryKind, id: number): Promise<LockedItem | undefined> {
   if (kind === "artist") {
-    const [row] = await tx.select({ imageId: artists.imageId }).from(artists).where(eq(artists.id, id)).for("update");
-    return row ? row.imageId : undefined;
+    const [row] = await tx
+      .select({ imageId: artists.imageId, name: artists.name })
+      .from(artists)
+      .where(eq(artists.id, id))
+      .for("update");
+    return row;
   }
-  const [row] = await tx.select({ imageId: albums.imageId }).from(albums).where(eq(albums.id, id)).for("update");
-  return row ? row.imageId : undefined;
+  const [row] = await tx
+    .select({ imageId: albums.imageId, name: albums.title })
+    .from(albums)
+    .where(eq(albums.id, id))
+    .for("update");
+  return row;
 }
 
 async function setMainTx(tx: Tx, kind: GalleryKind, id: number, imageId: string | null): Promise<void> {
@@ -40,22 +50,17 @@ async function setMainTx(tx: Tx, kind: GalleryKind, id: number, imageId: string 
   else await tx.update(albums).set({ imageId }).where(eq(albums.id, id));
 }
 
-export async function syncMainTx(tx: Tx, kind: GalleryKind, id: number): Promise<string | null> {
-  const current = await lockItem(tx, kind, id);
-  if (current === undefined) return null;
+async function syncMainLockedTx(tx: Tx, kind: GalleryKind, id: number, current: string | null): Promise<string | null> {
   const chosen = pickMain(await candidateRows(tx, kind, id), current);
   const imageId = chosen?.imageId ?? null;
   if (imageId !== current) await setMainTx(tx, kind, id, imageId);
   return imageId;
 }
 
-async function itemName(tx: Tx, kind: GalleryKind, id: number): Promise<string> {
-  if (kind === "artist") {
-    const [row] = await tx.select({ name: artists.name }).from(artists).where(eq(artists.id, id));
-    return row?.name ?? "";
-  }
-  const [row] = await tx.select({ name: albums.title }).from(albums).where(eq(albums.id, id));
-  return row?.name ?? "";
+export async function syncMainTx(tx: Tx, kind: GalleryKind, id: number): Promise<string | null> {
+  const locked = await lockItem(tx, kind, id);
+  if (!locked) return null;
+  return syncMainLockedTx(tx, kind, id, locked.imageId);
 }
 
 export async function list(
@@ -141,7 +146,7 @@ export async function add(
 ): Promise<number> {
   return transact(async (tx) => {
     const current = await lockItem(tx, kind, itemId);
-    if (current === undefined) missing("itemNotFound");
+    if (!current) return missing("itemNotFound");
     const [existing] = await tx
       .select({ id: catalogueImages.id })
       .from(catalogueImages)
@@ -163,7 +168,7 @@ export async function add(
       .insert(catalogueImages)
       .values({ itemType: kind, itemId, imageId, uploaderId, createdAt: at })
       .returning({ id: catalogueImages.id });
-    if (!current) await setMainTx(tx, kind, itemId, imageId);
+    if (!current.imageId) await setMainTx(tx, kind, itemId, imageId);
     return entry!.id;
   });
 }
@@ -197,7 +202,8 @@ export async function vote(
       .limit(1);
     if (!entry || (entry.itemType !== "artist" && entry.itemType !== "album")) missing("imageNotFound");
     const kind: GalleryKind = entry.itemType === "artist" ? "artist" : "album";
-    if ((await lockItem(tx, kind, entry.itemId)) === undefined) missing("itemNotFound");
+    const locked = await lockItem(tx, kind, entry.itemId);
+    if (!locked) return missing("itemNotFound");
     if (value === 0) {
       await tx
         .delete(catalogueImageVotes)
@@ -211,7 +217,7 @@ export async function vote(
           set: { value, createdAt: now() },
         });
     }
-    return { kind, itemId: entry.itemId, main: await syncMainTx(tx, kind, entry.itemId) };
+    return { kind, itemId: entry.itemId, main: await syncMainLockedTx(tx, kind, entry.itemId, locked.imageId) };
   });
 }
 
@@ -235,16 +241,16 @@ export async function remove(
     const staff = isStaff(viewer);
     if (entry.uploaderId !== viewer.id && !staff) fail(403, "notYourImage");
     const kind: GalleryKind = entry.itemType === "artist" ? "artist" : "album";
-    if ((await lockItem(tx, kind, entry.itemId)) === undefined) missing("itemNotFound");
-    const name = await itemName(tx, kind, entry.itemId);
+    const locked = await lockItem(tx, kind, entry.itemId);
+    if (!locked) return missing("itemNotFound");
     await tx.delete(catalogueImages).where(eq(catalogueImages.id, entryId));
-    const main = await syncMainTx(tx, kind, entry.itemId);
+    const main = await syncMainLockedTx(tx, kind, entry.itemId, locked.imageId);
     if (staff) {
       await auditTx(tx, actor, {
         action: "image.remove",
         targetType: kind,
         targetId: entry.itemId,
-        label: `Image for ${name}`,
+        label: `Image for ${locked.name}`,
         data: { entryId, imageId: entry.imageId, uploaderId: entry.uploaderId },
       });
     }

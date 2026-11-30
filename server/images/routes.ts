@@ -5,7 +5,7 @@ import { bad, fail, ipOf, limit, limitWindows, missing, Router, type Ctx } from 
 
 import { exclusive, getJson, hits, setJson } from "../kv";
 import { store } from "../storage";
-import { caps, spendRead } from "../storage/budget";
+import { caps, spendRead, takeRead } from "../storage/budget";
 import { convert, sniff } from "./process";
 import { stripGifMetadata } from "./metadata";
 import { fetchRemote, sized, type Picture } from "./remote";
@@ -95,7 +95,7 @@ function recall(key: string): CachedPicture | null {
 }
 
 async function stored(key: string): Promise<Picture | null> {
-  const refundRead = await spendRead();
+  const refundRead = takeRead() ?? (await spendRead());
   if (!refundRead) return fail(503, "picturesUnavailableRestToday");
   try {
     const data = await store.get(key);
@@ -112,20 +112,22 @@ const artKey = (id: string) => `art:${id}`;
 
 // Pictures bypass the shared request budget, so this window stops loops without touching Valkey per file.
 const IMAGE_BUDGET = 1500;
-const windows = new Map<string, { used: number; resetAt: number }>();
+const WINDOW_MS = 60_000;
+type PictureWindow = { minute: number; used: number; allowed: Promise<boolean> };
+const windows = new Map<string, PictureWindow>();
 
 async function allowPicture(ip: string): Promise<boolean> {
-  const now = Date.now();
+  const minute = Math.floor(Date.now() / WINDOW_MS);
   let w = windows.get(ip);
-  if (!w || now >= w.resetAt) {
+  if (!w || w.minute !== minute) {
     if (windows.size > 10_000) {
-      for (const [key, entry] of windows) if (now >= entry.resetAt) windows.delete(key);
+      for (const [key, entry] of windows) if (entry.minute < minute) windows.delete(key);
     }
-    w = { used: 0, resetAt: now + 60_000 };
+    // One shared check per address per minute; every other picture request reuses the decision.
+    w = { minute, used: 0, allowed: hits(`image-ip:${ip}`, IMAGE_BUDGET * 4, 60).then((wait) => wait === 0) };
     windows.set(ip, w);
-    // one shared check per address per window keeps the replicas collectively bounded
-    if (await hits(`image-ip:${ip}`, IMAGE_BUDGET * 4, 60)) return false;
   }
+  if (!(await w.allowed)) return false;
   if (w.used >= IMAGE_BUDGET) return false;
   w.used++;
   return true;

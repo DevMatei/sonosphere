@@ -1,8 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { COSMETICS, COSMETIC_SLOTS, type CosmeticsState } from "../../shared/cosmetics";
 import { db, transact } from "../db/client";
 import { cosmetics, userCosmetics, userEquipped, users } from "../db/schema";
-import { auditTx } from "../site/audit";
+import { auditManyTx, type AuditEntry } from "../site/audit";
 import { inviteGrant, seedCatalog } from "./catalog";
 import { adminOnly, need } from "../guards";
 import { bad, missing, Router } from "../http";
@@ -115,23 +115,14 @@ router.post("/api/admin/cosmetics", async (c) => {
       action === "apply"
         ? COSMETICS.filter((item) => ownedIds.has(item.id) !== selected.has(item.id)).map((item) => item.id)
         : [...selected];
+    const grants: string[] = [];
+    const revokes: string[] = [];
+    const audits: AuditEntry[] = [];
     for (const id of changes) {
       const change = action === "apply" ? (selected.has(id) ? "grant" : "revoke") : action;
-      if (change === "grant") {
-        const grant = { grantedAt: now(), grantedBy: c.actor?.id ?? admin.id, note };
-        await tx
-          .insert(userCosmetics)
-          .values({ userId: user.id, cosmeticId: id, ...grant })
-          .onConflictDoUpdate({
-            target: [userCosmetics.userId, userCosmetics.cosmeticId],
-            set: grant,
-            setWhere: inviteGrant,
-          });
-      } else {
-        await tx.delete(userEquipped).where(and(eq(userEquipped.userId, user.id), eq(userEquipped.cosmeticId, id)));
-        await tx.delete(userCosmetics).where(and(eq(userCosmetics.userId, user.id), eq(userCosmetics.cosmeticId, id)));
-      }
-      await auditTx(tx, c.actor ?? admin, {
+      if (change === "grant") grants.push(id);
+      else revokes.push(id);
+      audits.push({
         action: `cosmetics.${change}`,
         targetType: "user",
         targetId: user.id,
@@ -141,6 +132,26 @@ router.post("/api/admin/cosmetics", async (c) => {
         data: { cosmeticId: id },
       });
     }
+    if (revokes.length) {
+      await tx
+        .delete(userEquipped)
+        .where(and(eq(userEquipped.userId, user.id), inArray(userEquipped.cosmeticId, revokes)));
+      await tx
+        .delete(userCosmetics)
+        .where(and(eq(userCosmetics.userId, user.id), inArray(userCosmetics.cosmeticId, revokes)));
+    }
+    if (grants.length) {
+      const grant = { grantedAt: now(), grantedBy: c.actor?.id ?? admin.id, note };
+      await tx
+        .insert(userCosmetics)
+        .values(grants.map((cosmeticId) => ({ userId: user.id, cosmeticId, ...grant })))
+        .onConflictDoUpdate({
+          target: [userCosmetics.userId, userCosmetics.cosmeticId],
+          set: grant,
+          setWhere: inviteGrant,
+        });
+    }
+    await auditManyTx(tx, c.actor ?? admin, audits);
   });
   return { ok: true };
 });
