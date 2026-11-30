@@ -9,7 +9,7 @@ import type { SiteInfo } from "../shared/admin";
 import { UNVERIFIED_DAYS, type MeResponse, type Ok } from "../shared/auth";
 
 const DISMISSED = "spin.announcement.dismissed";
-const RECHECK_MS = 5 * 60_000;
+const IDLE_MS = 6 * 60 * 60_000;
 const log = logger("banner");
 let siteRefreshFailed = false;
 
@@ -26,7 +26,9 @@ export const SiteBanner = memo(function SiteBanner() {
   const [site, setSite] = useState<SiteInfo | null>(null);
   const [hidden, setHidden] = useState<number>(readDismissed);
   useEffect(() => {
+    let checkedAt = 0;
     const load = () => {
+      checkedAt = Date.now();
       api<SiteInfo>("/site")
         .then((r) => {
           siteRefreshFailed = false;
@@ -38,18 +40,18 @@ export const SiteBanner = memo(function SiteBanner() {
           log.debug("could not refresh site banner", { error: e });
         });
     };
-    // open tabs pick up a new announcement without a reload, and hidden tabs catch up when shown again
-    const seen = () => {
-      if (!document.hidden) load();
+    // announcements arrive through spin:site; tabs that sat idle for hours catch up when shown again
+    const recheck = () => {
+      if (!document.hidden && Date.now() - checkedAt >= IDLE_MS) load();
     };
     load();
-    const timer = setInterval(seen, RECHECK_MS);
+    const timer = setInterval(recheck, IDLE_MS);
     window.addEventListener("spin:site", load);
-    document.addEventListener("visibilitychange", seen);
+    document.addEventListener("visibilitychange", recheck);
     return () => {
       clearInterval(timer);
       window.removeEventListener("spin:site", load);
-      document.removeEventListener("visibilitychange", seen);
+      document.removeEventListener("visibilitychange", recheck);
     };
   }, []);
   const a = site?.announcement;
