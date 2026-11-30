@@ -20,6 +20,7 @@ import { api, artistUrl, imageUrl, qs, trackUrl, useAuth } from "./lib";
 import { errorText } from "./ui/base";
 import { Mark } from "./ui/brand";
 import { ImageWithFallback } from "./ui/image";
+import { logger } from "../shared/log";
 import type { Ok } from "../shared/auth";
 import type { ProfileSaved } from "../shared/account";
 import type { ScrobbleResponse } from "../shared/listening";
@@ -89,10 +90,14 @@ type Saved = {
 };
 /** Spotify's cover from before the reload, shown while the status is "saved". */
 let savedArt: string | null = null;
+let saveFailed = false;
+let loadFailed = false;
+const log = logger("player");
 
 function loadSaved(userId: number | null): State {
   try {
     const v = JSON.parse(localStorage.getItem(playerStorageKey(userId)) || "null") as Saved | null;
+    loadFailed = false;
     if (!v || !Array.isArray(v.queue) || !v.queue[v.index]) return empty;
     savedArt = typeof v.art === "string" && /^[0-9a-f]{32}$/.test(v.art) ? v.art : null;
     return {
@@ -114,7 +119,11 @@ function loadSaved(userId: number | null): State {
       position: Number(v.position) || 0,
       length: Number(v.length) || 0,
     };
-  } catch {
+  } catch (e) {
+    if (!loadFailed) {
+      loadFailed = true;
+      log.debug("could not load player state", { userId, error: e });
+    }
     return empty;
   }
 }
@@ -142,7 +151,12 @@ function save(s: State, userId: number | null) {
       music: s.music,
     };
     localStorage.setItem(key, JSON.stringify(v));
-  } catch {}
+    saveFailed = false;
+  } catch (e) {
+    if (saveFailed) return;
+    saveFailed = true;
+    log.debug("could not save player state", { userId, error: e });
+  }
 }
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
@@ -311,7 +325,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.current?.pause();
       try {
         yt.current?.destroy?.();
-      } catch {}
+      } catch (e) {
+        log.debug("could not destroy YouTube player", { error: e });
+      }
       yt.current = null;
     },
     []
@@ -324,7 +340,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     fallBack.current = () => {};
     try {
       yt.current?.stopVideo?.();
-    } catch {}
+    } catch (e) {
+      log.debug("could not stop YouTube playback", { error: e });
+    }
     station.current = null;
     s.uri = cur.uri;
     s.played = cur.uri;
@@ -494,7 +512,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           return { ...s, queue: [...s.queue, ...r.tracks.filter((t) => !recent.has(trackKey(t)))] };
         });
       })
-      .catch(() => {})
+      .catch((e) => {
+        log.debug("could not refill station", { path: st.path, error: e });
+      })
       .finally(() => {
         st.loading = false;
       });
@@ -531,7 +551,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (at > 0) {
           try {
             player.currentTime = at;
-          } catch {}
+          } catch (e) {
+            log.debug("could not seek music playback", { position: at, error: e });
+          }
         }
         finish(true);
       };
@@ -567,7 +589,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         album: track.album || "",
         duration: Math.round(length) || track.duration || 0,
       };
-      api<Ok>("/nowplaying", { body }).catch(() => {});
+      api<Ok>("/nowplaying", { body }).catch((e) => {
+        log.debug("could not report now playing", { artist: track.artist, track: track.title, error: e });
+      });
     }
   };
 
@@ -585,7 +609,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     run.current.startedAt = Math.floor(Date.now() / 1000);
     try {
       yt.current?.stopVideo?.();
-    } catch {}
+    } catch (e) {
+      log.debug("could not stop YouTube playback", { error: e });
+    }
     sp.current.uri = "";
     sp.current.external = false;
     sp.current.out?.pause();
@@ -600,7 +626,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       closeSpotify();
       station.current = null;
       setState(empty);
-      if (meRef.current) api<Ok>("/nowplaying", { body: { stop: true } }).catch(() => {});
+      if (meRef.current)
+        api<Ok>("/nowplaying", { body: { stop: true } }).catch((e) => {
+          log.debug("could not report stopped playback", { error: e });
+        });
       return;
     }
     requestSources();
@@ -650,7 +679,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setState((s) => ({ ...s, videoId: ids[0]!, source: "youtube", music: null, status: "ready", playing: true }));
       if (meRef.current) {
         const body = { artist: t.artist, track: t.title, album: t.album || "", duration: t.duration || 0 };
-        api<Ok>("/nowplaying", { body }).catch(() => {});
+        api<Ok>("/nowplaying", { body }).catch((e) => {
+          log.debug("could not report now playing", { artist: t.artist, track: t.title, error: e });
+        });
       }
       return true;
     };
@@ -767,7 +798,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const s = ref.current;
       if (s.videoId !== id || s.source !== "youtube" || s.status !== "ready") return;
       const t = s.queue[s.index];
-      if (t) api<Ok>("/video/refused", { body: { artist: t.artist, track: t.title, ids: [id] } }).catch(() => {});
+      if (t)
+        api<Ok>("/video/refused", { body: { artist: t.artist, track: t.title, ids: [id] } }).catch((e) => {
+          log.debug("could not report refused video", { videoId: id, error: e });
+        });
       setEmbedBlocked(id);
       cands.current = [];
       from.current = s.position;
@@ -802,7 +836,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         const gone = cands.current[0];
         if (t && gone) {
           const body = { artist: t.artist, track: t.title, ids: [gone] };
-          api<Ok>("/video/refused", { body }).catch(() => {});
+          api<Ok>("/video/refused", { body }).catch((e) => {
+            log.debug("could not report refused video", { videoId: gone, error: e });
+          });
         }
         const rest = cands.current.slice(1);
         cands.current = rest;
@@ -925,7 +961,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     player?.load();
     try {
       yt.current?.destroy?.();
-    } catch {}
+    } catch (e) {
+      log.debug("could not destroy YouTube player", { error: e });
+    }
     yt.current = null;
     const saved = loadSaved(userId);
     ref.current = saved;
@@ -983,7 +1021,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       } else
         try {
           yt.current?.seekTo?.(sec, true);
-        } catch {}
+        } catch (e) {
+          log.debug("could not seek YouTube playback", { position: sec, error: e });
+        }
     }
     setState((v) => ({ ...v, position: sec }));
     setSeekCount((count) => count + 1);
@@ -999,7 +1039,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const player = audio.current;
       if (!player) return;
       if (s.playing) player.pause();
-      else player.play().catch(() => {});
+      else
+        player.play().catch((e) => {
+          log.debug("could not start audio playback", { error: e });
+        });
       return;
     }
     const p = yt.current;
@@ -1022,7 +1065,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     try {
       yt.current?.destroy?.();
-    } catch {}
+    } catch (e) {
+      log.debug("could not destroy YouTube player", { error: e });
+    }
     yt.current = null;
   };
   const audioFailed = () => {

@@ -48,6 +48,7 @@ import type { MeResponse } from "../shared/auth";
 import type { UserRecent } from "../shared/users";
 import { DISCORD_INVITE } from "../shared/discord";
 import { reportStart, reportType } from "../shared/listening";
+import { logger } from "../shared/log";
 import { applyDmEvent } from "./dm";
 import { PlayerProvider } from "./player";
 import { Art, Empty, Logo } from "./ui/base";
@@ -55,6 +56,8 @@ import { NotFound } from "./pages/notfound";
 import { Private } from "./pages/private";
 import { ImpersonationBanner, SiteBanner, VerifyBanner } from "./banner";
 
+const log = logger("main");
+let sessionRefreshFailed = false;
 const modules = {
   home: () => import("./pages/music/home"),
   artist: () => import("./pages/music/artist"),
@@ -431,7 +434,9 @@ function ScrollTop() {
     let id = hash.slice(1);
     try {
       id = decodeURIComponent(id);
-    } catch {}
+    } catch (e) {
+      log.debug("could not decode hash", { hash, error: e });
+    }
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const scroll = () => {
@@ -451,7 +456,8 @@ function ScrollTop() {
 function safeDec(x: string) {
   try {
     return dec(x);
-  } catch {
+  } catch (e) {
+    log.debug("could not decode path segment", { value: x, error: e });
     return x;
   }
 }
@@ -834,7 +840,9 @@ function LookAhead() {
           return;
         if (isServerLink(a.pathname) || a.pathname.startsWith("/api/") || a.pathname + a.search === pathname + search)
           return;
-        chunkFor(a.pathname)?.().catch(() => {});
+        chunkFor(a.pathname)?.().catch((e) => {
+          log.debug("could not prefetch page chunk", { path: a.pathname, error: e });
+        });
         const path = apiFor(a.pathname);
         if (path) prefetch(path, { artwork: true });
       }, 150);
@@ -873,7 +881,9 @@ function App() {
   const pageTheme = usePageTheme();
   const themePref = me?.theme ?? pageTheme;
   useEffect(() => {
-    void import("./sentry").catch(() => {});
+    void import("./sentry").catch((e) => {
+      log.debug("could not load error reporting", { error: e });
+    });
   }, []);
 
   // Wait for the session check, or a signed-in reload would forget the remembered theme.
@@ -890,8 +900,15 @@ function App() {
   }, []);
   const refresh = useCallback(() => {
     api<MeResponse>("/me")
-      .then((r) => setMe(r.user))
-      .catch(() => {})
+      .then((r) => {
+        sessionRefreshFailed = false;
+        setMe(r.user);
+      })
+      .catch((e) => {
+        if (sessionRefreshFailed) return;
+        sessionRefreshFailed = true;
+        log.warn("could not refresh session", { error: e });
+      })
       .finally(() => setReady(true));
   }, [setMe]);
   useEffect(() => {
@@ -991,7 +1008,11 @@ class AppErrorBoundary extends Component<{ children: ReactNode }> {
       recoverAsset();
       return;
     }
-    void import("./sentry").then(({ reportRenderError }) => reportRenderError(error, info)).catch(() => {});
+    void import("./sentry")
+      .then(({ reportRenderError }) => reportRenderError(error, info))
+      .catch((e) => {
+        log.warn("could not report render error", { error: e });
+      });
   }
 
   render() {

@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { SiteBanner } from "../../banner";
 import { t, tx } from "../../i18n";
 import { Button } from "../../kit";
+import { logger } from "../../../shared/log";
 import { Link } from "react-router-dom";
 import {
   clock,
@@ -33,11 +34,13 @@ const GuestHero = lazy(() => import("./home-hero"));
 const Leaderboard = lazy(() => import("./leaderboard").then((m) => ({ default: m.Leaderboard })));
 
 const WELCOME_KEY = "spin:welcome";
+const log = logger("home");
 
 function welcomeHidden() {
   try {
     return localStorage.getItem(WELCOME_KEY) === "0";
-  } catch {
+  } catch (e) {
+    log.debug("could not read welcome dismissal", { error: e });
     return false;
   }
 }
@@ -72,7 +75,9 @@ function HomeFeed({ name }: { name: string }) {
     setHidden(true);
     try {
       localStorage.setItem(WELCOME_KEY, "0");
-    } catch {}
+    } catch (e) {
+      log.debug("could not save welcome dismissal", { error: e });
+    }
   };
 
   return (
@@ -104,6 +109,7 @@ function PlayRows() {
 }
 
 const FRIENDS_EVERY = 30_000;
+let friendsRefreshFailed = false;
 
 function FriendsListening({ me }: { me: string }) {
   const [friends, setFriends] = useState<FriendActivity[]>([]);
@@ -129,9 +135,14 @@ function FriendsListening({ me }: { me: string }) {
       pending = true;
       await api<Friends>("/home/friends", { signal: controller.signal })
         .then((r) => {
+          friendsRefreshFailed = false;
           if (!controller.signal.aborted) setFriends(r.items);
         })
-        .catch(() => {});
+        .catch((e) => {
+          if (controller.signal.aborted || friendsRefreshFailed) return;
+          friendsRefreshFailed = true;
+          log.debug("could not refresh friends listening", { error: e });
+        });
       pending = false;
     };
     void refresh();

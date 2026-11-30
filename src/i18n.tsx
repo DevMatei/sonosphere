@@ -16,7 +16,9 @@ import {
   type Namespace,
   type Params,
 } from "../shared/i18n/core";
+import { logger } from "../shared/log";
 
+const log = logger("i18n");
 const KEY = "spin.locale";
 let current: Locale = "en";
 
@@ -26,7 +28,8 @@ export function chosenLocale(): Locale | "" {
   try {
     const v = localStorage.getItem(KEY);
     return isLocale(v) ? v : "";
-  } catch {
+  } catch (e) {
+    log.debug("could not read locale preference", { error: e });
     return "";
   }
 }
@@ -36,7 +39,9 @@ export function switchLocale(next: Locale | "") {
   try {
     if (next) localStorage.setItem(KEY, next);
     else localStorage.removeItem(KEY);
-  } catch {}
+  } catch (e) {
+    log.debug("could not save locale preference", { locale: next, error: e });
+  }
   location.reload();
 }
 

@@ -17,6 +17,7 @@ import {
   useTitle,
 } from "../../lib";
 import { t } from "../../i18n";
+import { logger } from "../../../shared/log";
 import { Async, Avatar, Empty, Pager, Section, useAction } from "../../ui/base";
 import { UserLabels } from "../../ui/user-labels";
 import { Username } from "../../ui/username";
@@ -154,6 +155,9 @@ export function JournalPost({ name, id, mine }: { name: string; id: number; mine
 
 type Draft = { title: string; body: string };
 
+const log = logger("journal");
+let draftWriteFailed = false;
+
 // Unsaved work is kept on this device, so a reload or a closed tab doesn't lose a long post.
 function readDraft(key: string): Draft | null {
   try {
@@ -167,7 +171,9 @@ function readDraft(key: string): Draft | null {
       typeof v.body === "string"
     )
       return { title: v.title, body: v.body };
-  } catch {}
+  } catch (e) {
+    log.debug("could not read journal draft", { key, error: e });
+  }
   return null;
 }
 
@@ -197,7 +203,12 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
     try {
       if (dirty) localStorage.setItem(draftKey, JSON.stringify(f));
       else localStorage.removeItem(draftKey);
-    } catch {}
+      draftWriteFailed = false;
+    } catch (e) {
+      if (draftWriteFailed) return;
+      draftWriteFailed = true;
+      log.debug("could not save journal draft", { key: draftKey, error: e });
+    }
   }, [f]);
   useEffect(() => {
     if (!dirty) return;
@@ -212,7 +223,9 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
   const forget = () => {
     try {
       localStorage.removeItem(draftKey);
-    } catch {}
+    } catch (e) {
+      log.debug("could not remove journal draft", { key: draftKey, error: e });
+    }
   };
   const discard = () => {
     forget();

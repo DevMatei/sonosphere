@@ -5,12 +5,14 @@ import { Ico } from "../icons";
 import { t } from "../i18n";
 import { Button, Input } from "../kit";
 import { qs, TITLES, useApi, useAuth, useParam, useTitle } from "../lib";
+import { logger } from "../../shared/log";
 import { Async, Pager } from "../ui/base";
 import { EventList } from "../ui/events";
 
 const CountryInput = lazy(() => import("../ui/country").then((m) => ({ default: m.CountryInput })));
 
 type NearPlace = { country: string; city: string };
+const log = logger("events");
 const NEAR_KEY = "spin.events.near";
 
 function storedPlace(): NearPlace | null {
@@ -18,7 +20,9 @@ function storedPlace(): NearPlace | null {
     const v: unknown = JSON.parse(localStorage.getItem(NEAR_KEY) || "null");
     if (v && typeof v === "object" && "country" in v && typeof v.country === "string" && v.country)
       return { country: v.country, city: "city" in v && typeof v.city === "string" ? v.city : "" };
-  } catch {}
+  } catch (e) {
+    log.debug("could not read saved event location", { error: e });
+  }
   return null;
 }
 
@@ -92,7 +96,9 @@ export function EventsPage() {
     try {
       if (p) localStorage.setItem(NEAR_KEY, JSON.stringify(p));
       else localStorage.removeItem(NEAR_KEY);
-    } catch {}
+    } catch (e) {
+      log.debug("could not save event location", { error: e });
+    }
     setSaved(p);
     setSp(
       (prev) => {

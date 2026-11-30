@@ -4,16 +4,20 @@ import { Button } from "./kit";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, useAuth } from "./lib";
 import { t, tx } from "./i18n";
+import { logger } from "../shared/log";
 import type { SiteInfo } from "../shared/admin";
 import { UNVERIFIED_DAYS, type MeResponse, type Ok } from "../shared/auth";
 
 const DISMISSED = "spin.announcement.dismissed";
 const RECHECK_MS = 5 * 60_000;
+const log = logger("banner");
+let siteRefreshFailed = false;
 
 function readDismissed() {
   try {
     return Number(localStorage.getItem(DISMISSED)) || 0;
-  } catch {
+  } catch (e) {
+    log.debug("could not read dismissed announcement", { error: e });
     return 0;
   }
 }
@@ -24,8 +28,15 @@ export function SiteBanner() {
   useEffect(() => {
     const load = () => {
       api<SiteInfo>("/site")
-        .then(setSite)
-        .catch(() => {});
+        .then((r) => {
+          siteRefreshFailed = false;
+          setSite(r);
+        })
+        .catch((e) => {
+          if (siteRefreshFailed) return;
+          siteRefreshFailed = true;
+          log.debug("could not refresh site banner", { error: e });
+        });
     };
     // open tabs pick up a new announcement without a reload, and hidden tabs catch up when shown again
     const seen = () => {
@@ -47,8 +58,8 @@ export function SiteBanner() {
     setHidden(a.id);
     try {
       localStorage.setItem(DISMISSED, String(a.id));
-    } catch {
-      // private mode: dismissed for this visit only
+    } catch (e) {
+      log.debug("could not save announcement dismissal", { error: e });
     }
   };
   return (
@@ -110,7 +121,8 @@ export function ImpersonationBanner() {
 function readNagged() {
   try {
     return sessionStorage.getItem(NAGGED) === "1";
-  } catch {
+  } catch (e) {
+    log.debug("could not read verification banner dismissal", { error: e });
     return false;
   }
 }
@@ -126,7 +138,9 @@ export function VerifyBanner() {
     setHidden(true);
     try {
       sessionStorage.setItem(NAGGED, "1");
-    } catch {}
+    } catch (e) {
+      log.debug("could not remember verification banner dismissal", { error: e });
+    }
   };
   const left = Math.max(1, Math.ceil((me.registeredAt + UNVERIFIED_DAYS * 86400 - Date.now() / 1000) / 86400));
   const resend = () => {

@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { logger } from "../shared/log";
 
 export type ThemePref = "light" | "system" | "dark";
+const log = logger("theme");
 const KEY = "spin.theme";
 
 export function applyTheme(p: ThemePref) {
@@ -11,7 +13,9 @@ export function applyTheme(p: ThemePref) {
   try {
     if (p === "system") localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, p);
-  } catch {}
+  } catch (e) {
+    log.debug("could not save theme preference", { theme: p, error: e });
+  }
 }
 
 export async function changeTheme(theme: ThemePref, update?: () => void) {
