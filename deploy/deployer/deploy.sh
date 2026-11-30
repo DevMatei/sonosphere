@@ -1,5 +1,5 @@
 #!/bin/sh
-# Polls GitHub's main every 10 seconds (2 while waiting for an image) and deploys a new commit once CI has published
+# Polls GitHub's main every 10 seconds (every second while waiting for an image) and deploys a new commit once CI has published
 # its image to GHCR. The checkout only supplies compose.yaml and deploy/. Fetches with /opt/spin/github.token
 # (read-only). Posts progress to the Discord webhook in /opt/spin/discord.webhook if there is one. Purges Cloudflare
 # after a release when /opt/spin/cloudflare.zone and /opt/spin/cloudflare.token are present.
@@ -28,6 +28,13 @@ notify() {
     allowed_mentions: { parse: [] },
     embeds: [{ title: $title[:250], color: $color, description: (if $body == "" then null else "```\n\($body)\n```" end) }]
   }' | curl -s -o /dev/null --max-time 10 -H "content-type: application/json" -d @- "$(tr -d ' \n' < $A/discord.webhook)"
+}
+
+published() {
+  token=$(curl -sf --max-time 10 "https://ghcr.io/token?scope=repository:${IMAGE#ghcr.io/}:pull" | jq -r .token) &&
+    curl -sfI --max-time 10 -o /dev/null -H "Authorization: Bearer $token" \
+      -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+      "https://ghcr.io/v2/${IMAGE#ghcr.io/}/manifests/$1"
 }
 
 mark_deployed() {
@@ -185,22 +192,28 @@ ship() {
     fi
     return 1
   fi
-  timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return $?
+  if [ -z "$live" ] || ! git -C $SRC diff --quiet "$live" "$1" -- deploy/Caddyfile; then
+    timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return $?
+  fi
   timed "Cloudflare cache purge" purge_cloudflare || return $?
   docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f
+}
+
+fetch() {
+  git -C $SRC cat-file -e "$1^{commit}" 2>/dev/null || git_ -C $SRC fetch -q --depth 50 "https://$REPO" main
 }
 
 deploy() {
   head=$1
   short=$(echo "$head" | cut -c1-7)
-  if ! { git_ -C $SRC fetch -q --depth 50 "https://$REPO" main && git -C $SRC checkout -q --force --detach "$head"; } > $LOG 2>&1; then
+  if ! { fetch "$head" && git -C $SRC checkout -q --force --detach "$head"; } > $LOG 2>&1; then
     notify 15548997 "Deploy failed: couldn't fetch $short" $LOG
     mark_failed deploy "$head"
     return
   fi
   what=$(git -C $SRC log -1 --format='%h %an: %s')
   echo "deploying $what"
-  notify 16705372 "Deploying $what"
+  notify 16705372 "Deploying $what" &
   started=$(date +%s)
   if ! (ship "$head") > $LOG 2>&1; then
     cat $LOG
@@ -262,16 +275,17 @@ while true; do
   restart_database_if_requested
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
   if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ] && ! waiting_to_retry deploy "$head"; then
-    if docker manifest inspect "$IMAGE:$head" > /dev/null 2>&1; then
+    if published "$head"; then
       deploy "$head"
     else
       if [ "$head" != "$waiting" ]; then
         echo "waiting for $IMAGE:$head"
         waiting=$head
         waiting_since=$(date +%s)
+        fetch "$head" > /dev/null 2>&1
       fi
       # Catch the image as soon as CI publishes it, without polling fast forever after a failed gate.
-      [ $(( $(date +%s) - waiting_since )) -lt 300 ] && pause=2
+      [ $(( $(date +%s) - waiting_since )) -lt 300 ] && pause=1
     fi
   fi
   bot=$(git ls-remote "$BOT_REPO" refs/heads/main | cut -f1)

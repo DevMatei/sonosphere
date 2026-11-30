@@ -20,6 +20,14 @@ case "$*" in
   *diff*) [ "$scenario" = no_migrations ];;
 esac
 STUB
+cat > "$fixture/bin/curl" <<'STUB'
+#!/bin/sh
+case "$*" in
+  *ghcr.io/token*) echo '{"token":"fixture"}';;
+  *ghcr.io/v2/*/manifests/candidate*) ;;
+  *) exit 1;;
+esac
+STUB
 cat > "$fixture/bin/sleep" <<'STUB'
 #!/bin/sh
 exit 0
@@ -116,6 +124,7 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       no_call '/deploy/backup.sh deploy'
       no_call 'run -d --name spin-preflight'
       no_call 'run --rm --no-deps -T app'
+      no_call 'caddy reload'
       test "$(cat "$fixture/live")" = candidate
       test "$(cat "$fixture/source/deployed")" = candidate;;
     migrations)
@@ -123,6 +132,7 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       assert_call 'run -d --name spin-preflight'
       test "$(grep -n 'run --rm --no-deps -T app' "$fixture/calls" | cut -d: -f1)" -lt \
         "$(grep -m1 -n 'up -d --wait' "$fixture/calls" | cut -d: -f1)"
+      assert_call 'caddy reload'
       test "$(cat "$fixture/live")" = candidate;;
   esac
   case "$scenario" in
