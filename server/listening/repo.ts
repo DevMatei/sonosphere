@@ -1987,24 +1987,30 @@ export async function loveTracks(
   tx?: Tx
 ): Promise<number> {
   const save = async (tx: Tx) => {
-    const artists = new Map<string, number>();
-    const tracks = new Map<string, number>();
-    const entries: LovedEntry[] = [];
-    for (const t of list) {
-      const artistKey = norm(t.artist);
-      let artistId = artists.get(artistKey);
-      if (artistId === undefined) {
-        artistId = await getOrCreateArtistTx(tx, t.artist);
-        artists.set(artistKey, artistId);
+    if (!list.length) return 0;
+    const artistIds = await getOrCreateArtistIdsTx(
+      tx,
+      list.map((t) => t.artist)
+    );
+    const wants = new Map<string, TrackWant>();
+    list.forEach((t, i) => {
+      const key = trackKey(artistIds[i]!, t.track);
+      if (!wants.has(key)) {
+        wants.set(key, {
+          key,
+          artistId: artistIds[i]!,
+          title: t.track,
+          titleNorm: norm(t.track),
+          duration: 0,
+          albumId: null,
+        });
       }
-      const trackKey = `${artistId}:${norm(t.track)}`;
-      let trackId = tracks.get(trackKey);
-      if (trackId === undefined) {
-        trackId = await getOrCreateTrackTx(tx, artistId, t.track);
-        tracks.set(trackKey, trackId);
-      }
-      entries.push({ trackId, lovedAt: t.lovedAt });
-    }
+    });
+    const tracks = await resolvePlayTracks(tx, wants);
+    const entries = list.map((t, i) => ({
+      trackId: tracks.get(trackKey(artistIds[i]!, t.track))!.id,
+      lovedAt: t.lovedAt,
+    }));
     return insertLoves(tx, userId, entries);
   };
   return tx ? save(tx) : transact(save);
