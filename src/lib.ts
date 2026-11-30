@@ -75,6 +75,7 @@ type Entry = {
   subs: Set<() => void>;
   listeningName?: string;
   refreshOnNowPlaying?: boolean;
+  prefetched?: boolean;
 };
 const cache = new Map<string, Entry>();
 const listeningPaths = /^\/user(?:\/details|\/recent|\/top|\/report|\/library\/artist)?$/;
@@ -183,6 +184,17 @@ function prefetchCover(path: string, data: unknown) {
   document.head.append(link);
 }
 
+const FRESHNESS = { live: 20_000, feed: 60_000, page: 5 * 60_000 };
+
+function freshness(path: string): number {
+  const endpoint = path.split("?", 1)[0];
+  if (endpoint === "/me" || endpoint === "/notifications" || endpoint.startsWith("/messages")) return FRESHNESS.live;
+  if (endpoint === "/home" || endpoint.startsWith("/feed") || endpoint.startsWith("/user")) return FRESHNESS.feed;
+  return FRESHNESS.page;
+}
+
+let activeRequests = 0;
+
 function load(path: string, preloadArtwork = false): Entry {
   let entry = cache.get(path);
   if (!entry) {
@@ -209,6 +221,7 @@ function load(path: string, preloadArtwork = false): Entry {
     changed = e.error !== error;
     e.error = error;
   };
+  activeRequests++;
   const p: Promise<void> = api<unknown>(path, { signal: controller.signal })
     .then(
       (data) => {
@@ -219,6 +232,7 @@ function load(path: string, preloadArtwork = false): Entry {
       }
     )
     .then(() => {
+      activeRequests--;
       if (e.gen !== gen) return;
       e.at = Date.now();
       e.promise = undefined;
@@ -244,12 +258,35 @@ function stale(e: Entry) {
   e.at = 0;
 }
 
+const PREFETCH_LIMIT = 2;
+let prefetching = 0;
+
 export const prefetch = (path: string, options?: { artwork?: boolean }) => {
   if (!canPrefetch()) return;
   const e = cache.get(path);
-  if (!e || (!e.promise && Date.now() - e.at > 30000)) load(path, options?.artwork);
-  else retainIdle(path, e);
+  if (e?.promise) {
+    retainIdle(path, e);
+    return;
+  }
+  if (e && Date.now() - e.at <= freshness(path)) {
+    retainIdle(path, e);
+    return;
+  }
+  if (prefetching >= PREFETCH_LIMIT || activeRequests >= 4) return;
+  prefetching++;
+  const entry = load(path, options?.artwork);
+  entry.prefetched = true;
+  void entry.promise?.finally(() => {
+    prefetching--;
+  });
 };
+
+export function cancelPrefetch(path: string) {
+  const e = cache.get(path);
+  if (!e?.prefetched || !e.promise || e.subs.size) return;
+  stale(e);
+  dropCached(path);
+}
 
 /** The viewer changed: drop data from the old viewer at once; mounted views fetch again when they next render. */
 export function invalidateAll() {
@@ -287,8 +324,8 @@ export function useApi<T>(path: string | null) {
     idle.delete(shown);
     if (e !== entry) bump();
     scheduleSubscriptions();
-    // Revisits show the cached copy at once, then refresh quietly unless it was just fetched on hover.
-    if (!e.promise && Date.now() - e.at > 10000) load(shown);
+    // Revisits show the cached copy at once, then refresh quietly once it is past its endpoint's freshness window.
+    if (!e.promise && Date.now() - e.at > freshness(shown)) load(shown);
     return () => {
       e.subs.delete(bump);
       retainIdle(shown, e);

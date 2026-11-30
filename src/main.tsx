@@ -35,6 +35,7 @@ import {
   invalidateAll,
   liveConnect,
   canPrefetch,
+  cancelPrefetch,
   prefetch,
   qs,
   refreshListening,
@@ -817,9 +818,12 @@ function LookAhead() {
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     let source: "pointer" | "focus" | undefined;
+    let pending: string | undefined;
     const cancel = () => {
       clearTimeout(timer);
       source = undefined;
+      if (pending) cancelPrefetch(pending);
+      pending = undefined;
     };
     const onIntent = (event: Event) => {
       const nextSource = event.type.startsWith("pointer") ? "pointer" : "focus";
@@ -844,7 +848,10 @@ function LookAhead() {
           log.debug("could not prefetch page chunk", { path: a.pathname, error: e });
         });
         const path = apiFor(a.pathname);
-        if (path) prefetch(path, { artwork: true });
+        if (path) {
+          pending = path;
+          prefetch(path, { artwork: true });
+        }
       }, 150);
     };
     const events = ["pointerover", "pointerout", "pointercancel", "focusin", "focusout"];
