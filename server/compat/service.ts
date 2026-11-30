@@ -878,11 +878,11 @@ const methods: Record<string, Method> = {
     };
   },
   "tag.gettoptags": async () => {
-    const rows = await repo.chartTopTags(50, 0);
+    const [rows, total] = await Promise.all([repo.chartTopTags(50, 0), repo.tagCount()]);
     return {
       toptags: {
         tag: rows.map((t) => ({ name: t.name, count: String(t.taggings), reach: String(t.reach) })),
-        "@attr": { offset: "0", num_res: String(rows.length), total: String(await repo.tagCount()) },
+        "@attr": { offset: "0", num_res: String(rows.length), total: String(total) },
       },
     };
   },
