@@ -19,9 +19,7 @@ const state = {
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: state.counts.shift() ?? 0 }] };
-  if (query.includes('from "dm_messages"') && query.includes('group by "dm_messages"."thread_id"')) {
-    return { rows: state.rows };
-  }
+  if (query.includes('from "dm_messages"')) return { rows: state.rows };
   if (query.includes('from "reports"')) return { rows: [[state.reported]] };
   if (query.includes("select count(*) from")) return { rows: [[state.counts.shift() ?? 0]] };
   return { rows: state.rows };
@@ -202,9 +200,10 @@ test("transcript pages backwards and counts open reports per message", async () 
   ]);
   const query = state.queries[0]!;
   expect(query.sql).toContain('left join "users" "deleter"');
+  expect(query.sql).toContain('"message_reports"');
   expect(query.sql).toContain('"dm_messages"."id" <');
   expect(query.sql).toContain('order by "dm_messages"."id" desc');
-  expect(query.params).toEqual([4, 100, 51]);
+  expect(query.params).toEqual(["dm", "open", 4, 100, 51]);
 });
 
 test("findMessage joins its thread and returns null when absent", async () => {

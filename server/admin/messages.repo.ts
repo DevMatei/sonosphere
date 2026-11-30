@@ -96,7 +96,12 @@ export const recentRead = (actorId: number, threadId: number, since: number) =>
 
 export function transcript(threadId: number, before: number, limit: number) {
   const deleter = alias(users, "deleter");
-  const reported = sql<number>`(SELECT COUNT(*) FROM ${reports} WHERE ${reports.targetType} = 'dm' AND ${reports.targetId} = ${dmMessages.id} AND ${reports.status} = 'open')`;
+  const reported = db
+    .select({ targetId: reports.targetId, n: count().as("n") })
+    .from(reports)
+    .where(and(eq(reports.targetType, "dm"), eq(reports.status, "open")))
+    .groupBy(reports.targetId)
+    .as("message_reports");
   return db
     .select({
       id: dmMessages.id,
@@ -106,10 +111,11 @@ export function transcript(threadId: number, before: number, limit: number) {
       deletedAt: dmMessages.deletedAt,
       deletedBy: dmMessages.deletedBy,
       deleter: deleter.username,
-      reports: reported,
+      reports: sql<number>`coalesce(${reported.n}, 0)`.mapWith(Number),
     })
     .from(dmMessages)
     .leftJoin(deleter, eq(deleter.id, dmMessages.deletedBy))
+    .leftJoin(reported, eq(reported.targetId, dmMessages.id))
     .where(and(eq(dmMessages.threadId, threadId), lt(dmMessages.id, before)))
     .orderBy(desc(dmMessages.id))
     .limit(limit);
