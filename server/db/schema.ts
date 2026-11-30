@@ -1432,7 +1432,10 @@ export const dmFlags = pgTable(
     resolvedAt: integer("resolved_at"),
     resolvedBy: integer("resolved_by"),
   },
-  (table) => [index("dm_flags_open").on(table.resolvedAt, table.createdAt)]
+  (table) => [
+    index("dm_flags_open").on(table.resolvedAt, table.createdAt),
+    uniqueIndex("dm_flags_open_unique").on(table.userId, table.kind).where(sql`${table.resolvedAt} IS NULL`),
+  ]
 );
 
 export const tasteQueue = pgTable(

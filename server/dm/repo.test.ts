@@ -597,21 +597,13 @@ test("addMessageTx marks the high side read when the high user sends", async () 
   expect(state.queries[1]!.params).toEqual([100, 9, 9, 3]);
 });
 
-test("raiseFlag skips accounts that already have an open flag of the kind", async () => {
-  state.flagOpen = true;
-
-  await repo.raiseFlag({ userId: 7, kind: "volume", detail: "many", sample: "hello" }, 100);
-
-  expect(state.queries).toHaveLength(1);
-  expect(state.queries[0]!.sql).toContain('"dm_flags"."resolved_at" is null');
-});
-
-test("raiseFlag inserts a new flag with a capped sample", async () => {
+test("raiseFlag inserts once and ignores an open flag that is already there", async () => {
   await repo.raiseFlag({ userId: 7, kind: "copy-paste", detail: "same text", sample: "x".repeat(600) }, 100);
 
-  expect(state.queries).toHaveLength(2);
-  const insert = state.queries[1]!;
+  expect(state.queries).toHaveLength(1);
+  const insert = state.queries[0]!;
   expect(insert.sql).toContain('insert into "dm_flags"');
+  expect(insert.sql).toContain("on conflict do nothing");
   expect(insert.params.slice(0, 4)).toEqual([7, "copy-paste", "same text", "x".repeat(500)]);
   expect(insert.params[4]).toBe(100);
 });

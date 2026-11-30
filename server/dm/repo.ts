@@ -518,17 +518,10 @@ export async function addMessageTx(
   return { message, thread: updated };
 }
 
-// Skipped when the account already has an open flag of the same kind.
+// An open flag per account and kind: concurrent reports land on the partial unique index.
 export async function raiseFlag(f: Flag, at: number): Promise<void> {
-  const open = await first(
-    db
-      .select({ one: sql`1` })
-      .from(dmFlags)
-      .where(and(eq(dmFlags.userId, f.userId), eq(dmFlags.kind, f.kind), isNull(dmFlags.resolvedAt)))
-      .limit(1)
-  );
-  if (open) return;
   await db
     .insert(dmFlags)
-    .values({ userId: f.userId, kind: f.kind, detail: f.detail, sample: f.sample.slice(0, 500), createdAt: at });
+    .values({ userId: f.userId, kind: f.kind, detail: f.detail, sample: f.sample.slice(0, 500), createdAt: at })
+    .onConflictDoNothing();
 }
