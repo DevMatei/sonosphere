@@ -22,7 +22,7 @@ import {
 import { playImage, trackImage } from "../catalog/art";
 import { unionAll } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
-import { flag, timeBucket, type Bucket } from "../db/dialect";
+import { flag, localTimestamp, timeBucket, type Bucket } from "../db/dialect";
 import { getJson, setJson } from "../kv";
 import {
   albums,
@@ -1008,6 +1008,43 @@ export async function recordScrobbles(userId: number, plays: NewScrobble[], sour
 export async function series(s: Scope, bucket: Bucket, clock: string | number = 0): Promise<SeriesPoint[]> {
   const k = timeBucket(scrobbles.playedAt, bucket, clock).as("k");
   return db.select({ k, c: count() }).from(scrobbles).where(within(s)).groupBy(sql`1`).orderBy(sql`1`);
+}
+
+export async function streakSummary(userId: number, clock: string | number) {
+  const local = localTimestamp(scrobbles.playedAt, clock);
+  const [summary] = await db.execute<{
+    firstYear: number | null;
+    activeDays: number;
+    longestDays: number;
+    longestEnd: string | null;
+    lastDays: number;
+    lastEnd: string | null;
+  }>(sql`
+    WITH days AS (
+      SELECT DISTINCT (${local})::date AS day
+      FROM ${scrobbles}
+      WHERE ${scrobbles.userId} = ${userId}
+    ), numbered AS (
+      SELECT day, day - (row_number() OVER (ORDER BY day))::int AS run
+      FROM days
+    ), runs AS (
+      SELECT min(day) AS start_day, max(day) AS end_day, count(*)::int AS length
+      FROM numbered
+      GROUP BY run
+    ), longest AS (
+      SELECT end_day, length FROM runs ORDER BY length DESC, end_day LIMIT 1
+    ), latest AS (
+      SELECT end_day, length FROM runs ORDER BY end_day DESC LIMIT 1
+    )
+    SELECT extract(year FROM min(start_day))::int AS "firstYear",
+           coalesce(sum(length), 0)::int AS "activeDays",
+           coalesce((SELECT length FROM longest), 0) AS "longestDays",
+           (SELECT to_char(end_day, 'YYYY-MM-DD') FROM longest) AS "longestEnd",
+           coalesce((SELECT length FROM latest), 0) AS "lastDays",
+           (SELECT to_char(end_day, 'YYYY-MM-DD') FROM latest) AS "lastEnd"
+    FROM runs
+  `);
+  return summary!;
 }
 
 export async function firstScrobble(userId: number): Promise<number | null> {

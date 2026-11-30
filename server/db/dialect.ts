@@ -2,13 +2,16 @@ import { sql, type AnyColumn, type SQL } from "drizzle-orm";
 
 export type Bucket = "hour" | "day" | "week" | "month";
 
-/** Hour of day (0-23), "YYYY-MM-DD", "YYYY-MM", or a Monday-based week number, on the reader's clock. */
 /** `clock` is an IANA zone name, whose offset follows each date's daylight saving, or a fixed offset in seconds. */
+export function localTimestamp(seconds: AnyColumn, clock: string | number): SQL {
+  return typeof clock === "string"
+    ? sql`to_timestamp(${seconds}) AT TIME ZONE ${clock}`
+    : sql`to_timestamp(${seconds} + ${clock}::integer) AT TIME ZONE 'UTC'`;
+}
+
+/** Hour of day (0-23), "YYYY-MM-DD", "YYYY-MM", or a Monday-based week number, on the reader's clock. */
 export function timeBucket(seconds: AnyColumn, bucket: Bucket, clock: string | number = 0): SQL<string | number> {
-  const local =
-    typeof clock === "string"
-      ? sql`to_timestamp(${seconds}) AT TIME ZONE ${clock}`
-      : sql`to_timestamp(${seconds} + ${clock}::integer) AT TIME ZONE 'UTC'`;
+  const local = localTimestamp(seconds, clock);
   if (bucket === "hour") return sql<number>`EXTRACT(HOUR FROM ${local})::integer`;
   if (bucket === "day") return sql`to_char(${local}, 'YYYY-MM-DD')`;
   if (bucket === "month") return sql`to_char(${local}, 'YYYY-MM')`;

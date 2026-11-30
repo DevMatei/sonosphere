@@ -274,29 +274,31 @@ export async function stats(userId: number, offset: number, z: Zone, viewerId = 
   const localNow = localDay(z);
   const today = localNow.toISOString().slice(0, 10);
   const year = localNow.getUTCFullYear() - offset;
-  const all = (await repo.series({ userId, viewerId }, "day", await clockOf(z))).map((r) => ({
-    date: String(r.k),
-    count: r.c,
-  }));
-  const { longest, last } = streaks(all.map((d) => d.date));
-  const latest = all.at(-1)?.date;
-  const days = all.filter((d) => d.date.startsWith(`${year}-`));
-  const plays = days.reduce((sum, d) => sum + d.count, 0);
   const scope: repo.Scope = {
     userId,
     viewerId,
     from: midnight(z, year, 0, 1),
     to: midnight(z, year + 1, 0, 1),
   };
+  const clock = await clockOf(z);
+  // Pad the UTC bounds so a shifted or repeated local midnight can't drop a play.
+  const dayScope = {
+    userId,
+    from: Date.UTC(year, 0, 0) / 1000,
+    to: Date.UTC(year + 1, 0, 2) / 1000,
+  };
+  const [rows, summary] = await Promise.all([repo.series(dayScope, "day", clock), repo.streakSummary(userId, clock)]);
+  const days = rows.map((r) => ({ date: String(r.k), count: r.c })).filter((d) => d.date.startsWith(`${year}-`));
+  const plays = days.reduce((sum, d) => sum + d.count, 0);
   const top = plays ? (await repo.topArtists(scope, 10)).items : [];
   return {
     year,
-    firstYear: Number((all[0]?.date ?? today).slice(0, 4)),
+    firstYear: summary.firstYear ?? localNow.getUTCFullYear(),
     today,
     days,
-    activeDays: all.length,
-    longestStreak: longest,
-    currentStreak: latest && daysBetween(latest, today) <= 1 ? last : 0,
+    activeDays: summary.activeDays,
+    longestStreak: { days: summary.longestDays, end: summary.longestEnd },
+    currentStreak: summary.lastEnd && daysBetween(summary.lastEnd, today) <= 1 ? summary.lastDays : 0,
     topShare: plays ? Math.min(1, top.reduce((sum, a) => sum + a.playcount, 0) / plays) : 0,
   };
 }
