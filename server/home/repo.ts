@@ -488,6 +488,8 @@ export const openFollowees = async (userId: number): Promise<PublicUser[]> =>
       .limit(FOLLOWEES)
   );
 
+const FRIEND_LOVE_DAYS = 30;
+
 export async function friendLoves(userId: number, limit: number): Promise<FriendLove[]> {
   const page = await db
     .select({
@@ -507,7 +509,13 @@ export async function friendLoves(userId: number, limit: number): Promise<Friend
     .innerJoin(tracks, eq(tracks.id, lovedTracks.trackId))
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .where(and(eq(users.privateListening, false), eq(users.banned, false)))
+    .where(
+      and(
+        eq(users.privateListening, false),
+        eq(users.banned, false),
+        gte(lovedTracks.createdAt, now() - FRIEND_LOVE_DAYS * 86400)
+      )
+    )
     .orderBy(desc(lovedTracks.createdAt))
     .limit(limit);
   return withLoved(page, userId, "id");

@@ -253,6 +253,7 @@ test("friend loves pass through when the viewer's own loves do not matter", asyn
 
   const rows = await friendLoves(7, 8);
 
+  expect(state.queries[0]!.sql).toContain('"loved_tracks"."created_at" >=');
   expect(rows).toEqual([
     {
       id: 9,
