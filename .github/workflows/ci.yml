@@ -34,6 +34,13 @@ jobs:
           expected-sha: ${{ inputs.ref }}
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
+      - name: Cache TypeScript build info
+        uses: actions/cache@v5
+        with:
+          path: .cache/typecheck/main.tsbuildinfo
+          key: ${{ runner.os }}-${{ runner.arch }}-typecheck-${{ hashFiles('bun.lock', 'tsconfig.json') }}-${{ inputs.ref || github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-typecheck-${{ hashFiles('bun.lock', 'tsconfig.json') }}-
       - run: bun run typecheck
         timeout-minutes: 3
       - run: bun run check

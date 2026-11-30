@@ -6,6 +6,8 @@
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./.cache/typecheck/main.tsbuildinfo",
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
     "types": ["bun"],
