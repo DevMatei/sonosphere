@@ -143,22 +143,24 @@ const loveCols = {
   username: users.username,
 };
 
+const countLoves = async (w: SQL) => (await db.select({ c: count() }).from(lovedTracks).where(w))[0]?.c ?? 0;
+
 export async function lovesOf(
   userId: number,
   limit: number,
   offset: number
 ): Promise<{ items: Love[]; total: number }> {
   const w = eq(lovedTracks.userId, userId);
-  const items = await db
-    .select(loveCols)
+  const rows = await db
+    .select({ ...loveCols, total: sql<number>`count(*) OVER ()::int` })
     .from(lovedTracks)
     .innerJoin(users, eq(users.id, lovedTracks.userId))
     .where(w)
     .orderBy(desc(lovedTracks.createdAt))
     .limit(limit)
     .offset(offset);
-  const [t] = await db.select({ c: count() }).from(lovedTracks).where(w);
-  return { items, total: t?.c ?? 0 };
+  const total = rows[0]?.total ?? (offset ? await countLoves(w) : 0);
+  return { items: rows.map(({ total: _, ...item }) => item), total };
 }
 
 export const lovesAmong = (userId: number, trackIds: number[]): Promise<Love[]> =>
@@ -178,20 +180,22 @@ export async function loversOf(
   offset: number
 ): Promise<{ items: Love[]; total: number }> {
   const w = and(eq(lovedTracks.trackId, trackId), openLover);
-  const items = await db
-    .select(loveCols)
+  const rows = await db
+    .select({ ...loveCols, total: sql<number>`count(*) OVER ()::int` })
     .from(lovedTracks)
     .innerJoin(users, eq(users.id, lovedTracks.userId))
     .where(w)
     .orderBy(desc(lovedTracks.createdAt))
     .limit(limit)
     .offset(offset);
-  const [t] = await db
-    .select({ c: count() })
-    .from(lovedTracks)
-    .innerJoin(users, eq(users.id, lovedTracks.userId))
-    .where(w);
-  return { items, total: t?.c ?? 0 };
+  const total =
+    rows[0]?.total ??
+    (offset
+      ? ((
+          await db.select({ c: count() }).from(lovedTracks).innerJoin(users, eq(users.id, lovedTracks.userId)).where(w)
+        )[0]?.c ?? 0)
+      : 0);
+  return { items: rows.map(({ total: _, ...item }) => item), total };
 }
 
 export async function latestImport(userId: number, service: string): Promise<number> {
