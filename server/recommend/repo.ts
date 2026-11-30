@@ -29,6 +29,8 @@ type Kind = "artist" | "user";
 // log-scaled so one obsessive listener does not outweigh many casual ones
 const weight = (plays: unknown) => sql`ln(1 + ${plays})`;
 const WATERMARK = "taste_watermark";
+// a fan's plays past this depth add little to an overlap
+const FAN_DEPTH = 500;
 const rowsOf = async <T>(query: SQL): Promise<T[]> => [...(await db.execute(query))] as T[];
 const maxScrobbleId = sql<number>`COALESCE(MAX(${scrobbles.id}), 0)`;
 const listenerCount = sql<number>`((SELECT COUNT(*) FROM ${userArtists} WHERE ${userArtists.artistId} = ${artists.id}) + ${artists.baseListeners})`;
@@ -141,10 +143,15 @@ export async function saveNorm(kind: string, id: number, norm: number) {
 export async function artistOverlap(artistId: number, fans: number, limit: number) {
   const rows = await rowsOf<{ id: number; dot: number; own: number; fans: number }>(sql`
     WITH fans AS (SELECT ${userArtists.userId} AS user_id, ${weight(userArtists.plays)} AS w FROM ${userArtists}
-      WHERE ${userArtists.artistId} = ${artistId} ORDER BY ${userArtists.plays} DESC LIMIT ${fans})
-    SELECT y.artist_id AS id, SUM(fans.w * ln(1 + y.plays)) AS dot, (SELECT sqrt(SUM(w * w)) FROM fans) AS own, (SELECT COUNT(*) FROM fans) AS fans
-    FROM fans JOIN ${userArtists} y ON y.user_id = fans.user_id
-    WHERE y.artist_id != ${artistId} GROUP BY y.artist_id ORDER BY dot DESC, y.artist_id LIMIT ${limit}`);
+      WHERE ${userArtists.artistId} = ${artistId} ORDER BY ${userArtists.plays} DESC LIMIT ${fans}),
+    top AS (
+      SELECT fans.w, t.artist_id, ln(1 + t.plays) AS tw FROM fans
+      CROSS JOIN LATERAL (
+        SELECT y.artist_id, y.plays FROM ${userArtists} y WHERE y.user_id = fans.user_id AND y.artist_id != ${artistId}
+        ORDER BY y.plays DESC LIMIT ${FAN_DEPTH}
+      ) t)
+    SELECT top.artist_id AS id, SUM(top.w * top.tw) AS dot, (SELECT sqrt(SUM(w * w)) FROM fans) AS own, (SELECT COUNT(*) FROM fans) AS fans
+    FROM top GROUP BY top.artist_id ORDER BY dot DESC, top.artist_id LIMIT ${limit}`);
   return {
     own: rows[0]?.own ?? 0,
     fans: rows[0]?.fans ?? 0,

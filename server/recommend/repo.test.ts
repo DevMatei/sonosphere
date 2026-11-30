@@ -1,0 +1,56 @@
+import { beforeEach, expect, mock, test } from "bun:test";
+import { drizzle } from "drizzle-orm/pg-proxy";
+
+type Query = { sql: string; params: unknown[] };
+
+const state = {
+  rows: [] as unknown[][],
+  queries: [] as Query[],
+};
+
+const tx = drizzle(async (query, params) => {
+  state.queries.push({ sql: query, params });
+  return { rows: state.rows.shift() ?? [] };
+});
+
+mock.module("../db/client", () => ({
+  db: tx,
+  transact: async <T>(fn: (connection: typeof tx) => Promise<T>): Promise<T> => fn(tx),
+  transactRetry: async <T>(fn: (connection: typeof tx) => Promise<T>): Promise<T> => fn(tx),
+  retrySql: async <T>(fn: () => Promise<T>): Promise<T> => fn(),
+  databaseUrl: "postgres://test",
+}));
+
+const repo = await import("./repo");
+
+beforeEach(() => {
+  state.rows = [];
+  state.queries = [];
+});
+
+test("artistOverlap reads each fan's top artists in one query", async () => {
+  state.rows = [
+    [
+      { id: 2, dot: 4, own: 2, fans: 3 },
+      { id: 5, dot: 1, own: 2, fans: 3 },
+    ],
+  ];
+
+  expect(await repo.artistOverlap(1, 200, 400)).toEqual({
+    own: 2,
+    fans: 3,
+    others: [
+      { id: 2, dot: 4 },
+      { id: 5, dot: 1 },
+    ],
+  });
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("CROSS JOIN LATERAL");
+  expect(query!.params).toEqual([1, 200, 1, 500, 400]);
+});
+
+test("artistOverlap reports no fans when there is no overlap", async () => {
+  expect(await repo.artistOverlap(1, 200, 400)).toEqual({ own: 0, fans: 0, others: [] });
+});
