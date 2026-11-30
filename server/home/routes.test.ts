@@ -40,6 +40,7 @@ const state = {
   dislikes: [] as unknown[][],
   hit: 0,
   allowed: true,
+  kv: new Map<string, unknown>(),
 };
 
 mock.module("../auth/session", () => ({
@@ -58,6 +59,10 @@ mock.module("../kv", () => ({
   hits: async () => state.hit,
   hitWindows: async () => 0,
   rateWindows: async () => [],
+  getJson: async (key: string) => state.kv.get(key) ?? null,
+  setJson: async (key: string, value: unknown) => {
+    state.kv.set(key, value);
+  },
 }));
 mock.module("../util", () => ({ now: () => NOW }));
 
@@ -203,6 +208,7 @@ beforeEach(() => {
   state.dislikes = [];
   state.hit = 0;
   state.allowed = true;
+  state.kv.clear();
 });
 
 test("tag charts page through used tags", async () => {
@@ -337,6 +343,17 @@ test("the home page falls back to all time when the week is quiet", async () => 
   expect(state.calls).toContain(`counts:${JSON.stringify({ from: NOW - WEEK })}`);
   expect(state.calls).toContain(`top:tracks:${JSON.stringify({ from: undefined, viewerId: undefined })}:10:0`);
   expect(state.calls).not.toContain("friendLoves:7:8");
+});
+
+test("the weekly listener count is shared between home requests", async () => {
+  state.user = null;
+  state.actor = null;
+  state.listeners = 2;
+
+  await request("/api/home");
+  await request("/api/home");
+
+  expect(state.calls.filter((call) => call.startsWith("counts:"))).toHaveLength(1);
 });
 
 test("a busy home page uses the week and adds the viewer's friends", async () => {

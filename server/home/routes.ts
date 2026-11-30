@@ -7,6 +7,7 @@ import { isDislikeKind } from "../recommend/dislikes";
 import { setDislike } from "../recommend/repo";
 import { feedback, recommendations, type Feedback } from "../recommend/service";
 import { listEvents } from "../events/repo";
+import { getJson, setJson } from "../kv";
 import { now } from "../util";
 import * as repo from "./repo";
 import {
@@ -28,6 +29,25 @@ export const router = new Router();
 
 const WEEK = 7 * 86400;
 const playedAt = (f: FriendActivity) => ("playedAt" in f.track ? f.track.playedAt : 0);
+
+const BUSY_KEY = "home:week-listeners";
+const BUSY_FOR = 120_000;
+let counting: Promise<number> | undefined;
+
+function weekListeners(): Promise<number> {
+  if (!counting) {
+    counting = (async () => {
+      const cached = await getJson<number>(BUSY_KEY);
+      if (cached !== null) return cached;
+      const { listeners } = await counts({ from: now() - WEEK });
+      await setJson(BUSY_KEY, listeners, BUSY_FOR);
+      return listeners;
+    })().finally(() => {
+      counting = undefined;
+    });
+  }
+  return counting;
+}
 
 router.get<Charts>("/api/charts", async (c) => {
   const pg = paging(c.q);
@@ -120,7 +140,7 @@ router.get<Home>(
     const viewerId = c.user?.id;
     // "This week" needs enough recent listening to mean something; otherwise show the all-time lists.
     const since = now() - WEEK;
-    const busy = (await counts({ from: since })).listeners >= 3;
+    const busy = (await weekListeners()) >= 3;
     const week = busy ? since : undefined;
     const [trendingArtists, trendingTracks, trendingAlbums, tags, events, stats] = await Promise.all([
       siteTop("artists", { from: week }, 12),
