@@ -2,13 +2,15 @@
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Entry, LOCALES, type Locale, type Namespace } from "../shared/i18n/core";
+import { logger } from "../shared/log";
 
+const log = logger("translate");
 const API = Bun.env.TRANSLATE_API ?? "https://translate-api.edideaur.workers.dev/hi/translate";
 const TOKEN = Bun.env.TOKEN;
 const preview = Bun.argv.includes("--preview-prune");
 const pruneOnly = Bun.argv.includes("--prune-only");
 if (!TOKEN && !preview && !pruneOnly) {
-  console.error("TOKEN is required");
+  log.error("TOKEN is required");
   process.exit(1);
 }
 const DIR = "shared/i18n";
@@ -135,7 +137,7 @@ async function main() {
     const unused = new Set(
       Object.keys(source).filter((key) => ns !== "errors" && ns !== "playlists" && !words.has(key))
     );
-    if (unused.size) console.log(`prune ${ns}: ${[...unused].join(", ")}`);
+    if (unused.size) log.info("pruning unused keys", { namespace: ns, keys: [...unused] });
     if (unused.size) {
       for (const locale of LOCALES) {
         const path = `${DIR}/${locale}/${file}`;
@@ -155,7 +157,7 @@ async function main() {
       const have = await load(path);
       const extra = new Set(Object.keys(have).filter((key) => !(key in source)));
       if (!extra.size) continue;
-      console.log(`drop ${locale}/${ns}: ${[...extra].join(", ")}`);
+      log.info("dropping stale keys", { locale, namespace: ns, keys: [...extra] });
       const updated = await prune(path, extra);
       if (updated !== undefined) pruned.set(path, updated);
     }
@@ -188,7 +190,7 @@ async function main() {
       }
     }
   }
-  console.log(`queued ${jobs.length} strings for translation`);
+  log.info("queued strings for translation", { count: jobs.length });
 
   const done = new Map<Job, string>();
   let next = 0;
@@ -199,7 +201,13 @@ async function main() {
         done.set(job, await translate(job.text, TARGET[job.locale]));
       } catch (err) {
         if (unavailable.signal.aborted) return;
-        console.error(`failed ${job.locale}/${job.ns}.${job.key}${job.form ? `.${job.form}` : ""}:`, err);
+        log.error("translation failed", {
+          locale: job.locale,
+          namespace: job.ns,
+          key: job.key,
+          form: job.form,
+          error: err,
+        });
       }
       await Bun.sleep(250);
     }
@@ -207,7 +215,7 @@ async function main() {
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
   if (unavailable.signal.aborted) {
-    console.warn("Translation skipped after three HTTP 503 responses; no locale files changed.");
+    log.warn("translation skipped after three HTTP 503 responses; no locale files changed");
     process.exitCode = 75;
     return;
   }
@@ -233,17 +241,17 @@ async function main() {
     const text = await Bun.file(path).text();
     const end = text.lastIndexOf("\n} satisfies");
     if (end === -1) {
-      console.error(`skip ${path}: no closing "} satisfies" line`);
+      log.warn('skipping file without a closing "} satisfies" line', { path });
       continue;
     }
     const added = complete.map(([k, v]) => line(k, v)).join("\n");
     const before = text.slice(0, end).trimEnd();
     const comma = before.endsWith(",") || before.endsWith("{") ? "" : ",";
     await Bun.write(path, `${before}${comma}\n${added}${text.slice(end)}`);
-    console.log(`added ${complete.length} to ${path}`);
+    log.info("added translations", { path, count: complete.length });
   }
 
-  console.log(`done: ${done.size} translated, ${jobs.length - done.size} failed`);
+  log.info("translation finished", { translated: done.size, failed: jobs.length - done.size });
 }
 
 await main();

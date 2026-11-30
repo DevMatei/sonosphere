@@ -1,7 +1,9 @@
 import { rename, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import type { CatalogueDuplicates, CatalogueMerged, DuplicateArtist } from "../shared/admin-content";
+import { logger } from "../shared/log";
 
+const log = logger("decide-merge");
 const API_KEY = Bun.env.OPENROUTER_API_KEY;
 const SITE_URL = new URL(Bun.env.SONOSPHERE_URL ?? "https://sonosphere.fm").origin;
 const SITE_NAME = "Sonosphere";
@@ -142,11 +144,11 @@ async function createPlan() {
     throw new Error("SONOSPHERE_PLAN_CONCURRENCY must be 1–20.");
   }
   if (await Bun.file(path).exists()) throw new Error(`Plan already exists: ${path}`);
-  console.error("Fetching duplicate artist groups from Sonosphere…");
+  log.info("fetching duplicate artist groups", { site: SITE_URL });
   const started = Date.now();
   const loading = setInterval(() => {
     const seconds = Math.floor((Date.now() - started) / 1000);
-    console.error(`Still fetching duplicate artist groups (${seconds}s)…`);
+    log.info("still fetching duplicate artist groups", { seconds });
   }, 5000);
   const { groups } = await duplicates().finally(() => clearInterval(loading));
   const plan: Plan = { origin: SITE_URL, proposals: [] };
@@ -165,7 +167,13 @@ async function createPlan() {
     const waiting = candidates.length - next;
     const summary = `${completed}/${candidates.length} done | ${tracks} fetching tracks | ${active.size - tracks} OpenRouter | ${waiting} queued`;
     if (!tty) {
-      console.error(summary);
+      log.info("plan progress", {
+        done: completed,
+        total: candidates.length,
+        tracks,
+        openRouter: active.size - tracks,
+        queued: waiting,
+      });
       return;
     }
     const requests = [...active].map(([index, { phase, since }]) => {
@@ -201,22 +209,22 @@ async function createPlan() {
   const results = await Promise.allSettled(workers);
   clearInterval(ticker);
   if (tty) process.stderr.write("\r\x1b[J");
-  console.error(`Finished ${completed}/${candidates.length} evaluations.`);
+  log.info("finished evaluations", { completed, total: candidates.length });
   const failure = results.find((result) => result.status === "rejected");
   if (failure) throw failure.reason;
 
   for (const [index, group] of candidates.entries()) {
     const { keep, reason, confidence } = decisions[index]!;
     if (!keep) {
-      console.log(`Skipped (${reason}): ${group.map(label).join(" | ")}`);
+      log.info("skipped proposal", { reason, artists: group.map(label) });
       continue;
     }
     const sources = group.filter((artist) => artist.id !== keep.id);
     plan.proposals.push({ keep, sources, confidence, decision: "pending", merged: [] });
-    console.log(`Proposed: ${sources.map(label).join(", ")} into ${label(keep)} (${confidence.toFixed(3)})`);
+    log.info("proposed merge", { sources: sources.map(label), keep: label(keep), confidence });
   }
   await writeFile(path, JSON.stringify(plan, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-  console.log(`Saved ${plan.proposals.length} proposals to ${path}.`);
+  log.info("saved plan", { proposals: plan.proposals.length, path });
 }
 
 async function review(plan: Plan) {
@@ -225,13 +233,16 @@ async function review(plan: Plan) {
   const interrupt = new AbortController();
   terminal.on("SIGINT", () => interrupt.abort());
   try {
-    console.log(`Reviewing ${plan.origin}`);
+    log.info("reviewing plan", { origin: plan.origin });
     for (const [index, proposal] of plan.proposals.entries()) {
       if (proposal.merged.length) continue;
-      console.log(
-        `\n${index + 1}/${plan.proposals.length} · ${proposal.decision} · model score ${proposal.confidence.toFixed(3)}`
-      );
-      console.log(`Keep ${label(proposal.keep)}\nMerge ${proposal.sources.map(label).join(", ")}`);
+      log.info("reviewing proposal", {
+        index: index + 1,
+        total: plan.proposals.length,
+        decision: proposal.decision,
+        confidence: proposal.confidence,
+      });
+      log.info("proposal", { keep: label(proposal.keep), merge: proposal.sources.map(label) });
       while (true) {
         const answer = await terminal.question("[a]pprove / [r]eject / [s]kip / [q]uit: ", {
           signal: interrupt.signal,
@@ -256,7 +267,7 @@ async function applyPlan(plan: Plan) {
   if (plan.origin !== SITE_URL) throw new Error("Plan origin does not match SONOSPHERE_URL.");
   const approved = plan.proposals.filter((proposal) => proposal.decision === "approved");
   if (!approved.some((proposal) => proposal.sources.some(({ id }) => !proposal.merged.includes(id)))) {
-    console.log("No approved merges to apply. Use --review to approve pending proposals.");
+    log.info("no approved merges to apply", { hint: "Use --review to approve pending proposals." });
     return;
   }
   const ids = [
@@ -285,7 +296,7 @@ async function applyPlan(plan: Plan) {
       if (merged.includes(artist.id) || names.has(artist.id) || moves.get(artist.id) !== keep.id) continue;
       merged.push(artist.id);
       await save(plan);
-      console.log(`Confirmed prior merge: ${label(artist)} into ${label(keep)}`);
+      log.info("confirmed prior merge", { artist: label(artist), keep: label(keep) });
     }
     const remaining = proposal.sources.filter(({ id }) => !merged.includes(id));
     if (!remaining.length) continue;
@@ -311,7 +322,7 @@ async function applyPlan(plan: Plan) {
     for (const artist of remaining) {
       if (stopped) return;
       const description = `${label(artist)} into ${label(keep)}`;
-      console.log(`Merging ${description}…`);
+      log.info("merging artist", { artist: label(artist), keep: label(keep) });
       const result = await sonosphere<CatalogueMerged>("/api/admin/catalogue/merge", {
         kind: "artist",
         source: artist.id,
@@ -334,7 +345,7 @@ async function applyPlan(plan: Plan) {
       merged.push(artist.id);
       saving = saving.catch(() => {}).then(() => save(plan));
       await saving;
-      console.log(`Merged ${label(artist)} into ${label(keep)}`);
+      log.info("merged artist", { artist: label(artist), keep: label(keep) });
     }
   }
   const workers = Array.from({ length: Math.min(concurrency, jobs.length) }, async () => {

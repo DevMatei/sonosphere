@@ -8,12 +8,17 @@ import "./changelog";
 import { ICONS } from "../server/icons";
 import { scalarAsset, scalarBundle } from "../server/api-reference";
 import { IMPORT_WORKER_PATH } from "../shared/import-worker";
+import { logger } from "../shared/log";
 import { buildImportWorker } from "./import-worker";
+
+const log = logger("build");
 
 let gitSha = process.env.SENTRY_RELEASE || process.env.GIT_SHA || "unknown";
 try {
   if (gitSha === "unknown") gitSha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
-} catch {}
+} catch (error) {
+  log.warn("could not read git revision", { error });
+}
 
 const out = "dist";
 await rm(out, { recursive: true, force: true });
@@ -32,12 +37,12 @@ const result = await Bun.build({
 });
 
 function die(message: string): never {
-  console.error(message);
+  log.error(message);
   process.exit(1);
 }
 
 if (!result.success) {
-  for (const log of result.logs) console.error(log);
+  for (const entry of result.logs) log.error("bundle failed", { detail: entry });
   process.exit(1);
 }
 
@@ -198,7 +203,9 @@ const size = (names: string[]) => {
   const bytes = names.reduce((n, f) => n + Bun.file(`${out}/${f}`).size, 0);
   return `${(bytes / 1024).toFixed(0)} KB`;
 };
-const plural = staff.length === 1 ? "" : "s";
-console.log(
-  `built ${result.outputs.length} files: app ${size(open)}, staff portal ${size(staff)} (${staff.length} file${plural})`
-);
+log.info("build finished", {
+  files: result.outputs.length,
+  app: size(open),
+  staffPortal: size(staff),
+  staffFiles: staff.length,
+});

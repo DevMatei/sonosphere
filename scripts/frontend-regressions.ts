@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { logger } from "../shared/log";
+
+const log = logger("frontend-regressions");
 
 const build = Bun.file("dist/index.html");
 assert(await build.exists(), "Run bun run build before the frontend regressions");
@@ -70,7 +73,7 @@ async function command<T>(path: string, body?: object, method = body ? "POST" : 
 async function captureFailure(directory: string) {
   await mkdir(directory, { recursive: true });
   const screenshot = await command<string>(`${session}/screenshot`, undefined, "GET", 5_000).catch((error) => {
-    console.warn("Could not capture frontend regression screenshot:", error);
+    log.warn("could not capture frontend regression screenshot", { directory, error });
   });
   if (screenshot) await Bun.write(join(directory, "failure.png"), Buffer.from(screenshot, "base64"));
 
@@ -278,19 +281,19 @@ try {
     } catch (cause) {
       throw new Error(`FAIL ${scenario.name} (${Math.round(performance.now() - start)} ms)`, { cause });
     }
-    console.log(`PASS ${scenario.name} (${Math.round(performance.now() - start)} ms)`);
+    log.info("scenario passed", { scenario: scenario.name, ms: Math.round(performance.now() - start) });
   }
 } catch (error) {
   if (artifacts && session) {
     await captureFailure(artifacts).catch((captureError) => {
-      console.warn("Could not save frontend regression diagnostics:", captureError);
+      log.warn("could not save frontend regression diagnostics", { directory: artifacts, error: captureError });
     });
   }
   throw error;
 } finally {
   try {
     if (session) {
-      await command(session, undefined, "DELETE").catch((error) => console.warn("Could not close Chrome:", error));
+      await command(session, undefined, "DELETE").catch((error) => log.warn("could not close Chrome", { error }));
     }
   } finally {
     driver.kill();
