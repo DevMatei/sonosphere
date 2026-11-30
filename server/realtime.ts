@@ -22,6 +22,7 @@ export type SocketData = {
 };
 type Sock = ServerWebSocket<SocketData>;
 const sockets = new Map<number, Set<Sock>>();
+const listeningSockets = new Map<number, Set<Sock>>();
 const MAX_PER_USER = 6;
 /** Handlers must check every field other than `t`. */
 type ClientMessage = { t: string; [key: string]: unknown };
@@ -63,6 +64,16 @@ const closeQuietly = (ws: Sock, reason: string) => {
     ws.close(1008, reason);
   } catch {}
 };
+
+function clearListening(ws: Sock) {
+  for (const id of ws.data.listening) {
+    const set = listeningSockets.get(id);
+    if (!set) continue;
+    set.delete(ws);
+    if (!set.size) listeningSockets.delete(id);
+  }
+  ws.data.listening.clear();
+}
 
 export const websocket = {
   maxPayloadLength: 1024,
@@ -107,17 +118,24 @@ export const websocket = {
       )
         return;
       const version = ++d.listenVersion;
-      d.listening.clear();
+      clearListening(ws);
       Promise.all(msg.names.map((name) => findByName(name as string)))
         .then((users) => {
           if (version !== d.listenVersion) return;
           d.listening = new Set(users.filter((u) => u && !u.banned).map((u) => u!.id));
           // Refresh after subscribing as well, closing the gap between the initial GET and subscription.
-          for (const id of d.listening)
+          for (const id of d.listening) {
+            let set = listeningSockets.get(id);
+            if (!set) {
+              set = new Set();
+              listeningSockets.set(id, set);
+            }
+            set.add(ws);
             deliverListening(ws, id, "scrobbles").catch((e) => {
               console.error("live listening:", e);
               Sentry.captureException(e);
             });
+          }
         })
         .catch((e) => {
           console.error("live subscriptions:", e);
@@ -138,6 +156,8 @@ export const websocket = {
     }
   },
   close(ws: Sock) {
+    ws.data.listenVersion++;
+    clearListening(ws);
     const set = sockets.get(ws.data.userId);
     if (!set) return;
     set.delete(ws);
@@ -212,11 +232,12 @@ async function deliverListening(ws: Sock, userId: number, change: ListeningEvent
 }
 
 async function fanoutListening(userId: number, change: ListeningEvent["change"]) {
+  if (!listeningSockets.has(userId)) return;
   const target = await findById(userId);
   if (!target) return;
-  for (const set of sockets.values()) {
-    for (const ws of set) sendListening(ws, target, change);
-  }
+  const set = listeningSockets.get(userId);
+  if (!set) return;
+  for (const ws of set) sendListening(ws, target, change);
 }
 
 export function listeningChanged(userId: number, change: ListeningEvent["change"]) {
