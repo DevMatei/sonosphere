@@ -93,6 +93,17 @@ suite("catalog, image and search integration", () => {
     return user!.id;
   };
 
+  test("artist lookup prefers the exact name over its correction", async () => {
+    const { findArtist } = await import("./repo");
+    const exact = `Exact ${rid()}`;
+    const corrected = `Corrected ${rid()}`;
+    const correctedId = await metadata.addArtist(corrected);
+    expect((await findArtist(exact, corrected))?.id).toBe(correctedId);
+
+    const exactId = await metadata.addArtist(exact);
+    expect((await findArtist(exact.toUpperCase(), corrected))?.id).toBe(exactId);
+  });
+
   test("only the winning append creates catalogue entries when one playlist slot remains", async () => {
     const { findArtist, resolveTrack } = await import("./repo");
     const { createPlaylist } = await import("../playlists/repo");

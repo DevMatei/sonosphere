@@ -394,11 +394,34 @@ async function orImport<T>(
   }
 }
 
+const aliasReads = new Map<string, { result: Promise<string[] | null>; expires: number }>();
+const ALIAS_CACHE_TTL = 5_000;
+const ALIAS_CACHE_LIMIT = 1024;
+
 /** Remembers a name filed under another spelling (e.g. "beatles" as "The Beatles"), so it isn't looked up again. */
-const alias = (kind: string, key: string, to: string[]) => setJson(aliasKey(kind, key), to, MONTH * 1000);
-/** server/catalog/service.ts tries this spelling before giving up. */
-export const aliasOf = (kind: "artist" | "album" | "track", names: (string | null)[]) =>
-  getJson<string[]>(aliasKey(kind, names.map((n) => norm(n || "")).join("\n")));
+async function alias(kind: string, key: string, to: string[]) {
+  const k = aliasKey(kind, key);
+  await setJson(k, to, MONTH * 1000);
+  aliasReads.delete(k);
+}
+
+export async function aliasOf(kind: "artist" | "album" | "track", names: (string | null)[]) {
+  const key = aliasKey(kind, names.map((n) => norm(n || "")).join("\n"));
+  const cached = aliasReads.get(key);
+  const time = Date.now();
+  if (cached && cached.expires > time) return cached.result;
+
+  const entry = { result: getJson<string[]>(key), expires: time + ALIAS_CACHE_TTL };
+  aliasReads.delete(key);
+  aliasReads.set(key, entry);
+  if (aliasReads.size > ALIAS_CACHE_LIMIT) aliasReads.delete(aliasReads.keys().next().value!);
+  try {
+    return await entry.result;
+  } catch (error) {
+    if (aliasReads.get(key) === entry) aliasReads.delete(key);
+    throw error;
+  }
+}
 
 const fillArtistLater = (artistId: number) =>
   later(`artist ${artistId}`, async () => {

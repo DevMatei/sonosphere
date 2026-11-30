@@ -19,8 +19,7 @@ export async function requireArtist(name: string | null): Promise<repo.Artist> {
   const n = name || "";
   // an old link to a name that has since been corrected, or one filed under another spelling by a lookup elsewhere
   return (
-    (await repo.findArtist(n)) ??
-    (await repo.findArtist(correct(n, "").artist)) ??
+    (await repo.findArtist(n, correct(n, "").artist)) ??
     (await viaAlias("artist", [name], (to) => repo.findArtist(to[0]!))) ??
     missing("artistNotFound")
   );

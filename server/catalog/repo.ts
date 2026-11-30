@@ -72,14 +72,18 @@ export type ItemRows = {
   journal: typeof journals.$inferSelect;
 };
 
-export const findArtist = (name: string): Promise<Artist | null> =>
-  first(
-    db
-      .select()
-      .from(artists)
-      .where(eq(artists.nameNorm, norm(name)))
+export function findArtist(name: string, correctedName = name): Promise<Artist | null> {
+  const exact = norm(name);
+  const corrected = norm(correctedName);
+  const query = db.select().from(artists);
+  if (exact === corrected) return first(query.where(eq(artists.nameNorm, exact)).limit(1));
+  return first(
+    query
+      .where(inArray(artists.nameNorm, [exact, corrected]))
+      .orderBy(asc(sql`(${artists.nameNorm} <> ${exact})`))
       .limit(1)
   );
+}
 
 export const findAlbum = (artist: string, title: string): Promise<AlbumWithArtist | null> =>
   first(
