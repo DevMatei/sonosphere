@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Ico } from "../../icons";
 import { locale, t } from "../../i18n";
@@ -38,12 +38,31 @@ const boardTitle = (board: LeaderBoard) =>
 const boardUrl = (board: LeaderBoard, period: LeaderPeriod) =>
   `/leaderboards/${board}${qs({ period: period === "7day" ? undefined : period })}`;
 
-const hours = (seconds: number) =>
-  t("music.hoursShort", {
-    hours: (seconds / 3600).toLocaleString(locale(), { maximumFractionDigits: seconds < 36000 ? 1 : 0 }),
-  });
+const metricFormatters = new Map<ReturnType<typeof locale>, ReturnType<typeof createMetricFormatters>>();
 
-const percent = (share: number) => share.toLocaleString(locale(), { style: "percent", maximumFractionDigits: 0 });
+function createMetricFormatters(language: ReturnType<typeof locale>) {
+  return {
+    wholeHours: new Intl.NumberFormat(language, { maximumFractionDigits: 0 }),
+    fractionalHours: new Intl.NumberFormat(language, { maximumFractionDigits: 1 }),
+    percent: new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 0 }),
+  };
+}
+
+function formatters(language: ReturnType<typeof locale>) {
+  const cached = metricFormatters.get(language);
+  if (cached) return cached;
+  const created = createMetricFormatters(language);
+  metricFormatters.set(language, created);
+  return created;
+}
+
+function hours(seconds: number, language: ReturnType<typeof locale>) {
+  const { wholeHours, fractionalHours } = formatters(language);
+  const formatter = seconds < 36000 ? fractionalHours : wholeHours;
+  return t("music.hoursShort", { hours: formatter.format(seconds / 3600) });
+}
+
+const devoteePlays = (count: number) => t("user.scrobbleCount", { count });
 
 function Periods({ period, setPeriod }: { period: LeaderPeriod; setPeriod: (p: LeaderPeriod) => void }) {
   return (
@@ -66,33 +85,33 @@ function Board({
   board: LeaderBoard;
   period: LeaderPeriod;
   items: (Leader | Devotee)[];
-  value: (n: number) => string;
+  value: (n: number, language: ReturnType<typeof locale>) => string;
 }) {
+  const language = locale();
+  const rows = useMemo(
+    () =>
+      items.map((u, i) => (
+        <li key={u.id}>
+          <span className="rank">{i + 1}</span>
+          <Avatar user={u} size={32} />
+          <span className="grow">
+            <Link className="strong" to={userUrl(u.username)}>
+              <Username user={u} />
+            </Link>
+            {"artist" in u && (
+              <Link className="muted small" to={artistUrl(u.artist)}>
+                {u.artist}
+              </Link>
+            )}
+          </span>
+          <b>{value(u.value, language)}</b>
+        </li>
+      )),
+    [items, value, language]
+  );
   return (
     <Section title={boardTitle(board)} more={boardUrl(board, period)} sub>
-      {items.length ? (
-        <ol className="userlist leaders">
-          {items.map((u, i) => (
-            <li key={u.id}>
-              <span className="rank">{i + 1}</span>
-              <Avatar user={u} size={32} />
-              <span className="grow">
-                <Link className="strong" to={userUrl(u.username)}>
-                  <Username user={u} />
-                </Link>
-                {"artist" in u && (
-                  <Link className="muted small" to={artistUrl(u.artist)}>
-                    {u.artist}
-                  </Link>
-                )}
-              </span>
-              <b>{value(u.value)}</b>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <Empty>{t("music.leaderNobody")}</Empty>
-      )}
+      {rows.length ? <ol className="userlist leaders">{rows}</ol> : <Empty>{t("music.leaderNobody")}</Empty>}
     </Section>
   );
 }
@@ -121,12 +140,7 @@ function Boards({ period }: { period: LeaderPeriod }) {
             <Board board="hours" period={period} items={d.seconds} value={hours} />
             <Board board="scrobbles" period={period} items={d.plays} value={num} />
             <Board board="artists" period={period} items={d.artists} value={num} />
-            <Board
-              board="fans"
-              period={period}
-              items={d.devoted}
-              value={(count) => t("user.scrobbleCount", { count })}
-            />
+            <Board board="fans" period={period} items={d.devoted} value={devoteePlays} />
             <Board board="loves" period={period} items={d.loves} value={num} />
           </div>
         </>
@@ -154,23 +168,18 @@ function usePeriod(): [LeaderPeriod, (p: LeaderPeriod) => void] {
   return [known ? known[0] : "7day", setPeriod];
 }
 
-function Bar({ value, max, label }: { value: number; max: number; label: string }) {
+function Bar({ width, label }: { width: string; label: string }) {
   return (
     <span className="bar">
-      <span style={{ width: `${max ? (value / max) * 100 : 0}%` }} />
+      <span style={{ width }} />
       <b>{label}</b>
     </span>
   );
 }
 
 function BoardTable({ d, me }: { d: LeaderPage; me?: string }) {
-  const from = d.offset + 1;
-  const max = d.items[0]?.value ?? 0;
-  const metric: Record<"hours" | "scrobbles" | "artists", (n: number) => string> = {
-    hours,
-    scrobbles: num,
-    artists: num,
-  };
+  const language = locale();
+  const rows = useMemo(() => tableRows(d, language, me), [d, language, me]);
   return (
     <div className="leader-scroll">
       <table className="chartlist leader-table">
@@ -196,50 +205,58 @@ function BoardTable({ d, me }: { d: LeaderPage; me?: string }) {
             )}
           </tr>
         </thead>
-        <tbody>
-          {d.items.map((u, i) => (
-            <tr key={u.id} className={u.username === me ? "now" : undefined}>
-              <td className="c-rank">{from + i}</td>
-              <td className="c-user">
-                <span className="leader-user">
-                  <Avatar user={u} size={32} />
-                  <Link className="strong" to={userUrl(u.username)}>
-                    <Username user={u} />
-                  </Link>
-                </span>
-              </td>
-              {"share" in u && (
-                <>
-                  <td className="c-artist">
-                    <Link to={artistUrl(u.artist)}>{u.artist}</Link>
-                  </td>
-                  <td className="c-bar">
-                    <Bar value={u.value} max={max} label={num(u.value)} />
-                  </td>
-                  <td className="c-num">{percent(u.share)}</td>
-                </>
-              )}
-              {d.board === "loves" && (
-                <td className="c-bar">
-                  <Bar value={u.value} max={max} label={num(u.value)} />
-                </td>
-              )}
-              {"seconds" in u && d.board !== "fans" && d.board !== "loves" && (
-                <>
-                  <td className="c-bar">
-                    <Bar value={u.value} max={max} label={metric[d.board](u.value)} />
-                  </td>
-                  {d.board !== "hours" && <td className="c-num">{hours(u.seconds)}</td>}
-                  {d.board !== "scrobbles" && <td className="c-num">{num(u.plays)}</td>}
-                  {d.board !== "artists" && <td className="c-num">{num(u.artists)}</td>}
-                </>
-              )}
-            </tr>
-          ))}
-        </tbody>
+        <tbody>{rows}</tbody>
       </table>
     </div>
   );
+}
+
+function tableRows(d: LeaderPage, language: ReturnType<typeof locale>, me?: string) {
+  const from = d.offset + 1;
+  const max = d.items[0]?.value ?? 0;
+  const { percent } = formatters(language);
+  return d.items.map((u, i) => {
+    const width = `${max ? (u.value / max) * 100 : 0}%`;
+    return (
+      <tr key={u.id} className={u.username === me ? "now" : undefined}>
+        <td className="c-rank">{from + i}</td>
+        <td className="c-user">
+          <span className="leader-user">
+            <Avatar user={u} size={32} />
+            <Link className="strong" to={userUrl(u.username)}>
+              <Username user={u} />
+            </Link>
+          </span>
+        </td>
+        {"share" in u && (
+          <>
+            <td className="c-artist">
+              <Link to={artistUrl(u.artist)}>{u.artist}</Link>
+            </td>
+            <td className="c-bar">
+              <Bar width={width} label={num(u.value)} />
+            </td>
+            <td className="c-num">{percent.format(u.share)}</td>
+          </>
+        )}
+        {d.board === "loves" && (
+          <td className="c-bar">
+            <Bar width={width} label={num(u.value)} />
+          </td>
+        )}
+        {"seconds" in u && d.board !== "fans" && d.board !== "loves" && (
+          <>
+            <td className="c-bar">
+              <Bar width={width} label={d.board === "hours" ? hours(u.value, language) : num(u.value)} />
+            </td>
+            {d.board !== "hours" && <td className="c-num">{hours(u.seconds, language)}</td>}
+            {d.board !== "scrobbles" && <td className="c-num">{num(u.plays)}</td>}
+            {d.board !== "artists" && <td className="c-num">{num(u.artists)}</td>}
+          </>
+        )}
+      </tr>
+    );
+  });
 }
 
 function BoardPage({ board }: { board: LeaderBoard }) {
