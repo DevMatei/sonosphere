@@ -1,9 +1,10 @@
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Lyrics } from "../../ui/lyrics";
 import { Credits, GuestCredits } from "../../ui/credits";
-import { useState, type FormEvent, Suspense } from "react";
+import { useEffect, useState, type FormEvent, Suspense } from "react";
 import { t } from "../../i18n";
-import { Button, Input, Modal } from "../../kit";
+import { Button, Input, Modal, Pages } from "../../kit";
+import { Spinner } from "../../icons";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   albumUrl,
@@ -11,6 +12,7 @@ import {
   artistUrl,
   dec,
   dur,
+  invalidate,
   qs,
   releaseTitle,
   TITLES,
@@ -49,15 +51,24 @@ import {
 
 type ModalProps = { track: Pick<TrackData, "id" | "title">; onClose: () => void };
 
-function AddToPlaylist({ track, onClose }: ModalProps) {
-  const { me } = useAuth();
-  const q = useApi<UserPlaylists>(`/user/playlists${qs({ name: me!.username, limit: 1000 })}`);
+function AddToPlaylist({ track, onClose, username }: ModalProps & { username: string }) {
   const [title, setTitle] = useState("");
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState({ term: "", page: 1 });
   const act = useAction();
+  const term = search.trim();
+  const path = `/user/playlists${qs({ name: username, limit: 50, q: filter.term, page: filter.page })}`;
+
+  useEffect(() => {
+    if (term === filter.term) return;
+    const timer = setTimeout(() => setFilter({ term, page: 1 }), 250);
+    return () => clearTimeout(timer);
+  }, [term, filter.term]);
 
   const add = (id: number) =>
     act.run(async () => {
       await api<PlaylistOk>(`/playlist/${id}/tracks`, { body: { trackId: track.id } });
+      invalidate(path);
       return t("music.addedToPlaylist");
     });
 
@@ -66,30 +77,30 @@ function AddToPlaylist({ track, onClose }: ModalProps) {
     act.run(async () => {
       await api<PlaylistCreated>("/playlists", { body: { title, trackId: track.id } });
       setTitle("");
-      q.reload();
+      invalidate(path);
       return t("music.playlistCreatedAdded");
     });
   };
 
   return (
     <Modal title={t("music.addToPlaylistTitle", { title: track.title })} onClose={onClose}>
-      <Async q={q}>
-        {(d) => (
-          <ul className="plain">
-            {d.items.map((p) => (
-              <li key={p.id} className="row between">
-                <span>
-                  <b>{p.title}</b> <span className="muted small">{t("music.trackCount", { count: p.trackCount })}</span>
-                </span>
-                <Button kind="btn small" loading={act.busy} onClick={() => add(p.id)}>
-                  {t("music.add")}
-                </Button>
-              </li>
-            ))}
-            {!d.items.length && <li className="muted">{t("music.noPlaylists")}</li>}
-          </ul>
-        )}
-      </Async>
+      <Input
+        type="search"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder={t("music.searchPlaylists")}
+        aria-label={t("music.searchPlaylists")}
+        maxLength={100}
+      />
+      <Suspense fallback={<Spinner />}>
+        <PlaylistChoices
+          path={path}
+          filter={filter}
+          busy={act.busy}
+          add={add}
+          onPage={(page) => setFilter({ term: filter.term, page })}
+        />
+      </Suspense>
       <form className="inline-form" onSubmit={create}>
         <Input
           value={title}
@@ -104,6 +115,47 @@ function AddToPlaylist({ track, onClose }: ModalProps) {
       </form>
       {act.note}
     </Modal>
+  );
+}
+
+function PlaylistChoices({
+  path,
+  filter,
+  busy,
+  add,
+  onPage,
+}: {
+  path: string;
+  filter: { term: string; page: number };
+  busy: boolean;
+  add: (id: number) => void;
+  onPage: (page: number) => void;
+}) {
+  const q = useApi<UserPlaylists>(path);
+  if (q.loading) return <Spinner />;
+  return (
+    <Async q={q}>
+      {({ items, total, limit }) => (
+        <>
+          <ul className="plain">
+            {items.map((p) => (
+              <li key={p.id} className="row between">
+                <span>
+                  <b>{p.title}</b> <span className="muted small">{t("music.trackCount", { count: p.trackCount })}</span>
+                </span>
+                <Button kind="btn small" loading={busy} onClick={() => add(p.id)}>
+                  {t("music.add")}
+                </Button>
+              </li>
+            ))}
+            {!items.length && (
+              <li className="muted">{t(filter.term ? "music.noMatchingPlaylists" : "music.noPlaylists")}</li>
+            )}
+          </ul>
+          {total > limit && <Pages page={filter.page} pages={Math.ceil(total / limit)} onChange={onPage} />}
+        </>
+      )}
+    </Async>
   );
 }
 
@@ -234,10 +286,8 @@ export function TrackPage({ tab }: { tab: "overview" | "wiki" }) {
               onDone={q.reload}
             />
           )}
-          {modal === "playlist" && (
-            <Suspense fallback={null}>
-              <AddToPlaylist track={item} onClose={() => setModal(null)} />
-            </Suspense>
+          {modal === "playlist" && me && (
+            <AddToPlaylist key={item.id} track={item} username={me.username} onClose={() => setModal(null)} />
           )}
           {modal === "obsession" && <SetObsession track={item} onClose={() => setModal(null)} />}
           <div className="wrap page mpage">

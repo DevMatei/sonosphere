@@ -1,9 +1,10 @@
 import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, transact, type Tx } from "../db/client";
+import { matches } from "../db/dialect";
 import { albums, artists, playlists, playlistTracks, tracks, users } from "../db/schema";
 import { lovedBy } from "../users/repo";
-import { first, now } from "../util";
+import { first, like, now } from "../util";
 import type { PlaylistCard, PlaylistTrack } from "../../shared/playlists";
 import { fail, missing } from "../http";
 
@@ -12,24 +13,31 @@ const PLAYLIST_MAX = 1000;
 export type Playlist = typeof playlists.$inferSelect;
 type PlaylistWithOwner = Playlist & { owner: string; banned: boolean };
 
-export async function playlistCount(userId: number): Promise<number> {
-  const [r] = await db.select({ n: count() }).from(playlists).where(eq(playlists.userId, userId));
+function playlistFilter(userId: number, search: string) {
+  return and(eq(playlists.userId, userId), search ? matches(playlists.title, like(search)) : undefined);
+}
+
+export async function playlistCount(userId: number, search: string): Promise<number> {
+  const [r] = await db.select({ n: count() }).from(playlists).where(playlistFilter(userId, search));
   return r?.n ?? 0;
 }
 
-export async function playlistsOf(userId: number, limit: number, offset: number): Promise<PlaylistCard[]> {
+export async function playlistsOf(
+  userId: number,
+  limit: number,
+  offset: number,
+  search: string
+): Promise<PlaylistCard[]> {
   const rows = await db
     .select({
       id: playlists.id,
       title: playlists.title,
       description: playlists.description,
       createdAt: playlists.createdAt,
-      trackCount: count(playlistTracks.playlistId),
+      trackCount: db.$count(playlistTracks, eq(playlistTracks.playlistId, playlists.id)),
     })
     .from(playlists)
-    .leftJoin(playlistTracks, eq(playlistTracks.playlistId, playlists.id))
-    .where(eq(playlists.userId, userId))
-    .groupBy(playlists.id)
+    .where(playlistFilter(userId, search))
     .orderBy(desc(playlists.createdAt), desc(playlists.id))
     .limit(limit)
     .offset(offset);
