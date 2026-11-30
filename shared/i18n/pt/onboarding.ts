@@ -1,0 +1,50 @@
+import type en from "../en/onboarding";
+import type { Translation } from "#locale-types";
+
+export default {
+  welcomeTitle: "Bem-vindo ao Sonosphere, {name}",
+  welcomeBody:
+    "Cada música que você toca é transformada em um universo próprio. Vamos começar a configurar tudo para você.",
+  getStarted: "Comece agora",
+  playedBefore: "Você já fez scrobble alguma vez?",
+  historyTitle: "Sim, tenho um histórico",
+  historyBody: "Traga consigo anos de experiência em ouvir.",
+  newTitle: "Não, sou novo nisso",
+  newBody: "Comece do zero. Vamos mostrar como funciona.",
+  importTitle: "Traga todo o seu histórico",
+  importBody:
+    "Cada scrobble, cada música favorita e cada lista de reprodução acompanham você, para que suas recomendações sejam precisas desde o primeiro dia.",
+  later: "Mais tarde",
+  scrobbleTitle: "Cada jogada deixa um rastro",
+  scrobbleBody:
+    "Esse registro é um scrobble. Eles são somados às suas paradas, às suas estatísticas e às recomendações personalizadas para você.",
+  next: "Próximo",
+  connectTitle: "Conecte-se onde você estiver ouvindo",
+  spotifyBody: "Um clique. O scrobbling ocorre em segundo plano.",
+  anyScrobblerTitle: "Qualquer scrobbler",
+  anyScrobblerBody: "Apple Music, YouTube Music, arquivos locais e qualquer aplicativo que você já utilize.",
+  finish: "Concluir",
+  doneTitle: "Você está em órbita",
+  doneImporting:
+    "Seu histórico continua sendo importado em segundo plano e vai aparecendo no seu perfil à medida que isso ocorre.",
+  doneFresh: "Reproduza alguma música. Seu perfil começa a ser preenchido desde a primeira música.",
+  goProfile: "Acesse meu perfil",
+  exploreCharts: "Explore os gráficos",
+  progress: "Progresso da instalação",
+  skip: "Ignorar configuração",
+  nowPlaying: "Reproduzindo agora",
+  scrobbleLabel: { one: "scrobble", other: "scrobbles" },
+  downloadingLastfm: "Baixando do Last.fm",
+  uploading: "Carregando",
+  importStopped: "A importação foi interrompida",
+  importFinished: "Importação concluída",
+  importQueued: "Aguardando a importação",
+  importing: "Importação",
+  ofTotal: "de {total}",
+  keepOpen: "Mantenha esta aba aberta até que o envio seja concluído.",
+  fromLastfm: "Do Last.fm",
+  lastfmUsername: "Nome de usuário do Last.fm",
+  importAction: "Importar",
+  orFromFile: "Ou a partir de um arquivo",
+  chooseFile: "Escolha um arquivo",
+} satisfies Translation<typeof en>;

@@ -1,0 +1,61 @@
+import type en from "../en/openapi";
+import type { Translation } from "#locale-types";
+
+export default {
+  title: "API do Sonosphere",
+  listenBrainz: "API do ListenBrainz",
+  nowPlaying: "API pública de “em exibição agora”",
+  ok: "Sucesso",
+  error: "Erro",
+  noContent: "Não há dados para exibir",
+  rateLimit: "Solicitações em excesso",
+  lbToken: "Envie o valor completo do cabeçalho “Authorization”, por exemplo, `Token YOUR_TOKEN`.",
+  lbValidateToken: "Verifique se um token do ListenBrainz é válido",
+  lbSubmit: "Enviar as músicas ouvidas ou atualizar a faixa que está tocando no momento",
+  lbSubmitPayload:
+    "Envie um item para a seção “único” ou “em reprodução”. Apenas a função “importar” permite enviar várias músicas.",
+  lbListenedAt:
+    "Carimbo de data/hora do Unix em segundos. Obrigatório para “single” e “import”; omita para “playing_now”.",
+  lbCountLimit: "O servidor limita esse valor a {max}.",
+  lbDelete: "Excluir uma escuta enviada anteriormente",
+  lbListens: "Obter as músicas que um usuário ouviu recentemente",
+  lbCount: "Obter a contagem de reproduções de um usuário",
+  lbPlaying: "Obter a faixa que o usuário está reproduzindo no momento",
+  lbGetImport: "Obter o carimbo de data e hora da importação mais recente de um usuário para um serviço",
+  lbSetImport: "Definir o carimbo de data e hora da importação mais recente para um serviço",
+  lbSearch: "Pesquisar usuários",
+  lbServices: "Adquira seus serviços conectados",
+  lbSimilarUsers: "Obter os ouvintes semelhantes a um usuário",
+  lbSimilarity: "Calcular a semelhança entre dois usuários",
+  lbFollowers: "Obter os seguidores de um usuário",
+  lbFollowing: "Obter os usuários que alguém segue",
+  lbFollow: "Seguir um usuário",
+  lbUnfollow: "Deixar de seguir um usuário",
+  lbSetFeedback: "Ativar ou desativar o feedback de uma gravação",
+  lbUserFeedback: "Obter o feedback de um usuário sobre a gravação",
+  lbForRecordings: "Obter o feedback de um usuário sobre gravações específicas",
+  lbForRecording: "Receba comentários sobre uma gravação",
+  lbLookup: "Pesquisar uma gravação por artista e título",
+  lbLookupBatch: "Pesquisar várias gravações por artista e título",
+  lbUserStats: "Obter os itens mais acessados por um usuário em um determinado período",
+  lbSiteStats: "Obtenha os principais itens do site para um intervalo de tempo",
+  lbActivity: "Obter o número de reproduções de um usuário ao longo do tempo",
+  lbDaily: "Obter o número de reproduções de um usuário por dia e por hora",
+  lbListeners: "Obter os principais ouvintes de uma entidade do MusicBrainz",
+  lastfmRead: "Chame um método de leitura compatível com o Last.fm",
+  lastfmPost: "Chame um método compatível com o Last.fm",
+  lastfmMethod:
+    "Os nomes dos métodos não diferenciam maiúsculas de minúsculas e são listados aqui em letras minúsculas.",
+  lastfmReadDetails:
+    "Os parâmetros e os campos de resposta dependem do método. As leituras públicas não exigem uma chave, a menos que seja enviada uma chave de sessão.",
+  lastfmPostDetails:
+    "Método de envio no corpo da consulta ou da solicitação. Use POST para gravações e criação de sessão. Chamadas assinadas exigem api_key e api_sig; chamadas autenticadas por sessão também exigem sk. Consulte a documentação do desenvolvedor para obter informações sobre assinatura e campos específicos do método.",
+  lastfmFormat: "Use “json” para respostas em JSON. O padrão é XML.",
+  snapshot: "Obter um instantâneo público da música que está tocando no momento",
+  stream: "Transmitir atualizações públicas sobre o que está tocando no momento",
+  streamEvents:
+    "Envia eventos “nowplaying” com o snapshot em JSON e comentários de keepalive. Envia eventos de indisponibilidade e encerra a sessão se a escuta passar a ser privada ou se a conta for removida.",
+  badName: "Nome de usuário ausente ou inválido",
+  privateListening: "A escuta é privada",
+  userMissing: "Usuário não encontrado",
+} satisfies Translation<typeof en>;

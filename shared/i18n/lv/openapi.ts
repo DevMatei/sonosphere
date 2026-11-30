@@ -1,0 +1,61 @@
+import type en from "../en/openapi";
+import type { Translation } from "#locale-types";
+
+export default {
+  title: "Sonosphere API",
+  listenBrainz: "ListenBrainz API",
+  nowPlaying: "Publiskais „tagad tiek atskaņots” API",
+  ok: "Veiksme",
+  error: "Kļūda",
+  noContent: "Nav datu, ko parādīt",
+  rateLimit: "Pārāk daudz pieprasījumu",
+  lbToken: "Nosūtiet pilnu „Authorization“ galvenes vērtību, piemēram, `Token YOUR_TOKEN`.",
+  lbValidateToken: "Pārbaudi, vai „ListenBrainz“ žetons ir derīgs",
+  lbSubmit: "Iesniegt atskaņojumus vai atjaunināt pašlaik atskaņoto dziesmu",
+  lbSubmitPayload:
+    "Iesniedz vienu ierakstu kategorijā „single” vai „playing_now”. Vairākus klausīšanās ierakstus var iesniegt tikai, izmantojot importēšanas funkciju.",
+  lbListenedAt:
+    "Unix laika zīmogs sekundēs. Obligāts parametriem „single” un „import”; neiekļaujiet, ja izmantojat „playing_now”.",
+  lbCountLimit: "Serveris ierobežo šo vērtību līdz {max}.",
+  lbDelete: "Dzēst iepriekš iesniegto klausīšanās pieprasījumu",
+  lbListens: "Iegūt lietotāja nesen klausītos ierakstus",
+  lbCount: "Uzzināt lietotāja klausīšanās reižu skaitu",
+  lbPlaying: "Iegūt lietotāja pašlaik atskaņoto dziesmu",
+  lbGetImport: "Iegūt lietotāja pēdējā importa laika zīmogu konkrētajā pakalpojumā",
+  lbSetImport: "Iestatīt pakalpojuma pēdējā importa laika zīmogu",
+  lbSearch: "Lietotāju meklēšana",
+  lbServices: "Iegūstiet savus savienotos pakalpojumus",
+  lbSimilarUsers: "Iegūt lietotājam līdzīgus klausītājus",
+  lbSimilarity: "Noskaidro divu lietotāju līdzību",
+  lbFollowers: "Iegūt lietotāja sekotājus",
+  lbFollowing: "Iegūstiet lietotājus, kurus kāds seko",
+  lbFollow: "Sekot lietotājam",
+  lbUnfollow: "Atcelt lietotāja sekošanu",
+  lbSetFeedback: "Iestatīt vai atcelt atsauksmes par ierakstu",
+  lbUserFeedback: "Saņemiet lietotāja atsauksmi par ierakstu",
+  lbForRecordings: "Saņemiet lietotāju atsauksmes par norādītajiem ierakstiem",
+  lbForRecording: "Saņemiet atsauksmes par ierakstu",
+  lbLookup: "Meklēt ierakstu pēc izpildītāja un nosaukuma",
+  lbLookupBatch: "Meklēt vairākus ierakstus pēc izpildītāja un nosaukuma",
+  lbUserStats: "Iegūt lietotāja populārākos priekšmetus noteiktā laika periodā",
+  lbSiteStats: "Iegūstiet vietnes populārākos produktus konkrētajā laika periodā",
+  lbActivity: "Iegūt lietotāja klausīšanās reižu skaitu laika gaitā",
+  lbDaily: "Iegūstiet lietotāja klausīšanās reižu skaitu pa dienām un stundām",
+  lbListeners: "Iegūstiet populārākos klausītājus kādam MusicBrainz objektam",
+  lastfmRead: "Izsauc Last.fm saderīgu lasīšanas metodi",
+  lastfmPost: "Izsauciet ar Last.fm saderīgu metodi",
+  lastfmMethod:
+    "Metodju nosaukumos netiek ņemta vērā lielie un mazie burti, un šeit tie ir norādīti ar mazajiem burtiem.",
+  lastfmReadDetails:
+    "Parametri un atbildes lauki ir atkarīgi no metodes. Publiskajām lasīšanas darbībām atslēga nav nepieciešama, ja vien netiek nosūtīta sesijas atslēga.",
+  lastfmPostDetails:
+    "Piegādes metode vaicājuma vai pieprasījuma ķermenī. Rakstīšanai un sesijas izveidei izmantojiet metodi POST. Parakstītiem izsaukumiem ir nepieciešami api_key un api_sig; sesijas autentificētiem izsaukumiem ir nepieciešams arī sk. Informāciju par parakstīšanu un konkrētajai metodei raksturīgajiem laukiem skatiet izstrādātāju dokumentācijā.",
+  lastfmFormat: "JSON atbildēm izmantojiet json. Noklusējuma formāts ir XML.",
+  snapshot: "Iegūstiet publisku momentuzņēmumu par pašlaik atskaņoto dziesmu",
+  stream: "Pārraidīt publiskus atjauninājumus par pašlaik atskaņoto mūziku",
+  streamEvents:
+    "Nosūta „nowplaying” notikumus kopā ar JSON momentuzņēmumu un „keepalive” komentāriem. Nosūta „unavailable” notikumus un pārtrauc darbību, ja klausīšanās kļūst privāta vai konts tiek dzēsts.",
+  badName: "Trūkst lietotājvārda vai tas ir nepareizs",
+  privateListening: "Klausīšanās ir privāta",
+  userMissing: "Lietotājs nav atrasts",
+} satisfies Translation<typeof en>;
