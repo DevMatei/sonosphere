@@ -136,7 +136,7 @@ export async function names(input: ScrobbleInput): Promise<TrackNames | null> {
 const NAMES_CONCURRENCY = 8;
 
 /** One result per input, in order, resolving only the distinct name keys in parallel. */
-async function namesMany(inputs: ScrobbleInput[]): Promise<(TrackNames | null)[]> {
+export async function namesMany(inputs: ScrobbleInput[]): Promise<(TrackNames | null)[]> {
   const prepared = inputs.map(prepareNames);
   const found = new Map<string, TrackNames>();
   const seen = new Set<string>();

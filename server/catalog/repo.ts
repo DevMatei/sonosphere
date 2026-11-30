@@ -121,6 +121,30 @@ export const findTrack = (artist: string, title: string): Promise<TrackWithArtis
       .limit(1)
   );
 
+export async function findTracks(pairs: { artist: string; title: string }[]): Promise<Map<string, TrackWithArtist>> {
+  if (!pairs.length) return new Map();
+  const artistNorms = [...new Set(pairs.map((p) => norm(p.artist)))];
+  const titleNorms = [...new Set(pairs.map((p) => norm(p.title)))];
+  const rows = await db
+    .select({
+      ...getTableColumns(tracks),
+      artist: artists.name,
+      artistImage: artists.imageId,
+      albumTitle: albums.title,
+      albumImage: albums.imageId,
+    })
+    .from(tracks)
+    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .leftJoin(albums, eq(albums.id, tracks.albumId))
+    .where(and(inArray(artists.nameNorm, artistNorms), inArray(tracks.titleNorm, titleNorms)));
+  const found = new Map<string, TrackWithArtist>();
+  for (const row of rows) {
+    const key = JSON.stringify([norm(row.artist), norm(row.title)]);
+    if (!found.has(key)) found.set(key, row);
+  }
+  return found;
+}
+
 export const findTag = (name: string): Promise<Tag | null> =>
   first(
     db

@@ -8,16 +8,16 @@ import { bad, fail, HttpError, ipOf, limit } from "../http";
 import { bump } from "../kv";
 import { sessionUserByAppKey } from "../compat/repo";
 import { siteTop, top, counts, nowPlaying, deleteScrobble, setLoved, type Scope } from "../listening/repo";
-import { names } from "../listening/service";
+import { namesMany } from "../listening/service";
 import { canSee, canSeeCharts } from "../users/service";
 import { notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
 import { currentId, currentIds } from "../site/short";
 import { findLink } from "../spotify/repo";
 import * as users from "../users/repo";
-import { clean, isObject, now, UUID } from "../util";
-import { findTrack } from "../catalog/repo";
-import { mbdbOn, recordingOf } from "../metadata/mbdb";
+import { clean, isObject, norm, now, UUID } from "../util";
+import { findTracks } from "../catalog/repo";
+import { mbdbOn, recordingOf, type Recording } from "../metadata/mbdb";
 import * as repo from "./repo";
 import { submissionStore } from "./store";
 import { SubmissionError, submitLocally } from "./submissions";
@@ -399,28 +399,80 @@ on(endpoints.feedbackByMbid, async (c) => recordingFeedback(c, await trackOf(nul
 
 // Clients look up the song they're playing to love it, so the now playing update has usually put it in the catalog;
 // the MusicBrainz id is remembered for it so the love finds the track.
-async function lookup(artist: string, title: string): Promise<Json> {
-  const n = await names({ artist, track: title });
-  if (!n) return {};
-  const ours = await findTrack(n.artist, n.track);
-  const mb = mbdbOn ? await recordingOf(n.artist, n.track).catch(() => null) : null;
-  if (mb && ours) await repo.saveRecordingMbids([{ mbid: mb.mbid, trackId: ours.id }]);
-  if (!mb && !ours) return {};
-  const known = ours && (await repo.recordingsOf([ours.id])).get(ours.id);
-  return mb
-    ? {
-        artist_credit_name: mb.artist,
-        artist_mbids: [mb.artistMbid],
-        recording_mbid: mb.mbid,
-        recording_name: mb.title,
-      }
-    : {
-        artist_credit_name: ours!.artist,
-        artist_mbids: [],
-        recording_mbid: known || msid(ours!.id),
-        recording_name: ours!.title,
-      };
+const LOOKUP_CONCURRENCY = 8;
+const RECORDING_FOR = 5 * 60_000;
+const RECORDINGS_MAX = 1000;
+const recordings = new Map<string, { until: number; value: Recording | null }>();
+
+async function recording(artist: string, title: string): Promise<Recording | null> {
+  if (!mbdbOn) return null;
+  const key = JSON.stringify([norm(artist), norm(title)]);
+  const hit = recordings.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  recordings.delete(key);
+  if (recordings.size >= RECORDINGS_MAX) {
+    const oldest = recordings.keys().next().value;
+    if (oldest !== undefined) recordings.delete(oldest);
+  }
+  const value = await recordingOf(artist, title).catch(() => null);
+  recordings.set(key, { until: Date.now() + RECORDING_FOR, value });
+  return value;
 }
+
+async function inBatches<T, R>(items: T[], size: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await run(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+  return out;
+}
+
+const trackKey = (artist: string, title: string) => JSON.stringify([norm(artist), norm(title)]);
+
+async function lookups(items: { artist: string; title: string }[]): Promise<Json[]> {
+  const named = (await namesMany(items.map((i) => ({ artist: i.artist, track: i.title })))).map((n, i) => ({
+    n,
+    i,
+  }));
+  const resolved = named.filter((entry): entry is { n: NonNullable<typeof entry.n>; i: number } => !!entry.n);
+  const tracks = await findTracks(resolved.map(({ n }) => ({ artist: n.artist, title: n.track })));
+  const found = await inBatches(resolved, LOOKUP_CONCURRENCY, ({ n }) => recording(n.artist, n.track));
+  const writes = resolved.flatMap(({ n }, i) => {
+    const ours = tracks.get(trackKey(n.artist, n.track));
+    const mb = found[i];
+    return mb && ours ? [{ mbid: mb.mbid, trackId: ours.id }] : [];
+  });
+  if (writes.length) await repo.saveRecordingMbids(writes);
+  const ours = resolved.map(({ n }) => tracks.get(trackKey(n.artist, n.track)));
+  const known = await repo.recordingsOf(ours.flatMap((t) => (t ? [t.id] : [])));
+  const out = items.map((): Json => ({}));
+  resolved.forEach(({ n, i }, j) => {
+    const mb = found[j];
+    const track = ours[j];
+    if (!mb && !track) return;
+    out[i] = mb
+      ? {
+          artist_credit_name: mb.artist,
+          artist_mbids: [mb.artistMbid],
+          recording_mbid: mb.mbid,
+          recording_name: mb.title,
+        }
+      : {
+          artist_credit_name: track!.artist,
+          artist_mbids: [],
+          recording_mbid: known.get(track!.id) || msid(track!.id),
+          recording_name: track!.title,
+        };
+  });
+  return out;
+}
+
+const lookup = async (artist: string, title: string) => (await lookups([{ artist, title }]))[0]!;
 
 on(endpoints.lookup, (c) => lookup(str(c.q.get("artist_name")), str(c.q.get("recording_name"))));
 
@@ -428,12 +480,11 @@ on(endpoints.lookupBatch, async (c) => {
   const b = await body(c.req);
   const asked = Array.isArray(b.recordings) ? b.recordings : bad("invalidJsonDocumentSubmitted");
   if (asked.length > recordingLookups.maxItems) bad("tooManyRecordingsAskAbout");
-  return Promise.all(
-    asked.map(async (r, index) => {
-      const o = isObject(r) ? r : {};
-      return { index, ...(await lookup(str(o.artist_name), str(o.recording_name))) };
-    })
-  );
+  const items = asked.map((r) => {
+    const o = isObject(r) ? r : {};
+    return { artist: str(o.artist_name), title: str(o.recording_name) };
+  });
+  return (await lookups(items)).map((result, index) => ({ index, ...result }));
 });
 
 // --- statistics ---
