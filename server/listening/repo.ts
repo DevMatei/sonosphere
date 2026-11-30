@@ -579,6 +579,17 @@ export async function siteTop(
   return { items: await withLoved(items, s.viewerId, "id"), total };
 }
 
+const SITE_CACHE_MAX = 500;
+function rememberSite(key: string, entry: SiteEntry) {
+  siteCache.delete(key);
+  siteCache.set(key, entry);
+  while (siteCache.size > SITE_CACHE_MAX) {
+    const oldest = siteCache.keys().next().value;
+    if (oldest === undefined) break;
+    siteCache.delete(oldest);
+  }
+}
+
 async function cachedSiteTop(kind: Kind, scope: Scope): Promise<SiteList> {
   const key = `${kind}:${scope.from ?? ""}:${scope.to ?? ""}`;
 
@@ -591,9 +602,9 @@ async function cachedSiteTop(kind: Kind, scope: Scope): Promise<SiteList> {
   };
 
   let hit = siteCache.get(key);
+  if (hit) rememberSite(key, hit);
   if (!hit || Date.now() - hit.at > 10 * SITE_TTL) {
     // nothing, or too old to show: fetch it now
-    if (siteCache.size > 500) siteCache.clear();
     const loading = load();
     const entry: SiteEntry = { at: Date.now(), v: loading.then((r) => r.list) };
     loading.then(
@@ -605,13 +616,13 @@ async function cachedSiteTop(kind: Kind, scope: Scope): Promise<SiteList> {
       }
     );
     hit = entry;
-    siteCache.set(key, entry);
+    rememberSite(key, entry);
   } else if (Date.now() - hit.at > SITE_TTL && !hit.next) {
     // stale: show it, refresh behind it
     const old = hit;
     old.next = load().then(
       (r) => {
-        siteCache.set(key, { at: r.at, v: Promise.resolve(r.list) });
+        rememberSite(key, { at: r.at, v: Promise.resolve(r.list) });
       },
       () => {
         old.next = undefined;
