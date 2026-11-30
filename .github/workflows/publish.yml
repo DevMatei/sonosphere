@@ -66,9 +66,6 @@ jobs:
       packages: write
       actions: read
     steps:
-      - name: Boot BuildKit while the app builds
-        run: docker run -d --name buildkitd --privileged moby/buildkit:buildx-stable-1 > /dev/null 2>&1 &
-
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
@@ -95,23 +92,18 @@ jobs:
           bun install --frozen-lockfile
           CHANGELOG_GIT_LOG=server/changelog/history.gitlog SENTRY_RELEASE=$(git rev-parse HEAD) bun run build
 
-      # The docker-container driver polls with a growing backoff; this catches buildkitd as soon as it answers.
-      - name: Wait for BuildKit
-        run: |
-          timeout 120 sh -c 'until docker exec buildkitd buildctl debug workers > /dev/null 2>&1; do sleep 0.2; done'
-          docker buildx create --name ci --driver remote docker-container://buildkitd
-
-      - name: Build and push by digest
+      # The runner's own Docker builder needs no boot. It can't push by digest, so the image goes up under a
+      # placeholder tag and the commit tag is added by digest once the gate passes.
+      - name: Build and push
         id: build
         uses: docker/build-push-action@v7
         with:
-          builder: ci
           context: .
           build-args: GIT_SHA=${{ steps.meta.outputs.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/sonosphere-fm/sonosphere
             org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}
-          outputs: type=image,name=ghcr.io/sonosphere-fm/sonosphere,push-by-digest=true,push=true
+          outputs: type=image,name=ghcr.io/sonosphere-fm/sonosphere:unverified,push=true,unpack=false
           provenance: false
           cache-from: type=gha
           cache-to: type=gha

@@ -83,7 +83,7 @@ test("pushes and translation follow-ups check out the same revision for CI and f
   const build = steps.find((step) => step.id === "build");
   expect(build?.with?.["build-args"]).toBe("GIT_SHA=${{ steps.meta.outputs.sha }}");
   expect(build?.with?.labels).toContain("org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}");
-  expect(build?.with?.outputs).toContain("push-by-digest=true");
+  expect(build?.with?.outputs).toContain("sonosphere:unverified,");
 
   const tag = steps.at(-1);
   expect(tag?.env).toMatchObject({ SHA: chosenRef, DIGEST: "${{ steps.build.outputs.digest }}" });
