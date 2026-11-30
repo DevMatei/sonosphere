@@ -1449,8 +1449,10 @@ export const spotifyLinks = pgTable(
     accessToken: text("access_token").notNull(),
     refreshToken: text("refresh_token").notNull(),
     expiresAt: integer("expires_at").notNull(),
-    // played_at (ms) of the newest play already imported
+    // Newest played_at (ms) in the completed import range.
     cursor: big("cursor").default(0).notNull(),
+    recentBefore: big("recent_before"),
+    recentHead: big("recent_head"),
     recentAt: integer("recent_at").default(0).notNull(),
     playingAt: integer("playing_at").default(0).notNull(),
     importedAt: integer("imported_at"),

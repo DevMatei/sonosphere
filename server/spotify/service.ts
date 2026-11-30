@@ -27,7 +27,6 @@ const PLAY_SCOPES = "streaming user-read-email user-read-private user-modify-pla
 // recentAt and playingAt hold when each poll is next due; both slow down once nothing has played for a while
 const RECENT_EVERY = 5 * 60;
 const IDLE_RECENT_EVERY = 30 * 60;
-const RECENT_PAGES = 5;
 const PLAYING_EVERY = 60;
 const IDLE_PLAYING_EVERY = 4 * 60;
 const IDLE_AFTER = 10 * 60;
@@ -210,6 +209,8 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
           refreshToken: seal(t.refresh),
           expiresAt: now() + t.expiresIn,
           cursor: 0,
+          recentBefore: null,
+          recentHead: null,
           recentAt: 0,
           playingAt: 0,
           importedAt: null,
@@ -346,45 +347,55 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
     // claimed first, so a slow or failing account does not block the queue
     const recentAt = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
     if (!(await repo.updateLink(link, { recentAt }))) return 0;
+    const { cursor, recentBefore, recentHead, imported } = link;
+    let page = "";
+    if (recentBefore !== null) page = `&before=${recentBefore}`;
+    else if (cursor) page = `&after=${cursor}`;
+
+    const reply = await spotifyGet(link, `/me/player/recently-played?limit=50${page}`);
+    if (!Array.isArray(reply?.items)) return 0;
     const plays: { at: number; input: ScrobbleInput }[] = [];
-    // A page holds the newest 50 plays, so walk back with `before` until the gap since the cursor is covered.
-    let page: string | null = link.cursor ? `&after=${link.cursor}` : "";
-    for (let pages = 0; page !== null && pages < RECENT_PAGES; pages++) {
-      const reply = await spotifyGet(link, `/me/player/recently-played?limit=50${page}`);
-      const items = list(reply?.items);
-      let oldest = Infinity;
-      for (const item of items) {
-        const it = asObject(item);
-        const at = Date.parse(str(it?.played_at));
-        if (!Number.isFinite(at)) continue;
-        oldest = Math.min(oldest, at);
-        const input = trackInput(it?.track);
-        if (!input || at <= link.cursor) continue;
-        // Spotify stamps a play when it ends; scrobbles are stamped with the start
-        plays.push({ at, input: { ...input, timestamp: Math.floor(at / 1000) - Number(input.duration || 0) } });
-      }
-      page = items.length === 50 && link.cursor && oldest > link.cursor ? `&before=${oldest}` : null;
+    let oldest = Infinity;
+    let head = recentHead ?? cursor;
+    for (const item of reply.items) {
+      const it = asObject(item);
+      const at = Date.parse(str(it?.played_at));
+      if (!Number.isFinite(at)) continue;
+      oldest = Math.min(oldest, at);
+      const input = trackInput(it?.track);
+      if (!input || at <= cursor) continue;
+      head = Math.max(head, at);
+      // Spotify stamps a play when it ends; scrobbles are stamped with the start
+      plays.push({ at, input: { ...input, timestamp: Math.floor(at / 1000) - Number(input.duration || 0) } });
     }
-    if (!plays.length) return 0;
+    // Keep the old high-water mark until every page in the gap has been covered.
+    const more = cursor > 0 && reply.items.length === 50 && oldest > cursor && oldest < (recentBefore ?? Infinity);
+    if (!plays.length && !more && recentBefore === null) return 0;
     plays.sort((a, b) => a.at - b.at);
-    const cursor = plays[plays.length - 1]!.at;
     const added = await withLinkLock(
       link.userId,
       async () => {
         const current = await verifiedLink(link);
-        if (!current || current.broken || current.cursor !== link.cursor || current.imported !== link.imported)
-          return 0;
-        const results = await scrobbleMany(
-          link.userId,
-          plays.map((p) => p.input),
-          "spotify"
-        );
-        const count = results.filter((r) => r.accepted).length;
-        const imported = current.imported + count;
-        const updated = await repo.updateLink(link, { cursor, imported, importedAt: now() });
+        if (!current || current.broken || current.cursor !== cursor || current.imported !== imported) return 0;
+        if (current.recentBefore !== recentBefore || current.recentHead !== recentHead) return 0;
+        let count = 0;
+        if (plays.length) {
+          const results = await scrobbleMany(
+            link.userId,
+            plays.map((p) => p.input),
+            "spotify"
+          );
+          count = results.filter((r) => r.accepted).length;
+        }
+        const updated = await repo.updateLink(link, {
+          cursor: more ? cursor : head,
+          recentBefore: more ? oldest : null,
+          recentHead: more ? head : null,
+          recentAt: more || recentBefore !== null ? now() : current.recentAt,
+          imported: imported + count,
+          importedAt: plays.length ? now() : current.importedAt,
+        });
         if (!updated) return 0;
-        link.cursor = cursor;
-        link.imported = imported;
         if (count) await markActive(link.userId);
         return count;
       },

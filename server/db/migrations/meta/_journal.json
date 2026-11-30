@@ -722,6 +722,13 @@
       "when": 1796027645146,
       "tag": "0102_tag_counts_and_latest_plays",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796028348866,
+      "tag": "0103_spotify_recent_cursor",
+      "breakpoints": true
     }
   ]
 }
