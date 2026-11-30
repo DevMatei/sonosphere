@@ -276,6 +276,40 @@ export async function getOrCreateArtistTx(
   return existing.id;
 }
 
+/** Resolves names without MusicBrainz ids in bulk, creating only the ones that are new. */
+export async function getOrCreateArtistIdsTx(tx: Tx, names: string[]): Promise<number[]> {
+  if (!names.length) return [];
+  const wanted = names.map((raw) => {
+    const name = clean(raw);
+    return { key: norm(name), name };
+  });
+  const unique = new Map<string, string>();
+  for (const { key, name } of wanted) if (!unique.has(key)) unique.set(key, name);
+  const byKey = new Map<string, number>();
+  const load = async (keys: string[]) => {
+    const rows = await tx
+      .select({ id: artists.id, nameNorm: artists.nameNorm })
+      .from(artists)
+      .where(inArray(artists.nameNorm, keys));
+    for (const row of rows) byKey.set(row.nameNorm, row.id);
+  };
+  await load([...unique.keys()]);
+
+  const missing = [...unique].filter(([key]) => !byKey.has(key));
+  if (missing.length) {
+    const created = await tx
+      .insert(artists)
+      .values(missing.map(([nameNorm, name]) => ({ name, nameNorm, createdAt: now() })))
+      .onConflictDoNothing()
+      .returning({ id: artists.id, nameNorm: artists.nameNorm });
+    for (const row of created) byKey.set(row.nameNorm, row.id);
+
+    const raced = missing.filter(([key]) => !byKey.has(key)).map(([key]) => key);
+    if (raced.length) await load(raced);
+  }
+  return wanted.map(({ key }) => byKey.get(key)!);
+}
+
 /** The album with this title, or the one an earlier merge folded that title into. */
 async function findAlbumTx(tx: Tx, artistId: number, title: string): Promise<number | null> {
   const n = norm(title);

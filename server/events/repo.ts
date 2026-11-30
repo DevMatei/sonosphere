@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
-import { getOrCreateArtistTx } from "../catalog/repo";
+import { getOrCreateArtistIdsTx } from "../catalog/repo";
 import { db, transact, type Tx } from "../db/client";
 import { matches } from "../db/dialect";
 import { eventArtists, eventAttendance, events, shouts, userArtists, users } from "../db/schema";
@@ -168,6 +168,15 @@ type NewEvent = {
   url: string;
 };
 
+async function setLineupTx(tx: Tx, eventId: number, artistNames: string[]): Promise<void> {
+  const artistIds = await getOrCreateArtistIdsTx(tx, artistNames);
+  if (!artistIds.length) return;
+  await tx
+    .insert(eventArtists)
+    .values(artistIds.map((artistId, position) => ({ eventId, artistId, position })))
+    .onConflictDoNothing();
+}
+
 export async function createEvent(e: NewEvent, artistNames: string[], creatorId: number): Promise<number> {
   return transact(async (tx) => {
     const [row] = await tx
@@ -175,10 +184,7 @@ export async function createEvent(e: NewEvent, artistNames: string[], creatorId:
       .values({ ...e, creatorId, createdAt: now() })
       .returning({ id: events.id });
     const id = row!.id;
-    for (const [position, name] of artistNames.entries()) {
-      const artistId = await getOrCreateArtistTx(tx, name);
-      await tx.insert(eventArtists).values({ eventId: id, artistId, position }).onConflictDoNothing();
-    }
+    await setLineupTx(tx, id, artistNames);
     await tx.insert(eventAttendance).values({ eventId: id, userId: creatorId, status: "going", createdAt: now() });
     return id;
   });
@@ -194,10 +200,7 @@ export async function updateEvent(id: number, e: NewEvent, artistNames: string[]
       .returning({ id: events.id });
     if (!row) return false;
     await tx.delete(eventArtists).where(eq(eventArtists.eventId, id));
-    for (const [position, name] of artistNames.entries()) {
-      const artistId = await getOrCreateArtistTx(tx, name);
-      await tx.insert(eventArtists).values({ eventId: id, artistId, position }).onConflictDoNothing();
-    }
+    await setLineupTx(tx, id, artistNames);
     return true;
   });
 }
