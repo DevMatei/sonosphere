@@ -358,6 +358,16 @@ test("albumPage reuses cached wiki text and gallery counts", async () => {
   expect(state.calls).not.toContain("images:album:5");
 });
 
+test("albumPage coalesces concurrent wiki and gallery lookups", async () => {
+  const [first, second] = await Promise.all([albumPage(album, 7), albumPage(album, 7)]);
+  const pages = [first, second] as unknown as Record<string, unknown>[];
+
+  expect(pages[0]!.wiki).toBe(state.wiki);
+  expect(pages[1]!.wiki).toBe(state.wiki);
+  expect(state.calls.filter((call) => call.startsWith("wiki:album:5"))).toHaveLength(1);
+  expect(state.calls.filter((call) => call.startsWith("images:album:5"))).toHaveLength(1);
+});
+
 test("albumPage uses the corrected MusicBrainz id before the stored one", async () => {
   state.albumMbid = "corrected-album";
 

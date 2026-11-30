@@ -15,7 +15,7 @@ import { wantBare } from "../metadata/wanted";
 const WEEK = 604800;
 // weeks start on Monday; the epoch fell on a Thursday
 const SHIFT = 259200;
-const EXTRAS_TTL = 5 * 60_000;
+const EXTRAS_TTL = 15 * 60_000;
 const COUNTS_TTL = 60_000;
 const TREND_TTL = 5 * 60_000;
 
@@ -24,16 +24,31 @@ type PageExtras = {
   images: number;
 };
 
+const extrasPending = new Map<string, Promise<PageExtras>>();
+
 /** Wiki text and gallery size change rarely, so repeated views share one lookup. */
 async function pageExtras(kind: "artist" | "album", id: number): Promise<PageExtras> {
   const key = `catalog-extras:${kind}:${id}`;
+  const inflight = extrasPending.get(key);
+  if (inflight) return inflight;
+
   const cached = await getJson<PageExtras>(key);
   if (cached) return cached;
+  const started = extrasPending.get(key);
+  if (started) return started;
 
-  const [wiki, images] = await Promise.all([latestWiki(kind, id), imageCount(kind, id)]);
-  const extras = { wiki, images };
-  await setJson(key, extras, EXTRAS_TTL);
-  return extras;
+  const load = (async () => {
+    const [wiki, images] = await Promise.all([latestWiki(kind, id), imageCount(kind, id)]);
+    const extras = { wiki, images };
+    await setJson(key, extras, EXTRAS_TTL);
+    return extras;
+  })();
+  extrasPending.set(key, load);
+  try {
+    return await load;
+  } finally {
+    extrasPending.delete(key);
+  }
 }
 
 /** Plays per week, oldest first, with empty weeks included. */
