@@ -2,6 +2,7 @@ import { DotsSixVertical } from "@phosphor-icons/react";
 import { Ico } from "./icons";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -124,7 +125,13 @@ function save(s: State, userId: number | null) {
     if (s.index < 0 || !s.queue[s.index]) return localStorage.removeItem(key);
     const from = Math.max(0, s.index - 20);
     const v: Saved = {
-      queue: s.queue.slice(from, s.index + 80),
+      queue: s.queue.slice(from, s.index + 80).map(({ title, artist, album, image, duration }) => ({
+        title,
+        artist,
+        album: album ?? undefined,
+        image: image ?? undefined,
+        duration,
+      })),
       index: s.index - from,
       station: s.station,
       position: s.position,
@@ -234,6 +241,7 @@ const trackKey = (t: PTrack) => `${t.artist}\n${t.title}`.toLowerCase();
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth();
   const [state, setState] = useState<State>(() => loadSaved(me?.id ?? null));
+  const [seekCount, setSeekCount] = useState(0);
   const [embedBlocked, setEmbedBlocked] = useState<string | null>(null);
   const ref = useRef(state);
   ref.current = state;
@@ -565,7 +573,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     const st = station.current;
-    setState({ ...empty, queue, index, playing: true, station: st && { path: st.path, title: st.title } });
+    setState({
+      ...empty,
+      queue,
+      index,
+      position: at,
+      playing: true,
+      station: st && { path: st.path, title: st.title },
+    });
     if (st && index >= queue.length - 3) refill();
 
     const playSpotify = async () => {
@@ -826,10 +841,45 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [state.playing, state.status, state.index, state.source]);
 
-  // saved on every change of track, and every few seconds of progress
+  const userId = me?.id ?? null;
+  const cancelSave = useRef<(() => void) | null>(null);
+  const flushSave = useCallback(() => {
+    cancelSave.current?.();
+    cancelSave.current = null;
+    save(ref.current, userId);
+  }, [userId]);
+  const scheduleSave = useCallback(() => {
+    if (cancelSave.current) return;
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(flushSave, { timeout: 1000 });
+      cancelSave.current = () => window.cancelIdleCallback(id);
+    } else {
+      const id = window.setTimeout(flushSave, 0);
+      cancelSave.current = () => window.clearTimeout(id);
+    }
+  }, [flushSave]);
+  const currentTrack = state.queue[state.index];
   useEffect(() => {
-    save(ref.current, me?.id ?? null);
-  }, [me?.id, state.queue, state.index, state.station, state.videoId, state.music, Math.floor(state.position / 5)]);
+    scheduleSave();
+  }, [scheduleSave, currentTrack, state.index, state.station, state.playing, state.status, state.source, seekCount]);
+
+  useEffect(() => {
+    if (!state.playing) return;
+    const timer = window.setInterval(scheduleSave, 20_000);
+    return () => window.clearInterval(timer);
+  }, [scheduleSave, state.playing]);
+
+  useEffect(() => {
+    const pageHide = () => {
+      if (cancelSave.current || ref.current.playing) flushSave();
+    };
+    window.addEventListener("pagehide", pageHide);
+    return () => {
+      window.removeEventListener("pagehide", pageHide);
+      cancelSave.current?.();
+      cancelSave.current = null;
+    };
+  }, [flushSave]);
 
   const seek = (sec: number) => {
     const s = ref.current;
@@ -846,6 +896,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         } catch {}
     }
     setState((v) => ({ ...v, position: sec }));
+    setSeekCount((count) => count + 1);
   };
   const toggle = () => {
     const s = ref.current;
