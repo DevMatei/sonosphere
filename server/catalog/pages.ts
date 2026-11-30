@@ -27,8 +27,37 @@ async function trend(scope: Scope, weeks = 26): Promise<TrendPoint[]> {
 }
 
 export async function artistPage(a: repo.Artist, viewerId: number | undefined): Promise<ArtistPage> {
-  const stats = await counts({ artistId: a.id });
-  const weekTracks = await topTracks({ artistId: a.id, from: now() - 7 * 86400, global: true }, 1);
+  const artistId = a.id;
+  const requestedAt = now();
+  const [stats, weekTracks, userStats, tracks] = await Promise.all([
+    counts({ artistId }),
+    topTracks({ artistId, from: requestedAt - 7 * 86400, global: true }, 1),
+    viewerId ? counts({ artistId, userId: viewerId }) : null,
+    topTracks({ artistId, viewerId, global: true }, 10),
+  ]);
+  const [tags, viewerTags, wiki, similar] = await Promise.all([
+    topTags("artist", artistId, 8),
+    myTags(viewerId, "artist", artistId),
+    latestWiki("artist", artistId),
+    similarArtists(artistId, 6),
+  ]);
+  const [albums, singles, latestAlbum] = await Promise.all([
+    repo.popularAlbums(artistId, false, 8),
+    repo.popularAlbums(artistId, true, 4),
+    repo.latestAlbum(artistId),
+  ]);
+  const [albumCount, trackCount, images, artistTrend] = await Promise.all([
+    repo.albumCount(artistId, false),
+    repo.trackCount(artistId),
+    imageCount("artist", artistId),
+    trend({ artistId }),
+  ]);
+  const [topListeners, events, shouts] = await Promise.all([
+    repo.topListeners("artist", artistId, 8),
+    repo.eventsWithArtist(artistId, requestedAt - 86400, viewerId ?? 0, 4),
+    shoutCount("artist", artistId),
+  ]);
+
   return {
     id: a.id,
     name: a.name,
@@ -37,23 +66,23 @@ export async function artistPage(a: repo.Artist, viewerId: number | undefined): 
     image: a.imageId,
     listeners: stats.listeners,
     playcount: stats.playcount,
-    userPlaycount: viewerId ? (await counts({ artistId: a.id, userId: viewerId })).playcount : 0,
-    tags: await topTags("artist", a.id, 8),
-    myTags: await myTags(viewerId, "artist", a.id),
-    wiki: await latestWiki("artist", a.id),
-    similar: await similarArtists(a.id, 6),
-    topTracks: (await topTracks({ artistId: a.id, viewerId, global: true }, 10)).items,
-    topAlbums: wantBare("album", await repo.popularAlbums(a.id, false, 8), (r) => r.id),
-    topSingles: wantBare("album", await repo.popularAlbums(a.id, true, 4), (r) => r.id),
-    latestAlbum: await repo.latestAlbum(a.id),
+    userPlaycount: userStats?.playcount ?? 0,
+    tags,
+    myTags: viewerTags,
+    wiki,
+    similar,
+    topTracks: tracks.items,
+    topAlbums: wantBare("album", albums, (r) => r.id),
+    topSingles: wantBare("album", singles, (r) => r.id),
+    latestAlbum,
     weekTrack: weekTracks.items[0] ?? null,
-    albumCount: await repo.albumCount(a.id, false),
-    trackCount: await repo.trackCount(a.id),
-    imageCount: await imageCount("artist", a.id),
-    trend: await trend({ artistId: a.id }),
-    topListeners: await repo.topListeners("artist", a.id, 8),
-    events: await repo.eventsWithArtist(a.id, now() - 86400, viewerId ?? 0, 4),
-    shoutCount: await shoutCount("artist", a.id),
+    albumCount,
+    trackCount,
+    imageCount: images,
+    trend: artistTrend,
+    topListeners,
+    events,
+    shoutCount: shouts,
   };
 }
 
