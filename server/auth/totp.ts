@@ -22,6 +22,11 @@ export const factorOf = async (userId: number) =>
   (await db.select().from(userTotp).where(eq(userTotp.userId, userId)))[0] ?? null;
 
 export async function finishLogin(c: Ctx, u: User, next = "/"): Promise<LoginResult> {
+  if (await startLogin(c, u, next)) return { twoFactor: true };
+  return { user: await me(u) };
+}
+
+export async function startLogin(c: Ctx, u: User, next: string): Promise<boolean> {
   const factor = await factorOf(u.id);
   if (factor) {
     const token = rid(24);
@@ -32,10 +37,10 @@ export async function finishLogin(c: Ctx, u: User, next = "/"): Promise<LoginRes
     );
     if (!saved) fail(503, "authTemporarilyUnavailable");
     c.headers.append("Set-Cookie", cookie(token));
-    return { twoFactor: true };
+    return true;
   }
   await startSession(c.headers, u.id, c.req);
-  return { user: await me(u) };
+  return false;
 }
 
 export async function pendingLogin(req: Request): Promise<Challenge | null> {
