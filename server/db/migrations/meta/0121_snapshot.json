@@ -1,6 +1,6 @@
 {
-  "id": "135620b1-21df-4964-b43d-1e56813a2a9f",
-  "prevId": "a7891b93-7e42-4c2a-9ba0-505670b6e6e8",
+  "id": "db1e9131-cc9c-44e2-94ad-2799e00eab91",
+  "prevId": "fbc5f947-b7ed-4ef9-a410-1f2c7ec648d8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2881,6 +2881,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "lo_unread": {
+          "name": "lo_unread",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "hi_unread": {
+          "name": "hi_unread",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {
@@ -5371,6 +5385,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "track_count": {
+          "name": "track_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {

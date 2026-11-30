@@ -166,22 +166,17 @@ export function listThreads(
     .limit(limit);
 }
 
+const unreadOf = (userId: number) =>
+  sql<number>`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.loUnread} else ${dmThreads.hiUnread} end`;
+
 export async function unreadCounts(userId: number): Promise<DmCounts> {
   const [row] = await db
     .select({
-      unread: sql<number>`count(distinct ${dmThreads.id}) filter (where ${dmThreads.status} = 'active')`,
-      requests: sql<number>`count(distinct ${dmThreads.id}) filter (where ${dmThreads.status} = 'request' and ${dmThreads.requesterId} <> ${userId})`,
+      unread: sql<number>`count(*) filter (where ${dmThreads.status} = 'active' and ${unreadOf(userId)} > 0)`,
+      requests: sql<number>`count(*) filter (where ${dmThreads.status} = 'request' and ${dmThreads.requesterId} <> ${userId} and ${unreadOf(userId)} > 0)`,
     })
     .from(dmThreads)
-    .innerJoin(dmMessages, eq(dmMessages.threadId, dmThreads.id))
-    .where(
-      and(
-        or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)),
-        ne(dmMessages.senderId, userId),
-        isNull(dmMessages.deletedAt),
-        gt(dmMessages.id, seenBy(userId))
-      )
-    );
+    .where(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)));
   return { unread: row?.unread ?? 0, requests: row?.requests ?? 0 };
 }
 
@@ -195,22 +190,20 @@ export async function unreadCountsFor(userIds: number[]): Promise<Map<number, Dm
         SELECT unnest(${sql.param(userIds)}::int[]) AS id
       ),
       sides AS (
-        SELECT v.id AS viewer, t.id, t.status, t.requester_id, greatest(t.lo_read, t.lo_cleared) AS seen
+        SELECT v.id AS viewer, t.status, t.requester_id,
+          CASE WHEN v.id = t.user_lo THEN t.lo_unread ELSE t.hi_unread END AS unread
         FROM viewers v
         JOIN ${dmThreads} AS t ON t.user_lo = v.id
         UNION ALL
-        SELECT v.id, t.id, t.status, t.requester_id, greatest(t.hi_read, t.hi_cleared)
+        SELECT v.id, t.status, t.requester_id,
+          CASE WHEN v.id = t.user_lo THEN t.lo_unread ELSE t.hi_unread END
         FROM viewers v
         JOIN ${dmThreads} AS t ON t.user_hi = v.id
       )
       SELECT s.viewer AS id,
-        count(DISTINCT s.id) FILTER (WHERE s.status = 'active') AS unread,
-        count(DISTINCT s.id) FILTER (WHERE s.status = 'request' AND s.requester_id <> s.viewer) AS requests
+        count(*) FILTER (WHERE s.status = 'active' AND s.unread > 0) AS unread,
+        count(*) FILTER (WHERE s.status = 'request' AND s.requester_id <> s.viewer AND s.unread > 0) AS requests
       FROM sides s
-      JOIN ${dmMessages} AS m ON m.thread_id = s.id
-      WHERE m.sender_id <> s.viewer
-        AND m.deleted_at IS NULL
-        AND m.id > s.seen
       GROUP BY s.viewer
     `)),
   ];
@@ -245,25 +238,34 @@ export const setStatus = async (threadId: number, status: "active" | "declined")
   await db.update(dmThreads).set({ status }).where(eq(dmThreads.id, threadId));
 };
 export const markRead = async (threadId: number, side: Side, messageId: number): Promise<number | null> => {
-  const column = side === "lo" ? dmThreads.loRead : dmThreads.hiRead;
+  const read = side === "lo" ? dmThreads.loRead : dmThreads.hiRead;
+  const cleared = side === "lo" ? dmThreads.loCleared : dmThreads.hiCleared;
+  const unread = side === "lo" ? dmThreads.loUnread : dmThreads.hiUnread;
+  const viewer = side === "lo" ? dmThreads.userLo : dmThreads.userHi;
+  const readNow = sql`(SELECT count(*) FROM ${dmMessages} AS m
+    WHERE m.thread_id = ${dmThreads.id}
+      AND m.id > greatest(${read}, ${cleared})
+      AND m.id <= ${messageId}
+      AND m.sender_id <> ${viewer}
+      AND m.deleted_at IS NULL)`;
   const [row] = await db
     .update(dmThreads)
     .set(
       side === "lo"
-        ? { loRead: sql`GREATEST(${column}, ${messageId})` }
-        : { hiRead: sql`GREATEST(${column}, ${messageId})` }
+        ? { loRead: sql`GREATEST(${read}, ${messageId})`, loUnread: sql`GREATEST(0, ${unread} - ${readNow})` }
+        : { hiRead: sql`GREATEST(${read}, ${messageId})`, hiUnread: sql`GREATEST(0, ${unread} - ${readNow})` }
     )
     .where(eq(dmThreads.id, threadId))
-    .returning({ read: column });
+    .returning({ read });
   return row?.read ?? null;
 };
 export const clearFor = async (threadId: number, side: Side, messageId: number): Promise<void> => {
-  const set = side === "lo" ? { loCleared: messageId, loRead: messageId } : { hiCleared: messageId, hiRead: messageId };
+  const set =
+    side === "lo"
+      ? { loCleared: messageId, loRead: messageId, loUnread: 0 }
+      : { hiCleared: messageId, hiRead: messageId, hiUnread: 0 };
   await db.update(dmThreads).set(set).where(eq(dmThreads.id, threadId));
 };
-
-const seenBy = (userId: number) =>
-  sql`case when ${dmThreads.userLo} = ${userId} then greatest(${dmThreads.loRead}, ${dmThreads.loCleared}) else greatest(${dmThreads.hiRead}, ${dmThreads.hiCleared}) end`;
 
 // The newest message in each thread since `userId` cleared it.
 export const lastMessages = (threadIds: number[], userId: number): Promise<Message[]> =>
@@ -276,18 +278,9 @@ export const lastMessages = (threadIds: number[], userId: number): Promise<Messa
 
 export async function unreadByThread(threadIds: number[], userId: number): Promise<Map<number, number>> {
   const rows = await db
-    .select({ id: dmMessages.threadId, c: count() })
-    .from(dmMessages)
-    .innerJoin(dmThreads, eq(dmThreads.id, dmMessages.threadId))
-    .where(
-      and(
-        inArray(dmMessages.threadId, threadIds),
-        gt(dmMessages.id, seenBy(userId)),
-        ne(dmMessages.senderId, userId),
-        isNull(dmMessages.deletedAt)
-      )
-    )
-    .groupBy(dmMessages.threadId);
+    .select({ id: dmThreads.id, c: unreadOf(userId) })
+    .from(dmThreads)
+    .where(inArray(dmThreads.id, threadIds));
   return new Map(rows.map((r) => [r.id, r.c]));
 }
 
@@ -392,8 +385,13 @@ export async function softDeleteTx(conn: Conn, id: number, byUserId: number, at:
         id: dmMessages.id,
         threadId: dmMessages.threadId,
         deletedAt: dmMessages.deletedAt,
+        senderId: dmMessages.senderId,
         userLo: dmThreads.userLo,
         userHi: dmThreads.userHi,
+        loRead: dmThreads.loRead,
+        hiRead: dmThreads.hiRead,
+        loCleared: dmThreads.loCleared,
+        hiCleared: dmThreads.hiCleared,
       })
       .from(dmMessages)
       .innerJoin(dmThreads, eq(dmThreads.id, dmMessages.threadId))
@@ -401,6 +399,18 @@ export async function softDeleteTx(conn: Conn, id: number, byUserId: number, at:
   )[0];
   if (!m || m.deletedAt) return null;
   await conn.update(dmMessages).set({ deletedAt: at, deletedBy: byUserId }).where(eq(dmMessages.id, id));
+  const recipientLo = m.senderId === m.userHi;
+  const seen = recipientLo ? Math.max(m.loRead, m.loCleared) : Math.max(m.hiRead, m.hiCleared);
+  if (m.id > seen) {
+    await conn
+      .update(dmThreads)
+      .set(
+        recipientLo
+          ? { loUnread: sql`GREATEST(0, ${dmThreads.loUnread} - 1)` }
+          : { hiUnread: sql`GREATEST(0, ${dmThreads.hiUnread} - 1)` }
+      )
+      .where(eq(dmThreads.id, m.threadId));
+  }
   return { id: m.id, threadId: m.threadId, userLo: m.userLo, userHi: m.userHi };
 }
 
@@ -512,9 +522,13 @@ export async function addMessageTx(
     await tx.insert(dmMessages).values({ threadId: thread.id, senderId, body, createdAt: at }).returning()
   )[0];
   const read = thread.userLo === senderId ? { loRead: message.id } : { hiRead: message.id };
+  const unread =
+    thread.userLo === senderId
+      ? { hiUnread: sql`${dmThreads.hiUnread} + 1` }
+      : { loUnread: sql`${dmThreads.loUnread} + 1` };
   const [updated] = await tx
     .update(dmThreads)
-    .set({ lastAt: at, lastMessageId: message.id, ...read })
+    .set({ lastAt: at, lastMessageId: message.id, ...read, ...unread })
     .where(eq(dmThreads.id, thread.id))
     .returning();
   return { message, thread: updated };

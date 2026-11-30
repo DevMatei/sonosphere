@@ -3,7 +3,22 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 
 type Query = { sql: string; params: unknown[] };
 
-type ThreadRow = [number, number, number, string, number, number, number, number, number, number, number, number];
+type ThreadRow = [
+  number,
+  number,
+  number,
+  string,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
 type MessageRow = [number, number, number, string, number, number | null, number | null];
 
 const thread = (
@@ -19,6 +34,8 @@ const thread = (
     hiRead: number;
     loCleared: number;
     hiCleared: number;
+    loUnread: number;
+    hiUnread: number;
   }> = {}
 ): ThreadRow => [
   id,
@@ -33,6 +50,8 @@ const thread = (
   overrides.hiRead ?? 0,
   overrides.loCleared ?? 0,
   overrides.hiCleared ?? 0,
+  overrides.loUnread ?? 0,
+  overrides.hiUnread ?? 0,
 ];
 
 const message = (
@@ -56,6 +75,8 @@ const asThread = (row: ThreadRow) => ({
   hiRead: row[9]!,
   loCleared: row[10]!,
   hiCleared: row[11]!,
+  loUnread: row[12]!,
+  hiUnread: row[13]!,
 });
 
 const state = {
@@ -75,6 +96,7 @@ const state = {
   updated: [] as unknown[][],
   inserted: [] as unknown[][],
   executeRows: [] as unknown[],
+  unreadRows: [] as unknown[][],
   flagOpen: false,
 };
 
@@ -84,6 +106,7 @@ const db = drizzle(async (sql, params) => {
   if (query.includes("pg_advisory_xact_lock")) return { rows: [] };
   if (query.startsWith("insert into")) return { rows: state.inserted };
   if (query.startsWith("update")) return { rows: state.updated };
+  if (query.includes("unnest(")) return { rows: state.executeRows };
   if (query.includes("count(*)")) return { rows: state.counts };
   if (query.includes("count(distinct") && query.includes('"dm_threads"."id"')) return { rows: state.counts };
   if (query.includes('max("id")')) return { rows: state.counts };
@@ -96,6 +119,8 @@ const db = drizzle(async (sql, params) => {
   if (query.includes('from "user_equipped"')) return { rows: state.equipped };
   if (query.includes('from "users"')) return { rows: state.people };
   if (query.includes('from "dm_threads" "t"')) return { rows: state.threads };
+  if (query.includes("case when") && query.includes('from "dm_threads"') && !query.includes("order by"))
+    return { rows: state.unreadRows };
   if (query.includes("distinct on")) return { rows: state.messages };
   if (query.includes('select "dm_messages"."id", "dm_messages"."thread_id", "dm_messages"."deleted_at"'))
     return { rows: state.softRow };
@@ -111,7 +136,6 @@ const db = drizzle(async (sql, params) => {
     return { rows: state.thread ? [state.thread] : [] };
   }
   if (query.includes("select 1")) return { rows: state.flagOpen ? [[1]] : [] };
-  if (query.includes("unnest(")) return { rows: state.executeRows };
   return { rows: [] };
 });
 
@@ -139,6 +163,7 @@ beforeEach(() => {
   state.updated = [];
   state.inserted = [];
   state.executeRows = [];
+  state.unreadRows = [];
   state.flagOpen = false;
 });
 
@@ -249,7 +274,7 @@ test("listThreads filters by box, clearing and cursor", async () => {
 
   const [query] = state.queries;
   expect(query!.sql).toContain('"dm_threads"."status" =');
-  expect(query!.sql).toContain('"dm_threads"."requester_id" <>');
+  expect(query!.sql).toContain('"requester_id" <>');
   expect(query!.sql).toContain('"dm_threads"."last_message_id" > case');
   expect(query!.sql).not.toContain("dm_messages");
   expect(query!.sql).toContain('"dm_threads"."last_at" <');
@@ -272,8 +297,10 @@ test("unreadCounts separates accepted unread threads from incoming requests", as
   expect(await repo.unreadCounts(7)).toEqual({ unread: 3, requests: 2 });
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('count(distinct "dm_threads"."id") filter');
-  expect(query!.sql).toContain('"dm_threads"."requester_id" <>');
+  expect(query!.sql).toContain("count(*) filter");
+  expect(query!.sql).toContain('"dm_threads"."lo_unread"');
+  expect(query!.sql).not.toContain("dm_messages");
+  expect(query!.sql).toContain('"requester_id" <>');
   expect(query!.params).toEqual([7, 7, 7, 7, 7]);
 });
 
@@ -299,6 +326,8 @@ test("unreadCountsFor maps grouped rows back to every requested viewer", async (
   expect(state.queries[0]!.sql).toContain("UNION ALL");
   expect(state.queries[0]!.sql).toContain("ON t.user_lo = v.id");
   expect(state.queries[0]!.sql).toContain("ON t.user_hi = v.id");
+  expect(state.queries[0]!.sql).toContain("t.lo_unread");
+  expect(state.queries[0]!.sql).not.toContain("dm_messages");
   expect(state.queries[0]!.params).toEqual([[7, 8]]);
 });
 
@@ -330,20 +359,20 @@ test("markRead never lowers the stored read marker", async () => {
 
   const [query] = state.queries;
   expect(query!.sql).toContain("GREATEST(");
-  expect(query!.params).toEqual([42, 3]);
+  expect(query!.params).toEqual([42, 42, 3]);
 });
 
 test("markRead reports null when the thread is missing", async () => {
   expect(await repo.markRead(3, "hi", 42)).toBeNull();
 
-  expect(state.queries[0]!.params).toEqual([42, 3]);
+  expect(state.queries[0]!.params).toEqual([42, 42, 3]);
 });
 
 test("clearFor sets both the clear and read marker on the right side", async () => {
   await repo.clearFor(3, "hi", 50);
 
   expect(state.queries[0]!.sql).toContain('update "dm_threads"');
-  expect(state.queries[0]!.params).toEqual([50, 50, 3]);
+  expect(state.queries[0]!.params).toEqual([50, 50, 0, 3]);
 });
 
 test("lastMessages picks the newest message per thread after the viewer cleared it", async () => {
@@ -359,7 +388,7 @@ test("lastMessages picks the newest message per thread after the viewer cleared 
 });
 
 test("unreadByThread maps counts per thread", async () => {
-  state.counts = [
+  state.unreadRows = [
     [3, 2],
     [4, 1],
   ];
@@ -372,8 +401,9 @@ test("unreadByThread maps counts per thread", async () => {
   );
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('"dm_messages"."sender_id" <>');
-  expect(query!.params).toEqual([3, 4, 7, 7]);
+  expect(query!.sql).toContain('"lo_unread"');
+  expect(query!.sql).not.toContain("dm_messages");
+  expect(query!.params).toEqual([7, 3, 4]);
 });
 
 test("sentByThread skips the query and returns an empty map without threads", async () => {
@@ -473,17 +503,19 @@ test("findMessage and ownMessage scope by id and by sender", async () => {
 });
 
 test("softDeleteTx marks a live message and reports both participants", async () => {
-  state.softRow = [[9, 3, null, 7, 8]];
+  state.softRow = [[9, 3, null, 8, 7, 8, 0, 0, 0, 0]];
 
   expect(await repo.softDeleteTx(db as never, 9, 8, 500)).toEqual({ id: 9, threadId: 3, userLo: 7, userHi: 8 });
 
-  expect(state.queries).toHaveLength(2);
+  expect(state.queries).toHaveLength(3);
   expect(state.queries[1]!.sql).toContain('update "dm_messages"');
   expect(state.queries[1]!.params).toEqual([500, 8, 9]);
+  expect(state.queries[2]!.sql).toContain("GREATEST(0");
+  expect(state.queries[2]!.params).toEqual([3]);
 });
 
 test("softDeleteTx leaves an already deleted or missing message alone", async () => {
-  state.softRow = [[9, 3, 400, 7, 8]];
+  state.softRow = [[9, 3, 400, 8, 7, 8, 0, 0, 0, 0]];
 
   expect(await repo.softDeleteTx(db as never, 9, 8, 500)).toBeNull();
   expect(state.queries).toHaveLength(1);

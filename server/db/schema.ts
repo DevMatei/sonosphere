@@ -1294,6 +1294,8 @@ export const dmThreads = pgTable(
     hiRead: integer("hi_read").default(0).notNull(),
     loCleared: integer("lo_cleared").default(0).notNull(),
     hiCleared: integer("hi_cleared").default(0).notNull(),
+    loUnread: integer("lo_unread").default(0).notNull(),
+    hiUnread: integer("hi_unread").default(0).notNull(),
   },
   (table) => [
     index("dm_threads_hi").on(table.userHi, table.lastAt),
