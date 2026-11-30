@@ -1,0 +1,233 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { IMPORT_CHUNK, type ImportJob, type ImportState } from "../../../shared/imports";
+import type { ImportPreview } from "../../../shared/import-worker";
+import { useImportFile } from "../../use-import-file";
+import { t } from "../../i18n";
+import { Button, Input } from "../../kit";
+import { importLastfm } from "../../lastfm-import";
+import { api, num } from "../../lib";
+import { useAction } from "../../ui/base";
+import { active, ImportReading, useImportJob } from "../import";
+import { Rise, Stage } from "./parts";
+
+type Transfer = { label: string; done: number; total: number };
+
+function useImporter(onStart: () => void) {
+  const [job, setJob, statusNote] = useImportJob();
+  const [transfer, setTransfer] = useState<Transfer | null>(null);
+  const [parsing, setParsing] = useState(false);
+  const fileImport = useImportFile();
+  const action = useAction();
+  const busy = job === undefined || active(job) || !!transfer || action.busy || parsing;
+
+  useEffect(() => {
+    if (!transfer) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [!!transfer]);
+
+  const begin = (first: Transfer) => {
+    setTransfer(first);
+    onStart();
+  };
+
+  const fromLastfm = (user: string) =>
+    action.run(async () => {
+      let begun = false;
+      try {
+        const result = await importLastfm(user, "both", new AbortController().signal, (done, total) => {
+          const next = { label: t("onboarding.downloadingLastfm"), done, total };
+          if (begun || !total) {
+            setTransfer(next);
+            return;
+          }
+          begun = true;
+          begin(next);
+        });
+        setJob(result.job);
+      } finally {
+        setTransfer(null);
+      }
+    });
+
+  const fromFile = (file: File) => {
+    if (busy) return;
+    setParsing(true);
+    void action
+      .run(async () => {
+        try {
+          const parsed = await fileImport.read(file);
+          setParsing(false);
+          begin({ label: t("onboarding.uploading"), done: 0, total: parsed.total });
+          await upload(parsed);
+        } finally {
+          fileImport.clear();
+          setTransfer(null);
+        }
+      })
+      .finally(() => setParsing(false));
+  };
+
+  const upload = async ({ kind, total }: ImportPreview) => {
+    const { job: created } = await api<ImportState>("/import", { body: { kind, total } });
+    setJob(created);
+    try {
+      for (let n = 0; n * IMPORT_CHUNK < total; n++) {
+        const end = (n + 1) * IMPORT_CHUNK;
+        const rows = await fileImport.chunk(n);
+        await api(`/import/${created!.id}/chunk`, { body: { n, rows } });
+        setTransfer({ label: t("onboarding.uploading"), done: Math.min(end, total), total });
+      }
+      const result = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
+      setJob(result.job);
+    } catch (error) {
+      await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
+        .then((r) => setJob(r.job))
+        .catch(() => setJob(created));
+      throw error;
+    }
+  };
+
+  return { job, statusNote, transfer, busy, parsing, action, fromLastfm, fromFile };
+}
+
+function ImportStatus({
+  job,
+  transfer,
+  error,
+}: {
+  job: ImportJob | null | undefined;
+  transfer: Transfer | null;
+  error: string;
+}) {
+  if (error) {
+    return (
+      <div className="ob-status" role="alert">
+        <span className="ob-eyebrow">{t("onboarding.importStopped")}</span>
+        <p>{error}</p>
+      </div>
+    );
+  }
+  let label = t("onboarding.importFinished");
+  let done = job?.accepted ?? 0;
+  let total = 0;
+  if (transfer) ({ label, done, total } = transfer);
+  else if (job && active(job)) {
+    label = job.status === "queued" ? t("onboarding.importQueued") : t("onboarding.importing");
+    done = job.done;
+    total = job.total;
+  } else if (job?.status !== "done") return null;
+  const pct = total ? Math.max(2, Math.round((done / total) * 100)) : 100;
+  return (
+    <div className="ob-status" role="status">
+      <span className="ob-eyebrow">{label}</span>
+      <b>
+        {num(done)}
+        {total > 0 && <span> {t("onboarding.ofTotal", { total: num(total) })}</span>}
+      </b>
+      <div className="ob-bar">
+        <div className="ob-bar-fill" style={{ width: `${pct}%` }} />
+      </div>
+      {transfer && <p>{t("onboarding.keepOpen")}</p>}
+    </div>
+  );
+}
+
+function ImportForm({
+  busy,
+  loading,
+  onLastfm,
+  onFile,
+}: {
+  busy: boolean;
+  loading: boolean;
+  onLastfm: (user: string) => void;
+  onFile: (file: File) => void;
+}) {
+  const [user, setUser] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (user.trim()) onLastfm(user.trim());
+  };
+  return (
+    <form className="ob-import" onSubmit={submit}>
+      <span className="ob-eyebrow">{t("onboarding.fromLastfm")}</span>
+      <div className="ob-import-row">
+        <Input
+          value={user}
+          onChange={(e) => setUser(e.target.value)}
+          placeholder={t("onboarding.lastfmUsername")}
+          autoComplete="off"
+          maxLength={31}
+          disabled={busy}
+        />
+        <Button kind="btn" disabled={busy || !user.trim()} loading={loading}>
+          {t("onboarding.importAction")}
+        </Button>
+      </div>
+      <span className="ob-eyebrow">{t("onboarding.orFromFile")}</span>
+      <div className="ob-import-row">
+        <p>{t("player.importFileFormats")}</p>
+        <Button kind="btn ghost" type="button" disabled={busy} onClick={() => file.current?.click()}>
+          {t("onboarding.chooseFile")}
+        </Button>
+        <input
+          ref={file}
+          type="file"
+          hidden
+          accept=".csv,.json,.zip,text/csv,application/json,application/zip,application/x-zip-compressed"
+          onChange={(e) => {
+            const picked = e.target.files?.[0];
+            e.target.value = "";
+            if (picked) onFile(picked);
+          }}
+        />
+      </div>
+    </form>
+  );
+}
+
+export default function ImportStep({
+  visible,
+  leaving,
+  onStart,
+  onNext,
+}: {
+  visible: boolean;
+  leaving: boolean;
+  onStart: () => void;
+  onNext: () => void;
+}) {
+  const importer = useImporter(onStart);
+  if (!visible) {
+    return <ImportStatus job={importer.job} transfer={importer.transfer} error={importer.action.error} />;
+  }
+  return (
+    <Stage leaving={leaving}>
+      <Rise i={0}>
+        <h2 className="ob-title">{t("onboarding.importTitle")}</h2>
+      </Rise>
+      <Rise i={1}>
+        <p className="ob-lede">{t("onboarding.importBody")}</p>
+      </Rise>
+      <Rise i={2}>
+        <ImportForm
+          busy={importer.busy}
+          loading={importer.action.busy}
+          onLastfm={importer.fromLastfm}
+          onFile={importer.fromFile}
+        />
+        {importer.parsing && <ImportReading />}
+        {importer.statusNote}
+        {importer.action.note}
+      </Rise>
+      <Rise i={3} className="ob-actions">
+        <Button kind="btn outline-invert" type="button" onClick={onNext} disabled={importer.action.busy}>
+          {t("onboarding.later")}
+        </Button>
+      </Rise>
+    </Stage>
+  );
+}
