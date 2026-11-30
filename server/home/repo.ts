@@ -47,15 +47,21 @@ export async function weekTotals(userId: number, since: number, previous: number
   const cached = await getJson<NonNullable<Home["week"]>>(key);
   if (cached) return cached;
 
-  const [totals] = await db
-    .select({
-      now: sql`count(*) filter (where ${scrobbles.playedAt} >= ${since})`.mapWith(Number),
-      before: sql`count(*) filter (where ${scrobbles.playedAt} < ${since})`.mapWith(Number),
-    })
-    .from(scrobbles)
-    .where(and(eq(scrobbles.userId, userId), gte(scrobbles.playedAt, previous)));
-  await setJson(key, totals, 60_000);
-  return totals;
+  const compute = async () => {
+    const [totals] = await db
+      .select({
+        now: sql`count(*) filter (where ${scrobbles.playedAt} >= ${since})`.mapWith(Number),
+        before: sql`count(*) filter (where ${scrobbles.playedAt} < ${since})`.mapWith(Number),
+      })
+      .from(scrobbles)
+      .where(and(eq(scrobbles.userId, userId), gte(scrobbles.playedAt, previous)));
+    await setJson(key, totals, 60_000);
+    return totals;
+  };
+  const result = await exclusive(key, 5_000, async () => (await getJson<NonNullable<Home["week"]>>(key)) ?? compute());
+  if (result) return result;
+  await Bun.sleep(100);
+  return (await getJson<NonNullable<Home["week"]>>(key)) ?? compute();
 }
 
 export function tagChart(limit: number, offset: number): Promise<ChartTag[]> {

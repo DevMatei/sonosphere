@@ -171,6 +171,13 @@ test("week totals are queried once and then served from the cache", async () => 
   expect(state.queries).toHaveLength(before);
 });
 
+test("week totals wait out another process' lease and still compute", async () => {
+  state.lock = false;
+
+  expect(await weekTotals(7, 200, 100)).toEqual({ now: 5, before: 8 });
+  expect(state.writes).toEqual([{ key: "home:week:7", value: { now: 5, before: 8 }, ttl: 60_000 }]);
+});
+
 test("tag charts join taggers onto the used-tag page", async () => {
   state.tagRows = [["rock", 10, 3]];
   state.popularTagRows = [["rock", 10]];
