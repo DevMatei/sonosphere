@@ -27,6 +27,10 @@ mock.module("../db/client", () => ({
   transact: (fn: (inner: typeof tx) => Promise<unknown>) => db.transaction(fn),
   retrySql: async (fn: () => Promise<unknown>) => fn(),
 }));
+mock.module("../kv", () => ({
+  getJson: async () => null,
+  setJson: async () => {},
+}));
 mock.module("../users/repo", () => ({
   publicCols: { id: users.id, username: users.username },
   publicUser: <T>(row: T) => row,
@@ -100,7 +104,7 @@ test("a missing or banned inviter is not recorded", async () => {
 });
 
 test("invite counts only include real invitees", async () => {
-  state.rows = [[[4]]];
+  state.rows = [[[7, "seven", false, false, 4, 100]]];
 
   expect(await inviteCount(7)).toBe(4);
 
@@ -108,8 +112,8 @@ test("invite counts only include real invitees", async () => {
   expect(query!.sql).toContain('from "invites"');
   expect(query!.sql).toContain("inner join");
   expect(query!.sql).toContain('"email_verified_at" is not null');
-  expect(query!.sql).toContain('FROM "user_artists"');
-  expect(query!.params).toEqual([7, false, false]);
+  expect(query!.sql).toContain('"user_artists"');
+  expect(query!.params).toEqual([false, false]);
 });
 
 test("an inviter without counted invitees has zero", async () => {
@@ -119,8 +123,9 @@ test("an inviter without counted invitees has zero", async () => {
 test("the leaderboard keeps only active accounts and attaches cosmetics", async () => {
   state.rows = [
     [
-      [5, "one", 4],
-      [6, "two", 2],
+      [5, "one", false, false, 4, 100],
+      [6, "two", false, false, 2, 90],
+      [7, "gone", true, false, 9, 80],
     ],
   ];
 
@@ -136,23 +141,17 @@ test("the leaderboard keeps only active accounts and attaches cosmetics", async 
     { id: 6, username: "two", invited: 2 },
   ]);
   const [query] = state.queries;
-  expect(query!.sql).toContain('"users"."banned" =');
-  expect(query!.sql).toContain('"users"."suspended" =');
-  expect(query!.sql).toContain("order by");
-  expect(query!.params).toEqual([false, false, false, false, 50]);
+  expect(query!.sql).toContain('inner join "users"');
+  expect(query!.sql).toContain("group by");
+  expect(query!.params).toEqual([false, false]);
 });
 
 test("counts and names are returned for every inviter", async () => {
-  state.rows = [
-    [
-      [5, 4],
-      [6, 2],
-    ],
-    [
-      ["one", 4],
-      ["two", 2],
-    ],
+  const rows = [
+    [5, "one", false, false, 4, 100],
+    [6, "two", false, false, 2, 90],
   ];
+  state.rows = [rows, rows];
 
   expect(await inviteCounts()).toEqual(
     new Map([
@@ -167,8 +166,8 @@ test("counts and names are returned for every inviter", async () => {
 
   const [counts, names] = state.queries;
   expect(counts!.sql).toContain("group by");
-  expect(names!.sql).toContain('select "users"."username"');
-  expect(names!.params).toEqual([false, false, false, false]);
+  expect(names!.sql).toContain('inner join "users"');
+  expect(names!.params).toEqual([false, false]);
 });
 
 test("a database failure reaches the caller", async () => {

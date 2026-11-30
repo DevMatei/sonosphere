@@ -1,8 +1,9 @@
-import { and, count, desc, eq, gt, isNotNull, lt, min, sql } from "drizzle-orm";
+import { and, count, eq, gt, isNotNull, lt, min, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { inviteTokens, invites, userArtists, users } from "../db/schema";
-import { first, now } from "../util";
+import { getJson, setJson } from "../kv";
+import { now } from "../util";
 import { publicCols, publicUser } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import type { InviteLeader } from "../../shared/invites";
@@ -26,6 +27,31 @@ const tallies = () =>
     .groupBy(invites.inviterId)
     .as("t");
 
+const TALLIES_KEY = "invites:tallies";
+const TALLIES_TTL = 60_000;
+
+async function loadTallies() {
+  const t = tallies();
+  return db
+    .select({
+      ...publicCols,
+      banned: users.banned,
+      suspended: users.suspended,
+      invited: t.n,
+      since: t.since,
+    })
+    .from(t)
+    .innerJoin(users, eq(users.id, t.inviterId));
+}
+
+async function cachedTallies(): Promise<Awaited<ReturnType<typeof loadTallies>>> {
+  const shared = await getJson<Awaited<ReturnType<typeof loadTallies>>>(TALLIES_KEY);
+  if (shared) return shared;
+  const rows = await loadTallies();
+  void setJson(TALLIES_KEY, rows, TALLIES_TTL);
+  return rows;
+}
+
 export async function saveToken(hash: string, inviterId: number, expiresAt: number): Promise<void> {
   await db.delete(inviteTokens).where(lt(inviteTokens.expiresAt, now()));
   await db.insert(inviteTokens).values({ hash, inviterId, expiresAt });
@@ -45,41 +71,27 @@ export async function consumeToken(hash: string, inviterId: number, userId: numb
 }
 
 export async function inviteCount(inviterId: number): Promise<number> {
-  const row = await first(
-    db
-      .select({ n: count() })
-      .from(invites)
-      .innerJoin(invitee, eq(invitee.id, invites.userId))
-      .where(and(eq(invites.inviterId, inviterId), counted))
-  );
-  return row?.n ?? 0;
+  const rows = await cachedTallies();
+  return rows.find((r) => r.id === inviterId)?.invited ?? 0;
 }
 
 export async function leaders(limit: number): Promise<InviteLeader[]> {
-  const t = tallies();
-  const rows = await withCosmetics(
-    await db
-      .select({ ...publicCols, invited: t.n })
-      .from(t)
-      .innerJoin(users, eq(users.id, t.inviterId))
-      .where(and(eq(users.banned, false), eq(users.suspended, false)))
-      .orderBy(desc(t.n), t.since)
-      .limit(limit)
-  );
-  return rows.map((r) => ({ ...publicUser(r), invited: r.invited }));
+  const rows = (await cachedTallies())
+    .filter((r) => !r.banned && !r.suspended)
+    .sort((a, b) => b.invited - a.invited || (a.since ?? 0) - (b.since ?? 0))
+    .slice(0, limit)
+    .map(({ banned: _banned, suspended: _suspended, since: _since, ...row }) => row);
+  const withAppearance = await withCosmetics(rows);
+  return withAppearance.map((r) => ({ ...publicUser(r), invited: r.invited }));
 }
 
 export async function inviteCounts(): Promise<Map<number, number>> {
-  const t = tallies();
-  const rows = await db.select({ inviterId: t.inviterId, n: t.n }).from(t);
-  return new Map(rows.map((r) => [r.inviterId, r.n]));
+  const rows = await cachedTallies();
+  return new Map(rows.map((r) => [r.id, r.invited]));
 }
 
 export async function inviterNames(): Promise<{ name: string; invited: number }[]> {
-  const t = tallies();
-  return db
-    .select({ name: users.username, invited: t.n })
-    .from(t)
-    .innerJoin(users, eq(users.id, t.inviterId))
-    .where(and(eq(users.banned, false), eq(users.suspended, false)));
+  return (await cachedTallies())
+    .filter((r) => !r.banned && !r.suspended)
+    .map((r) => ({ name: r.username, invited: r.invited }));
 }
