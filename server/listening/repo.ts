@@ -45,6 +45,7 @@ import {
   getOrCreateArtistTx,
   getOrCreateTrackTx,
   resolveTrackTx,
+  withArtistEvidence,
   type TrackNames,
   type TrackRef,
 } from "../catalog/repo";
@@ -859,62 +860,64 @@ export async function firstPlayedAt(userId: number): Promise<number | null> {
 
 /** One entry per play, in order: where it was filed, or null when that play was already recorded. */
 export async function recordScrobbles(userId: number, plays: NewScrobble[], source: string): Promise<Filed[]> {
-  return transactRetry(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
-    const refs: TrackRef[] = [];
-    const resolved = new Map<string, TrackRef>();
-    const loose = new Map<number, Set<string>>();
-    const cache = { artists: new Map<string, number>(), albums: new Map<string, number>() };
-    for (const play of plays) {
-      const key = JSON.stringify([play.artist, play.track, play.album, play.duration ?? 0, play.artistMbid]);
-      let ref = resolved.get(key);
-      if (!ref) {
-        ref = await resolveTrackTx(tx, play, cache);
-        resolved.set(key, ref);
-        if (play.album) {
-          // An explicit album can fill this track's missing one, so its album-less refs must resolve again.
-          for (const stale of loose.get(ref.trackId) ?? []) resolved.delete(stale);
-          loose.delete(ref.trackId);
-        } else {
-          const keys = loose.get(ref.trackId) ?? new Set<string>();
-          keys.add(key);
-          loose.set(ref.trackId, keys);
+  return withArtistEvidence((evidence) =>
+    transactRetry(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
+      const refs: TrackRef[] = [];
+      const resolved = new Map<string, TrackRef>();
+      const loose = new Map<number, Set<string>>();
+      const cache = { artists: new Map<string, number>(), albums: new Map<string, number>() };
+      for (const play of plays) {
+        const key = JSON.stringify([play.artist, play.track, play.album, play.duration ?? 0, play.artistMbid]);
+        let ref = resolved.get(key);
+        if (!ref) {
+          ref = await resolveTrackTx(tx, play, evidence, cache);
+          resolved.set(key, ref);
+          if (play.album) {
+            // An explicit album can fill this track's missing one, so its album-less refs must resolve again.
+            for (const stale of loose.get(ref.trackId) ?? []) resolved.delete(stale);
+            loose.delete(ref.trackId);
+          } else {
+            const keys = loose.get(ref.trackId) ?? new Set<string>();
+            keys.add(key);
+            loose.set(ref.trackId, keys);
+          }
+        }
+        refs.push(ref);
+      }
+      const out: Filed[] = [];
+      // Bound parameters and lock duration per statement while keeping the whole input transaction atomic.
+      for (let offset = 0; offset < plays.length; offset += 500) {
+        const batch = plays.slice(offset, offset + 500);
+        const rows = await tx
+          .insert(scrobbles)
+          .values(
+            batch.map((play, i) => ({
+              userId,
+              ...refs[offset + i],
+              playedAt: play.playedAt,
+              source,
+              sentArtist: play.artist,
+              sentTrack: play.track,
+              sentAlbum: play.album || null,
+            }))
+          )
+          .onConflictDoNothing()
+          .returning({ id: scrobbles.id, trackId: scrobbles.trackId, playedAt: scrobbles.playedAt });
+        const inserted = new Map(rows.map((row) => [`${row.trackId}:${row.playedAt}`, row.id]));
+        for (let i = 0; i < batch.length; i++) {
+          const ref = refs[offset + i]!;
+          const key = `${ref.trackId}:${batch[i]!.playedAt}`;
+          const id = inserted.get(key) ?? null;
+          out.push({ id, inserted: id !== null, ...ref });
+          inserted.delete(key); // Only the first occurrence of a duplicate input is accepted.
         }
       }
-      refs.push(ref);
-    }
-    const out: Filed[] = [];
-    // Bound parameters and lock duration per statement while keeping the whole input transaction atomic.
-    for (let offset = 0; offset < plays.length; offset += 500) {
-      const batch = plays.slice(offset, offset + 500);
-      const rows = await tx
-        .insert(scrobbles)
-        .values(
-          batch.map((play, i) => ({
-            userId,
-            ...refs[offset + i],
-            playedAt: play.playedAt,
-            source,
-            sentArtist: play.artist,
-            sentTrack: play.track,
-            sentAlbum: play.album || null,
-          }))
-        )
-        .onConflictDoNothing()
-        .returning({ id: scrobbles.id, trackId: scrobbles.trackId, playedAt: scrobbles.playedAt });
-      const inserted = new Map(rows.map((row) => [`${row.trackId}:${row.playedAt}`, row.id]));
-      for (let i = 0; i < batch.length; i++) {
-        const ref = refs[offset + i]!;
-        const key = `${ref.trackId}:${batch[i]!.playedAt}`;
-        const id = inserted.get(key) ?? null;
-        out.push({ id, inserted: id !== null, ...ref });
-        inserted.delete(key); // Only the first occurrence of a duplicate input is accepted.
-      }
-    }
-    // Scrobblers may file a play halfway through it, so recording it must not clear now-playing. The row's TTL
-    // (or an explicit stop from the player) owns cleanup.
-    return out;
-  });
+      // Scrobblers may file a play halfway through it, so recording it must not clear now-playing. The row's TTL
+      // (or an explicit stop from the player) owns cleanup.
+      return out;
+    })
+  );
 }
 
 /** Oldest first. `tzMin` is the reader's offset from UTC in minutes. */

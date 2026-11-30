@@ -1,4 +1,4 @@
-import { resolveTrackTx } from "../catalog/repo";
+import { resolveTrackTx, withArtistEvidence } from "../catalog/repo";
 import { requireItem } from "../catalog/service";
 import { bad, missing, type Body } from "../http";
 import * as listening from "../listening/repo";
@@ -22,7 +22,9 @@ export async function appendTrack(playlistId: number, body: Body): Promise<void>
     return repo.appendTrack(playlistId, async () => trackId);
   }
   const trackNames = (await names(body)) ?? bad("artistTrackRequired");
-  await repo.appendTrack(playlistId, async (tx) => (await resolveTrackTx(tx, trackNames)).trackId);
+  await withArtistEvidence((evidence) =>
+    repo.appendTrack(playlistId, async (tx) => (await resolveTrackTx(tx, trackNames, evidence)).trackId)
+  );
 }
 
 const DAY = 86400;

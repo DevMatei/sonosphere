@@ -139,16 +139,14 @@ export async function albumReleaseDates(ids: number[]): Promise<Map<number, stri
   return out;
 }
 
-const commentOf = (mbid: string) => (mbdbOn ? artistComment(mbid).catch(() => "") : Promise.resolve(""));
 const labelled = (name: string, disambig: string) => `${name} (${disambig})`;
 /** Whether a recording listened to as the artist's is credited to that id, or null when that can't be told. */
-async function heard(tx: Tx, artistId: number, mbid: string): Promise<boolean | null> {
-  if (!mbdbOn) return null;
+async function heard(artistId: number, mbid: string): Promise<boolean | null> {
   const batchSize = 2000;
   let after: string | undefined;
   // The catalog and MusicBrainz use separate database connections.
   while (true) {
-    const recordings: { mbid: string }[] = await tx
+    const recordings: { mbid: string }[] = await db
       .select({ mbid: recordingMbids.mbid })
       .from(recordingMbids)
       .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
@@ -166,6 +164,38 @@ async function heard(tx: Tx, artistId: number, mbid: string): Promise<boolean | 
     after = recordings[recordings.length - 1]!.mbid;
   }
 }
+
+class ArtistEvidenceNeeded extends Error {
+  constructor(
+    readonly artistId: number,
+    readonly currentMbid: string,
+    readonly incomingMbid: string
+  ) {
+    super("MusicBrainz evidence needed for artist name collision");
+  }
+}
+
+type ArtistEvidence = { credits: Map<string, boolean | null>; comments: Map<string, string> };
+const creditKey = (id: number, mbid: string) => `${id}:${mbid}`;
+
+export async function withArtistEvidence<T>(run: (evidence: ArtistEvidence) => Promise<T>): Promise<T> {
+  const evidence: ArtistEvidence = { credits: new Map(), comments: new Map() };
+  for (;;) {
+    try {
+      return await run(evidence);
+    } catch (error) {
+      if (!(error instanceof ArtistEvidenceNeeded)) throw error;
+      // The caller's write transaction has rolled back before either MusicBrainz query runs.
+      const { artistId, currentMbid, incomingMbid } = error;
+      const key = creditKey(artistId, currentMbid);
+      if (!evidence.credits.has(key)) evidence.credits.set(key, await heard(artistId, currentMbid));
+      if (evidence.credits.get(key) && !evidence.comments.has(incomingMbid)) {
+        evidence.comments.set(incomingMbid, await artistComment(incomingMbid).catch(() => ""));
+      }
+    }
+  }
+}
+
 const taken = async (tx: Tx, name: string) =>
   !!(await first(
     tx
@@ -179,7 +209,12 @@ const taken = async (tx: Tx, name: string) =>
  * A known MusicBrainz id identifies the artist across spellings. For a new id that collides with a confirmed
  * artist of the same name, use MusicBrainz's comment in brackets ("ACE (Japanese heavy metal band)").
  */
-export async function getOrCreateArtistTx(tx: Tx, name: string, mbid?: string | null): Promise<number> {
+export async function getOrCreateArtistTx(
+  tx: Tx,
+  name: string,
+  mbid?: string | null,
+  evidence?: ArtistEvidence
+): Promise<number> {
   const n = norm(name);
   const [main] = await tx.select({ id: artists.id, mbid: artists.mbid }).from(artists).where(eq(artists.nameNorm, n));
   if (main && (!mbid || main.mbid === mbid)) return main.id;
@@ -187,20 +222,33 @@ export async function getOrCreateArtistTx(tx: Tx, name: string, mbid?: string | 
     const known = await artistIdByMbid(tx, mbid);
     if (known !== undefined) return known;
   }
+  let disambig = "";
   if (main && mbid) {
-    const confirmed = main.mbid ? await heard(tx, main.id, main.mbid) : false;
+    if (main.mbid && !mbdbOn) return main.id;
+    const confirmed = main.mbid ? evidence?.credits.get(creditKey(main.id, main.mbid)) : false;
+    if (main.mbid && confirmed === undefined) {
+      // An artist created earlier in this transaction has no recording links and no stable ID until commit.
+      const [linked] = await tx
+        .select({ mbid: recordingMbids.mbid })
+        .from(recordingMbids)
+        .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
+        .where(eq(tracks.artistId, main.id))
+        .limit(1);
+      if (linked) throw new ArtistEvidenceNeeded(main.id, main.mbid, mbid);
+    }
     if (confirmed === null) return main.id;
     // an id found by looking the name up can be another artist of it; one sent with a listen is what was heard
     if (!confirmed) {
       const expected = main.mbid === null ? isNull(artists.mbid) : eq(artists.mbid, main.mbid);
       if (await updateArtistMbid(tx, main.id, { mbid, metaAt: null }, expected)) return main.id;
-      return getOrCreateArtistTx(tx, name, mbid);
+      return getOrCreateArtistTx(tx, name, mbid, evidence);
     }
+    const comment = evidence?.comments.get(mbid);
+    if (comment === undefined) throw new ArtistEvidenceNeeded(main.id, main.mbid!, mbid);
+    disambig = comment;
   }
   let shown = clean(name);
-  let disambig = "";
   if (main) {
-    disambig = await commentOf(mbid!);
     for (let i = 2; !disambig || (await taken(tx, labelled(shown, disambig))); i++) disambig = String(i);
     shown = labelled(shown, disambig);
   }
@@ -211,7 +259,7 @@ export async function getOrCreateArtistTx(tx: Tx, name: string, mbid?: string | 
     .returning({ id: artists.id });
   if (created) return created.id;
 
-  if (mbid) return getOrCreateArtistTx(tx, name, mbid);
+  if (mbid) return getOrCreateArtistTx(tx, name, mbid, evidence);
 
   // A concurrent caller created it first; take that row.
   const [existing] = await tx
@@ -382,9 +430,15 @@ async function creditTx(tx: Tx, trackId: number, lead: number, guests: string[],
   if (rows.length) await tx.insert(trackArtists).values(rows).onConflictDoNothing();
 }
 
-export async function resolveTrackTx(tx: Tx, names: TrackNames, cache?: ResolutionCache): Promise<TrackRef> {
+export async function resolveTrackTx(
+  tx: Tx,
+  names: TrackNames,
+  evidence: ArtistEvidence,
+  cache?: ResolutionCache
+): Promise<TrackRef> {
   const artistKey = `${norm(names.artist)}\n${names.artistMbid ?? ""}`;
-  const artistId = cache?.artists.get(artistKey) ?? (await getOrCreateArtistTx(tx, names.artist, names.artistMbid));
+  const artistId =
+    cache?.artists.get(artistKey) ?? (await getOrCreateArtistTx(tx, names.artist, names.artistMbid, evidence));
   cache?.artists.set(artistKey, artistId);
   let albumId: number | null = null;
   if (names.album) {
@@ -399,7 +453,8 @@ export async function resolveTrackTx(tx: Tx, names: TrackNames, cache?: Resoluti
   return { artistId, trackId, albumId: known?.albumId ?? null };
 }
 
-export const resolveTrack = (names: TrackNames): Promise<TrackRef> => transact((tx) => resolveTrackTx(tx, names));
+export const resolveTrack = (names: TrackNames): Promise<TrackRef> =>
+  withArtistEvidence((evidence) => transact((tx) => resolveTrackTx(tx, names, evidence)));
 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
