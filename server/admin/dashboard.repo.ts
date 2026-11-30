@@ -21,8 +21,10 @@ import type { Dashboard, DayCount } from "../../shared/admin";
 
 const DAY = 86400;
 const TOTALS_TTL = 60;
+const ACTIVITY_TTL_MS = 60_000;
 
 type Totals = Dashboard["totals"];
+type Activity = Dashboard["series"];
 
 // Staff reopen the dashboard repeatedly, and whole-table counts only need to be roughly current.
 let cached: { at: number; pending: Promise<Totals> } | null = null;
@@ -125,17 +127,36 @@ function series(from: number, days: number, ...counts: Map<string, number>[]): D
   });
 }
 
-export async function activity(from: number, days: number): Promise<Dashboard["series"]> {
-  const posts = [
-    await perDay(shouts, shouts.createdAt, from),
-    await perDay(journals, journals.createdAt, from),
-    await perDay(wikis, wikis.createdAt, from),
-  ];
+let cachedActivity: { from: number; days: number; at: number; pending: Promise<Activity> } | null = null;
+
+export function activity(from: number, days: number): Promise<Activity> {
+  const at = Date.now();
+  if (cachedActivity?.from === from && cachedActivity.days === days && at - cachedActivity.at < ACTIVITY_TTL_MS) {
+    return cachedActivity.pending;
+  }
+
+  const entry = { from, days, at, pending: loadActivity(from, days) };
+  cachedActivity = entry;
+  entry.pending.catch(() => {
+    if (cachedActivity === entry) cachedActivity = null;
+  });
+  return entry.pending;
+}
+
+async function loadActivity(from: number, days: number): Promise<Activity> {
+  const [plays, signups, filedReports, shoutPosts, journalPosts, wikiPosts] = await Promise.all([
+    perDay(scrobbles, scrobbles.playedAt, from),
+    perDay(users, users.registeredAt, from),
+    perDay(reports, reports.createdAt, from),
+    perDay(shouts, shouts.createdAt, from),
+    perDay(journals, journals.createdAt, from),
+    perDay(wikis, wikis.createdAt, from),
+  ]);
   return {
-    scrobbles: series(from, days, await perDay(scrobbles, scrobbles.playedAt, from)),
-    signups: series(from, days, await perDay(users, users.registeredAt, from)),
-    reports: series(from, days, await perDay(reports, reports.createdAt, from)),
-    posts: series(from, days, ...posts),
+    scrobbles: series(from, days, plays),
+    signups: series(from, days, signups),
+    reports: series(from, days, filedReports),
+    posts: series(from, days, shoutPosts, journalPosts, wikiPosts),
   };
 }
 
