@@ -114,7 +114,7 @@ jobs:
           outputs: type=image,name=ghcr.io/sonosphere-fm/sonosphere,push-by-digest=true,push=true
           provenance: false
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha
 
       # Tagging here instead of in a job that needs the gate skips this job's cleanup and a second runner.
       - name: Tag the image once the CI gate passes

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Polls GitHub's main every 10 seconds (2 while waiting for an image) and deploys a new commit once CI has published
 # its image to GHCR. The checkout only supplies compose.yaml and deploy/. Fetches with /opt/spin/github.token
-# (read-only). Posts progress to the Discord webhook in /opt/spin/discord.webhook if there is one. Purges Cloudflare after a release when
-# /opt/spin/cloudflare.zone and /opt/spin/cloudflare.token are present.
+# (read-only). Posts progress to the Discord webhook in /opt/spin/discord.webhook if there is one. Purges Cloudflare
+# after a release when /opt/spin/cloudflare.zone and /opt/spin/cloudflare.token are present.
 # Also deploys the Discord bot when its main changes, once its settings are in /opt/spin/bot.env.
 # Upgrade this deployer before the first app release that requires restored-database preflight.
 A=/opt/spin
