@@ -362,6 +362,8 @@ function rankListeners(list: Listener[], metric: Metric): ListenerEntry[] {
 
 const building = new Map<LeaderPeriod, Promise<Standings | null>>();
 const STANDINGS_TTL = 600_000;
+// All-time ranks scan the tally tables, so they can age longer than the windowed boards.
+const ALL_TIME_TTL = 60 * 60_000;
 const BUILD_LEASE = 5_000;
 
 async function buildStandings(period: LeaderPeriod, key: string): Promise<Standings> {
@@ -389,7 +391,7 @@ async function buildStandings(period: LeaderPeriod, key: string): Promise<Standi
       fans,
       loves,
     };
-    await setJson(key, out, STANDINGS_TTL);
+    await setJson(key, out, period === "overall" ? ALL_TIME_TTL : STANDINGS_TTL);
     return out;
   } catch (error) {
     // Keep the lease until sibling scans finish, even if one scan fails first.
@@ -409,7 +411,7 @@ async function loadStandings(period: LeaderPeriod): Promise<Standings | null> {
   return result ?? getJson<Standings>(key);
 }
 
-// One scan of a whole window of plays serves every board and page; ten minutes old is fresh enough.
+// One scan of a whole window of plays serves every board and page; ten minutes old is fresh enough, an hour for all-time.
 function prepareStandings(period: LeaderPeriod): Promise<Standings | null> {
   let pending = building.get(period);
   if (!pending) {

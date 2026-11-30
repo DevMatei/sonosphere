@@ -308,7 +308,7 @@ test("a cold leaderboard build ranks listeners, fans and loves and caches them",
   expect(board.artists[0]).toMatchObject({ id: 1, value: 100 });
   expect(board.devoted[0]).toMatchObject({ id: 1, artist: "Artist 1", value: 500, share: 0.1 });
   expect(board.loves[0]).toMatchObject({ id: 1, value: 50 });
-  expect(state.writes.at(-1)).toMatchObject({ key: "leaderboards:v2:overall", ttl: 600_000 });
+  expect(state.writes.at(-1)).toMatchObject({ key: "leaderboards:v2:overall", ttl: 3_600_000 });
 
   const totals = state.queries.find((query) => query.sql.includes('"track_plays"'))!;
   expect(totals.sql).toContain('"artist_plays"');
@@ -326,6 +326,7 @@ test("a windowed leaderboard bounds devotion to the ranked listeners", async () 
   const board = await leaderboard("7day");
 
   expect(board.devoted[0]).toMatchObject({ id: 1, artist: "Artist 1", share: 0.1 });
+  expect(state.writes.at(-1)).toMatchObject({ key: "leaderboards:v2:7day", ttl: 600_000 });
   const fanQuery = state.queries.find((query) =>
     query.sql.includes('group by "scrobbles"."user_id", "scrobbles"."artist_id"')
   )!;
