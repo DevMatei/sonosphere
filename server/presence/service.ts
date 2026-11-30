@@ -41,11 +41,18 @@ const TEXT_LIMIT = 128;
 
 const sessionKey = (userId: number) => `presence-session:${userId}`;
 type Session = { token: string; trackId: number; startedAt: number; endAt: number; activityHash: string };
+type PendingSync = { at: number; keepAlive: boolean };
+
+class Cooldown extends Error {
+  constructor(readonly retryAfter: number) {
+    super("Discord presence is rate limited");
+  }
+}
 
 let active = false;
 let cooldownUntil = 0;
 let logo: Promise<string> | undefined;
-const pendingSyncs = new Map<number, number>();
+const pendingSyncs = new Map<number, PendingSync>();
 const expiries = new Map<number, number>();
 const chains = new Map<number, Promise<void>>();
 let syncingDuringSweep: Set<number> | undefined;
@@ -70,7 +77,14 @@ onListeningChange((userId) => {
 });
 
 function schedule(userId: number) {
-  pendingSyncs.set(userId, performance.now() + SYNC_DEBOUNCE);
+  pendingSyncs.set(userId, { at: performance.now() + SYNC_DEBOUNCE, keepAlive: false });
+}
+
+function scheduleCooldown(userId: number, retryAfter: number, keepAlive: boolean) {
+  const at = performance.now() + Math.max(retryAfter, 1) * 1000;
+  const pending = pendingSyncs.get(userId);
+  if (pending && pending.at <= at) return;
+  pendingSyncs.set(userId, { at, keepAlive });
 }
 
 function scheduleExpiry(userId: number, endAt: number) {
@@ -84,12 +98,15 @@ function scheduleExpiry(userId: number, endAt: number) {
 
 function sweepDeadlines() {
   const time = performance.now();
-  for (const deadlines of [pendingSyncs, expiries]) {
-    for (const [userId, deadline] of deadlines) {
-      if (deadline > time) continue;
-      deadlines.delete(userId);
-      enqueue(userId, () => sync(userId));
-    }
+  for (const [userId, pending] of pendingSyncs) {
+    if (pending.at > time) continue;
+    pendingSyncs.delete(userId);
+    enqueue(userId, () => sync(userId, pending.keepAlive));
+  }
+  for (const [userId, deadline] of expiries) {
+    if (deadline > time) continue;
+    expiries.delete(userId);
+    enqueue(userId, () => sync(userId));
   }
 }
 
@@ -111,12 +128,12 @@ async function retry<T>(fn: () => Promise<api.Result<T>>, ambiguous = true): Pro
   let backoff = 1000;
   for (let attempt = 1; ; attempt++) {
     const wait = cooldownUntil - Date.now();
-    if (wait > 0) await Bun.sleep(wait);
+    if (wait > 0) throw new Cooldown(wait / 1000);
     const r = await fn();
     if (r.ok || r.error.type === "unauthorized" || attempt === MAX_RETRIES) return r;
     if (r.error.type === "rate_limited") {
       cooldownUntil = Math.max(cooldownUntil, Date.now() + r.error.retryAfter * 1000);
-      continue;
+      throw new Cooldown(r.error.retryAfter);
     }
     if (!ambiguous && r.error.type !== "application_not_cached") return r;
     const asked = r.error.type === "application_not_cached" ? r.error.retryAfter * 1000 : 0;
@@ -215,12 +232,22 @@ async function dropSession(userId: number, link: repo.Link | null, session: Sess
     const access = await accessToken(link);
     await retry(() => api.deleteSession(access, session.token));
   } catch (e) {
+    if (e instanceof Cooldown) throw e;
     if (!(e instanceof api.Revoked)) log.warn("could not delete Discord presence session", { userId, error: e });
   }
 }
 
 /** Reconciles the headless session with what is playing now. `keepAlive` also refreshes an unchanged track. */
 async function sync(userId: number, keepAlive = false, snapshot?: repo.PlayingLink) {
+  try {
+    await reconcile(userId, keepAlive, snapshot);
+  } catch (e) {
+    if (!(e instanceof Cooldown)) throw e;
+    scheduleCooldown(userId, e.retryAfter, keepAlive);
+  }
+}
+
+async function reconcile(userId: number, keepAlive: boolean, snapshot?: repo.PlayingLink) {
   const current = snapshot ?? (await repo.playingLink(userId))[0];
   const stored = await tryGetJson<Session>(sessionKey(userId));
   if (!stored.ok && !stored.value) return;
@@ -363,7 +390,10 @@ export async function disconnect(userId: number): Promise<void> {
   scheduleExpiry(userId, 0);
   notify(userId);
   if (!link) return;
-  if (session) await dropSession(userId, link, session);
+  if (session)
+    await dropSession(userId, link, session).catch((e) => {
+      if (!(e instanceof Cooldown)) throw e;
+    });
   const access = unseal(link.accessToken);
   const refresh = unseal(link.refreshToken);
   if (access) await api.revoke(access).catch((e) => log.warn("could not revoke Discord access", { userId, error: e }));

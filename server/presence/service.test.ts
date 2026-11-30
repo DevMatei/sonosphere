@@ -42,6 +42,7 @@ const state = {
   deletes: [] as { access: string; token: string }[],
   revoked: [] as string[],
   createResult: ok({ token: "new-token" }) as Result<{ token: string }>,
+  createResults: [] as Result<{ token: string }>[],
   updateSessionResult: ok({ token: "rotated-token" }) as Result<{ token: string }>,
   deleteResult: ok(null) as Result<null>,
   deleteError: null as Error | null,
@@ -127,7 +128,7 @@ mock.module("./api", () => ({
   createSession: async (access: string, activity: Record<string, unknown>) => {
     state.creates.push({ access, activity });
     stopIfDone();
-    return state.createResult;
+    return state.createResults.shift() ?? state.createResult;
   },
   updateSession: async (access: string, token: string, activity: Record<string, unknown>) => {
     state.updateSessions.push({ access, token, activity });
@@ -198,8 +199,8 @@ const row = (userId: number, overrides: Record<string, unknown> = {}, track = pl
   playing: track,
 });
 
-const waitFor = async (condition: () => boolean) => {
-  for (let i = 0; i < 200; i++) {
+const waitFor = async (condition: () => boolean, tries = 200) => {
+  for (let i = 0; i < tries; i++) {
     if (condition()) return;
     await Promise.resolve();
     await Bun.sleep(1);
@@ -236,6 +237,7 @@ beforeEach(() => {
   state.deletes = [];
   state.revoked = [];
   state.createResult = ok({ token: "new-token" });
+  state.createResults = [];
   state.updateSessionResult = ok({ token: "rotated-token" });
   state.deleteResult = ok(null);
   state.deleteError = null;
@@ -248,13 +250,15 @@ beforeEach(() => {
   delete process.env.DISCORD_CLIENT_SECRET;
 });
 
-afterEach(() => {
+afterEach(async () => {
   const g = globalThis as {
     __spinPresence?: ReturnType<typeof setInterval>;
     __spinPresenceRun?: object;
+    __spinPresenceHold?: Promise<void>;
   };
   clearInterval(g.__spinPresence);
   g.__spinPresenceRun = {};
+  await g.__spinPresenceHold?.catch(() => {});
 });
 
 test("presence registers its pub/sub and listening hooks", () => {
@@ -683,6 +687,22 @@ test("startPresence refreshes an existing session, marks broken grants and drops
       { userId: 304, patch: { broken: true } },
     ])
   );
+});
+
+test("startPresence retries a rate-limited sync at the cooldown deadline", async () => {
+  process.env.DISCORD_CLIENT_SECRET = "secret";
+  state.playing = [row(501)];
+  state.createResults = [fail("rate_limited", { retryAfter: 1 }), ok({ token: "new-token" })];
+  state.done = () => state.creates.length >= 2 && state.sets.length >= 1;
+
+  service.startPresence();
+  await waitFor(() => state.creates.length >= 1);
+  await waitFor(() => state.creates.length >= 2, 3000);
+  await waitFor(() => state.sets.length >= 1);
+  await finishHold();
+
+  expect(state.creates).toHaveLength(2);
+  expect(state.sets).toContainEqual(expect.objectContaining({ key: "presence-session:501" }));
 });
 
 test("startPresence stores the rotated token after an update", async () => {
