@@ -160,6 +160,10 @@ export const followingPage = async (userId: number, limit: number, offset: numbe
   withCosmetics(await followingList(userId).limit(limit).offset(offset));
 export const followerPage = async (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
   withCosmetics(await followerList(userId).limit(limit).offset(offset));
+export const followingNamesPage = async (userId: number, limit: number, offset: number): Promise<string[]> =>
+  (await followingList(userId).limit(limit).offset(offset)).map((u) => u.username);
+export const followerNamesPage = async (userId: number, limit: number, offset: number): Promise<string[]> =>
+  (await followerList(userId).limit(limit).offset(offset)).map((u) => u.username);
 
 export async function playcounts(ids: number[]): Promise<Map<number, number>> {
   if (!ids.length) return new Map();

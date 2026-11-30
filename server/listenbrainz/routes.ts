@@ -257,15 +257,15 @@ on(endpoints.similarTo, async (c) => {
 on(endpoints.followers, async (c) => {
   const u = await named(c.params[0]!);
   const { count, offset } = paging(c.q, pagingLimits.follows);
-  const followers = await users.followerPage(u.id, count, offset);
-  return { followers: followers.map((f) => f.username), user: u.username };
+  const followers = await users.followerNamesPage(u.id, count, offset);
+  return { followers, user: u.username };
 });
 
 on(endpoints.following, async (c) => {
   const u = await named(c.params[0]!);
   const { count, offset } = paging(c.q, pagingLimits.follows);
-  const following = await users.followingPage(u.id, count, offset);
-  return { following: following.map((f) => f.username), user: u.username };
+  const following = await users.followingNamesPage(u.id, count, offset);
+  return { following, user: u.username };
 });
 
 on(endpoints.follow, async (c) => {
@@ -291,21 +291,18 @@ on(endpoints.unfollow, async (c) => {
 
 async function feedback(loves: repo.Love[], withMeta: boolean) {
   const trackIds = [...new Set(loves.map((l) => l.trackId))];
-  const [mbids, metadata] = await Promise.all([
-    repo.recordingsOf(trackIds),
-    withMeta ? repo.trackListens(trackIds) : [],
-  ]);
-  const metadataByTrack = new Map(metadata.map((row) => [row.trackId, row]));
+  const rows = await repo.trackListens(trackIds);
+  const rowsByTrack = new Map(rows.map((row) => [row.trackId, row]));
   return loves.map((l) => {
+    const meta = rowsByTrack.get(l.trackId);
     const f: Json = {
       created: l.at,
-      recording_mbid: mbids.get(l.trackId) ?? null,
+      recording_mbid: meta?.recordingMbid ?? null,
       recording_msid: msid(l.trackId),
       score: 1,
       user_id: l.username,
     };
-    const meta = metadataByTrack.get(l.trackId);
-    if (meta) f.track_metadata = trackMetadata(meta);
+    if (withMeta && meta) f.track_metadata = trackMetadata(meta);
     return f;
   });
 }
@@ -346,8 +343,8 @@ async function forRecordings(c: Ctx, msids: unknown[], mbids: unknown[]) {
     ...mbids.map((m) => ({ msid: null, mbid: uuid(m) })),
   ].map((a) => ({ ...a, localId: msidTrack(a.msid ?? a.mbid), externalMbid: mbidOf(a.mbid) }));
 
-  const localIds = asked.flatMap(({ localId }) => (localId && localId <= 2 ** 31 - 1 ? [localId] : []));
-  const externalMbids = asked.flatMap(({ externalMbid }) => (externalMbid ? [externalMbid] : []));
+  const localIds = [...new Set(asked.flatMap(({ localId }) => (localId && localId <= 2 ** 31 - 1 ? [localId] : [])))];
+  const externalMbids = [...new Set(asked.flatMap(({ externalMbid }) => (externalMbid ? [externalMbid] : [])))];
   const [localTracks, externalTracks] = await Promise.all([
     currentIds("track", localIds),
     repo.tracksOfRecordings(externalMbids),
@@ -357,7 +354,7 @@ async function forRecordings(c: Ctx, msids: unknown[], mbids: unknown[]) {
     mbid,
     trackId: localId ? localTracks.get(localId) : externalMbid ? externalTracks.get(externalMbid) : undefined,
   }));
-  const known = resolved.flatMap(({ trackId }) => (trackId ? [trackId] : []));
+  const known = [...new Set(resolved.flatMap(({ trackId }) => (trackId ? [trackId] : [])))];
   const loved = canSeeCharts(u, await c.viewer()) ? await repo.lovesAmong(u.id, known) : [];
   const at = new Map(loved.map((l) => [l.trackId, l.at]));
   const feedback = resolved.map((a) => ({
@@ -535,6 +532,7 @@ async function stats(c: Ctx, kind: StatKind, u: User | null) {
   return { payload };
 }
 
+// Registration only: a stats request resolves to one kind, so no kind queries run together here.
 for (const kind of Object.keys(statsKinds) as StatKind[]) {
   const endpoints = statsEndpoints(kind);
   on(endpoints.user, async (c) => {
@@ -609,11 +607,12 @@ on(endpoints.dailyActivity, async (c) => {
   const { range, from, to = now() + 1 } = rangeOf(c.q);
   const rows = [...(await repo.hourly(u.id, from, to))];
   if (!rows.length) return null;
+  const plays = new Map(rows.map((r) => [r.dow * 24 + r.hour, r.plays]));
   const daily: Record<string, { hour: number; listen_count: number }[]> = {};
   for (const [i, day] of DAYS.entries()) {
     daily[day] = Array.from({ length: 24 }, (_, hour) => ({
       hour,
-      listen_count: rows.find((r) => r.dow === i + 1 && r.hour === hour)?.plays ?? 0,
+      listen_count: plays.get((i + 1) * 24 + hour) ?? 0,
     }));
   }
   return {
