@@ -37,6 +37,7 @@ export async function connect(userId: number, body: MusicConnectBody): Promise<M
     await jellyfin.connect(userId, { url: body.url, username: body.username, password: body.password });
   }
   await repo.removeOther(userId, body.kind);
+  if (body.kind === "subsonic") jellyfin.forgetToken(userId);
   return status(userId);
 }
 

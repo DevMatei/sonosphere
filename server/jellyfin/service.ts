@@ -13,7 +13,23 @@ import type { MusicMatch } from "../../shared/music-match";
 
 const VERSION = "1.0.0";
 const SEARCHES_PER_HOUR = 240;
-const tokens = new Map<number, string>();
+const TOKENS_MAX = 1000;
+
+type CachedToken = { token: string; url: string; username: string };
+const tokens = new Map<number, CachedToken>();
+
+export function forgetToken(userId: number): void {
+  tokens.delete(userId);
+}
+
+function rememberToken(userId: number, url: string, username: string, token: string): void {
+  tokens.delete(userId);
+  if (tokens.size >= TOKENS_MAX) {
+    const oldest = tokens.keys().next().value;
+    if (oldest !== undefined) tokens.delete(oldest);
+  }
+  tokens.set(userId, { token, url, username });
+}
 
 const deviceHeader = (deviceId: string) =>
   `MediaBrowser Client="Sonosphere", Device="Web", DeviceId="${deviceId}", Version="${VERSION}"`;
@@ -85,24 +101,24 @@ export async function connect(
     createdAt: now(),
   });
   forgetMatches("jellyfin", userId);
-  tokens.set(userId, token);
+  rememberToken(userId, server.base, username, token);
 }
 
 export async function disconnect(userId: number): Promise<void> {
   await repo.removeLink(userId);
   forgetMatches("jellyfin", userId);
-  tokens.delete(userId);
+  forgetToken(userId);
 }
 
 async function tokenFor(link: repo.Link, force = false): Promise<string> {
   if (!force) {
     const cached = tokens.get(link.userId);
-    if (cached) return cached;
+    if (cached && cached.url === link.url && cached.username === link.username) return cached.token;
   }
   const password = unseal(link.password);
   if (password === null) return fail(400, "musicServerAuthFailed");
   const { token } = await login(link.url, link.username, password, link.deviceId);
-  tokens.set(link.userId, token);
+  rememberToken(link.userId, link.url, link.username, token);
   return token;
 }
 
@@ -123,7 +139,7 @@ async function request(link: repo.Link, path: string): Promise<Response> {
   };
   let response = await attempt(await tokenFor(link));
   if (response.status === 401) {
-    tokens.delete(link.userId);
+    forgetToken(link.userId);
     response = await attempt(await tokenFor(link, true));
   }
   return response;
@@ -188,7 +204,7 @@ export async function streamById(link: repo.Link, id: string, range: string | nu
   };
   let response = await play(await tokenFor(link));
   if (response.status === 401) {
-    tokens.delete(link.userId);
+    forgetToken(link.userId);
     response = await play(await tokenFor(link, true));
   }
   if (response.status === 404) return fail(404, "musicServerNoMatch");

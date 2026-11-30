@@ -1,3 +1,4 @@
+import * as jellyfin from "../jellyfin/service";
 import { bad, fail, missing, oneOf, Router } from "../http";
 import { ipsOf } from "../auth/ips";
 import { adminOnly, staff } from "../guards";
@@ -271,6 +272,7 @@ router.post<Ok>("/api/admin/users/:name/delete", async (c) => {
   if (String(c.body.confirm ?? "") !== t.username) bad("typeUsernameToConfirm", { username: t.username });
   const stats = await repo.contentCounts(t.id);
   await repo.deleteAccount(me, t, userAction("user.delete", t, note(c), stats));
+  jellyfin.forgetToken(t.id);
   disconnect(t.id);
   return { ok: true };
 });

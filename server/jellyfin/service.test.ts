@@ -256,6 +256,16 @@ test("disconnecting removes the link, cached matches and token", async () => {
   expect(state.fetchCalls.at(-1)!.url).toBe("https://jellyfin.test/Users/AuthenticateByName");
 });
 
+test("a link to a different server logs in instead of reusing the token", async () => {
+  state.fetch = [json({ AccessToken: "first", User: { Id: "user" } })];
+  expect((await auth(link(306, { url: "https://one.test" }) as never)).token).toBe("first");
+  expect(state.fetchCalls).toHaveLength(1);
+
+  state.fetch = [json({ AccessToken: "second", User: { Id: "user" } })];
+  expect((await auth(link(306, { url: "https://two.test" }) as never)).token).toBe("second");
+  expect(state.fetchCalls).toHaveLength(2);
+});
+
 test("a source search returns our proxy and the album page", async () => {
   state.fetch = [json({ AccessToken: "token", User: { Id: "user" } })];
   await auth(link(201) as never);

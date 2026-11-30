@@ -1,4 +1,5 @@
 import { passwordChanged, startEmailChangeTx } from "../auth/email";
+import * as jellyfin from "../jellyfin/service";
 import { refuseBannedEmail } from "../auth/ips";
 import { emailTaken } from "../auth/repo";
 import { confirmedBy, endSession, hashPassword, me, MIN_PASSWORD, passwordMatches, validEmail } from "../auth/service";
@@ -198,6 +199,7 @@ router.post<Ok>("/api/me/delete", async (c) => {
     bad("passwordIncorrect");
   }
   await repo.deleteAccount(u.id);
+  jellyfin.forgetToken(u.id);
   // the sessions went with the account; this only clears the cookie
   await endSession(c.headers);
   return { ok: true };
