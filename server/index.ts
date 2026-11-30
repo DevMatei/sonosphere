@@ -20,7 +20,7 @@ import { exclusive, releaseAll } from "./kv";
 import { sweepUnused } from "./images/repo";
 import { warmStandings } from "./home/repo";
 import { startDm } from "./dm/routes";
-import { dropExpiredNowPlaying, ensureTallies } from "./listening/repo";
+import { dropExpiredNowPlaying, ensureTallies, verifyTallies } from "./listening/repo";
 import { upgrade, websocket, type SocketData } from "./realtime";
 import { publicPlayingOpenApi, publicPlayingRoutes, publicPlayingWebsocket } from "./listening/public";
 import { startTasteWorker } from "./recommend/worker";
@@ -70,8 +70,8 @@ if (!production && !preflight && process.env.IMPORT !== "0") {
 }
 
 if (!preflight) {
-  // The check scans the whole scrobble log, so replicas booting together share one run and readiness doesn't wait.
-  exclusive("tally-check", 10 * 60_000, ensureTallies).catch((error) => {
+  // Only repairs tallies missing entirely; the full check runs in the housekeeping lane.
+  ensureTallies().catch((error) => {
     console.error(error);
     Sentry.captureException(error);
   });
@@ -175,6 +175,7 @@ const housekeeping = [
   { name: "discord-roles", every: 24 * 60 * 60_000, budget: 15 * 60_000, run: syncRoles },
   { name: "invite-cosmetics", every: 6 * 60 * 60_000, budget: 5 * 60_000, run: syncInviteCosmetics },
   { name: "leaderboards", every: 5 * 60_000, budget: 60_000, run: warmStandings },
+  { name: "tallies", every: 24 * 60 * 60_000, budget: 10 * 60_000, run: verifyTallies },
 ].map(
   (job): HousekeepingJob => ({
     ...job,
