@@ -1,7 +1,7 @@
 import { requireItem } from "../catalog/service";
 import { contentEtag, revalidate } from "../etag";
 import { adminOnly, confirmed, need, poster } from "../guards";
-import { bad, fail, ipOf, limit, limitWindows, missing, Router, type Ctx } from "../http";
+import { bad, fail, ipOf, limit, limitWindows, missing, readCapped, Router, type Ctx } from "../http";
 
 import { exclusive, getJson, hits, setJson } from "../kv";
 import { store } from "../storage";
@@ -19,18 +19,6 @@ export const router = new Router();
 const MAX_BYTES = 8_000_000;
 const IMMUTABLE = { "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" };
 
-async function readCapped(req: Request, max: number): Promise<Uint8Array> {
-  if (Number(req.headers.get("content-length")) > max) bad("imagesMustUnder8Mb");
-  const parts: Uint8Array[] = [];
-  let n = 0;
-  for await (const chunk of req.body ?? []) {
-    n += chunk.length;
-    if (n > max) bad("imagesMustUnder8Mb");
-    parts.push(chunk);
-  }
-  return Buffer.concat(parts);
-}
-
 type Pending = { kind: "gif"; data: Uint8Array } | { kind: "image"; staged: repo.StagedImage };
 
 async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<string> {
@@ -42,6 +30,7 @@ async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<
   const used = await repo.bytesBy(userId);
   if (used >= caps.userBytes) fail(403, full);
   const data = await readCapped(c.req, MAX_BYTES);
+  if (!data) return bad("imagesMustUnder8Mb");
   if (!data.length) bad("emptyUpload");
   const img = await convert(data);
 
