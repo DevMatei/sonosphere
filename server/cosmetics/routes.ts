@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { COSMETICS, COSMETIC_SLOTS, type CosmeticsState } from "../../shared/cosmetics";
 import { db, transact } from "../db/client";
 import { cosmetics, userCosmetics, userEquipped, users } from "../db/schema";
@@ -10,28 +10,35 @@ import { now } from "../util";
 import { findByName } from "../users/repo";
 
 export const router = new Router();
-async function state(id: number): Promise<CosmeticsState> {
-  const [owned, equipped, [user]] = await Promise.all([
-    db.select().from(userCosmetics).where(eq(userCosmetics.userId, id)),
-    db.select().from(userEquipped).where(eq(userEquipped.userId, id)),
-    db.select({ show: users.showCosmetics }).from(users).where(eq(users.id, id)),
+async function state({
+  id,
+  showCosmetics,
+}: Pick<typeof users.$inferSelect, "id" | "showCosmetics">): Promise<CosmeticsState> {
+  const [owned, [equipment]] = await Promise.all([
+    db.select({ id: userCosmetics.cosmeticId }).from(userCosmetics).where(eq(userCosmetics.userId, id)),
+    db
+      .select({
+        equipped: sql<CosmeticsState["equipped"]>`coalesce(json_agg(json_build_object(
+          'slot', ${userEquipped.slot}, 'id', ${userEquipped.cosmeticId}, 'options', ${userEquipped.options}::json
+        )), '[]'::json)`,
+      })
+      .from(userEquipped)
+      .where(eq(userEquipped.userId, id)),
   ]);
+  const ownedIds = new Set(owned.map((item) => item.id));
   return {
-    owned: COSMETICS.filter((c) => owned.some((o) => o.cosmeticId === c.id)),
-    equipped: equipped.map((e) => ({
-      slot: e.slot as CosmeticsState["equipped"][number]["slot"],
-      id: e.cosmeticId,
-      options: JSON.parse(e.options),
-    })),
-    showCosmetics: user?.show ?? true,
+    owned: COSMETICS.filter((item) => ownedIds.has(item.id)),
+    equipped: equipment.equipped,
+    showCosmetics,
   };
 }
-router.get<CosmeticsState>("/api/me/cosmetics", (c) => state(need(c).id));
+router.get<CosmeticsState>("/api/me/cosmetics", (c) => state(need(c)));
 router.patch<CosmeticsState>("/api/me/cosmetics", async (c) => {
   const u = need(c);
   if (c.body.showCosmetics !== undefined) {
     if (typeof c.body.showCosmetics !== "boolean") return bad("chooseWhetherShowAnimations");
     await db.update(users).set({ showCosmetics: c.body.showCosmetics }).where(eq(users.id, u.id));
+    return state({ id: u.id, showCosmetics: c.body.showCosmetics });
   } else {
     const slot = String(c.body.slot);
     if (!COSMETIC_SLOTS.some((value) => value === slot)) return bad("chooseCosmeticSlot");
@@ -43,10 +50,13 @@ router.patch<CosmeticsState>("/api/me/cosmetics", async (c) => {
         return;
       }
       const item = COSMETICS.find((x) => x.id === c.body.id && x.slot === slot) ?? bad("chooseCosmetic");
-      const [catalogItem] = await tx.select().from(cosmetics).where(eq(cosmetics.id, item.id));
+      const [catalogItem] = await tx
+        .select({ enabled: cosmetics.enabled })
+        .from(cosmetics)
+        .where(eq(cosmetics.id, item.id));
       if (!catalogItem?.enabled) return bad("cosmeticUnavailable");
       const [own] = await tx
-        .select()
+        .select({ id: userCosmetics.cosmeticId })
         .from(userCosmetics)
         .where(and(eq(userCosmetics.userId, u.id), eq(userCosmetics.cosmeticId, item.id)));
       if (!own) return bad("askAdminCosmeticFirst");
@@ -65,7 +75,7 @@ router.patch<CosmeticsState>("/api/me/cosmetics", async (c) => {
         .onConflictDoUpdate({ target: [userEquipped.userId, userEquipped.slot], set: value });
     });
   }
-  return state(u.id);
+  return state(u);
 });
 router.get("/api/admin/cosmetics", async (c) => {
   adminOnly(c);
@@ -73,7 +83,7 @@ router.get("/api/admin/cosmetics", async (c) => {
   return {
     catalog: COSMETICS,
     user: { id: user.id, username: user.username },
-    state: await state(user.id),
+    state: await state(user),
   };
 });
 router.post("/api/admin/cosmetics", async (c) => {
@@ -95,7 +105,10 @@ router.post("/api/admin/cosmetics", async (c) => {
   await transact(async (tx) => {
     await seedCatalog(tx);
     await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("no key update");
-    const owned = await tx.select().from(userCosmetics).where(eq(userCosmetics.userId, user.id));
+    const owned = await tx
+      .select({ cosmeticId: userCosmetics.cosmeticId })
+      .from(userCosmetics)
+      .where(eq(userCosmetics.userId, user.id));
     const ownedIds = new Set(owned.map((item) => item.cosmeticId));
     const selected = new Set(ids as string[]);
     const changes =
