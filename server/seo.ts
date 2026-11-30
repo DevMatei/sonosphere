@@ -18,6 +18,7 @@ import { requireAlbum, requireArtist, requireTag, requireTrack } from "./catalog
 import { listEvents } from "./events/repo";
 import { HttpError } from "./http";
 import { findJournal } from "./journals/repo";
+import { getJson, setJson } from "./kv";
 import { SITE_URL } from "./mail";
 import { findPlaylist } from "./playlists/repo";
 import { findByName } from "./users/repo";
@@ -378,22 +379,28 @@ async function lookup(url: URL): Promise<Page> {
 }
 
 const PAGE_SEO_TTL = 2 * 60 * 1000;
+const CATALOG_PAGE_SEO_TTL = 15 * 60 * 1000;
+const SEO_PAGE_PREFIX = "seo:page:";
 const pageSeoCache = boundedCache<string, { page: Page; expires: number }>(CACHE_LIMIT);
 const defaultPage: Page = { title: "Sonosphere", description: landing["/"][1] };
+const isCatalogueKey = (key: string) => /^\/(?:music|tag)\//i.test(key);
+const pageTtl = (key: string) => (isCatalogueKey(key) ? CATALOG_PAGE_SEO_TTL : PAGE_SEO_TTL);
 
 function pageKey(url: URL): string {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   return path.toLowerCase() === "/search" ? `/search?q=${summary(url.searchParams.get("q") || "")}` : path;
 }
 
-function cachedPage(key: string): Page | undefined {
+async function cachedPage(key: string): Promise<Page | undefined> {
   const cached = pageSeoCache.get(key);
-  if (!cached) return undefined;
-  if (cached.expires <= Date.now()) {
+  if (cached) {
+    if (cached.expires > Date.now()) return cached.page;
     pageSeoCache.delete(key);
-    return undefined;
   }
-  return cached.page;
+  const page = await getJson<Page>(SEO_PAGE_PREFIX + key);
+  if (!page) return undefined;
+  pageSeoCache.set(key, { page, expires: Date.now() + pageTtl(key) });
+  return page;
 }
 
 export async function pageSeo(url: URL, signedIn: boolean): Promise<Page> {
@@ -401,12 +408,16 @@ export async function pageSeo(url: URL, signedIn: boolean): Promise<Page> {
   const catalog = /^\/(?:music|tag)\/[^/]+/i.test(path);
   if (catalog && signedIn) return defaultPage;
   const key = pageKey(url);
-  const cached = cachedPage(key);
+  const cached = await cachedPage(key);
   if (cached) return cached;
   try {
     const page = await lookup(url);
     if (!page.index && page.path && /\/\+wiki\/*$/i.test(url.pathname)) page.sharePath = `${page.path}/+wiki`;
-    if (!page.status) pageSeoCache.set(key, { page, expires: Date.now() + PAGE_SEO_TTL });
+    if (!page.status) {
+      const ttl = pageTtl(key);
+      pageSeoCache.set(key, { page, expires: Date.now() + ttl });
+      await setJson(SEO_PAGE_PREFIX + key, page, ttl);
+    }
     return page;
   } catch (error) {
     if (error instanceof URIError || (error instanceof HttpError && error.status === 404)) return missing;

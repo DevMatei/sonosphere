@@ -363,6 +363,29 @@ test("catalog metadata is cached for anonymous requests", async () => {
   expect(second.path).toBe("/music/Cache+Artist");
 });
 
+test("catalogue metadata is shared between processes for fifteen minutes", async () => {
+  const { pageSeo: otherProcess } = await import(`./seo.ts?test=${crypto.randomUUID()}`);
+  const path = "/music/Shared+Cache+Artist";
+
+  const first = await pageSeo(url(path), false);
+  expect(catalog.calls).toEqual(["artist:Shared Cache Artist"]);
+
+  catalog.calls = [];
+  const shared = await otherProcess(url(path), false);
+  expect(catalog.calls).toEqual([]);
+  expect(shared).toEqual(first);
+
+  const realNow = Date.now;
+  Date.now = () => realNow() + 2 * 60 * 1000 + 1;
+  try {
+    const stillCached = await otherProcess(url(path), false);
+    expect(catalog.calls).toEqual([]);
+    expect(stillCached).toEqual(first);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test("non-catalog metadata is cached for anonymous requests", async () => {
   const board = await pageSeo(url("/leaderboards/scrobbles"), false);
   const boardAgain = await pageSeo(url("/leaderboards/scrobbles"), false);
