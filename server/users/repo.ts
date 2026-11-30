@@ -413,7 +413,11 @@ export async function tagsUsedCount(userId: number): Promise<number> {
   return row.total;
 }
 
-export function tagsUsedBy(userId: number, limit: number, offset: number): Promise<TagCount[]> {
+export async function tagsUsedBy(
+  userId: number,
+  limit: number,
+  offset: number
+): Promise<{ items: TagCount[]; total: number }> {
   const uses = count().as("count");
   const usage = db
     .select({ tagId: taggings.tagId, count: uses })
@@ -421,13 +425,17 @@ export function tagsUsedBy(userId: number, limit: number, offset: number): Promi
     .where(eq(taggings.userId, userId))
     .groupBy(taggings.tagId)
     .as("usage");
-  return db
-    .select({ name: tags.name, count: usage.count })
+  const rows = await db
+    .select({ name: tags.name, count: usage.count, total: sql<number>`count(*) over ()`.mapWith(Number) })
     .from(usage)
     .innerJoin(tags, eq(tags.id, usage.tagId))
     .orderBy(desc(usage.count), tags.name, tags.id)
     .limit(limit)
     .offset(offset);
+  return {
+    items: rows.map(({ total: _, ...item }) => item),
+    total: rows[0]?.total ?? (offset === 0 ? 0 : await tagsUsedCount(userId)),
+  };
 }
 
 export async function taggedBy(userId: number, tagId: number, limit: number, offset: number) {

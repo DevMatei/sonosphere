@@ -107,6 +107,24 @@ test("follower pages load playcounts, follow state, cosmetics and last track in 
   expect(sql).toContain("exists");
 });
 
+test("tag usage pages count the filtered rows in the same query", async () => {
+  state.rows = [[["shoegaze", 4, 2]]];
+
+  expect(await repo.tagsUsedBy(9, 25, 0)).toEqual({
+    items: [{ name: "shoegaze", count: 4 }],
+    total: 2,
+  });
+  expect(state.queries).toHaveLength(1);
+  expect(state.queries[0]!.sql.toLowerCase()).toContain("count(*) over ()");
+});
+
+test("an empty tag page past the end still reports the total", async () => {
+  state.rows = [[], [[6]]];
+
+  expect(await repo.tagsUsedBy(9, 25, 100)).toEqual({ items: [], total: 6 });
+  expect(state.queries).toHaveLength(2);
+});
+
 test("follower and following counts share one cached lookup", async () => {
   state.rows = [[{ followers: 4, following: 5 }]];
 
