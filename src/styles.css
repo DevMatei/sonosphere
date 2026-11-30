@@ -8528,9 +8528,22 @@ html[data-profile-shell="custom"] :focus-visible {
 .nav-avatar {
   position: relative;
   display: block;
-  --cos-ring: 2px;
 }
-.nav-avatar[data-now-playing="on"]::before,
+/* the menu button clips anything outside the avatar, so the ring sits inside it */
+.nav-avatar[data-now-playing="on"] > .avatar {
+  transform: scale(0.78);
+}
+.nav-avatar[data-now-playing="on"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent), var(--link), var(--accent));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  animation: cos-now-ring 4s linear infinite;
+  pointer-events: none;
+}
 .cos-avatar[data-now-playing="on"]:not(:has(.cos-frame))::before {
   content: "";
   position: absolute;
