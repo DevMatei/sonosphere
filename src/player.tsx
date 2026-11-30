@@ -175,6 +175,8 @@ export const usePlayer = (): Player => {
 };
 
 type Availability = Record<PlaybackSource, boolean | null>;
+const unknownSources: Availability = { youtube: true, music: null, spotify: null };
+const guestSources: Availability = { youtube: true, music: false, spotify: false };
 const usable = (order: PlaybackSource[], available: Availability) => order.filter((s) => available[s] !== false);
 
 // The parts of the YouTube IFrame API used here (no @types package is installed).
@@ -255,14 +257,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const orderRef = useRef(order);
   const orderSave = useRef({ chain: Promise.resolve(), n: 0 });
   orderRef.current = order;
-  const [available, setAvailable] = useState<Availability>({
-    youtube: true,
-    music: null,
-    spotify: null,
-  });
+  const [checked, setChecked] = useState<{ userId: number; sources: Availability } | null>(null);
+  const [requestedFor, setRequestedFor] = useState<number | null>(null);
+  const available = !me ? guestSources : checked?.userId === me.id ? checked.sources : unknownSources;
   const availableRef = useRef(available);
   availableRef.current = available;
   const [sourceCheck, setSourceCheck] = useState(0);
+  const requestSources = () => {
+    if (meRef.current) setRequestedFor(meRef.current.id);
+  };
   const musicAuthRef = useRef<{ key: string; value: MusicAuth } | null>(null);
   const directOff = useRef(false);
   // videos still to try for this track: some can't be embedded
@@ -412,6 +415,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       resetSpotifyToken();
       musicAuthRef.current = null;
       directOff.current = false;
+      setChecked(null);
       setSourceCheck((n) => n + 1);
     };
     window.addEventListener("spin:playback-source", bumped);
@@ -427,12 +431,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [me?.id]);
 
   useEffect(() => {
-    if (!me) {
-      const only: Availability = { youtube: true, music: false, spotify: false };
-      availableRef.current = only;
-      setAvailable(only);
-      return;
-    }
+    if (!me || requestedFor !== me.id) return;
+    const userId = me.id;
     let dead = false;
     Promise.all([
       api<MusicStatus>("/music").then(
@@ -444,15 +444,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         () => null
       ),
     ]).then(([music, spotify]) => {
-      if (dead) return;
-      const next: Availability = { youtube: true, music, spotify };
-      availableRef.current = next;
-      setAvailable(next);
+      if (dead || meRef.current?.id !== userId) return;
+      setChecked({ userId, sources: { youtube: true, music, spotify } });
     });
     return () => {
       dead = true;
     };
-  }, [me?.id, sourceCheck]);
+  }, [me?.id, requestedFor, sourceCheck]);
 
   // A station tops itself up before it runs dry, skipping tracks heard in the last couple of batches.
   const refill = () => {
@@ -572,6 +570,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (meRef.current) api<Ok>("/nowplaying", { body: { stop: true } }).catch(() => {});
       return;
     }
+    requestSources();
     const st = station.current;
     setState({
       ...empty,
@@ -1073,6 +1072,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                     available={available}
                     canSwitch={!!me}
                     onReorder={reorder}
+                    onOpenSources={requestSources}
                   />
                 </div>
                 <button
@@ -1124,6 +1124,7 @@ function TrackMeta({
   available,
   canSwitch,
   onReorder,
+  onOpenSources,
 }: {
   track: PTrack;
   status: Status;
@@ -1133,6 +1134,7 @@ function TrackMeta({
   available: Availability;
   canSwitch: boolean;
   onReorder: (order: PlaybackSource[]) => void;
+  onOpenSources: () => void;
 }) {
   const menu = (
     <SourceMenu
@@ -1141,6 +1143,7 @@ function TrackMeta({
       available={available}
       canSwitch={canSwitch}
       onReorder={onReorder}
+      onOpenSources={onOpenSources}
     />
   );
   if (status === "missing")
@@ -1186,12 +1189,14 @@ function SourceMenu({
   available,
   canSwitch,
   onReorder,
+  onOpenSources,
 }: {
   playing: PlaybackSource | null;
   order: PlaybackSource[];
   available: Availability;
   canSwitch: boolean;
   onReorder: (order: PlaybackSource[]) => void;
+  onOpenSources: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<PlaybackSource[] | null>(null);
@@ -1235,7 +1240,10 @@ function SourceMenu({
         aria-expanded={open}
         aria-label={t("player.playbackSource")}
         title={t("player.playbackSource")}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) onOpenSources();
+          setOpen(!open);
+        }}
       >
         {label} <Ico.ChevDown />
       </button>
