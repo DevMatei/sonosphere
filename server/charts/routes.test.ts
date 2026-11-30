@@ -13,6 +13,7 @@ const state = {
   rateWait: 0,
   allowed: true,
   userLockBusy: false,
+  slotBusy: 0,
   pictureFails: false,
   pictures: [] as string[],
   spawnCode: 0,
@@ -41,6 +42,10 @@ mock.module("../kv", () => ({
   exclusive: async (key: string, _ttl: number, job: () => Promise<unknown>) => {
     state.calls.push(key);
     if (key.startsWith("chart-user:") && state.userLockBusy) return null;
+    if (key.startsWith("chart-slot:") && state.slotBusy > 0) {
+      state.slotBusy--;
+      return null;
+    }
     return job();
   },
   attempt: async () => state.allowed,
@@ -150,6 +155,7 @@ beforeEach(() => {
   state.rateWait = 0;
   state.allowed = true;
   state.userLockBusy = false;
+  state.slotBusy = 0;
   state.pictureFails = false;
   state.pictures = [];
   state.spawnCode = 0;
@@ -347,6 +353,17 @@ test("chart limits and the per-user lock reject before gathering", async () => {
   response = await request("/api/charts", "POST", chart());
   expect(response.status).toBe(429);
   expect(state.gatherRequests).toEqual([]);
+});
+
+test("a busy render slot is retried on a backoff instead of blocking the request", async () => {
+  state.gatherResult = { status: "Ok", items: [item()] };
+  state.slotBusy = 2;
+
+  const response = await request("/api/charts", "POST", chart());
+
+  expect(response.status).toBe(200);
+  expect(state.spawns).toHaveLength(1);
+  expect(state.calls.filter((call) => call.startsWith("chart-slot:"))).toHaveLength(3);
 });
 
 test("a year card is a downloadable PNG built from the year's listening", async () => {

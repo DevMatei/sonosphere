@@ -27,6 +27,10 @@ const SCRIPT = join(import.meta.dir, "render.ts");
 const CARD_SCRIPT = join(import.meta.dir, "year-card.ts");
 const FONTS = join(import.meta.dir, "../../node_modules/@fontsource-variable/source-sans-3/files");
 const TIME_LIMIT_MS = 45_000;
+// a queued request gives up before a running render's own timeout
+const WAIT_LIMIT_MS = 15_000;
+const RETRY_MIN_MS = 50;
+const RETRY_MAX_MS = 1000;
 const MAX_RUNNING = 2;
 const MAX_WAITING = 8;
 const MAX_TEXT = 200;
@@ -37,28 +41,56 @@ const KINDS = ["albums", "artists"] as const;
 const TITLES: ChartTitles[] = ["titles", "plays", "none"];
 
 let waiting = 0;
+let polling = false;
+const queued: (() => void)[] = [];
+
+async function pollTurn(): Promise<void> {
+  if (!polling) {
+    polling = true;
+    return;
+  }
+  await new Promise<void>((resolve) => queued.push(resolve));
+}
+
+function nextPoller(): void {
+  const next = queued.shift();
+  if (next) next();
+  else polling = false;
+}
 
 // render slots are shared locks, so every replica together runs at most MAX_RUNNING renders
 async function slot<T>(job: () => Promise<T>): Promise<T> {
   if (waiting >= MAX_WAITING) throw new HttpError(503, "tooManyRequestsTryAgain", 30);
   waiting++;
+  let handed = false;
   try {
-    const until = Date.now() + TIME_LIMIT_MS;
-    while (Date.now() < until) {
-      for (let i = 0; i < MAX_RUNNING; i++) {
-        const done = await exclusive(`chart-slot:${i}`, 60_000, async () => {
-          waiting--;
-          try {
-            return { value: await job() };
-          } finally {
-            waiting++;
-          }
-        });
-        if (done) return done.value;
+    await pollTurn();
+    const until = Date.now() + WAIT_LIMIT_MS;
+    let backoff = RETRY_MIN_MS;
+    try {
+      while (Date.now() < until) {
+        for (let i = 0; i < MAX_RUNNING; i++) {
+          const done = await exclusive(`chart-slot:${i}`, 60_000, async () => {
+            waiting--;
+            nextPoller();
+            handed = true;
+            try {
+              return { value: await job() };
+            } finally {
+              waiting++;
+            }
+          });
+          if (done) return done.value;
+        }
+        const left = until - Date.now();
+        if (left <= 0) break;
+        await Bun.sleep(Math.min(left, backoff + Math.random() * backoff));
+        backoff = Math.min(backoff * 2, RETRY_MAX_MS);
       }
-      await Bun.sleep(250);
+      throw new HttpError(503, "tooManyRequestsTryAgain", 30);
+    } finally {
+      if (!handed) nextPoller();
     }
-    throw new HttpError(503, "tooManyRequestsTryAgain", 30);
   } finally {
     waiting--;
   }
