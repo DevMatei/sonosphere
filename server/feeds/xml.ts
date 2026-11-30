@@ -1,5 +1,5 @@
 export type FeedItem = { id: string; title: string; link: string; description: string; published?: number };
-export type Feed = { title: string; link: string; self: string; description: string; items: FeedItem[] };
+export type Feed = { title: string; link: string; description: string; items: FeedItem[] };
 
 export const xml = (value: string) =>
   value
@@ -10,7 +10,7 @@ export const xml = (value: string) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 
-export function rss(feed: Feed): string {
+export function rss(feed: Feed, self: string): string {
   const items = feed.items
     .map(
       (item) => `<item>
@@ -24,6 +24,6 @@ ${item.published === undefined ? "" : `<pubDate>${new Date(item.published * 1000
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>
 <title>${xml(feed.title)}</title><link>${xml(feed.link)}</link><description>${xml(feed.description)}</description>
-<atom:link href="${xml(feed.self)}" rel="self" type="application/rss+xml"/>
+<atom:link href="${xml(self)}" rel="self" type="application/rss+xml"/>
 <ttl>5</ttl>${items}</channel></rss>`;
 }

@@ -46,8 +46,8 @@ mock.module("../listening/repo", () => ({
 
 const { router } = await import("./routes");
 
-function request(path: string, headers?: Record<string, string>) {
-  return router.handle(new Request(`https://sonosphere.test${path}`, { headers }));
+function request(path: string, headers?: Record<string, string>, base = "https://sonosphere.test") {
+  return router.handle(new Request(`${base}${path}`, { headers }));
 }
 
 let clock = Date.UTC(2026, 0, 1);
@@ -210,6 +210,23 @@ test("feed cache keys use the normalised username", async () => {
   expect(response.status).toBe(200);
   expect(state.calls).toEqual([]);
   expect(await response.text()).toContain("<title>Sonosphere / Mixed / Top tracks</title>");
+});
+
+test("feed cache is shared across hosts and tracking queries", async () => {
+  state.user = { ...baseUser, id: 95, username: "shared" };
+  state.charts = { tracks: { items: [{ artist: "A", title: "B", playcount: 1 }], total: 1 } };
+
+  const first = await request("/api/feeds/shared/tracks");
+  const etag = first.headers.get("ETag");
+  state.calls = [];
+
+  const second = await request("/api/feeds/shared/tracks?utm_source=rss", undefined, "https://mirror.test");
+  expect(second.status).toBe(200);
+  expect(second.headers.get("ETag")).not.toBe(etag);
+  expect(state.calls).toEqual([]);
+  expect(await second.text()).toContain(
+    '<atom:link href="https://sonosphere.test/api/feeds/shared/tracks?utm_source=rss" rel="self" type="application/rss+xml"/>'
+  );
 });
 
 test("cached feeds revalidate visibility on a slower schedule", async () => {
