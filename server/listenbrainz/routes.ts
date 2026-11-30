@@ -12,7 +12,7 @@ import { names } from "../listening/service";
 import { canSee, canSeeCharts } from "../users/service";
 import { notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
-import { currentId } from "../site/short";
+import { currentId, currentIds } from "../site/short";
 import { findLink } from "../spotify/repo";
 import * as users from "../users/repo";
 import { clean, isObject, now, UUID } from "../util";
@@ -341,19 +341,26 @@ on(endpoints.userFeedback, async (c) => {
 async function forRecordings(c: Ctx, msids: unknown[], mbids: unknown[]) {
   const u = await named(c.params[0]!);
   if (msids.length + mbids.length > maxFeedbackRecordings) bad("tooManyRecordingsAskAbout");
-  const asked: { msid: string | null; mbid: string | null; trackId: number | null }[] = [];
-  for (const m of msids) asked.push({ msid: uuid(m), mbid: null, trackId: await trackOf(m, null) });
-  const recordingTracks = await repo.tracksOfRecordings(mbids.map(mbidOf).filter((mbid) => mbid !== null));
-  for (const m of mbids) {
-    const mbid = uuid(m);
-    const ours = msidTrack(mbid);
-    const trackId = ours ? await currentId("track", ours) : (recordingTracks.get(mbid ?? "") ?? null);
-    asked.push({ msid: null, mbid, trackId });
-  }
-  const known = asked.flatMap((a) => (a.trackId ? [a.trackId] : []));
+  const asked = [
+    ...msids.map((m) => ({ msid: uuid(m), mbid: null })),
+    ...mbids.map((m) => ({ msid: null, mbid: uuid(m) })),
+  ].map((a) => ({ ...a, localId: msidTrack(a.msid ?? a.mbid), externalMbid: mbidOf(a.mbid) }));
+
+  const localIds = asked.flatMap(({ localId }) => (localId && localId <= 2 ** 31 - 1 ? [localId] : []));
+  const externalMbids = asked.flatMap(({ externalMbid }) => (externalMbid ? [externalMbid] : []));
+  const [localTracks, externalTracks] = await Promise.all([
+    currentIds("track", localIds),
+    repo.tracksOfRecordings(externalMbids),
+  ]);
+  const resolved = asked.map(({ msid, mbid, localId, externalMbid }) => ({
+    msid,
+    mbid,
+    trackId: localId ? localTracks.get(localId) : externalMbid ? externalTracks.get(externalMbid) : undefined,
+  }));
+  const known = resolved.flatMap(({ trackId }) => (trackId ? [trackId] : []));
   const loved = canSeeCharts(u, await c.viewer()) ? await repo.lovesAmong(u.id, known) : [];
   const at = new Map(loved.map((l) => [l.trackId, l.at]));
-  const feedback = asked.map((a) => ({
+  const feedback = resolved.map((a) => ({
     created: (a.trackId && at.get(a.trackId)) || null,
     recording_msid: a.msid,
     recording_mbid: a.mbid,

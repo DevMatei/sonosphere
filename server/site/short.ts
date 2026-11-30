@@ -1,6 +1,6 @@
 // sonosp.here/<username>, sonosp.here/u/<base-36 user id> and sonosp.here/<a|r|t>/<base-36 id>; Caddy sends that
 // host's paths here.
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { albums, artists, catalogueMoves, tracks, users } from "../db/schema";
 import { Router } from "../http";
@@ -25,6 +25,17 @@ const moveTarget = (kind: Kind, id: number) =>
 export async function currentId(kind: Kind, id: number) {
   const moved = await first(moveTarget(kind, id));
   return moved?.to ?? id;
+}
+
+export async function currentIds(kind: Kind, ids: number[]) {
+  const resolved = new Map(ids.map((id) => [id, id]));
+  if (!resolved.size) return resolved;
+  const moves = await db
+    .select({ from: catalogueMoves.fromId, to: catalogueMoves.toId })
+    .from(catalogueMoves)
+    .where(and(eq(catalogueMoves.kind, kind), inArray(catalogueMoves.fromId, [...resolved.keys()])));
+  for (const { from, to } of moves) resolved.set(from, to);
+  return resolved;
 }
 
 async function pathOf(kind: Kind, id: number) {
