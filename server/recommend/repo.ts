@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, transact } from "../db/client";
 export { databaseUrl } from "../db/client";
@@ -341,13 +341,28 @@ export async function userSimilarity(a: number, b: number): Promise<number> {
   return row.dot / Math.sqrt(row.na * row.nb);
 }
 
-export async function library(userId: number) {
+export async function topLibraryArtists(userId: number, limit: number) {
   return db
     .select({ id: userArtists.artistId, name: artists.name, c: userArtists.plays })
     .from(userArtists)
     .innerJoin(artists, eq(artists.id, userArtists.artistId))
     .where(eq(userArtists.userId, userId))
-    .orderBy(desc(userArtists.plays));
+    .orderBy(desc(userArtists.plays))
+    .limit(limit);
+}
+
+export async function knownArtistIds(userId: number, ids: number[], minPlays: number) {
+  if (!ids.length) return [];
+  return db
+    .select({ id: userArtists.artistId })
+    .from(userArtists)
+    .where(
+      and(
+        eq(userArtists.userId, userId),
+        gte(userArtists.plays, minPlays),
+        sql`${userArtists.artistId} = ANY(${sql.param(ids)}::int[])`
+      )
+    );
 }
 
 export async function dislikes(userId: number) {
@@ -404,10 +419,15 @@ export async function sessionNeighbours(
 
 /** Each play counts less the older it is (`scale` seconds to fall to 1/e). */
 export async function recentWeights(userId: number, since: number, scale: number, cap: number) {
-  return rowsOf<{ id: number; w: number }>(sql`
-    SELECT artist_id AS id, SUM(exp(-(${now()} - played_at) / ${scale}::double precision)) AS w FROM
+  return rowsOf<{ id: number; w: number; name: string | null }>(sql`
+    WITH weights AS (
+      SELECT artist_id AS id, SUM(exp(-(${now()} - played_at) / ${scale}::double precision)) AS w FROM
       (SELECT artist_id, played_at FROM ${scrobbles} WHERE user_id = ${userId} AND played_at >= ${since} ORDER BY played_at DESC LIMIT ${cap}) recent
-    GROUP BY artist_id`);
+      GROUP BY artist_id
+    )
+    SELECT weights.id, weights.w, a.name FROM weights
+    LEFT JOIN ${userArtists} ua ON ua.user_id = ${userId} AND ua.artist_id = weights.id
+    LEFT JOIN ${artists} a ON a.id = ua.artist_id`);
 }
 
 /** The top artists of a user's closest neighbours, weighted by how close each neighbour is. */
