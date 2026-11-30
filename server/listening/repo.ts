@@ -2130,13 +2130,28 @@ export async function* exportLoved(userId: number): AsyncGenerator<ExportRow[]> 
   }
 }
 
+const PLAYING_CLEANUP_BATCH = 500;
+
 export async function dropExpiredNowPlaying(): Promise<void> {
-  const expired = await db.delete(playing).where(lt(playing.expiresAt, now())).returning({ userId: playing.userId });
-  if (expired.length)
+  for (;;) {
+    const expired = await db.execute<{ userId: number }>(sql`
+      WITH oldest AS (
+        SELECT user_id FROM ${playing}
+        WHERE ${playing.expiresAt} < ${now()}
+        ORDER BY ${playing.expiresAt}
+        LIMIT ${PLAYING_CLEANUP_BATCH}
+      )
+      DELETE FROM ${playing} play USING oldest
+      WHERE play.user_id = oldest.user_id
+      RETURNING play.user_id AS "userId"
+    `);
+    if (!expired.length) return;
     listeningChangedMany(
       expired.map((row) => row.userId),
       "nowplaying"
     );
+    if (expired.length < PLAYING_CLEANUP_BATCH) return;
+  }
 }
 
 export async function topArtists(s: Scope, limit = 50, offset = 0): Promise<TopList<TopArtist>> {
