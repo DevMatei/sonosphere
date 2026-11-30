@@ -19,7 +19,8 @@ permissions:
   packages: write
 
 jobs:
-  # Only the fast checks block a deploy; the slower suites report to Discord if they fail.
+  # Only the fast checks block a deploy; the slower suites report to Discord if they fail. They start after the gate
+  # so the free plan's 20 concurrent jobs never queue the gate or the build behind them.
   gate:
     if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
     permissions:
@@ -30,6 +31,7 @@ jobs:
       suite: gate
 
   suites:
+    needs: gate
     if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -40,7 +42,7 @@ jobs:
 
   report:
     needs: suites
-    if: failure()
+    if: failure() && needs.suites.result == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

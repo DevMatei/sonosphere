@@ -31,10 +31,10 @@ const [publish, ci, translate] = await Promise.all([
 test("main pushes, including English copy changes, publish independently of Auto-translate after the CI gate passes", () => {
   expect(publish.on.push).toEqual({ branches: ["main"] });
   expect(publish.jobs.gate.needs).toBeUndefined();
-  expect(publish.jobs.suites.needs).toBeUndefined();
+  expect(publish.jobs.suites.needs).toBe("gate");
   expect(publish.jobs.build.needs).toBeUndefined();
   expect(publish.jobs.publish).toBeUndefined();
-  expect(publish.jobs.report).toMatchObject({ needs: "suites", if: "failure()" });
+  expect(publish.jobs.report).toMatchObject({ needs: "suites", if: "failure() && needs.suites.result == 'failure'" });
 
   const build = publish.jobs.build.steps ?? [];
   const tag = build.at(-1);
