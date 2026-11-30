@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, setSystemTime, test } from "bun:test";
 import type { Viewer } from "../http";
 import type { FriendPlay } from "../listening/repo";
 import type { PublicUser } from "../../shared/users";
@@ -321,6 +321,27 @@ test("the friends feed puts now-playing listeners first, then recent plays", asy
     [2, false],
   ]);
   expect(state.calls).toEqual(["openFollowees:7", "friendPlays:2,3,4"]);
+});
+
+test("the friends feed is reused per viewer for half a minute", async () => {
+  state.user = { ...member, id: 8 } as Viewer;
+  state.actor = state.user;
+  state.openFollowees = [{ id: 2, username: "older" }] as PublicUser[];
+  state.friendPlays = new Map<number, FriendPlay>([
+    [2, { nowPlaying: false, track: { title: "Recent", artist: "A", playedAt: 50 } }],
+  ]);
+
+  await request("/api/home/friends");
+  await request("/api/home/friends");
+  expect(state.calls.filter((call) => call.startsWith("openFollowees:"))).toHaveLength(1);
+
+  setSystemTime(new Date(Date.now() + 31_000));
+  try {
+    await request("/api/home/friends");
+  } finally {
+    setSystemTime();
+  }
+  expect(state.calls.filter((call) => call.startsWith("openFollowees:"))).toHaveLength(2);
 });
 
 test("the home page falls back to all time when the week is quiet", async () => {
