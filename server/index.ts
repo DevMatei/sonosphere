@@ -18,6 +18,7 @@ import { dropOldMailLog } from "./mail/routes";
 import { syncCorrections } from "./corrections/service";
 import { exclusive, releaseAll } from "./kv";
 import { sweepUnused } from "./images/repo";
+import { warmStandings } from "./home/repo";
 import { startDm } from "./dm/routes";
 import { dropExpiredNowPlaying, ensureTallies } from "./listening/repo";
 import { upgrade, websocket, type SocketData } from "./realtime";
@@ -167,6 +168,7 @@ const housekeeping = [
   { name: "mail-log", every: 24 * 60 * 60_000, budget: 2 * 60_000, run: dropOldMailLog },
   { name: "discord-roles", every: 24 * 60 * 60_000, budget: 15 * 60_000, run: syncRoles },
   { name: "invite-cosmetics", every: 6 * 60 * 60_000, budget: 5 * 60_000, run: syncInviteCosmetics },
+  { name: "leaderboards", every: 5 * 60_000, budget: 60_000, run: warmStandings },
 ].map(
   (job): HousekeepingJob => ({
     ...job,

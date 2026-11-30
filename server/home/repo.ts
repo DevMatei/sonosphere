@@ -4,7 +4,7 @@ import { and, count, countDistinct, desc, eq, gt, gte, inArray, sql } from "driz
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { exclusive, getJson, setJson } from "../kv";
-import { fail } from "../http";
+import { HttpError } from "../http";
 import {
   albums,
   artists,
@@ -23,18 +23,19 @@ import { openListener, publicCols, publicUser } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { now } from "../util";
 import type { EventSummary } from "../../shared/events";
-import type {
-  ChartTag,
-  FanEntry,
-  FriendLove,
-  Home,
-  Leader,
-  LeaderBoard,
-  Leaderboard,
-  LeaderPage,
-  LeaderPeriod,
-  ListenerEntry,
-  SiteTotals,
+import {
+  LEADER_PERIODS,
+  type ChartTag,
+  type FanEntry,
+  type FriendLove,
+  type Home,
+  type Leader,
+  type LeaderBoard,
+  type Leaderboard,
+  type LeaderPage,
+  type LeaderPeriod,
+  type ListenerEntry,
+  type SiteTotals,
 } from "../../shared/home";
 import type { TagCount } from "../../shared/tags";
 import type { Paging, PublicUser } from "../../shared/users";
@@ -339,10 +340,9 @@ function rankListeners(list: Listener[], metric: Metric): ListenerEntry[] {
     .slice(0, LEADER_ROWS);
 }
 
-const building = new Map<LeaderPeriod, Promise<Standings>>();
+const building = new Map<LeaderPeriod, Promise<Standings | null>>();
 const STANDINGS_TTL = 600_000;
 const BUILD_LEASE = 5_000;
-const BUILD_WAIT = 8_000;
 
 async function buildStandings(period: LeaderPeriod, key: string): Promise<Standings> {
   const from = since(period);
@@ -368,29 +368,35 @@ async function buildStandings(period: LeaderPeriod, key: string): Promise<Standi
   }
 }
 
-async function loadStandings(period: LeaderPeriod): Promise<Standings> {
+async function loadStandings(period: LeaderPeriod): Promise<Standings | null> {
   const key = `leaderboards:v2:${period}`;
-  const until = performance.now() + BUILD_WAIT;
-  do {
-    const cached = await getJson<Standings>(key);
-    if (cached) return cached;
-    const result = await exclusive(key, BUILD_LEASE, async () => {
-      return (await getJson<Standings>(key)) ?? buildStandings(period, key);
-    });
-    if (result) return result;
-    await Bun.sleep(250);
-  } while (performance.now() < until);
-  return fail(503, "somethingWentWrong");
+  const cached = await getJson<Standings>(key);
+  if (cached) return cached;
+
+  const result = await exclusive(key, BUILD_LEASE, async () => {
+    return (await getJson<Standings>(key)) ?? buildStandings(period, key);
+  });
+  return result ?? getJson<Standings>(key);
 }
 
 // One scan of a whole window of plays serves every board and page; ten minutes old is fresh enough.
-async function standings(period: LeaderPeriod): Promise<Standings> {
+function prepareStandings(period: LeaderPeriod): Promise<Standings | null> {
   let pending = building.get(period);
   if (!pending) {
     pending = loadStandings(period).finally(() => building.delete(period));
     building.set(period, pending);
   }
   return pending;
+}
+
+async function standings(period: LeaderPeriod): Promise<Standings> {
+  const result = await prepareStandings(period);
+  if (!result) throw new HttpError(503, "leaderboardWarming", 2);
+  return result;
+}
+
+export async function warmStandings() {
+  for (const period of LEADER_PERIODS) await prepareStandings(period);
 }
 
 export async function leaderboard(period: LeaderPeriod): Promise<Leaderboard> {

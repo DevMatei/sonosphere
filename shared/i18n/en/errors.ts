@@ -380,4 +380,5 @@ export default {
   duplicateScrobble: "Duplicate scrobble",
   pickMusicServerKind: "Pick a music server type.",
   periodWeekMonthYearOverall: "period must be 7day, 1month, 12month or overall",
+  leaderboardWarming: "The leaderboard is updating. Try again shortly.",
 };
