@@ -37,7 +37,7 @@ export async function saveImage(img: Converted, uploaderId: number | null, at = 
   const id = rid(16);
   const key = `img/${id}`;
   const size = img.large.length + img.small.length;
-  await reserveSiteBytes(db, size);
+  await reserveSiteBytes(db, size, id);
   let started = false;
   return uploadWithCleanup(
     key,
@@ -60,7 +60,7 @@ export async function saveImage(img: Converted, uploaderId: number | null, at = 
       try {
         if (started) await deleteFiles(key);
       } finally {
-        await releaseSiteBytes(db, size);
+        await releaseSiteBytes(db, size, id);
       }
     }
   );
@@ -81,7 +81,7 @@ export async function saveGif(data: Uint8Array, uploaderId: number): Promise<str
       createdAt: now(),
     });
     // last, so writing the row does not hold the counter lock
-    await reserveSiteBytes(tx, bytes.length);
+    await reserveSiteBytes(tx, bytes.length, id);
   });
   return id;
 }

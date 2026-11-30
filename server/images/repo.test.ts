@@ -13,8 +13,8 @@ const state = {
   deleteError: null as Error | null,
   failPutSuffix: null as string | null,
   writes: [] as number[],
-  reserved: [] as { conn: unknown; size: number }[],
-  released: [] as { conn: unknown; size: number }[],
+  reserved: [] as { conn: unknown; size: number; seed: string }[],
+  released: [] as { conn: unknown; size: number; seed: string }[],
   sweeps: [] as { conn: unknown; remove: (key: string) => Promise<void> }[],
   retries: 0,
 };
@@ -62,11 +62,11 @@ mock.module("../storage/budget", () => ({
   },
 }));
 mock.module("./quota", () => ({
-  reserveSiteBytes: async (conn: unknown, size: number) => {
-    state.reserved.push({ conn, size });
+  reserveSiteBytes: async (conn: unknown, size: number, seed: string) => {
+    state.reserved.push({ conn, size, seed });
   },
-  releaseSiteBytes: async (conn: unknown, size: number) => {
-    state.released.push({ conn, size });
+  releaseSiteBytes: async (conn: unknown, size: number, seed: string) => {
+    state.released.push({ conn, size, seed });
   },
 }));
 mock.module("./sweep", () => ({
@@ -130,7 +130,7 @@ test("saving a converted picture reserves bytes, uploads both files, then insert
   ]);
   expect(state.puts[0]!.data).toEqual(IMAGE.large);
   expect(state.puts[1]!.data).toEqual(IMAGE.small);
-  expect(state.reserved).toEqual([{ conn: db, size: 3 }]);
+  expect(state.reserved).toEqual([{ conn: db, size: 3, seed: id }]);
   expect(state.released).toEqual([]);
   expect(state.retries).toBe(1);
   const insert = state.queries.find(({ sql }) => sql.startsWith('insert into "images"'))!;
@@ -142,10 +142,11 @@ test("a failed second upload removes both files and releases the reservation", a
 
   await expect(saveImage(IMAGE, 7, 1_700_000_000)).rejects.toThrow("put failed");
 
-  const id = state.puts[0]!.key.replace(/\.webp$/, "");
-  expect(state.deletes).toEqual([`${id}.webp`, `${id}-s.webp`]);
+  const key = state.puts[0]!.key.replace(/\.webp$/, "");
+  const id = key.slice("img/".length);
+  expect(state.deletes).toEqual([`${key}.webp`, `${key}-s.webp`]);
   expect(state.writes).toEqual([2, 2]);
-  expect(state.released).toEqual([{ conn: db, size: 3 }]);
+  expect(state.released).toEqual([{ conn: db, size: 3, seed: id }]);
   expect(state.queries.some(({ sql }) => sql.startsWith('insert into "images"'))).toBe(false);
 });
 
@@ -155,7 +156,7 @@ test("a failed row insert removes the uploaded files and releases the reservatio
   await expect(saveImage(IMAGE, null, 1)).rejects.toThrow("Failed query");
 
   expect(state.deletes).toHaveLength(2);
-  expect(state.released).toEqual([{ conn: db, size: 3 }]);
+  expect(state.released).toEqual([{ conn: db, size: 3, seed: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
 });
 
 test("a cleanup delete failure still releases the reservation and preserves the upload error", async () => {
@@ -164,7 +165,7 @@ test("a cleanup delete failure still releases the reservation and preserves the 
 
   await expect(saveImage(IMAGE, 7, 1)).rejects.toThrow("Failed query");
 
-  expect(state.released).toEqual([{ conn: db, size: 3 }]);
+  expect(state.released).toEqual([{ conn: db, size: 3, seed: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
 });
 
 test("saving a GIF stores its original bytes and dimensions without object storage", async () => {
@@ -179,7 +180,7 @@ test("saving a GIF stores its original bytes and dimensions without object stora
   expect(insert.params.slice(3, 5)).toEqual([21, 3]);
   expect(insert.params[5]).toBe(4);
   expect(insert.params[6]).toBe(7);
-  expect(state.reserved).toEqual([{ conn: tx, size: 21 }]);
+  expect(state.reserved).toEqual([{ conn: tx, size: 21, seed: id }]);
   expect(state.puts).toEqual([]);
 });
 

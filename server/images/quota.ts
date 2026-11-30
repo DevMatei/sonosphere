@@ -1,28 +1,28 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { type Conn } from "../db/client";
 import { siteStorage } from "../db/schema";
 import { fail } from "../http";
 import { caps } from "../storage/budget";
 
-const SITE_ROW = 1;
+const SITE_SHARDS = 16;
 
-export async function reserveSiteBytes(conn: Conn, size: number): Promise<void> {
+const shardOf = (seed: string) => 1 + (Number.parseInt(seed.slice(0, 8), 16) % SITE_SHARDS);
+
+export async function reserveSiteBytes(conn: Conn, size: number, seed: string): Promise<void> {
   const max = caps.siteBytes;
-  const [row] = await conn
-    .update(siteStorage)
-    .set({ used: sql`${siteStorage.used} + ${size}` })
-    .where(
-      max === null
-        ? eq(siteStorage.id, SITE_ROW)
-        : and(eq(siteStorage.id, SITE_ROW), sql`${siteStorage.used} + ${size} <= ${max}`)
-    )
-    .returning({ id: siteStorage.id });
-  if (!row) fail(503, "pictureUploadsPausedNow");
+  if (max !== null) {
+    const [row] = await conn.select({ used: sql<number>`COALESCE(SUM(${siteStorage.used}), 0)` }).from(siteStorage);
+    if (Number(row?.used ?? 0) + size > max) fail(503, "pictureUploadsPausedNow");
+  }
+  await conn
+    .insert(siteStorage)
+    .values({ id: shardOf(seed), used: size })
+    .onConflictDoUpdate({ target: siteStorage.id, set: { used: sql`${siteStorage.used} + ${size}` } });
 }
 
-export async function releaseSiteBytes(conn: Conn, size: number): Promise<void> {
+export async function releaseSiteBytes(conn: Conn, size: number, seed: string): Promise<void> {
   await conn
     .update(siteStorage)
     .set({ used: sql`${siteStorage.used} - ${size}` })
-    .where(eq(siteStorage.id, SITE_ROW));
+    .where(eq(siteStorage.id, shardOf(seed)));
 }
