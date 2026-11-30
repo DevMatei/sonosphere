@@ -63,6 +63,7 @@ mock.module("../users/repo", () => ({
   },
 }));
 mock.module("./repo", () => ({
+  LISTENING_DAYS: 10,
   trustOf: async (userId: number) => {
     state.trustCalls.push(userId);
     return state.trust;
@@ -88,6 +89,7 @@ mock.module("./repo", () => ({
 const service = await import("./service");
 
 beforeEach(() => {
+  service.clearProbationCache();
   state.trust = null;
   state.trustCalls = [];
   state.signals = { ...zeroSignals };
@@ -147,7 +149,7 @@ test("score caps positive signals and drops zero rows", () => {
 
   expect(points).toEqual([
     { label: "Confirmed email", points: 10 },
-    { label: "Listened on 100 days since joining", points: 30 },
+    { label: "Listened on 10+ days since joining", points: 30 },
     { label: "Followed by 100 trusted members", points: 40 },
     { label: "100 message requests accepted by trusted members", points: 32 },
     { label: "Messaged first by 100 trusted members", points: 20 },
@@ -195,11 +197,24 @@ test("onProbation follows held and cleared state", async () => {
   expect(await service.onProbation(member)).toBe(true);
 
   state.trust = { userId: 7, held: true, clearedAt: 900 } as Trust;
+  service.clearProbationCache();
   expect(await service.onProbation(member)).toBe(true);
 
   state.trust = { userId: 7, held: false, clearedAt: 900 } as Trust;
+  service.clearProbationCache();
   expect(await service.onProbation(member)).toBe(false);
   expect(state.trustCalls).toEqual([7, 7, 7]);
+});
+
+test("onProbation caches briefly and rereads after the TTL", async () => {
+  expect(await service.onProbation(member)).toBe(true);
+  expect(await service.onProbation(member)).toBe(true);
+  expect(state.trustCalls).toEqual([7]);
+
+  state.trust = { userId: 7, held: false, clearedAt: 900 } as Trust;
+  state.now += service.PROBATION.PROBATION_TTL;
+  expect(await service.onProbation(member)).toBe(false);
+  expect(state.trustCalls).toEqual([7, 7]);
 });
 
 test("limit divides the allowance while on probation, with a minimum of one", async () => {
@@ -256,6 +271,7 @@ test("standing explains the whole trust calculation", async () => {
     ],
   });
   expect(state.lookups).toEqual([1]);
+  expect(state.trustCalls).toEqual([7]);
 });
 
 test("standing handles a grant without a clearing member and staff", async () => {

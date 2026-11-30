@@ -15,6 +15,8 @@ import {
 import { first } from "../util";
 import type { User } from "../users/repo";
 
+export const LISTENING_DAYS = 10;
+
 export type Trust = typeof userTrust.$inferSelect;
 export type Signals = {
   listeningDays: number;
@@ -50,9 +52,12 @@ export async function signalsFor(batch: User[]): Promise<(Signals & { userId: nu
 
   return db.execute<Signals & { userId: number }>(sql`
     SELECT candidate.id AS "userId", threads.*,
-      (SELECT COUNT(DISTINCT ${scrobbles.playedAt} / 86400)::integer FROM ${scrobbles}
-       WHERE ${scrobbles.userId} = candidate.id AND ${scrobbles.source} <> 'import'
-         AND ${scrobbles.playedAt} >= candidate.registered_at) AS "listeningDays",
+      (SELECT COUNT(*)::integer FROM (
+         SELECT DISTINCT ${scrobbles.playedAt} / 86400 AS day FROM ${scrobbles}
+         WHERE ${scrobbles.userId} = candidate.id AND ${scrobbles.source} <> 'import'
+           AND ${scrobbles.playedAt} >= candidate.registered_at
+         LIMIT ${LISTENING_DAYS}
+       ) AS days) AS "listeningDays",
       (SELECT COUNT(*)::integer FROM ${follows}
        WHERE ${follows.followeeId} = candidate.id AND ${trusted(sql`${follows.followerId}`)}) AS "trustedFollowers",
       (SELECT COUNT(*)::integer FROM ${lovedTracks} WHERE ${lovedTracks.userId} = candidate.id) AS loved,

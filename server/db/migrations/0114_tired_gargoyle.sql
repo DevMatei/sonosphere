@@ -1,0 +1,1 @@
+CREATE INDEX "reports_target" ON "reports" USING btree ("target_type","target_id","outcome");

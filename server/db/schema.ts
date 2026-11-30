@@ -1083,6 +1083,7 @@ export const reports = pgTable(
   },
   (table) => [
     index("reports_status").on(table.status, table.createdAt),
+    index("reports_target").on(table.targetType, table.targetId, table.outcome),
     uniqueIndex("reports_open_by_reporter")
       .on(table.reporterId, table.targetType, table.targetId)
       .where(sql`${table.status} = 'open'`),

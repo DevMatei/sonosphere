@@ -117,7 +117,7 @@ test("signalsFor scores every candidate in one query", async () => {
   expect(query!.sql).toContain("CROSS JOIN LATERAL");
   expect(query!.sql).toContain("source");
   expect(query!.sql).toContain("'import'");
-  expect(query!.params).toEqual([7, 100, 8, 200]);
+  expect(query!.params).toEqual([10, 7, 100, 8, 200]);
 });
 
 test("signals reads the row for one user", async () => {
