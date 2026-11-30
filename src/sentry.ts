@@ -1,7 +1,13 @@
 import * as Sentry from "@sentry/react";
-import { useEffect } from "react";
+import { useEffect, type ErrorInfo } from "react";
 import { useLocation, useNavigationType, createRoutesFromChildren, matchRoutes } from "react-router-dom";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
+
+export function reportRenderError(error: unknown, info: ErrorInfo) {
+  Sentry.captureReactException(error, info, {
+    mechanism: { handled: true, type: "auto.function.react.error_boundary" },
+  });
+}
 
 // the build defines SENTRY_RELEASE; the dev bundler only defines NODE_ENV
 const release = process.env.NODE_ENV === "production" ? process.env.SENTRY_RELEASE : "dev";

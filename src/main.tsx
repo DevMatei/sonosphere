@@ -1,14 +1,17 @@
 import { Ico, Spinner } from "./icons";
 import { registerPwa } from "./pwa";
 import {
+  Component,
   lazy,
   Suspense,
   useCallback,
   useEffect,
   useState,
   type ComponentProps,
+  type ErrorInfo,
   type FocusEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { Theme } from "@astryxdesign/core/theme";
 import { LinkProvider } from "@astryxdesign/core/Link";
@@ -20,11 +23,9 @@ import { LanguageMenu } from "./ui/language-picker";
 import { Hud } from "./ui/hud";
 import { loadLocale, t } from "./i18n";
 import { Button, RouteLink } from "./kit";
-import "./sentry";
 import { createRoot } from "react-dom/client";
 import { PageMetadata } from "./page-metadata";
-import * as Sentry from "@sentry/react";
-import { isStaleBuild, recoverAsset } from "./asset-recovery";
+import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   clock,
@@ -904,6 +905,10 @@ function App() {
   const [ready, setReady] = useState(!!boot);
   const pageTheme = usePageTheme();
   const themePref = me?.theme ?? pageTheme;
+  useEffect(() => {
+    void import("./sentry").catch(() => {});
+  }, []);
+
   // Wait for the session check, or a signed-in reload would forget the remembered theme.
   useEffect(() => {
     if (ready) applyTheme(themePref);
@@ -1007,29 +1012,58 @@ function App() {
   );
 }
 
-function reloadOnStaleBuild(error: unknown) {
-  if (isStaleBuild(error)) recoverAsset();
+class AppErrorBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    if (isStaleBuild(error)) {
+      recoverAsset();
+      return;
+    }
+    void import("./sentry").then(({ reportRenderError }) => reportRenderError(error, info)).catch(() => {});
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div style={{ padding: 24 }}>
+        <p>{t("common.somethingWrong")}</p>
+        <button type="button" onClick={() => this.setState({ failed: false })}>
+          {t("common.tryAgain")}
+        </button>
+      </div>
+    );
+  }
 }
 
 // Bun can re-evaluate this entry during HMR; keep one React root for the page.
-const g = globalThis as typeof globalThis & { __spinRoot?: ReturnType<typeof createRoot> };
+const g = globalThis as typeof globalThis & {
+  __spinRoot?: ReturnType<typeof createRoot>;
+  __spinAssetRecoveryListening?: boolean;
+};
+if (!g.__spinAssetRecoveryListening) {
+  g.__spinAssetRecoveryListening = true;
+  window.addEventListener(
+    "error",
+    (event) => {
+      if (isFailedBuildLink(event)) recoverAsset();
+    },
+    true
+  );
+}
 registerPwa();
 // The guest shell can paint on its own. Wait for the app layout styles before replacing it.
 const stylesheet = document.querySelector<HTMLLinkElement>("#app-styles");
 function render() {
   const root = (g.__spinRoot ??= createRoot(document.getElementById("root")!));
   root.render(
-    <Sentry.ErrorBoundary
-      onError={reloadOnStaleBuild}
-      fallback={({ resetError }) => (
-        <div style={{ padding: 24 }}>
-          <p>{t("common.somethingWrong")}</p>
-          <button onClick={() => resetError()}>{t("common.tryAgain")}</button>
-        </div>
-      )}
-    >
+    <AppErrorBoundary>
       <App />
-    </Sentry.ErrorBoundary>
+    </AppErrorBoundary>
   );
 }
 
