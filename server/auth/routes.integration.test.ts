@@ -344,8 +344,8 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     const linked = `${recent}&scrobble=${id}`;
     expect(await (await call(linked)).json()).toMatchObject({ items: [{ id, title: "Earlier play" }], total: 1 });
 
-    await signup("otherfeedlistener");
-    expect(await (await call(`/api/user/recent?name=otherfeedlistener&scrobble=${id}`)).json()).toMatchObject({
+    await signup("otherlistener");
+    expect(await (await call(`/api/user/recent?name=otherlistener&scrobble=${id}`)).json()).toMatchObject({
       items: [],
       total: 0,
     });
