@@ -175,27 +175,22 @@ export async function relatedTags(tagId: number, limit: number): Promise<TagCoun
     .limit(limit);
 }
 
-// Inside the subquery `taggings` is its own scope, so `tag_id` is always the
-// subquery's column and `id` the outer tag's, whether Drizzle qualifies the names (joins) or not (single-table selects).
-const uses = sql<number>`(SELECT COUNT(*) FROM ${taggings} WHERE ${taggings.tagId} = ${tags.id})`;
-
 // An exact match first, then names starting with `q`, then the most used.
 export async function matchingTags(q: string, limit: number): Promise<TagCount[]> {
   const esc = q.replace(/[\\%_]/g, (m) => "\\" + m);
-  const n = uses.as("count");
   const contains = sql`${tags.nameNorm} LIKE ${`%${esc}%`} ESCAPE '\\'`;
   const starts = sql`${tags.nameNorm} LIKE ${`${esc}%`} ESCAPE '\\'`;
   return db
-    .select({ name: tags.name, count: n })
+    .select({ name: tags.name, count: tags.useCount })
     .from(tags)
     .where(contains)
-    .orderBy(desc(sql`(${eq(tags.nameNorm, q)})`), desc(sql`(${starts})`), desc(n), tags.name)
+    .orderBy(desc(sql`(${eq(tags.nameNorm, q)})`), desc(sql`(${starts})`), desc(tags.useCount), tags.name)
     .limit(limit);
 }
 
 export async function recentTags(userId: number, limit: number): Promise<TagCount[]> {
   return db
-    .select({ name: tags.name, count: uses })
+    .select({ name: tags.name, count: tags.useCount })
     .from(taggings)
     .innerJoin(tags, eq(tags.id, taggings.tagId))
     .where(eq(taggings.userId, userId))
@@ -205,6 +200,9 @@ export async function recentTags(userId: number, limit: number): Promise<TagCoun
 }
 
 export async function popularTags(limit: number): Promise<TagCount[]> {
-  const n = uses.as("count");
-  return db.select({ name: tags.name, count: n }).from(tags).orderBy(desc(n), tags.name).limit(limit);
+  return db
+    .select({ name: tags.name, count: tags.useCount })
+    .from(tags)
+    .orderBy(desc(tags.useCount), tags.name)
+    .limit(limit);
 }

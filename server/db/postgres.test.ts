@@ -133,6 +133,11 @@ integration(
     await seed(upgrade);
     await upgrade`INSERT INTO scrobbles (user_id, track_id, artist_id, album_id, played_at) VALUES (1, 1, 1, 1, 10)`;
     await upgrade`INSERT INTO track_artists (track_id, artist_id, position) VALUES (1, 2, 1)`;
+    await upgrade`INSERT INTO tags (id, name, name_norm) VALUES (1, 'rock', 'rock'), (2, 'rockabilly', 'rockabilly')`;
+    await upgrade`
+      INSERT INTO taggings (user_id, tag_id, item_type, item_id, created_at, weight)
+      VALUES (1, 1, 'artist', 1, 0, 5), (NULL, 1, 'artist', 1, 0, 20)
+    `;
 
     await checkMigrations(upgradeUrl);
     expect(await migrationCount(upgrade)).toBe(prior);
@@ -147,6 +152,27 @@ integration(
   },
   30_000
 );
+
+integration("backfills tag use counts and maintains them through tagging changes", async () => {
+  const counts = async () => (await upgrade`SELECT use_count::int FROM tags ORDER BY id`).map((r) => r.use_count);
+  expect(await counts()).toEqual([2, 0]);
+
+  await upgrade`
+    INSERT INTO taggings (user_id, tag_id, item_type, item_id, created_at)
+    VALUES (1, 1, 'artist', 2, 0), (1, 1, 'artist', 1, 0)
+    ON CONFLICT DO NOTHING
+  `;
+  expect(await counts()).toEqual([3, 0]);
+
+  await upgrade`UPDATE taggings SET tag_id = 2 WHERE item_id = 2`;
+  expect(await counts()).toEqual([2, 1]);
+  await upgrade`DELETE FROM artists WHERE id = 2`;
+  expect(await counts()).toEqual([2, 0]);
+  await upgrade`DELETE FROM taggings WHERE user_id IS NULL`;
+  expect(await counts()).toEqual([1, 0]);
+  await upgrade`TRUNCATE taggings`;
+  expect(await counts()).toEqual([0, 0]);
+});
 
 integration(
   "serializes credit changes, repairs tallies alongside writes, and refiles conflicting scrobbles",
