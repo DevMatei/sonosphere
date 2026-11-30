@@ -785,93 +785,50 @@ function Pages() {
   );
 }
 
-const inApp = (e: Event) => {
-  const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-  if (!a || a.origin !== location.origin || a.target || a.hasAttribute("download") || isServerLink(a.pathname))
-    return null;
-  return a;
-};
-
 function LookAhead() {
-  const here = useLocation();
-  const nav = useNavigate();
+  const { pathname, search } = useLocation();
 
   useEffect(() => {
+    const root = document.getElementById("root");
+    if (!root) return;
+
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let pending = "";
+    let source: "pointer" | "focus" | undefined;
     const cancel = () => {
       clearTimeout(timer);
-      timer = undefined;
-      pending = "";
+      source = undefined;
     };
-    const schedule = (e: Event) => {
-      const a = inApp(e);
-      if (!a) return;
-      const url = a.pathname + a.search;
-      if (url === here.pathname + here.search || url === pending) return;
+    const onIntent = (event: Event) => {
+      const nextSource = event.type.startsWith("pointer") ? "pointer" : "focus";
+      if (event.type !== "pointerover" && event.type !== "focusin") {
+        if (source === nextSource) cancel();
+        return;
+      }
+      const target = event.target;
+      if (!(target instanceof Element)) return;
       cancel();
-      pending = url;
+      source = nextSource;
+      // Resolve the link only after the pointer or focus settles.
       timer = setTimeout(() => {
-        timer = undefined;
-        pending = "";
-        if (!canPrefetch()) return;
-        const chunk = chunkFor(a.pathname);
-        if (chunk) chunk().catch(() => {});
+        source = undefined;
+        if (!canPrefetch() || !root.contains(target)) return;
+        const a = target.closest("a[href]");
+        if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin || a.target || a.hasAttribute("download"))
+          return;
+        if (isServerLink(a.pathname) || a.pathname.startsWith("/api/") || a.pathname + a.search === pathname + search)
+          return;
+        chunkFor(a.pathname)?.().catch(() => {});
         const path = apiFor(a.pathname);
         if (path) prefetch(path, { artwork: true });
       }, 150);
     };
-    const leave = (e: Event) => {
-      const a = inApp(e);
-      if (!a || a.pathname + a.search !== pending) return;
-      const to = (e as MouseEvent | FocusEvent).relatedTarget;
-      if (to instanceof Node && a.contains(to)) return;
-      cancel();
-    };
-    document.addEventListener("mouseover", schedule, { passive: true });
-    document.addEventListener("touchstart", schedule, { passive: true });
-    document.addEventListener("focusin", schedule, { passive: true });
-    document.addEventListener("mouseout", leave, { passive: true });
-    document.addEventListener("focusout", leave, { passive: true });
-    document.addEventListener("touchmove", cancel, { passive: true });
-    document.addEventListener("touchcancel", cancel, { passive: true });
+    const events = ["pointerover", "pointerout", "pointercancel", "focusin", "focusout"];
+    for (const event of events) root.addEventListener(event, onIntent, { passive: true });
     return () => {
       cancel();
-      document.removeEventListener("mouseover", schedule);
-      document.removeEventListener("touchstart", schedule);
-      document.removeEventListener("focusin", schedule);
-      document.removeEventListener("mouseout", leave);
-      document.removeEventListener("focusout", leave);
-      document.removeEventListener("touchmove", cancel);
-      document.removeEventListener("touchcancel", cancel);
+      for (const event of events) root.removeEventListener(event, onIntent);
     };
-  }, [here.pathname, here.search]);
-
-  // Navigate on press rather than release; the click that follows must not navigate a second time.
-  useEffect(() => {
-    let went: HTMLAnchorElement | null = null;
-    const down = (e: MouseEvent) => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
-      const a = inApp(e);
-      if (!a || (e.target as Element).closest("button, input, select, textarea, [role=menu]")) return;
-      if (a.pathname === location.pathname && a.search === location.search) return;
-      const to = a.pathname + a.search + a.hash;
-      if (to !== location.pathname + location.search + location.hash) {
-        nav(to);
-        went = a;
-      }
-    };
-    const click = (e: MouseEvent) => {
-      if (went && inApp(e) === went) e.preventDefault();
-      went = null;
-    };
-    document.addEventListener("mousedown", down);
-    document.addEventListener("click", click, true);
-    return () => {
-      document.removeEventListener("mousedown", down);
-      document.removeEventListener("click", click, true);
-    };
-  }, [nav]);
+  }, [pathname, search]);
 
   return null;
 }
