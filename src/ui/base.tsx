@@ -37,9 +37,11 @@ export function Art({ image, kind = "album" }: { image?: string | null; kind?: "
 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="state empty">{children}</div>;
 function ErrorBox({ error }: { error: ApiError }) {
+  const heading = error.status === 404 ? t("common.nothingHere") : t("common.somethingWrong");
+  const message = error.message.replace(/\.$/, "") === heading.replace(/\.$/, "") ? "" : error.message;
   return (
     <div className="state error">
-      <strong>{error.status === 404 ? t("common.nothingHere") : t("common.somethingWrong")}</strong> {error.message}
+      <strong>{heading}</strong> {message}
     </div>
   );
 }

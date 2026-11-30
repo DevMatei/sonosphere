@@ -1628,6 +1628,7 @@ export async function topAlbumsByArtist(artistIds: number[], limit = 4): Promise
       .select({
         artistId: albums.artistId,
         ...albumCols,
+        image: albumCols.image.as("image"),
         playcount: c.playcount,
         listeners: c.listeners,
       })
