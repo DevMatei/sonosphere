@@ -17,6 +17,7 @@ const WEEK = 604800;
 const SHIFT = 259200;
 const EXTRAS_TTL = 5 * 60_000;
 const COUNTS_TTL = 60_000;
+const TREND_TTL = 5 * 60_000;
 
 type PageExtras = {
   wiki: Awaited<ReturnType<typeof latestWiki>>;
@@ -37,14 +38,20 @@ async function pageExtras(kind: "artist" | "album", id: number): Promise<PageExt
 
 /** Plays per week, oldest first, with empty weeks included. */
 async function trend(scope: Scope, weeks = 26): Promise<TrendPoint[]> {
+  const key = `catalog-trend:${weeks}:${JSON.stringify(scope)}`;
+  const cached = await getJson<TrendPoint[]>(key);
+  if (cached) return cached;
+
   const end = Math.floor((now() + SHIFT) / WEEK);
   const first = end - weeks + 1;
   const rows = await series({ ...scope, from: first * WEEK - SHIFT }, "week");
   const plays = new Map(rows.map((r) => [Number(r.k), r.c]));
-  return Array.from({ length: weeks }, (_, i) => ({
+  const points = Array.from({ length: weeks }, (_, i) => ({
     start: (first + i) * WEEK - SHIFT,
     count: plays.get(first + i) || 0,
   }));
+  await setJson(key, points, TREND_TTL);
+  return points;
 }
 
 /** Page totals move slowly enough that a minute of reuse keeps bursts off the pool. */

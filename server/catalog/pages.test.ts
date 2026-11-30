@@ -267,9 +267,19 @@ test("artistPage gathers stats, albums, tags, events and a weekly trend", async 
 test("artistPage starts every independent query in one wave", async () => {
   const page = artistPage(artist, 7);
 
-  expect(state.calls).toHaveLength(19);
+  expect(state.calls).toHaveLength(18);
   expect(state.calls).toContain("album-aggregates:3");
   await page;
+});
+
+test("artistPage reuses the cached weekly trend", async () => {
+  const first = await artistPage(artist, 7);
+  state.calls = [];
+
+  const second = await artistPage(artist, 7);
+
+  expect(second.trend).toEqual(first.trend);
+  expect(state.calls.some((call) => call.startsWith("series:"))).toBe(false);
 });
 
 test("artistPage without a viewer counts only the whole audience", async () => {
