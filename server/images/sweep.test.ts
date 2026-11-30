@@ -10,6 +10,9 @@ type Removed = { key: string | null; size: number };
 const state = {
   candidates: [] as Candidate[],
   deleteResults: [] as Removed[][],
+  aboutTexts: [] as string[],
+  bodyTexts: [] as string[],
+  refQueries: 0,
   queries: [] as Query[],
   events: [] as string[],
   deleteError: null as Error | null,
@@ -19,6 +22,14 @@ const state = {
 
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
+  if (query.startsWith('select "about" from "users"')) {
+    state.refQueries++;
+    return { rows: state.aboutTexts.map((text) => [text]) };
+  }
+  if (query.startsWith('select "body" from "changelog_posts"')) {
+    state.refQueries++;
+    return { rows: state.bodyTexts.map((text) => [text]) };
+  }
   if (query.startsWith('select "id" from "images"')) {
     const locking = query.endsWith("for update skip locked");
     state.events.push(locking ? "lock" : "select");
@@ -66,6 +77,9 @@ const run = () => sweepUnused(conn as unknown as Conn, deleteFiles);
 beforeEach(() => {
   state.candidates = [];
   state.deleteResults = [];
+  state.aboutTexts = [];
+  state.bodyTexts = [];
+  state.refQueries = 0;
   state.queries = [];
   state.events = [];
   state.deleteError = null;
@@ -89,30 +103,45 @@ test("deletes a conditionally unused row before deleting the returned storage ke
     "release",
     "commit",
   ]);
-  expect(state.queries).toHaveLength(4);
-  expect(state.queries[0]!.params.at(-1)).toBe(200);
-  expect(state.queries[1]!.sql).toContain("for update skip locked");
-  const deletion = state.queries[2]!;
-  expect(deletion.sql).toContain('delete from "images"');
+  expect(state.refQueries).toBe(4);
+  const candidate = state.queries.find(({ sql }) => sql.startsWith('select "id" from "images"'))!;
+  expect(candidate.params.at(-1)).toBe(200);
+  const lock = state.queries.find(({ sql }) => sql.includes("for update skip locked"))!;
+  expect(lock.sql).toContain('select "id" from "images"');
+  const deletion = state.queries.find(({ sql }) => sql.startsWith('delete from "images"'))!;
   expect(deletion.sql).toContain("returning");
   expect(deletion.params).toEqual(["image-a", "https://i.scdn.co/image/%"]);
-  const release = state.queries[3]!;
+  const release = state.queries.find(({ sql }) => sql.startsWith('update "site_storage"'))!;
   expect(release.sql).toContain('update "site_storage"');
   expect(release.params).toEqual([120, 1]);
 });
 
-test("the conditional delete rechecks textual references before any storage deletion", async () => {
-  state.candidates = [{ id: "image-a", key: "img/image-a" }];
+const id = (n: number) => n.toString(16).padStart(32, "0");
+
+test("text references are collected once per batch and keep linked pictures from deletion", async () => {
+  const first = id(1);
+  const second = id(2);
+  state.candidates = [
+    { id: first, key: "img/image-a" },
+    { id: second, key: "img/image-b" },
+  ];
+  state.aboutTexts = [`About /api/image/${first}?s=small`];
+  state.bodyTexts = [`Changelog /api/image/${second}`];
   state.deleteResults = [[]];
 
   await run();
 
   expect(state.events).toEqual(["select", "begin", "lock", "delete-row", "commit"]);
-  const deletion = state.queries[2]!;
-  expect(deletion.sql).toContain("not exists");
-  expect(deletion.sql).toContain('"users"."about"');
-  expect(deletion.sql).toContain("'%/api/image/'");
-  expect(deletion.sql).toContain('"changelog_posts"."body"');
+  // one pass over each text source for the candidates plus one recheck inside the batch
+  expect(state.refQueries).toBe(4);
+  const candidate = state.queries.find(({ sql }) => sql.startsWith('select "id" from "images"'))!;
+  expect(candidate.sql).toContain("not in");
+  const deletion = state.queries.find(({ sql }) => sql.startsWith('delete from "images"'))!;
+  expect(deletion.sql).toContain("not in");
+  expect(deletion.params.slice(0, 4)).toEqual([first, second, first, second]);
+  for (const { sql } of state.queries) {
+    expect(sql).not.toContain("'/api/image/' ||");
+  }
   for (const table of ["users", "artists", "albums", "catalogue_images"]) {
     expect(deletion.sql).toContain(`from "${table}"`);
   }
@@ -181,7 +210,7 @@ test("a partial storage failure rolls back the batch after its storage calls set
     "delete:img/image-b-s.webp",
     "rollback",
   ]);
-  expect(state.queries).toHaveLength(3);
+  expect(state.queries.filter(({ sql }) => sql.startsWith('delete from "images"'))).toHaveLength(1);
 });
 
 test("starts storage deletes concurrently and waits for pending deletes before rollback", async () => {

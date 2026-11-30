@@ -111,6 +111,7 @@ export const users = pgTable(
   (table) => [
     index("users_username_trgm").using("gin", table.usernameNorm.op("gin_trgm_ops")),
     index("users_realname_trgm").using("gin", sql`lower(${table.realname}) gin_trgm_ops`),
+    index("users_about_trgm").using("gin", table.about.op("gin_trgm_ops")),
   ]
 );
 
@@ -1116,7 +1117,10 @@ export const changelogPosts = pgTable(
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
-  (table) => [index("changelog_posts_time").on(table.createdAt, table.id)]
+  (table) => [
+    index("changelog_posts_time").on(table.createdAt, table.id),
+    index("changelog_posts_body_trgm").using("gin", table.body.op("gin_trgm_ops")),
+  ]
 );
 
 export const usernameHistory = pgTable(

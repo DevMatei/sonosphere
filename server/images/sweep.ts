@@ -1,19 +1,27 @@
-import { and, eq, inArray, isNull, like, lt, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, lt, notExists, notInArray, sql } from "drizzle-orm";
 import type { Conn } from "../db/client";
 import { albums, artists, catalogueImages, changelogPosts, images, siteStorage, users } from "../db/schema";
 import { now } from "../util";
 
+const IMAGE_REF = /\/api\/image\/([0-9a-f]{32})/g;
+const LINKED_TEXT = "%/api/image/%";
+
+// One pass over the text that can hold image links, instead of a scan per candidate image.
+async function referencedIds(conn: Conn): Promise<Set<string>> {
+  const abouts = await conn.select({ text: users.about }).from(users).where(like(users.about, LINKED_TEXT));
+  const bodies = await conn
+    .select({ text: changelogPosts.body })
+    .from(changelogPosts)
+    .where(like(changelogPosts.body, LINKED_TEXT));
+  const ids = new Set<string>();
+  for (const { text } of [...abouts, ...bodies]) {
+    for (const match of text.matchAll(IMAGE_REF)) ids.add(match[1]!);
+  }
+  return ids;
+}
+
 const unused = (db: Conn) =>
   and(
-    notExists(
-      db.select({ x: sql`1` }).from(users).where(sql`${users.about} LIKE '%/api/image/' || ${images.id} || '%'`)
-    ),
-    notExists(
-      db
-        .select({ x: sql`1` })
-        .from(changelogPosts)
-        .where(sql`${changelogPosts.body} LIKE '%/api/image/' || ${images.id} || '%'`)
-    ),
     notExists(db.select({ x: sql`1` }).from(users).where(eq(users.imageId, images.id))),
     notExists(db.select({ x: sql`1` }).from(users).where(eq(users.bannerId, images.id))),
     notExists(db.select({ x: sql`1` }).from(artists).where(eq(artists.imageId, images.id))),
@@ -32,10 +40,11 @@ const SWEEP_LIMIT = 200;
 // pictures younger than an hour are left alone: one just uploaded is not attached yet
 export async function sweepUnused(db: Conn, deleteFiles: (key: string) => Promise<void>): Promise<void> {
   const cutoff = now() - 3600;
+  const linked = await referencedIds(db);
   const rows = await db
     .select({ id: images.id })
     .from(images)
-    .where(and(unused(db), lt(images.createdAt, cutoff)))
+    .where(and(unused(db), linked.size ? notInArray(images.id, [...linked]) : undefined, lt(images.createdAt, cutoff)))
     .orderBy(images.id)
     .limit(SWEEP_LIMIT);
   for (let offset = 0; offset < rows.length; offset += BATCH_SIZE) {
@@ -50,6 +59,7 @@ export async function sweepUnused(db: Conn, deleteFiles: (key: string) => Promis
         .for("update", { skipLocked: true });
       if (!locked.length) return;
 
+      const linked = await referencedIds(tx);
       const removed = await tx
         .delete(images)
         .where(
@@ -58,6 +68,7 @@ export async function sweepUnused(db: Conn, deleteFiles: (key: string) => Promis
               images.id,
               locked.map(({ id }) => id)
             ),
+            linked.size ? notInArray(images.id, [...linked]) : undefined,
             unused(tx)
           )
         )
