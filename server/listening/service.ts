@@ -327,32 +327,32 @@ export async function blasts(userId: number, offset: number, z: Zone, viewerId =
   const firstYear = firstPlay ? localDay(z, firstPlay).getUTCFullYear() : centre.getUTCFullYear();
   const years = [];
   for (let year = centre.getUTCFullYear() - 1; year >= firstYear; year--) years.push(year);
-  const all = await Promise.all(
-    years.map(async (year) => {
-      const [m, d] = [centre.getUTCMonth(), centre.getUTCDate()];
-      const mid = Date.UTC(year, m, d) / 1000;
-      const scope: repo.Scope = {
-        userId,
-        viewerId,
-        from: midnight(z, year, m, d - 3),
-        to: midnight(z, year, m, d + 4),
-      };
-      const [counts, artists, tracks] = await Promise.all([
-        repo.counts(scope),
-        repo.topArtists(scope, 5),
-        repo.topTracks(scope, 5),
-      ]);
-      return {
-        year,
-        from: isoDay(mid - 3 * DAY),
-        to: isoDay(mid + 3 * DAY),
-        playcount: counts.playcount,
-        topArtists: artists.items,
-        topTracks: tracks.items,
-      };
-    })
-  );
-  return { date: isoDay(centre.getTime() / 1000), years: all.filter((y) => y.playcount) };
+  const [m, d] = [centre.getUTCMonth(), centre.getUTCDate()];
+  const results: Blasts["years"] = [];
+  const batchSize = 4;
+  for (let i = 0; i < years.length; i += batchSize) {
+    const batch = await Promise.all(
+      years.slice(i, i + batchSize).map(async (year) => {
+        const scope: repo.Scope = {
+          userId,
+          viewerId,
+          from: midnight(z, year, m, d - 3),
+          to: midnight(z, year, m, d + 4),
+        };
+        const playcount = await repo.playcount(scope);
+        if (!playcount) return null;
+
+        const [topArtists, topTracks] = await Promise.all([
+          repo.topArtistsWithoutTotal(scope, 5),
+          repo.topTracksWithoutTotal(scope, 5),
+        ]);
+        const mid = Date.UTC(year, m, d) / 1000;
+        return { year, from: isoDay(mid - 3 * DAY), to: isoDay(mid + 3 * DAY), playcount, topArtists, topTracks };
+      })
+    );
+    results.push(...batch.filter((year) => year !== null));
+  }
+  return { date: isoDay(centre.getTime() / 1000), years: results };
 }
 
 /** Keeps an album only when one is named. */

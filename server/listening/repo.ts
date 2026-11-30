@@ -243,7 +243,7 @@ function catalogued(base: Base, byArtists: (ids: number[]) => SQL, x: Tallies, s
   };
 }
 
-async function topArtistsRows(s: Scope, limit = 50, offset = 0): Promise<TopList<TopArtist>> {
+async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<TopArtist>> {
   if (wholeSite(s)) {
     const x = tallies("artists", s);
     const c = catalogued(artists, (ids) => inArray(artists.id, ids), x, s);
@@ -256,7 +256,7 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0): Promise<TopList
       .limit(limit)
       .offset(offset);
     const count_ = db.select({ c: count() }).from(artists).leftJoin(x, eq(x.k, artists.id)).where(c.where);
-    const [rows, total_] = await Promise.all([items, total(count_)]);
+    const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
     return { items: rows, total: total_ };
   }
   if (oneListener(s)) {
@@ -269,7 +269,8 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0): Promise<TopList
       .orderBy(desc(userArtists.plays), userArtists.artistId)
       .limit(limit)
       .offset(offset);
-    const [rows, total_] = await Promise.all([items, total(db.select({ c: count() }).from(userArtists).where(w))]);
+    const count_ = db.select({ c: count() }).from(userArtists).where(w);
+    const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
     return { items: rows, total: total_ };
   }
   const w = within(s);
@@ -294,15 +295,11 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0): Promise<TopList
     .orderBy(...(s.global ? [desc(heard), desc(plays)] : [desc(plays), desc(heard)]), artists.name, artists.id)
     .limit(limit)
     .offset(offset);
-  const [rows, total_] = await Promise.all([
-    items,
-    total(
-      db
-        .select({ c: countDistinct(p.artistId) })
-        .from(p)
-        .where(mentioned)
-    ),
-  ]);
+  const count_ = db
+    .select({ c: countDistinct(p.artistId) })
+    .from(p)
+    .where(mentioned);
+  const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
   return { items: rows, total: total_ };
 }
 
@@ -674,6 +671,10 @@ function baseFor(s: Scope): Promise<BaseTotals> {
   if (s.albumId) return baseOf.album(s.albumId);
   if (s.artistId) return baseOf.artist(s.artistId);
   return Promise.resolve(null);
+}
+
+export function playcount(s: Scope): Promise<number> {
+  return total(db.select({ c: count() }).from(scrobbles).where(within(s)));
 }
 
 export async function counts(s: Scope): Promise<Counts> {
@@ -1456,6 +1457,12 @@ export async function topArtists(s: Scope, limit = 50, offset = 0): Promise<TopL
   const r = await topArtistsRows(s, limit, offset);
   wantBare("artist", r.items, (r) => r.id);
   return r;
+}
+
+export async function topArtistsWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<TopArtist[]> {
+  const { items } = await topArtistsRows(s, limit, offset, false);
+  wantBare("artist", items, (r) => r.id);
+  return items;
 }
 
 export async function topAlbums(s: Scope, limit = 50, offset = 0): Promise<TopList<TopAlbum>> {
