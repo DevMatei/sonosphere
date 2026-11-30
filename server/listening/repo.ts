@@ -810,22 +810,30 @@ const recentTotalKey = (s: Scope) =>
     .map((v) => v ?? 0)
     .join(":");
 
+function rememberRecent(key: string, entry: { total: Promise<number>; until: number }) {
+  recentTotals.delete(key);
+  recentTotals.set(key, entry);
+  while (recentTotals.size > RECENT_TOTALS_MAX) {
+    const oldest = recentTotals.keys().next().value;
+    if (oldest === undefined) break;
+    recentTotals.delete(oldest);
+  }
+}
+
 function cachedRecentTotal(s: Scope, count_: PromiseLike<{ c: number }[]>): Promise<number> {
   const key = recentTotalKey(s);
   const now = Date.now();
   const hit = recentTotals.get(key);
-  if (hit && hit.until > now) return hit.total;
-
-  recentTotals.delete(key);
-  if (recentTotals.size >= RECENT_TOTALS_MAX) {
-    const oldest = recentTotals.keys().next().value;
-    if (oldest !== undefined) recentTotals.delete(oldest);
+  if (hit && hit.until > now) {
+    rememberRecent(key, hit);
+    return hit.total;
   }
+
   const row = total(count_).catch((error) => {
     if (recentTotals.get(key)?.total === row) recentTotals.delete(key);
     throw error;
   });
-  recentTotals.set(key, { total: row, until: now + RECENT_TOTAL_FOR });
+  rememberRecent(key, { total: row, until: now + RECENT_TOTAL_FOR });
   return row;
 }
 
