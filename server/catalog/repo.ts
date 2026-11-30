@@ -944,6 +944,10 @@ type TrackListRow = {
 };
 
 export async function trackList(albumId: number, viewerId: number, limit = 200): Promise<TrackListRow[]> {
+  const albumTrackIds = db
+    .select({ trackId: albumTracks.trackId })
+    .from(albumTracks)
+    .where(eq(albumTracks.albumId, albumId));
   const stats = db
     .select({
       trackId: userTracks.trackId,
@@ -951,8 +955,7 @@ export async function trackList(albumId: number, viewerId: number, limit = 200):
       listeners: count().as("listeners"),
     })
     .from(userTracks)
-    .innerJoin(albumTracks, eq(albumTracks.trackId, userTracks.trackId))
-    .where(eq(albumTracks.albumId, albumId))
+    .where(inArray(userTracks.trackId, albumTrackIds))
     .groupBy(userTracks.trackId)
     .as("stats");
   const rows = await db
