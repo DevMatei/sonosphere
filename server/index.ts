@@ -66,7 +66,11 @@ if (!production && !preflight && process.env.IMPORT !== "0") {
 }
 
 if (!preflight) {
-  await ensureTallies();
+  // The check scans the whole scrobble log, so replicas booting together share one run and readiness doesn't wait.
+  exclusive("tally-check", 10 * 60_000, ensureTallies).catch((error) => {
+    console.error(error);
+    Sentry.captureException(error);
+  });
   await syncAdmins();
   startDm();
   if (process.env.PAUSE_HEAVY_WORKERS !== "1") {
