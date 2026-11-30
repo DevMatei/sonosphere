@@ -18,7 +18,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact, type Conn, type Tx } from "../db/client";
-import { dmFlags, dmMessages, dmThreads, follows, users } from "../db/schema";
+import { blocks, dmFlags, dmMessages, dmThreads, follows, users } from "../db/schema";
 import { first } from "../util";
 import type { DmCounts, DmUser, ReportedMessage } from "../../shared/dm";
 import { appearanceCols, styleCols, withCosmetics } from "../users/appearance";
@@ -59,6 +59,34 @@ const peopleColumns = {
 
 export const person = (id: number): Promise<DmUser | null> =>
   first(db.select(personColumns).from(users).where(eq(users.id, id)).limit(1));
+
+export function pagePeer(viewerId: number, peerId: number) {
+  const blocked = (blockerId: number, blockedId: number) =>
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(blocks)
+        .where(and(eq(blocks.blockerId, blockerId), eq(blocks.blockedId, blockedId)))
+    );
+  const following = db
+    .select({ one: sql`1` })
+    .from(follows)
+    .where(and(eq(follows.followerId, peerId), eq(follows.followeeId, viewerId)));
+  return first(
+    db
+      .select({
+        user: personColumns,
+        banned: users.banned,
+        dmPolicy: users.dmPolicy,
+        blocked: sql<boolean>`${blocked(viewerId, peerId)}`,
+        blockedByPeer: sql<boolean>`${blocked(peerId, viewerId)}`,
+        known: sql<boolean>`${exists(following)}`,
+      })
+      .from(users)
+      .where(eq(users.id, peerId))
+      .limit(1)
+  );
+}
 
 export const people = async (ids: number[]): Promise<DmUser[]> =>
   withCosmetics(await db.select(peopleColumns).from(users).where(inArray(users.id, ids)));
@@ -243,6 +271,23 @@ export async function sentByThread(threadIds: number[], userId: number): Promise
   return new Map(rows.map((r) => [r.id, r.c]));
 }
 
+export function pageCounts(t: Thread, userId: number) {
+  const isLo = t.userLo === userId;
+  const seen = Math.max(isLo ? t.loRead : t.hiRead, isLo ? t.loCleared : t.hiCleared);
+  const unread = and(gt(dmMessages.id, seen), ne(dmMessages.senderId, userId), isNull(dmMessages.deletedAt));
+  const sent = eq(dmMessages.senderId, userId);
+  const countSent = t.status !== "active" && t.requesterId === userId;
+  return first(
+    db
+      .select({
+        unread: sql<number>`count(*) filter (where ${unread})`.mapWith(Number),
+        sent: sql<number>`count(*) filter (where ${sent})`.mapWith(Number),
+      })
+      .from(dmMessages)
+      .where(and(eq(dmMessages.threadId, t.id), countSent ? or(unread, sent) : unread))
+  );
+}
+
 /** The newest message id the client says it showed; anything else reads as nothing seen. */
 export const seenUpTo = (v: unknown): number => {
   const n = Number(v);
@@ -269,6 +314,17 @@ export const messagesBetween = (
     .where(and(eq(dmMessages.threadId, threadId), gt(dmMessages.id, afterId), lt(dmMessages.id, beforeId)))
     .orderBy(desc(dmMessages.id))
     .limit(limit);
+
+// Only look up the newest separately when the cursor could have excluded it.
+export const latestOutsidePage = (threadId: number, cleared: number, before: number) =>
+  first(
+    db
+      .select()
+      .from(dmMessages)
+      .where(and(eq(dmMessages.threadId, threadId), gt(dmMessages.id, cleared), sql`${dmMessages.id} >= ${before}`))
+      .orderBy(desc(dmMessages.id))
+      .limit(1)
+  );
 
 export const mentions = async (threadId: number, afterId: number, url: string): Promise<boolean> =>
   !!(await first(

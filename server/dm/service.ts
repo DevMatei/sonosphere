@@ -99,16 +99,26 @@ type Allowed = { can: boolean; why: string; blocked: boolean; opens: "active" | 
 // `blocked` is only the sender's own block: they may know about that one, so the page can offer to undo it.
 async function allowed(locale: Locale, from: User, to: User | null): Promise<Allowed> {
   if (!to) return { can: false, why: tr(locale, "errors.accountNoLongerExists"), blocked: false, opens: "active" };
-  if (await hasBlocked(from.id, to.id)) {
+  const blocked = await hasBlocked(from.id, to.id);
+  return explainAllowed(locale, to.username, blocked, () => gate(from, to));
+}
+
+async function explainAllowed(
+  locale: Locale,
+  username: string,
+  blocked: boolean,
+  check: () => Allowed["opens"] | Promise<Allowed["opens"]>
+): Promise<Allowed> {
+  if (blocked) {
     return {
       can: false,
-      why: tr(locale, "errors.youBlockedUser", { username: to.username }),
+      why: tr(locale, "errors.youBlockedUser", { username }),
       blocked: true,
       opens: "active",
     };
   }
   try {
-    return { can: true, why: "", blocked: false, opens: await gate(from, to) };
+    return { can: true, why: "", blocked: false, opens: await check() };
   } catch (e) {
     if (e instanceof HttpError)
       return { can: false, why: tr(locale, `errors.${e.key}`, e.params), blocked: false, opens: "active" };
@@ -378,16 +388,35 @@ export async function sharesLink(me: User, threadId: unknown, url: string): Prom
 export async function page(locale: Locale, me: User, threadId: unknown, before: number): Promise<DmThreadPage> {
   const t = await myThread(threadId, me.id);
   const cleared = side(t, me.id) === "lo" ? t.loCleared : t.hiCleared;
-  const rows = (await repo.messagesBetween(t.id, cleared, before, 51)).reverse();
-  const shown = rows.slice(-50);
-  const reactions = await reactionsOf(
-    "dm",
-    shown.map((m) => m.id)
+  const messages = async () => {
+    const rows = await repo.messagesBetween(t.id, cleared, before, 51);
+    const shown = rows.slice(0, 50).reverse();
+    const reactions = await reactionsOf(
+      "dm",
+      shown.map((m) => m.id)
+    );
+    return { rows, shown: shown.map((m) => messageShape(m, reactions.get(m.id))) };
+  };
+  const [{ rows, shown }, peer, counts, latest] = await Promise.all([
+    messages(),
+    repo.pagePeer(me.id, otherId(t, me.id)),
+    repo.pageCounts(t, me.id),
+    repo.latestOutsidePage(t.id, cleared, before),
+  ]);
+  if (!peer) return notFound();
+  const { user, banned, dmPolicy, blockedByPeer, known } = peer;
+  const { can, why, blocked } = await explainAllowed(locale, user.username, peer.blocked, () =>
+    opening(me, { id: user.id, banned, dmPolicy }, blockedByPeer, known)
   );
-  const { can, why, blocked } = await allowed(locale, me, await findById(otherId(t, me.id)));
+  const thread = threadDto(t, me.id, {
+    user,
+    last: latest ?? rows[0] ?? null,
+    unread: counts?.unread ?? 0,
+    sent: counts?.sent ?? 0,
+  });
   return {
-    thread: await threadShape(t, me.id),
-    messages: shown.map((m) => messageShape(m, reactions.get(m.id))),
+    thread,
+    messages: shown,
     more: rows.length > 50,
     can,
     why,
