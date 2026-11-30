@@ -6677,10 +6677,22 @@
     flex: none;
     flex-wrap: nowrap;
   }
-  /* room for name glows inside the boxes that clip for the ellipsis */
-  :is(.dm-thread-top b, .userlist-name > a):has([data-name-fx]) {
-    padding: 10px;
-    margin: -10px;
+  /* name effects glow past the text, so those names stay unclipped (usernames are at most 15 characters) */
+  .dm-thread-top b:has([data-name-fx]) {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow: visible;
+  }
+  .userlist-name > a:has([data-name-fx]) {
+    flex: none;
+    overflow: visible;
+  }
+  :is(.dm-thread-top b, .userlist-name):has([data-name-fx]) .user-labels {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    flex-wrap: nowrap;
   }
   .user-labels {
     display: inline-flex;
