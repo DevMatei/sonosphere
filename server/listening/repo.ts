@@ -697,14 +697,22 @@ export async function counts(s: Scope): Promise<Counts> {
       .from(scrobbles)
       .where(within(s))
   );
+  // Deduplicate played tracks before looking up credits, rather than joining every play.
+  const playedTracks = db
+    .$with("played_tracks")
+    .as(
+      db.selectDistinct({ trackId: scrobbles.trackId, artistId: scrobbles.artistId }).from(scrobbles).where(within(s))
+    );
+  const primary = db.select({ artistId: playedTracks.artistId }).from(playedTracks);
   const credited = db
     .select({ artistId: trackArtists.artistId })
-    .from(scrobbles)
-    .innerJoin(trackArtists, eq(trackArtists.trackId, scrobbles.trackId))
-    .where(within(s));
-  const primary = db.select({ artistId: scrobbles.artistId }).from(scrobbles).where(within(s));
+    .from(playedTracks)
+    .innerJoin(trackArtists, eq(trackArtists.trackId, playedTracks.trackId));
   const artists = total(
-    db.select({ c: sql<number>`count(distinct artist_id)::int` }).from(unionAll(primary, credited).as("a"))
+    db
+      .with(playedTracks)
+      .select({ c: sql<number>`count(distinct artist_id)::int` })
+      .from(unionAll(primary, credited).as("a"))
   );
   const base = !s.userId && !s.artistIds && allTime(s) ? baseFor(s) : null;
   const [totals, artistCount, b] = await Promise.all([row, artists, base]);
