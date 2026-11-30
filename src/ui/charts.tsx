@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { t, tx } from "../i18n";
 import { date, dateMonth, num } from "../lib";
 import type { TrendPoint } from "../../shared/catalog";
@@ -27,7 +27,16 @@ export function BarChart({
   every?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(1, ...data.map((d) => d.value));
+  const max = useMemo(() => data.reduce((max, point) => Math.max(max, point.value), 1), [data]);
+  const labels = useMemo(
+    () =>
+      data.map((point, i) => (
+        <span key={i} className={axisLabel}>
+          {i % every === 0 ? point.label : ""}
+        </span>
+      )),
+    [data, every]
+  );
   return (
     <figure dir="ltr" className="m-0 mb-2 relative" onMouseLeave={() => setHover(null)}>
       <div className="text-[11px] text-site-muted [border-bottom:1px_dashed_var(--line)] text-right leading-[1.5]">
@@ -58,13 +67,7 @@ export function BarChart({
           </div>
         ))}
       </div>
-      <div className="flex gap-0.5 text-[11px] text-site-muted pt-[3px]">
-        {data.map((d, i) => (
-          <span key={i} className={axisLabel}>
-            {i % every === 0 ? d.label : ""}
-          </span>
-        ))}
-      </div>
+      <div className="flex gap-0.5 text-[11px] text-site-muted pt-[3px]">{labels}</div>
     </figure>
   );
 }
