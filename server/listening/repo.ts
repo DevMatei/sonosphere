@@ -1407,34 +1407,46 @@ export async function recordScrobbles(
       }
       await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
       const refs = await resolvePlays(tx, plays, evidence, source !== "manual");
-      const out: Filed[] = [];
-      // Bound parameters and lock duration per statement while keeping the whole input transaction atomic.
-      for (let offset = 0; offset < plays.length; offset += 500) {
-        const batch = plays.slice(offset, offset + 500);
-        const rows = await tx
-          .insert(scrobbles)
-          .values(
-            batch.map((play, i) => ({
-              userId,
-              ...refs[offset + i],
-              playedAt: play.playedAt,
-              source,
-              sentArtist: play.artist,
-              sentTrack: play.track,
-              sentAlbum: play.album || null,
-            }))
-          )
-          .onConflictDoNothing()
-          .returning({ id: scrobbles.id, trackId: scrobbles.trackId, playedAt: scrobbles.playedAt });
-        const inserted = new Map(rows.map((row) => [`${row.trackId}:${row.playedAt}`, row.id]));
-        for (let i = 0; i < batch.length; i++) {
-          const ref = refs[offset + i]!;
-          const key = `${ref.trackId}:${batch[i]!.playedAt}`;
-          const id = inserted.get(key) ?? null;
-          out.push({ id, inserted: id !== null, ...ref });
-          inserted.delete(key); // Only the first occurrence of a duplicate input is accepted.
-        }
+      // Stage the rows in batches, then trigger tallies once for the whole input instead of per insert statement.
+      await tx.execute(sql`
+        CREATE TEMP TABLE scrobble_batch (
+          ord int NOT NULL, track_id int NOT NULL, artist_id int NOT NULL, album_id int,
+          played_at int NOT NULL, sent_artist text, sent_track text, sent_album text
+        ) ON COMMIT DROP
+      `);
+      for (let offset = 0; offset < plays.length; offset += RESOLVE_BATCH) {
+        const batch = plays.slice(offset, offset + RESOLVE_BATCH);
+        const values = sql.join(
+          batch.map((play, i) => {
+            const ref = refs[offset + i]!;
+            return sql`(${offset + i}::int, ${ref.trackId}::int, ${ref.artistId}::int, ${ref.albumId}::int,
+              ${play.playedAt}::int, ${play.artist}, ${play.track}, ${play.album || null})`;
+          }),
+          sql`, `
+        );
+        await tx.execute(sql`
+          INSERT INTO scrobble_batch
+            (ord, track_id, artist_id, album_id, played_at, sent_artist, sent_track, sent_album)
+          VALUES ${values}
+        `);
       }
+      const rows = await tx.execute<{ id: number; trackId: number; playedAt: number }>(sql`
+        INSERT INTO ${scrobbles}
+          (user_id, track_id, artist_id, album_id, played_at, source, sent_artist, sent_track, sent_album)
+        SELECT ${userId}, track_id, artist_id, album_id, played_at, ${source}, sent_artist, sent_track, sent_album
+        FROM scrobble_batch
+        ORDER BY ord
+        ON CONFLICT DO NOTHING
+        RETURNING id, track_id AS "trackId", played_at AS "playedAt"
+      `);
+      const inserted = new Map(rows.map((row) => [`${row.trackId}:${row.playedAt}`, row.id]));
+      const out: Filed[] = plays.map((play, i) => {
+        const ref = refs[i]!;
+        const key = `${ref.trackId}:${play.playedAt}`;
+        const id = inserted.get(key) ?? null;
+        inserted.delete(key); // Only the first occurrence of a duplicate input is accepted.
+        return { id, inserted: id !== null, ...ref };
+      });
       // Scrobblers may file a play halfway through it, so recording it must not clear now-playing. The row's TTL
       // (or an explicit stop from the player) owns cleanup.
       await checkpoint?.(tx, out.filter((r) => r.inserted).length);
