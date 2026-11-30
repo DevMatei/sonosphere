@@ -104,6 +104,20 @@ const xmlResponse = (body: string) =>
     headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=900" },
   });
 
+const cacheTtl = 15 * 60 * 1000;
+const pageCache = new Map<string, { expiresAt: number; body: Promise<string> }>();
+
+const cachedPage = (key: string, build: () => Promise<string>) => {
+  const hit = pageCache.get(key);
+  if (hit && Date.now() < hit.expiresAt) return hit.body;
+  const body = build().catch((error) => {
+    pageCache.delete(key);
+    throw error;
+  });
+  pageCache.set(key, { expiresAt: Date.now() + cacheTtl, body });
+  return body;
+};
+
 const filename = (kind: string, page: number) => `/sitemaps/${kind}-${page}.xml`;
 const sitemapFile = /^\/sitemaps\/([a-z]+)-(\d{1,6})\.xml$/;
 const pagesSitemap = xml("urlset", "url", Object.keys(landing));
@@ -175,7 +189,10 @@ export const crawlerRoutes = {
     const { table, paths } = sources[kind as keyof typeof sources];
     const first = Number(page) * size;
     if (first >= 2147483647) return new Response("Not found", { status: 404 });
-    const urls = await paths(and(gt(table.id, first), lte(table.id, Math.min(first + size, 2147483647)))!);
-    return xmlResponse(xml("urlset", "url", urls));
+    const body = await cachedPage(`${kind}-${page}`, async () => {
+      const urls = await paths(and(gt(table.id, first), lte(table.id, Math.min(first + size, 2147483647)))!);
+      return xml("urlset", "url", urls);
+    });
+    return xmlResponse(body);
   },
 };

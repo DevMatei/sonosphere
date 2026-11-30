@@ -181,6 +181,29 @@ test("renders each kind of sitemap with deduplicated absolute URLs", async () =>
   }
 });
 
+test("caches each sitemap page for fifteen minutes", async () => {
+  state.rows = new Map([[artists, [{ name: "Radiohead" }]]]);
+  const first = await get("/sitemaps/artists-1.xml");
+  const body = await first.text();
+  expect(state.selects).toBe(1);
+
+  state.rows = new Map();
+  const cached = await get("/sitemaps/artists-1.xml");
+  expect(await cached.text()).toBe(body);
+  expect(state.selects).toBe(1);
+
+  const realNow = Date.now;
+  Date.now = () => realNow() + 15 * 60 * 1000 + 1;
+  try {
+    state.rows = new Map([[artists, [{ name: "Thom Yorke" }]]]);
+    const expired = await get("/sitemaps/artists-1.xml");
+    expect(await expired.text()).toContain("<loc>https://sonosphere.test/music/Thom+Yorke</loc>");
+    expect(state.selects).toBe(2);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test("rejects unknown kinds and malformed sitemap names", async () => {
   for (const path of ["/sitemaps/nope-0.xml", "/sitemaps/artists-abc.xml", "/sitemaps/artists-0.json"]) {
     const response = await get(path);
