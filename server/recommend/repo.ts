@@ -391,18 +391,14 @@ export async function sharedArtists(a: number, b: number, limit = 5) {
     WHERE x.user_id = ${a} ORDER BY weight DESC LIMIT ${limit}`);
 }
 
-/** Cosine similarity of two users' listening, using their stored vector lengths. */
+/** Cosine similarity of two users' listening, worked out on the spot. */
 export async function userSimilarity(a: number, b: number): Promise<number> {
-  const [[row], lengths] = await Promise.all([
-    rowsOf<{ dot: number | null }>(sql`
-      SELECT SUM(ln(1 + x.plays) * ln(1 + y.plays)) AS dot FROM ${userArtists} x
-      JOIN ${userArtists} y ON y.user_id = ${b} AND y.artist_id = x.artist_id WHERE x.user_id = ${a}`),
-    norms("user", [a, b]),
-  ]);
-  const na = lengths.get(a);
-  const nb = lengths.get(b);
-  if (!row?.dot || !na || !nb) return 0;
-  return row.dot / Math.sqrt(na * nb);
+  const [row] = await rowsOf<{ dot: number | null; na: number | null; nb: number | null }>(sql`
+    SELECT (SELECT SUM(ln(1 + x.plays) * ln(1 + y.plays)) FROM ${userArtists} x JOIN ${userArtists} y ON y.user_id = ${b} AND y.artist_id = x.artist_id WHERE x.user_id = ${a}) AS dot,
+      (SELECT SUM(ln(1 + plays) * ln(1 + plays)) FROM ${userArtists} WHERE user_id = ${a}) AS na,
+      (SELECT SUM(ln(1 + plays) * ln(1 + plays)) FROM ${userArtists} WHERE user_id = ${b}) AS nb`);
+  if (!row?.dot || !row.na || !row.nb) return 0;
+  return Math.min(1, row.dot / Math.sqrt(row.na * row.nb));
 }
 
 export async function topLibraryArtists(userId: number, limit: number) {

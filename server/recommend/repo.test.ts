@@ -5,13 +5,11 @@ type Query = { sql: string; params: unknown[] };
 
 const state = {
   rows: [] as unknown[][],
-  norms: null as unknown[] | null,
   queries: [] as Query[],
 };
 
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
-  if (state.norms && query.includes('"taste_norms"')) return { rows: state.norms };
   return { rows: state.rows.shift() ?? [] };
 });
 
@@ -27,7 +25,6 @@ const repo = await import("./repo");
 
 beforeEach(() => {
   state.rows = [];
-  state.norms = null;
   state.queries = [];
 });
 
@@ -281,21 +278,21 @@ test("knownArtists reads every artist past the play threshold in one query", asy
   expect(query!.params).toEqual([7, 3]);
 });
 
-test("userSimilarity computes only the dot product and reads stored norms", async () => {
-  state.rows = [[{ dot: 4 }]];
-  state.norms = [
-    [7, 2],
-    [9, 8],
-  ];
+test("userSimilarity computes the dot product and both lengths together", async () => {
+  state.rows = [[{ dot: 4, na: 2, nb: 8 }]];
 
   expect(await repo.userSimilarity(7, 9)).toBeCloseTo(1);
 
-  expect(state.queries).toHaveLength(2);
-  const dot = state.queries.find((q) => q.sql.includes("SUM(ln(1 +"));
-  const lengths = state.queries.find((q) => q.sql.includes('"taste_norms"'));
-  expect(dot).toBeDefined();
-  expect(dot!.sql).not.toContain("sqrt");
-  expect(lengths).toBeDefined();
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("SUM(ln(1 +");
+  expect(query!.params).toEqual([9, 7, 7, 9]);
+});
+
+test("userSimilarity never reports more than a full match", async () => {
+  state.rows = [[{ dot: 12, na: 2, nb: 2 }]];
+
+  expect(await repo.userSimilarity(7, 9)).toBe(1);
 });
 
 test("sharedArtistsByNeighbour ranks each neighbour from a bounded library", async () => {

@@ -86,9 +86,10 @@ const profile: Profile = {
 };
 const details: ProfileDetails = { streak: 4, taste: profile.taste, obsession: profile.obsession };
 
-function useProfile(core: Profile = profile) {
+function useProfile(core: Profile = profile, taste: ProfileDetails["taste"] = details.taste) {
+  const data = { ...details, taste };
   setApi((path) => {
-    if (path.startsWith("/user/details")) return details;
+    if (path.startsWith("/user/details")) return data;
     if (path.startsWith("/user?") || path === "/user") return core;
     if (path.startsWith("/user/recent")) {
       return { items: [recent], total: 1, limit: 10, page: 1, offset: 0, nowPlaying: null };
@@ -134,6 +135,14 @@ test("renders the owner profile with stats, tabs and overview sections", () => {
   expect($(".section .taste b").text()).toBe("user.tasteHigh");
   expect($("a[href='/user/alice/earworms']").length).toBeGreaterThan(0);
   expect($("a[href^='/api/feeds/alice/']").length).toBe(5);
+});
+
+test("caps the compatibility bar at full width", () => {
+  resetTitles();
+  setAuth({ id: 1, username: "alice" });
+  useProfile(profile, { score: 204.713, label: "Super", artists: [] });
+  const $ = renderPage(<UserPage tab="overview" />, route);
+  expect($(".taste-bar span").attr("style")).toBe("width:100%");
 });
 
 test("shows only public information on a locked profile", () => {

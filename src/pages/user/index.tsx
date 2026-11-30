@@ -458,7 +458,7 @@ function Compatibility({ taste }: { taste: NonNullable<ProfileDetails["taste"]> 
     <Section title={t("user.yourCompatibility")}>
       <div className="taste">
         <div className="taste-bar">
-          <span style={{ width: `${Math.max(4, taste.score * 100)}%` }} />
+          <span style={{ width: `${Math.min(100, Math.max(4, taste.score * 100))}%` }} />
         </div>
         <b>{tasteLabel(taste.label)}</b>
       </div>
