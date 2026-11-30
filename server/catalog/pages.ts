@@ -36,9 +36,10 @@ export async function artistPage(a: repo.Artist, viewerId: number | undefined): 
     trend({ artistId: a.id }),
     repo.topListeners("artist", a.id, 8),
   ]);
+  const albums = repo.albumAggregates(a.id);
   const [popular, singles, latest, albumTotal, trackTotal, images] = await Promise.all([
-    repo.popularAlbums(a.id, false, 8),
-    repo.popularAlbums(a.id, true, 4),
+    repo.popularAlbums(a.id, false, 8, albums),
+    repo.popularAlbums(a.id, true, 4, albums),
     repo.latestAlbum(a.id),
     repo.albumCount(a.id, false),
     repo.trackCount(a.id),

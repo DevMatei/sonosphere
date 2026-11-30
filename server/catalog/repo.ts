@@ -565,6 +565,12 @@ const albumSizes = (artistId: number) =>
     .where(eq(albums.artistId, artistId))
     .groupBy(albumTracks.albumId)
     .as("album_sizes");
+
+export type AlbumAggregates = { totals: ReturnType<typeof albumTotals>; sizes: ReturnType<typeof albumSizes> };
+export const albumAggregates = (artistId: number): AlbumAggregates => ({
+  totals: albumTotals(artistId),
+  sizes: albumSizes(artistId),
+});
 const albumCard = { id: albums.id, title: albums.title, image: albums.imageId };
 
 /** Those who hide their listening are left out. */
@@ -633,9 +639,12 @@ export async function releaseDates(albumIds: number[]): Promise<Map<number, stri
   return new Map(rows.map((r) => [r.id, r.releaseDate]));
 }
 
-export async function popularAlbums(artistId: number, singles: boolean, limit: number): Promise<ArtistAlbum[]> {
-  const totals = albumTotals(artistId);
-  const sizes = albumSizes(artistId);
+export async function popularAlbums(
+  artistId: number,
+  singles: boolean,
+  limit: number,
+  { totals, sizes } = albumAggregates(artistId)
+): Promise<ArtistAlbum[]> {
   const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
   return db
     .select({

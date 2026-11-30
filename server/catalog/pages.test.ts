@@ -127,6 +127,10 @@ mock.module("./repo", () => ({
     state.calls.push(`popular:${artistId}:${singles}:${limit}`);
     return singles ? state.singles : state.popular;
   },
+  albumAggregates: (artistId: number) => {
+    state.calls.push(`album-aggregates:${artistId}`);
+    return { totals: {}, sizes: {} };
+  },
   latestAlbum: async (artistId: number) => {
     state.calls.push(`latest:${artistId}`);
     return state.latest;

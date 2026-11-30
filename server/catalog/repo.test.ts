@@ -242,6 +242,20 @@ test("popularAlbums can be limited to singles", async () => {
   expect(query!.params).toContain("single");
 });
 
+test("popularAlbums shares aggregates built once for the artist", async () => {
+  const aggregates = repo.albumAggregates(3);
+  state.rows = [[], []];
+
+  await repo.popularAlbums(3, false, 8, aggregates);
+  await repo.popularAlbums(3, true, 4, aggregates);
+
+  expect(state.queries).toHaveLength(2);
+  for (const query of state.queries) {
+    expect(query.sql).toContain("album_totals");
+    expect(query.sql).toContain("album_sizes");
+  }
+});
+
 test("discography includes play counts, listeners and the paging window", async () => {
   state.rows = [[[5, "Album", null, null, "Artist", 12, 8, 3]]];
 
