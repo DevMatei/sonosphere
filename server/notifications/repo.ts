@@ -114,24 +114,30 @@ const rows = () =>
       ...styleCols,
       image: users.imageId,
       owner: owners.username,
+      total: sql<number>`count(*) over ()`,
     })
     .from(notifications)
     .leftJoin(users, eq(users.id, notifications.actorId))
     .leftJoin(owners, eq(owners.id, notifications.ownerId))
     .$dynamic();
 
-export async function latestFor(userId: number, limit: number, offset: number): Promise<NotificationRow[]> {
+export async function latestFor(
+  userId: number,
+  limit: number,
+  offset: number
+): Promise<{ items: NotificationRow[]; total: number }> {
   const list = await rows()
     .where(eq(notifications.userId, userId))
     .orderBy(desc(notifications.createdAt), desc(notifications.id))
     .limit(limit)
     .offset(offset);
-  const actors = list.map((row) => row.actorId).filter((id): id is number => id !== null);
+  const actors = [...new Set(list.map((row) => row.actorId).filter((id): id is number => id !== null))];
   const equipped = await cosmeticsFor(actors);
-  return list.map((row) => ({
+  const items = list.map(({ total: _, ...row }) => ({
     ...row,
     cosmetics: row.actorId === null ? [] : (equipped.get(row.actorId) ?? []),
   }));
+  return { items, total: list[0]?.total ?? (offset === 0 ? 0 : await countFor(userId)) };
 }
 
 export const countFor = (userId: number): Promise<number> => db.$count(notifications, eq(notifications.userId, userId));

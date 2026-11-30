@@ -8,8 +8,8 @@ export const router = new Router();
 router.get<Notifications>("/api/notifications", async (c) => {
   const u = need(c);
   const pg = paging(c.q);
-  const rows = await repo.latestFor(u.id, pg.limit, pg.offset);
-  return { items: rows.map(repo.shape), total: await repo.countFor(u.id), ...pg };
+  const { items, total } = await repo.latestFor(u.id, pg.limit, pg.offset);
+  return { items: items.map(repo.shape), total, ...pg };
 });
 
 // Only what the inbox showed is marked, so anything that arrived since or sits on another page stays unread.
