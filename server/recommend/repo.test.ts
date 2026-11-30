@@ -85,6 +85,34 @@ test("artistCards skips the query for an empty list", async () => {
   expect(state.queries).toEqual([]);
 });
 
+test("sharedArtistsByNeighbour ranks each neighbour from a bounded library", async () => {
+  state.rows = [
+    [
+      { neighbour_id: 8, name: "A", image: null, weight: 5 },
+      { neighbour_id: 9, name: "B", image: "b.jpg", weight: 3 },
+    ],
+  ];
+
+  expect(await repo.sharedArtistsByNeighbour(7, [8, 9], 3)).toEqual(
+    new Map([
+      [8, [{ name: "A", image: null, weight: 5 }]],
+      [9, [{ name: "B", image: "b.jpg", weight: 3 }]],
+    ])
+  );
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("WITH mine AS MATERIALIZED");
+  expect(query!.sql).toContain("CROSS JOIN LATERAL");
+  expect(query!.sql).not.toContain("ROW_NUMBER");
+  expect(query!.params).toEqual([7, 500, 8, 9, 3]);
+});
+
+test("sharedArtistsByNeighbour skips the query without neighbours", async () => {
+  expect(await repo.sharedArtistsByNeighbour(7, [], 3)).toEqual(new Map());
+  expect(state.queries).toEqual([]);
+});
+
 test("topListeners filters private users once for every seed artist", async () => {
   state.rows = [
     [

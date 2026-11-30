@@ -31,6 +31,8 @@ const weight = (plays: unknown) => sql`ln(1 + ${plays})`;
 const WATERMARK = "taste_watermark";
 // a fan's plays past this depth add little to an overlap
 const FAN_DEPTH = 500;
+// shared artists sit high in both libraries
+const SHARED_DEPTH = 500;
 const rowsOf = async <T>(query: SQL): Promise<T[]> => [...(await db.execute(query))] as T[];
 const maxScrobbleId = sql<number>`COALESCE(MAX(${scrobbles.id}), 0)`;
 const idList = (ids: number[]) =>
@@ -302,20 +304,22 @@ export async function sharedArtistsByNeighbour(userId: number, neighbourIds: num
   if (!neighbourIds.length) return byNeighbour;
 
   const rows = await rowsOf<SharedArtist & { neighbour_id: number }>(sql`
-    WITH ranked AS (
-      SELECT y.user_id AS neighbour_id, ar.name, ar.image_id AS image, LEAST(x.plays, y.plays) AS weight,
-        ROW_NUMBER() OVER (
-          PARTITION BY y.user_id ORDER BY LEAST(x.plays, y.plays) DESC, x.artist_id
-        ) AS rank
-      FROM ${userArtists} x
-      JOIN ${userArtists} y ON y.artist_id = x.artist_id
-      JOIN ${artists} ar ON ar.id = x.artist_id
-      WHERE x.user_id = ${userId} AND y.user_id IN (${idList(neighbourIds)})
+    WITH mine AS MATERIALIZED (
+      SELECT artist_id, plays FROM ${userArtists}
+      WHERE user_id = ${userId} ORDER BY plays DESC, artist_id LIMIT ${SHARED_DEPTH}
     )
-    SELECT neighbour_id, name, image, weight
-    FROM ranked
-    WHERE ranked.rank <= ${limit}
-    ORDER BY ranked.neighbour_id, ranked.rank`);
+    SELECT nb.neighbour_id, ar.name, ar.image_id AS image, top.weight
+    FROM (VALUES ${sql.join(
+      neighbourIds.map((id) => sql`(${id}::integer)`),
+      sql`, `
+    )}) AS nb(neighbour_id)
+    CROSS JOIN LATERAL (
+      SELECT LEAST(mine.plays, theirs.plays) AS weight, theirs.artist_id
+      FROM mine JOIN ${userArtists} theirs ON theirs.user_id = nb.neighbour_id AND theirs.artist_id = mine.artist_id
+      ORDER BY weight DESC, theirs.artist_id LIMIT ${limit}
+    ) top
+    JOIN ${artists} ar ON ar.id = top.artist_id
+    ORDER BY nb.neighbour_id, top.weight DESC, top.artist_id`);
 
   for (const { neighbour_id, ...artist } of rows) {
     const shared = byNeighbour.get(neighbour_id);
