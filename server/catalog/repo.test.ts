@@ -718,6 +718,32 @@ test("getOrCreateTrackTx reuses the next album position within a transaction", a
   ]);
 });
 
+test("resolveTrackTx resolves uncached guests in one bulk lookup", async () => {
+  state.rows = [
+    [[11, null, 200, false]],
+    [],
+    [
+      [8, "guest one"],
+      [9, "guest two"],
+    ],
+    [],
+  ];
+  const cache = { artists: new Map([["artist\n", 3]]), albums: new Map() };
+
+  expect(
+    await repo.resolveTrackTx(
+      conn as unknown as Tx,
+      { artist: "Artist", track: "Track", guests: ["Guest One", "Guest Two"] },
+      { credits: new Map(), comments: new Map() },
+      cache
+    )
+  ).toEqual({ artistId: 3, trackId: 11, albumId: null });
+
+  const credit = state.queries[3]!;
+  expect(credit.sql).toContain('insert into "track_artists"');
+  expect(credit.params).toEqual([11, 8, 1, 11, 9, 2]);
+});
+
 test("resolveTrackTx skips a guest that is the lead artist", async () => {
   state.rows = [[[11, 3, 200, true]]];
 

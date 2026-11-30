@@ -691,13 +691,26 @@ export type TrackRef = { artistId: number; trackId: number; albumId: number | nu
 export type ResolutionCache = { artists: Map<string, number>; albums: Map<string, number> };
 
 async function creditTx(tx: Tx, trackId: number, lead: number, guests: string[], cache?: ResolutionCache) {
-  const rows = [];
-  for (const [i, name] of guests.entries()) {
+  if (!guests.length) return;
+  const resolved = new Map<string, number>();
+  const missing = new Map<string, string>();
+  for (const name of guests) {
     const key = `${norm(name)}\n`;
-    const artistId = cache?.artists.get(key) ?? (await getOrCreateArtistTx(tx, name));
-    cache?.artists.set(key, artistId);
-    if (artistId !== lead) rows.push({ trackId, artistId, position: i + 1 });
+    const cached = cache?.artists.get(key);
+    if (cached !== undefined) resolved.set(key, cached);
+    else if (!missing.has(key)) missing.set(key, name);
   }
+  if (missing.size) {
+    const ids = await getOrCreateArtistIdsTx(tx, [...missing.values()]);
+    [...missing.keys()].forEach((key, i) => {
+      resolved.set(key, ids[i]!);
+      cache?.artists.set(key, ids[i]!);
+    });
+  }
+  const rows = guests.flatMap((name, i) => {
+    const artistId = resolved.get(`${norm(name)}\n`)!;
+    return artistId === lead ? [] : [{ trackId, artistId, position: i + 1 }];
+  });
   if (rows.length) await tx.insert(trackArtists).values(rows).onConflictDoNothing();
 }
 
