@@ -20,6 +20,9 @@ import {
 } from "../db/schema";
 import type { User } from "../users/repo";
 import { digest, first, now } from "../util";
+import { logger } from "../../shared/log";
+
+const log = logger("compat");
 
 const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
@@ -48,12 +51,28 @@ const IDLE = 365 * DAY;
 
 const activeSession = (key: string) => and(eq(apiSessions.key, key), gt(apiSessions.lastUsedAt, now() - IDLE));
 
-async function touchSession(key: string, lastUsedAt: number): Promise<void> {
+const touched = new Map<string, number>();
+const TOUCHED_MAX = 10_000;
+
+// At most once a day, off the request path, so scrobbling doesn't wait on the write.
+function touchSession(key: string, lastUsedAt: number): void {
   const at = now();
-  // At most once a day, so scrobbling doesn't write to the session on every call.
-  if (lastUsedAt < at - DAY) {
-    await db.update(apiSessions).set({ lastUsedAt: at }).where(eq(apiSessions.key, key));
-  }
+  if (lastUsedAt >= at - DAY) return;
+  const recent = touched.get(key);
+  if (recent !== undefined && recent >= at - DAY) return;
+  if (touched.size >= TOUCHED_MAX) touched.clear();
+  touched.set(key, at);
+  const retry = () => touched.delete(key);
+  db.update(apiSessions)
+    .set({ lastUsedAt: at })
+    .where(eq(apiSessions.key, key))
+    .then(
+      () => undefined,
+      (error) => {
+        retry();
+        log.error("could not touch compat session", { error });
+      }
+    );
 }
 
 // The session row carries its user, so callers do not load it again.
@@ -68,7 +87,7 @@ export async function sessionUser(key: string, appId: number): Promise<{ user: U
       .limit(1)
   );
   if (!row) return null;
-  await touchSession(k, row.lastUsedAt);
+  touchSession(k, row.lastUsedAt);
   return row;
 }
 
@@ -84,7 +103,7 @@ export async function sessionUserStatus(key: string, appId: number): Promise<{ i
       .limit(1)
   );
   if (!row) return null;
-  await touchSession(k, row.lastUsedAt);
+  touchSession(k, row.lastUsedAt);
   return { id: row.id, banned: row.banned };
 }
 
@@ -100,7 +119,7 @@ export async function sessionUserByAppKey(key: string, appKey: string): Promise<
       .limit(1)
   );
   if (!row) return null;
-  await touchSession(k, row.lastUsedAt);
+  touchSession(k, row.lastUsedAt);
   return row.user;
 }
 

@@ -6,6 +6,7 @@ import { digest } from "../util";
 
 const userColumns = Object.keys(getTableColumns(users));
 const userRow = (values: Record<string, unknown>) => userColumns.map((column) => values[column] ?? null);
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 type Query = { sql: string; params: unknown[] };
 
@@ -51,16 +52,29 @@ test("sessionUser loads the user with the session and touches a stale session", 
   const stale = Math.floor(Date.now() / 1000) - 100_000;
   state.rows = [[[...userRow({ id: 7, username: "alice" }), stale]], []];
 
-  expect((await repo.sessionUser("session-key", 3))?.user.id).toBe(7);
+  expect((await repo.sessionUser("touch-key", 3))?.user.id).toBe(7);
+  await tick();
 
   const [lookup, touch] = state.queries;
   expect(lookup!.sql).toContain('from "api_sessions"');
   expect(lookup!.sql).toContain('inner join "users"');
-  expect(lookup!.params[0]).toBe(digest("session-key"));
+  expect(lookup!.params[0]).toBe(digest("touch-key"));
   expect(typeof lookup!.params[1]).toBe("number");
   expect(lookup!.params[2]).toBe(3);
   expect(touch!.sql).toContain('update "api_sessions"');
-  expect(touch!.params[1]).toBe(digest("session-key"));
+  expect(touch!.params[1]).toBe(digest("touch-key"));
+});
+
+test("a stale session is touched only once until the debounce expires", async () => {
+  const stale = Math.floor(Date.now() / 1000) - 100_000;
+  state.rows = [[[...userRow({ id: 7 }), stale]], [], [[...userRow({ id: 7 }), stale]]];
+
+  await repo.sessionUser("debounce-key", 3);
+  await tick();
+  await repo.sessionUser("debounce-key", 3);
+  await tick();
+
+  expect(state.queries.filter((query) => query.sql.startsWith('update "api_sessions"'))).toHaveLength(1);
 });
 
 test("sessionUser leaves a recently used session alone", async () => {
@@ -75,13 +89,14 @@ test("sessionUserStatus reads only the link owner's id and ban flag", async () =
   const stale = Math.floor(Date.now() / 1000) - 100_000;
   state.rows = [[[7, true, stale]], []];
 
-  expect(await repo.sessionUserStatus("session-key", 3)).toEqual({ id: 7, banned: true });
+  expect(await repo.sessionUserStatus("status-key", 3)).toEqual({ id: 7, banned: true });
+  await tick();
 
   const [lookup, touch] = state.queries;
   expect(lookup!.sql).toContain('"users"."id"');
   expect(lookup!.sql).toContain('"users"."banned"');
   expect(lookup!.sql).not.toContain('"users"."about"');
-  expect(lookup!.params[0]).toBe(digest("session-key"));
+  expect(lookup!.params[0]).toBe(digest("status-key"));
   expect(lookup!.params[2]).toBe(3);
   expect(touch!.sql).toContain('update "api_sessions"');
 });
