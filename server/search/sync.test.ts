@@ -10,6 +10,7 @@ const state = {
   byId: {} as Record<string, Row[]>,
   byArtist: {} as Record<string, Row[]>,
   sweep: {} as Record<string, Row[][]>,
+  listeners: [] as Row[],
   json: new Map<string, unknown>(),
   sets: [] as { members: string[]; cap: number }[],
   added: undefined as number | undefined,
@@ -24,11 +25,13 @@ const cursor = (pages: Row[][]) => ({
 const unsafe = (text: string, params: unknown[] = []) => {
   state.queries.push({ text, params });
   const kind = text.includes("FROM artists x") ? "artists" : text.includes("FROM albums x") ? "albums" : "tracks";
-  const rows = text.includes("WHERE x.artist_id")
-    ? (state.byArtist[kind] ?? []).filter((row) => Number(row.id) > Number(params[1])).slice(0, Number(params[2]))
-    : text.includes("WHERE x.id = ANY")
-      ? (state.byId[kind] ?? [])
-      : [];
+  const rows = text.includes("FROM user_albums")
+    ? state.listeners
+    : text.includes("WHERE x.artist_id")
+      ? (state.byArtist[kind] ?? []).filter((row) => Number(row.id) > Number(params[1])).slice(0, Number(params[2]))
+      : text.includes("WHERE x.id = ANY")
+        ? (state.byId[kind] ?? [])
+        : [];
   const query = Promise.resolve(rows) as Promise<Row[]> & { cursor: () => ReturnType<typeof cursor> };
   query.cursor = () => cursor(state.sweep[kind] ?? []);
   return query;
@@ -76,6 +79,7 @@ beforeEach(() => {
   state.byId = {};
   state.byArtist = {};
   state.sweep = {};
+  state.listeners = [];
   state.json.clear();
   state.sets = [];
   state.added = undefined;
@@ -102,6 +106,43 @@ test("a rename writes the artist and all of its children in one bulk request", a
     expect.objectContaining({ name: "Second" }),
     { index: { _index: "ours_tracks", _id: "20" } },
     expect.objectContaining({ name: "Song" }),
+  ]);
+});
+
+test("album listener totals come from one grouped query per batch", async () => {
+  state.queue = ["albums:10", "albums:11"];
+  state.byId.albums = [
+    { id: 10, name: "First", artist: "Artist", pop: 5 },
+    { id: 11, name: "Second", artist: "Artist", pop: 2 },
+  ];
+  state.listeners = [{ id: 10, n: 3 }];
+
+  await flushSearchIndex();
+
+  expect(state.batches[0]).toEqual([
+    { index: { _index: "ours_albums", _id: "10" } },
+    expect.objectContaining({ pop: 8 }),
+    { index: { _index: "ours_albums", _id: "11" } },
+    expect.objectContaining({ pop: 2 }),
+  ]);
+  const selects = state.queries.filter((query) => query.text.includes("FROM albums x"));
+  expect(selects).toHaveLength(1);
+  expect(selects[0]!.text).not.toContain("SELECT count(*)");
+  const counts = state.queries.filter((query) => query.text.includes("FROM user_albums"));
+  expect(counts).toEqual([expect.objectContaining({ params: [[10, 11]] })]);
+});
+
+test("track documents use the trigger-maintained listener total", async () => {
+  state.queue = ["tracks:20"];
+  state.byId.tracks = [{ id: 20, name: "Song", artist: "Artist", pop: 9 }];
+
+  await flushSearchIndex();
+
+  expect(state.queries.some((query) => query.text.includes("user_tracks"))).toBe(false);
+  expect(state.queries.find((query) => query.text.includes("FROM tracks x"))!.text).toContain("x.local_listeners");
+  expect(state.batches[0]).toEqual([
+    { index: { _index: "ours_tracks", _id: "20" } },
+    expect.objectContaining({ pop: 9 }),
   ]);
 });
 
