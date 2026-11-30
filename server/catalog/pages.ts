@@ -196,13 +196,11 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
 }
 
 export async function trackPage(t: repo.TrackWithArtist, viewerId: number): Promise<TrackPage> {
-  const [stats, guests, userPlaycount, loved, loves, tags, mine, wiki, albums, similar, weekly, topListeners, shouts] =
+  const [stats, guests, engagement, tags, mine, wiki, albums, similar, weekly, topListeners, shouts] =
     await Promise.all([
       cachedCounts({ trackId: t.id }),
       repo.guestsOn(t.id),
-      viewerId ? repo.trackPlaysBy(t.id, viewerId) : 0,
-      repo.hasLoved(viewerId, t.id),
-      repo.loveCount(t.id),
+      repo.trackEngagement(t.id, viewerId),
       topTags("track", t.id, 8),
       myTags(viewerId, "track", t.id),
       latestWiki("track", t.id),
@@ -223,9 +221,9 @@ export async function trackPage(t: repo.TrackWithArtist, viewerId: number): Prom
     artistImage: t.artistImage,
     listeners: stats.listeners,
     playcount: stats.playcount,
-    userPlaycount,
-    loved,
-    loves,
+    userPlaycount: engagement.plays,
+    loved: engagement.loved,
+    loves: engagement.loves,
     tags,
     myTags: mine,
     wiki,

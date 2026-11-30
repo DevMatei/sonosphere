@@ -346,14 +346,19 @@ test("albumsWithTrack returns each album with the artist label", async () => {
   expect(state.queries[0]!.sql).toContain('from "album_tracks"');
 });
 
-test("trackPlaysBy sums the viewer's plays and defaults to zero", async () => {
-  state.rows = [[[4]]];
-  expect(await repo.trackPlaysBy(11, 7)).toBe(4);
-  expect(state.queries[0]!.sql.toLowerCase()).toContain("coalesce(sum(");
-  expect(state.queries[0]!.params).toEqual([11, 7]);
+test("trackEngagement reads plays, the viewer's love and the total loves in one query", async () => {
+  state.rows = [[[4, true, 7]]];
+
+  expect(await repo.trackEngagement(11, 7)).toEqual({ plays: 4, loved: true, loves: 7 });
+
+  const [query] = state.queries;
+  expect(query!.sql.toLowerCase()).toContain("coalesce(sum(");
+  expect(query!.sql.toLowerCase()).toContain("exists (");
+  expect(query!.sql.toLowerCase()).toContain('from "loved_tracks"');
+  expect(state.queries).toHaveLength(1);
 
   state.rows = [];
-  expect(await repo.trackPlaysBy(11, 7)).toBe(0);
+  expect(await repo.trackEngagement(11, 0)).toEqual({ plays: 0, loved: false, loves: 0 });
 });
 
 test("guestsOn returns credited names in position order", async () => {
@@ -365,20 +370,13 @@ test("guestsOn returns credited names in position order", async () => {
   expect(state.queries[0]!.params).toEqual([11]);
 });
 
-test("hasLoved and loveCount read the viewer's loves", async () => {
+test("hasLoved reads the viewer's loves", async () => {
   state.rows = [[[1]]];
   expect(await repo.hasLoved(7, 11)).toBe(true);
   expect(state.queries[0]!.params).toEqual([7, 11, 1]);
 
   state.rows = [];
   expect(await repo.hasLoved(7, 11)).toBe(false);
-
-  state.rows = [[[4]]];
-  expect(await repo.loveCount(11)).toBe(4);
-  expect(state.queries[2]!.sql).toContain('count(*) from "loved_tracks"');
-
-  state.rows = [];
-  expect(await repo.loveCount(11)).toBe(0);
 });
 
 test("topListeners reads the tally of the requested kind", async () => {

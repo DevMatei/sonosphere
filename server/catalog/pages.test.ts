@@ -159,17 +159,9 @@ mock.module("./repo", () => ({
     state.calls.push(`guests:${trackId}`);
     return state.guests;
   },
-  trackPlaysBy: async (trackId: number, userId: number) => {
-    state.calls.push(`plays-by:${trackId}:${userId}`);
-    return state.trackPlays;
-  },
-  hasLoved: async (userId: number, trackId: number) => {
-    state.calls.push(`loved:${userId}:${trackId}`);
-    return state.loved;
-  },
-  loveCount: async (trackId: number) => {
-    state.calls.push(`loves:${trackId}`);
-    return state.loves;
+  trackEngagement: async (trackId: number, userId: number) => {
+    state.calls.push(`engagement:${trackId}:${userId}`);
+    return { plays: userId ? state.trackPlays : 0, loved: userId ? state.loved : false, loves: state.loves };
   },
   albumsWithTrack: async (trackId: number, artist: string) => {
     state.calls.push(`albums-with:${trackId}:${artist}`);
@@ -391,9 +383,7 @@ test("trackPage gathers guests, loves, albums and similar tracks", async () => {
     shoutCount: 6,
   });
   expect(state.calls).toContain("guests:9");
-  expect(state.calls).toContain("plays-by:9:7");
-  expect(state.calls).toContain("loved:7:9");
-  expect(state.calls).toContain("loves:9");
+  expect(state.calls).toContain("engagement:9:7");
   expect(state.calls).toContain("albums-with:9:Artist");
   expect(state.calls).toContain("similar-tracks:9:3:7:10");
   expect(state.calls).toContain("want:album:5");
@@ -408,14 +398,14 @@ test("trackPage reuses cached audience counts", async () => {
   expect(page.listeners).toBe(12);
   expect(page.playcount).toBe(34);
   expect(state.calls).not.toContain("counts:all");
-  expect(state.calls).toContain("plays-by:9:7");
+  expect(state.calls).toContain("engagement:9:7");
 });
 
 test("trackPage with no viewer asks only for public totals", async () => {
   const page = (await trackPage(track, 0)) as unknown as Record<string, unknown>;
 
   expect(page.userPlaycount).toBe(0);
-  expect(state.calls).toContain("loved:0:9");
+  expect(state.calls).toContain("engagement:9:0");
   expect(state.calls).not.toContain("plays-by:9:0");
   expect(state.calls).toContain("counts:all");
 });

@@ -792,13 +792,25 @@ export async function albumsWithTrack(trackId: number, artist: string): Promise<
   return rows.map((r) => ({ ...r, artist }));
 }
 
-export const trackPlaysBy = (trackId: number, userId: number): Promise<number> =>
-  single(
+export async function trackEngagement(
+  trackId: number,
+  userId: number
+): Promise<{ plays: number; loved: boolean; loves: number }> {
+  const row = await first(
     db
-      .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
+      .select({
+        plays: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)`,
+        loved: sql<boolean>`EXISTS (
+          SELECT 1 FROM ${lovedTracks} lt
+          WHERE lt.user_id = ${userId} AND lt.track_id = ${trackId}
+        )`,
+        loves: sql<number>`(SELECT COUNT(*) FROM ${lovedTracks} lt WHERE lt.track_id = ${trackId})`,
+      })
       .from(userTracks)
       .where(and(eq(userTracks.trackId, trackId), eq(userTracks.userId, userId)))
   );
+  return { plays: Number(row?.plays ?? 0), loved: !!row?.loved, loves: Number(row?.loves ?? 0) };
+}
 
 export async function guestsOn(trackId: number): Promise<string[]> {
   const rows = await db
@@ -820,9 +832,6 @@ export const hasLoved = async (userId: number, trackId: number): Promise<boolean
   );
   return !!row;
 };
-
-export const loveCount = (trackId: number): Promise<number> =>
-  single(db.select({ c: count() }).from(lovedTracks).where(eq(lovedTracks.trackId, trackId)));
 
 /** Events an artist plays that start after `after`, soonest first, with the viewer's own answer to each. */
 export async function eventsWithArtist(
