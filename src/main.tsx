@@ -64,6 +64,9 @@ const modules = {
   user: () => import("./pages/user/index"),
   messages: () => import("./pages/messages"),
   events: () => import("./pages/events"),
+  event: () => import("./pages/event-detail"),
+  eventAdd: () => import("./pages/event-add"),
+  eventEdit: () => import("./pages/event-edit"),
   playlist: () => import("./pages/playlist"),
   auth: () => import("./pages/auth"),
   settings: () => import("./pages/settings"),
@@ -92,9 +95,9 @@ const TagPage = lazy(() => modules.tag().then((m) => ({ default: m.TagPage })));
 const UserPage = lazy(() => modules.user().then((m) => ({ default: m.UserPage })));
 const MessagesPage = lazy(() => modules.messages().then((m) => ({ default: m.MessagesPage })));
 const EventsPage = lazy(() => modules.events().then((m) => ({ default: m.EventsPage })));
-const EventPage = lazy(() => modules.events().then((m) => ({ default: m.EventPage })));
-const EventAdd = lazy(() => modules.events().then((m) => ({ default: m.EventAdd })));
-const EventEdit = lazy(() => modules.events().then((m) => ({ default: m.EventEdit })));
+const EventPage = lazy(() => modules.event().then((m) => ({ default: m.EventPage })));
+const EventAdd = lazy(() => modules.eventAdd().then((m) => ({ default: m.EventAdd })));
+const EventEdit = lazy(() => modules.eventEdit().then((m) => ({ default: m.EventEdit })));
 const PlaylistPage = lazy(() => modules.playlist().then((m) => ({ default: m.PlaylistPage })));
 const AuthPage = lazy(() => modules.auth().then((m) => ({ default: m.AuthPage })));
 const OAuthJoinPage = lazy(() => modules.auth().then((m) => ({ default: m.OAuthJoinPage })));
@@ -460,7 +463,7 @@ const chunkSections: Record<string, () => Promise<unknown>> = {
   tag: modules.tag,
   user: modules.user,
   events: modules.events,
-  event: modules.events,
+  event: modules.event,
   playlist: modules.playlist,
   login: modules.auth,
   join: modules.auth,
@@ -491,6 +494,8 @@ function chunkFor(pathname: string): (() => Promise<unknown>) | null {
   const p = pathname.split("/").filter(Boolean);
   if (!p.length) return null;
   if (p[0] === "charts" && p[1] === "maker") return modules.chartMaker;
+  if (p[0] === "events" && p[1] === "add") return modules.eventAdd;
+  if (p[0] === "event" && p[1] && p[2] === "edit") return modules.eventEdit;
   if (p[0] === "music" && p[1]) {
     if (p[2] === "_" && p[3]) return modules.track;
     return p[2] && !p[2].startsWith("+") ? modules.album : modules.artist;
