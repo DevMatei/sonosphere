@@ -20,7 +20,8 @@ import type {
 
 export const router = new Router({ jsonOnly: true });
 
-const excerpt = (s: string, n = 280) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s);
+const EXCERPT_LENGTH = 280;
+const excerpt = (s: string, n = EXCERPT_LENGTH) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s);
 
 router.get<ContentList>("/api/admin/content", async (c) => {
   staff(c);
@@ -66,7 +67,7 @@ router.get<ContentList>("/api/admin/content", async (c) => {
     return { items, total, ...pg };
   }
   if (kind === "wikis") {
-    const [rows, total] = await Promise.all([repo.wikiRows(filter, pg), repo.wikiCount(filter)]);
+    const [rows, total] = await Promise.all([repo.wikiRows(filter, pg, EXCERPT_LENGTH), repo.wikiCount(filter)]);
     const items: WikiItem[] = [];
     for (const w of rows) {
       items.push({
@@ -74,12 +75,12 @@ router.get<ContentList>("/api/admin/content", async (c) => {
         itemType: w.itemType,
         itemId: w.itemId,
         version: w.version,
-        latest: w.version === w.top,
+        latest: w.latest,
         excerpt: excerpt(w.content),
         author: w.author,
         createdAt: w.createdAt,
         page: await pageOf(w.itemType, w.itemId),
-        locked: !!w.locked,
+        locked: w.locked,
         reports: w.reports,
       });
     }

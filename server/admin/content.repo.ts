@@ -1,5 +1,4 @@
-import { and, count, desc, eq, exists, max, or, sql, type AnyColumn } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, count, desc, eq, isNotNull, max, or, sql, type AnyColumn } from "drizzle-orm";
 import { db, transact } from "../db/client";
 import { albums, artists, journals, reports, shouts, tags, tracks, users, wikiLocks, wikis } from "../db/schema";
 import { like, norm, now } from "../util";
@@ -66,51 +65,91 @@ export const journalCount = (f: ContentFilter) =>
     db.select({ c: count() }).from(journals).innerJoin(users, eq(users.id, journals.userId)).where(journalWhere(f))
   );
 
-const lockOn = (type: AnyColumn, id: AnyColumn) =>
-  exists(
-    db
-      .select({ one: sql`1` })
-      .from(wikiLocks)
-      .where(and(eq(wikiLocks.itemType, type), eq(wikiLocks.itemId, id)))
-  );
+const wikiLockJoin = and(eq(wikiLocks.itemType, wikis.itemType), eq(wikiLocks.itemId, wikis.itemId));
 
 const wikiWhere = (f: ContentFilter) =>
   and(
     byAuthor(f),
     f.term ? contains(wikis.content, f.term) : undefined,
-    f.locked ? lockOn(wikis.itemType, wikis.itemId) : undefined
+    f.locked ? isNotNull(wikiLocks.itemId) : undefined
   );
 
-// `top` is the newest version number of the same page.
-export function wikiRows(f: ContentFilter, pg: Page) {
-  const other = alias(wikis, "other");
+export function wikiRows(f: ContentFilter, pg: Page, excerptLength: number) {
+  const page = db.$with("wiki_page").as(
+    db
+      .select({
+        id: wikis.id,
+        itemType: wikis.itemType,
+        itemId: wikis.itemId,
+        version: wikis.version,
+        content: sql<string>`left(${wikis.content}, ${excerptLength + 1})`.as("content_prefix"),
+        author: users.username,
+        createdAt: wikis.createdAt,
+        locked: sql<boolean>`${wikiLocks.itemId} is not null`.as("locked"),
+      })
+      .from(wikis)
+      .leftJoin(users, eq(users.id, wikis.authorId))
+      .leftJoin(wikiLocks, wikiLockJoin)
+      .where(wikiWhere(f))
+      .orderBy(desc(wikis.createdAt), desc(wikis.id))
+      .limit(pg.limit)
+      .offset(pg.offset)
+  );
+  const items = db.selectDistinct({ itemType: page.itemType, itemId: page.itemId }).from(page).as("wiki_items");
+  // wiki_versions allocates numbers; its last allocated revision may have been deleted.
   const newest = db
-    .select({ v: max(other.version) })
-    .from(other)
-    .where(and(eq(other.itemType, wikis.itemType), eq(other.itemId, wikis.itemId)));
-  return db
-    .select({
-      id: wikis.id,
-      itemType: wikis.itemType,
-      itemId: wikis.itemId,
-      version: wikis.version,
-      content: wikis.content,
-      author: users.username,
-      createdAt: wikis.createdAt,
-      top: sql<number>`(${newest})`,
-      locked: sql<number>`${lockOn(wikis.itemType, wikis.itemId)}`,
-      reports: openReports("wiki", wikis.id),
-    })
+    .select({ version: wikis.version })
     .from(wikis)
-    .leftJoin(users, eq(users.id, wikis.authorId))
-    .where(wikiWhere(f))
-    .orderBy(desc(wikis.createdAt), desc(wikis.id))
-    .limit(pg.limit)
-    .offset(pg.offset);
+    .where(and(eq(wikis.itemType, items.itemType), eq(wikis.itemId, items.itemId)))
+    .orderBy(desc(wikis.version))
+    .limit(1)
+    .as("wiki_latest");
+  const latest = db
+    .$with("wiki_page_latest")
+    .as(
+      db
+        .select({ itemType: items.itemType, itemId: items.itemId, version: newest.version })
+        .from(items)
+        .innerJoinLateral(newest, sql`true`)
+    );
+  const reportCounts = db.$with("wiki_page_reports").as(
+    db
+      .select({ targetId: reports.targetId, total: count().as("total") })
+      .from(reports)
+      .innerJoin(page, eq(reports.targetId, page.id))
+      .where(and(eq(reports.status, "open"), eq(reports.targetType, "wiki")))
+      .groupBy(reports.targetId)
+  );
+
+  return db
+    .with(page, latest, reportCounts)
+    .select({
+      id: page.id,
+      itemType: page.itemType,
+      itemId: page.itemId,
+      version: page.version,
+      content: page.content,
+      author: page.author,
+      createdAt: page.createdAt,
+      latest: sql<boolean>`${page.version} = ${latest.version}`,
+      locked: page.locked,
+      reports: sql<number>`coalesce(${reportCounts.total}, 0)`.mapWith(Number),
+    })
+    .from(page)
+    .innerJoin(latest, and(eq(page.itemType, latest.itemType), eq(page.itemId, latest.itemId)))
+    .leftJoin(reportCounts, eq(page.id, reportCounts.targetId))
+    .orderBy(desc(page.createdAt), desc(page.id));
 }
 
 export const wikiCount = (f: ContentFilter) =>
-  total(db.select({ c: count() }).from(wikis).leftJoin(users, eq(users.id, wikis.authorId)).where(wikiWhere(f)));
+  total(
+    db
+      .select({ c: count() })
+      .from(wikis)
+      .leftJoin(users, eq(users.id, wikis.authorId))
+      .leftJoin(wikiLocks, wikiLockJoin)
+      .where(wikiWhere(f))
+  );
 
 export async function removeContent(
   kind: string,
