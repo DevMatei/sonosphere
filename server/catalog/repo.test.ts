@@ -501,6 +501,25 @@ test("getOrCreateArtistTx claims an id for a name it already has", async () => {
   expect(state.queries[2]!.sql).toContain('update "artists"');
 });
 
+test("getOrCreateArtistTx takes the winner of an MBID update race", async () => {
+  state.rows = [[[3, null]], [], [], [[8]]];
+
+  expect(await repo.getOrCreateArtistTx(conn as unknown as Tx, "Artist", "mbid-a")).toBe(8);
+
+  expect(state.queries).toHaveLength(5);
+  expect(state.queries[2]!.sql).toContain('update "artists"');
+  expect(state.queries[4]!.sql).toContain('"artists"."mbid" =');
+});
+
+test("getOrCreateArtistTx resolves an artist that won the insert race", async () => {
+  state.rows = [[], [], [], [[8]]];
+
+  expect(await repo.getOrCreateArtistTx(conn as unknown as Tx, "Artist", "mbid-a")).toBe(8);
+
+  expect(state.queries).toHaveLength(4);
+  expect(state.queries[3]!.sql).toContain('"artists"."mbid" =');
+});
+
 test("getOrCreateArtistTx keeps the existing artist when MusicBrainz is off", async () => {
   state.rows = [[[3, "mbid-old"]], []];
 

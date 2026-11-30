@@ -298,7 +298,14 @@ export async function getOrCreateArtistTx(
     if (!confirmed) {
       const expected = main.mbid === null ? isNull(artists.mbid) : eq(artists.mbid, main.mbid);
       if (await updateArtistMbid(tx, main.id, { mbid, metaAt: null }, expected)) return main.id;
-      return getOrCreateArtistTx(tx, name, mbid, evidence);
+      const [current] = await tx
+        .select({ id: artists.id, mbid: artists.mbid })
+        .from(artists)
+        .where(eq(artists.nameNorm, n));
+      if (current?.mbid === mbid) return current.id;
+      const heldBy = await artistIdByMbid(tx, mbid);
+      if (heldBy !== undefined) return heldBy;
+      return current?.id ?? main.id;
     }
     const comment = evidence?.comments.get(mbid);
     if (comment === undefined) throw new ArtistEvidenceNeeded(main.id, main.mbid!, mbid);
@@ -322,7 +329,10 @@ export async function getOrCreateArtistTx(
     .returning({ id: artists.id });
   if (created) return created.id;
 
-  if (mbid) return getOrCreateArtistTx(tx, name, mbid, evidence);
+  if (mbid) {
+    const known = await artistIdByMbid(tx, mbid);
+    if (known !== undefined) return known;
+  }
 
   // A concurrent caller created it first; take that row.
   const [existing] = await tx
