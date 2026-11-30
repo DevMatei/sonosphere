@@ -49,15 +49,15 @@ function fetcher(handler: (url: string, index: number) => Response | Promise<Res
   return calls;
 }
 
-test("readSaved returns null before anything is saved", () => {
-  expect(store.readSaved()).toBeNull();
+test("readSaved returns null before anything is saved", async () => {
+  expect(await store.readSaved()).toBeNull();
 });
 
-test("save and readSaved round-trip every source and timestamp", () => {
+test("save and readSaved round-trip every source and timestamp", async () => {
   const saved = raw(123);
   store.save(saved);
 
-  expect(store.readSaved()).toEqual(saved);
+  expect(await store.readSaved()).toEqual(saved);
   expect(JSON.parse(readFileSync(join(dir, "corrections.json"), "utf8"))).toEqual(saved);
 });
 
@@ -145,4 +145,14 @@ test("download throws when nothing is available and there is no previous copy", 
     "No correction sources available"
   );
   expect(errors).toEqual([...EXPECTED_SOURCES]);
+});
+
+test("readSaved reuses the parsed copy until the file changes", async () => {
+  store.save(raw(1));
+  const first = await store.readSaved();
+
+  expect(await store.readSaved()).toBe(first);
+
+  store.save(raw(2));
+  expect((await store.readSaved())?.at).toBe(2);
 });

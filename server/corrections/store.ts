@@ -1,5 +1,6 @@
 // lotus (github.com/katelyynn/lotus, GPL-3.0): downloaded, never bundled
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { isObject, now } from "../util";
 
@@ -19,23 +20,38 @@ export type Raw = Record<Source, unknown> & { at: number };
 
 const CACHE = `${process.env.DATA_DIR || "data"}/corrections.json`;
 
-export function readSaved(): Raw | null {
-  let saved: unknown;
+let cached: { stamp: string; raw: Raw | null } | undefined;
+
+export async function readSaved(): Promise<Raw | null> {
+  let stamp: string;
   try {
-    saved = JSON.parse(readFileSync(CACHE, "utf8"));
+    const info = await stat(CACHE);
+    stamp = `${info.mtimeMs}:${info.size}`;
   } catch {
+    cached = undefined;
     return null;
   }
-  if (!isObject(saved)) return null;
-  return {
-    artist: saved.artist,
-    albumTrack: saved.albumTrack,
-    combined: saved.combined,
-    redirects: saved.redirects,
-    mbArtists: saved.mbArtists,
-    mbAlbums: saved.mbAlbums,
-    at: Number(saved.at),
-  };
+  if (cached?.stamp === stamp) return cached.raw;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(CACHE, "utf8"));
+  } catch {
+    cached = { stamp, raw: null };
+    return null;
+  }
+  const raw: Raw | null = isObject(parsed)
+    ? {
+        artist: parsed.artist,
+        albumTrack: parsed.albumTrack,
+        combined: parsed.combined,
+        redirects: parsed.redirects,
+        mbArtists: parsed.mbArtists,
+        mbAlbums: parsed.mbAlbums,
+        at: Number(parsed.at),
+      }
+    : null;
+  cached = { stamp, raw };
+  return raw;
 }
 
 export function save(raw: Raw): void {
@@ -46,6 +62,7 @@ export function save(raw: Raw): void {
     renameSync(temp, CACHE);
   } finally {
     rmSync(temp, { force: true });
+    cached = undefined;
   }
 }
 

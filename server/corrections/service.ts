@@ -28,6 +28,7 @@ let tables: Tables = {
   albumMbid: new Map(),
 };
 let versions: Record<string, string> = {};
+let loaded: store.Raw | null = null;
 
 const str = (v: unknown) => (typeof v === "string" ? clean(v) : "");
 const isMbid = (v: unknown): v is string =>
@@ -107,6 +108,7 @@ function build(raw: store.Raw): Tables {
 function load(raw: store.Raw) {
   tables = build(raw);
   versions = Object.fromEntries(store.SOURCES.map((k) => [k, String(field(raw[k], "version") ?? "")]));
+  loaded = raw;
   clearNamesCache();
 }
 
@@ -149,13 +151,13 @@ async function sweep(): Promise<repo.SweepResult> {
 
 export async function syncCorrections(): Promise<repo.SweepResult | null> {
   if (!enabled) return null;
-  let raw = store.readSaved();
-  // every process corrects incoming scrobbles, so every process loads the saved copy
-  if (raw) load(raw);
+  let raw = await store.readSaved();
+  // every process corrects incoming scrobbles, but only a changed file needs the tables rebuilt
+  if (raw && raw !== loaded) load(raw);
   return exclusive("corrections", 30 * 60_000, async () => {
     if (!raw || now() - raw.at > 86400) {
-      const saved = store.readSaved();
-      if (saved) {
+      const saved = await store.readSaved();
+      if (saved && saved !== loaded) {
         raw = saved;
         load(raw);
       }
