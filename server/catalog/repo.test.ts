@@ -610,12 +610,13 @@ test("getOrCreateTrackTx attaches an album and lists the track at the requested 
 });
 
 test("getOrCreateTrackTx appends to the end of a new album's list", async () => {
-  state.rows = [[], [[false]], [[11]], []];
+  state.rows = [[], [[false]], [[11]], [[4]], []];
 
   expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Track", 200, 5)).toBe(11);
 
-  const list = state.queries[3]!;
-  expect(list.sql.toLowerCase()).toContain("coalesce(max(");
+  expect(state.queries[3]!.sql.toLowerCase()).toContain("coalesce(max(");
+  const list = state.queries[4]!;
+  expect(list.sql).toContain('insert into "album_tracks"');
   expect(list.params).toEqual([5, 11, 5]);
 });
 
@@ -658,6 +659,22 @@ test("resolveTrackTx reuses resolved artists and albums and credits a guest", as
   const credit = state.queries[1]!;
   expect(credit.sql).toContain('insert into "track_artists"');
   expect(credit.params).toEqual([11, 8, 1]);
+});
+
+test("getOrCreateTrackTx reuses the next album position within a transaction", async () => {
+  state.rows = [[], [[false]], [[11]], [[4]], [], [], [[false]], [[12]], []];
+
+  expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "One", 200, 6)).toBe(11);
+  expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Two", 200, 6)).toBe(12);
+
+  const maxLookups = state.queries.filter((query) => query.sql.toLowerCase().includes("coalesce(max("));
+  expect(maxLookups).toHaveLength(1);
+  expect(
+    state.queries.filter((query) => query.sql.includes('insert into "album_tracks"')).map((query) => query.params)
+  ).toEqual([
+    [6, 11, 5],
+    [6, 12, 6],
+  ]);
 });
 
 test("resolveTrackTx skips a guest that is the lead artist", async () => {

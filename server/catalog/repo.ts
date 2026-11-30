@@ -357,6 +357,17 @@ export async function getOrCreateAlbumTx(
   return existing.id;
 }
 
+const nextPositions = new WeakMap<Tx, Map<number, number>>();
+// Appends in one transaction can continue from a position read once per album.
+function positionCache(tx: Tx): Map<number, number> {
+  let cache = nextPositions.get(tx);
+  if (!cache) {
+    cache = new Map();
+    nextPositions.set(tx, cache);
+  }
+  return cache;
+}
+
 async function ensureTrackTx(
   tx: Tx,
   artistId: number,
@@ -456,9 +467,19 @@ async function ensureTrackTx(
     currentAlbumId = albumId;
   }
   if (!listed) {
-    const pos =
-      position ??
-      sql`(SELECT COALESCE(MAX(${albumTracks.position}), 0) + 1 FROM ${albumTracks} WHERE ${albumTracks.albumId} = ${albumId})`;
+    let pos = position;
+    if (pos === undefined) {
+      const positions = positionCache(tx);
+      pos = positions.get(albumId);
+      if (pos === undefined) {
+        const [last] = await tx
+          .select({ position: sql<number>`COALESCE(MAX(${albumTracks.position}), 0)` })
+          .from(albumTracks)
+          .where(eq(albumTracks.albumId, albumId));
+        pos = (last?.position ?? 0) + 1;
+      }
+      positions.set(albumId, pos + 1);
+    }
     // another caller may have listed it after our lookup; its position wins
     await tx.insert(albumTracks).values({ albumId, trackId: id, position: pos }).onConflictDoNothing();
   }
