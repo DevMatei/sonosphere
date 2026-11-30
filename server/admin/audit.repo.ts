@@ -3,6 +3,7 @@ import { db } from "../db/client";
 import { auditLog } from "../db/schema";
 import { first, like } from "../util";
 import { auditRows, auditSubject } from "../site/repo";
+import { getJson, setJson } from "../kv";
 import { AUTOMATIC_ACTOR, type AuditRow } from "../../shared/admin";
 
 // Empty strings mean "any". `action` is an exact action ("user.ban") or a group ("user").
@@ -48,15 +49,34 @@ export async function entries(
   return { items, total: counted?.c ?? 0 };
 }
 
-export async function actors(): Promise<string[]> {
-  const rows = await db
-    .selectDistinct({ n: auditLog.actorName, k: sql`lower(${auditLog.actorName})` })
-    .from(auditLog)
-    .orderBy(sql`2`);
-  return rows.map((r) => r.n);
+const CHOICES_TTL = 5 * 60_000;
+const choices = new Map<string, { at: number; value: string[] }>();
+
+async function cachedChoices(key: string, load: () => Promise<string[]>): Promise<string[]> {
+  const local = choices.get(key);
+  if (local && Date.now() - local.at < CHOICES_TTL) return local.value;
+  const shared = await getJson<string[]>(key);
+  if (shared) {
+    choices.set(key, { at: Date.now(), value: shared });
+    return shared;
+  }
+  const value = await load();
+  choices.set(key, { at: Date.now(), value });
+  void setJson(key, value, CHOICES_TTL);
+  return value;
 }
 
-export async function actions(): Promise<string[]> {
-  const rows = await db.selectDistinct({ n: auditLog.action }).from(auditLog).orderBy(asc(auditLog.action));
-  return rows.map((r) => r.n);
-}
+export const actors = (): Promise<string[]> =>
+  cachedChoices("admin:audit:actors", async () => {
+    const rows = await db
+      .selectDistinct({ n: auditLog.actorName, k: sql`lower(${auditLog.actorName})` })
+      .from(auditLog)
+      .orderBy(sql`2`);
+    return rows.map((r) => r.n);
+  });
+
+export const actions = (): Promise<string[]> =>
+  cachedChoices("admin:audit:actions", async () => {
+    const rows = await db.selectDistinct({ n: auditLog.action }).from(auditLog).orderBy(asc(auditLog.action));
+    return rows.map((r) => r.n);
+  });

@@ -133,6 +133,10 @@ test("actors are distinct and ordered case-insensitively", async () => {
   expect(query.sql).toContain('"actor_name"');
   expect(query.sql).toContain("lower(");
   expect(query.sql).toContain("order by 2");
+
+  state.queries = [];
+  expect(await repo.actors()).toEqual(["admin", "Automatic"]);
+  expect(state.queries).toHaveLength(0);
 });
 
 test("actions are distinct and sorted", async () => {
@@ -144,4 +148,8 @@ test("actions are distinct and sorted", async () => {
   expect(query.sql).toContain("select distinct");
   expect(query.sql).toContain('"action"');
   expect(query.sql).toContain('order by "audit_log"."action" asc');
+
+  state.queries = [];
+  expect(await repo.actions()).toEqual(["user.ban", "settings.update"]);
+  expect(state.queries).toHaveLength(0);
 });
