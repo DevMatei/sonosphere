@@ -331,15 +331,18 @@ export async function getOrCreateArtistIdsTx(tx: Tx, names: string[]): Promise<n
 async function findAlbumTx(tx: Tx, artistId: number, title: string): Promise<number | null> {
   const n = norm(title);
   const [row] = await tx
-    .select({ id: albums.id })
+    .select({ id: albums.id, rank: sql<number>`0`.as("rank") })
     .from(albums)
-    .where(and(eq(albums.artistId, artistId), eq(albums.titleNorm, n)));
-  if (row) return row.id;
-  const [folded] = await tx
-    .select({ id: albumFolds.albumId })
-    .from(albumFolds)
-    .where(and(eq(albumFolds.artistId, artistId), eq(albumFolds.titleNorm, n)));
-  return folded?.id ?? null;
+    .where(and(eq(albums.artistId, artistId), eq(albums.titleNorm, n)))
+    .unionAll(
+      tx
+        .select({ id: sql<number>`${albumFolds.albumId}`.as("id"), rank: sql<number>`1`.as("rank") })
+        .from(albumFolds)
+        .where(and(eq(albumFolds.artistId, artistId), eq(albumFolds.titleNorm, n)))
+    )
+    .orderBy(asc(sql`rank`))
+    .limit(1);
+  return row?.id ?? null;
 }
 
 export async function getOrCreateAlbumTx(
@@ -349,6 +352,8 @@ export async function getOrCreateAlbumTx(
   releaseDate: string | null = null
 ): Promise<number> {
   const n = norm(title);
+  const found = await findAlbumTx(tx, artistId, title);
+  if (found !== null) return found;
   const [created] = await tx
     .insert(albums)
     .values({ artistId, title: clean(title), titleNorm: n, releaseDate, createdAt: now() })
@@ -356,9 +361,9 @@ export async function getOrCreateAlbumTx(
     .returning({ id: albums.id });
   if (created) return created.id;
 
-  // A concurrent creator may have committed after our insert; read it in a fresh statement snapshot.
-  const found = await findAlbumTx(tx, artistId, title);
-  if (found !== null) return found;
+  // A concurrent creator may have committed after our lookup; read it in a fresh statement snapshot.
+  const raced = await findAlbumTx(tx, artistId, title);
+  if (raced !== null) return raced;
   throw new Error("Album disappeared after concurrent creation");
 }
 
