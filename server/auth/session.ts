@@ -92,6 +92,26 @@ export const clearActAsCookie = () => `act_as=; Path=/; HttpOnly; SameSite=Lax; 
 
 export const impersonating = (user: User | null, actor: User | null) => !!user && !!actor && user.id !== actor.id;
 
+// Browsing as someone loads them once per short window instead of once per asset and API call.
+const ACT_AS_TTL = 10;
+const actAsTargets = new Map<number, { at: number; user: User }>();
+
+export function clearActAsCache() {
+  actAsTargets.clear();
+}
+
+async function impersonationTarget(id: number): Promise<User | null> {
+  const at = now();
+  const hit = actAsTargets.get(id);
+  if (hit && at - hit.at < ACT_AS_TTL) return hit.user;
+  const user = await findById(id);
+  if (user) {
+    if (actAsTargets.size >= 5_000) actAsTargets.clear();
+    actAsTargets.set(id, { at, user });
+  }
+  return user;
+}
+
 // From Cloudflare's own lookup. The region only arrives with its visitor location headers on.
 function noteWhere(u: User, req: Request) {
   const country = req.headers.get("cf-ipcountry")?.toUpperCase();
@@ -112,6 +132,6 @@ export async function viewerOf(req: Request, upgrade = false): Promise<{ user: U
   }
   const id = actAsOf(req);
   if (!actor || !id || !isAdmin(actor) || id === actor.id) return { user: actor, actor };
-  const target = await findById(id);
+  const target = await impersonationTarget(id);
   return { user: target && !target.banned && !isStaff(target) ? target : actor, actor };
 }

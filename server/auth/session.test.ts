@@ -60,6 +60,7 @@ const state = {
     | null,
   actorRows: [] as [string, number][],
   targets: new Map<number, Viewer | null>(),
+  targetLookups: 0,
   touched: [] as string[],
   noted: [] as { user: string; ip: string }[],
   queries: [] as Query[],
@@ -89,7 +90,10 @@ const db = tx;
 
 mock.module("../db/client", () => ({ db, transact: async <T>(fn: (tx: unknown) => Promise<T>) => fn(tx) }));
 mock.module("../users/repo", () => ({
-  findById: async (id: number) => state.targets.get(id) ?? null,
+  findById: async (id: number) => {
+    state.targetLookups++;
+    return state.targets.get(id) ?? null;
+  },
 }));
 mock.module("../site/roles", () => ({
   isAdmin: (u: Viewer | null) => !!u && !u.banned && u.isAdmin,
@@ -107,9 +111,11 @@ beforeEach(() => {
   state.session = { ...baseUser, lastSeenAt: Math.floor(Date.now() / 1000) };
   state.actorRows = [];
   state.targets = new Map();
+  state.targetLookups = 0;
   state.touched = [];
   state.noted = [];
   state.queries = [];
+  session.clearActAsCache();
 });
 
 test("cookies are read only when they hold lowercase hex", () => {
@@ -228,6 +234,23 @@ test("only an admin may act as someone else, and never as staff or a banned acco
   state.session = { ...baseUser, id: 7, lastSeenAt: 0 };
   expect((await as(7)).user?.id).toBe(7);
   expect((await as(9)).user?.id).toBe(7);
+});
+
+test("an impersonation target is loaded once per short window", async () => {
+  const member = { ...baseUser, id: 7 } as Viewer;
+  state.targets.set(7, member);
+  state.session = { ...baseUser, id: 1, username: "admin", isAdmin: true, role: "admin", lastSeenAt: 0 };
+  const as = () =>
+    session.viewerOf(new Request("https://sonosphere.test/", { headers: { cookie: "sid=deadbeef; act_as=7" } }));
+
+  expect((await as()).user?.id).toBe(7);
+  state.targets.set(7, { ...member, username: "renamed" } as Viewer);
+  expect((await as()).user?.username).toBe("member");
+  expect(state.targetLookups).toBe(1);
+
+  session.clearActAsCache();
+  expect((await as()).user?.username).toBe("renamed");
+  expect(state.targetLookups).toBe(2);
 });
 
 test("a valid visitor country is stored once per day unless unchanged", async () => {
