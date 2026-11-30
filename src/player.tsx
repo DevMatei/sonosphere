@@ -272,7 +272,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   orderRef.current = order;
   const [checked, setChecked] = useState<{ userId: number; sources: Availability } | null>(null);
   const [requestedFor, setRequestedFor] = useState<number | null>(null);
-  const available = !me ? guestSources : checked?.userId === me.id ? checked.sources : unknownSources;
+  const available = !me ? guestSources : checked && checked.userId === me.id ? checked.sources : unknownSources;
   const availableRef = useRef(available);
   availableRef.current = available;
   const [sourceCheck, setSourceCheck] = useState(0);

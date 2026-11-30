@@ -30,8 +30,10 @@ const [publish, ci, translate] = await Promise.all([
 
 test("main pushes, including English copy changes, publish independently of Auto-translate after CI passes", () => {
   expect(publish.on.push).toEqual({ branches: ["main"] });
-  expect(publish.jobs.check.needs).toBeUndefined();
-  expect(publish.jobs.build.needs).toBeUndefined();
+  for (const job of [publish.jobs.check, publish.jobs.build]) {
+    expect(job.needs).toBe("changes");
+    expect(job.if).toContain("(inputs.ref != '' || needs.changes.outputs.run-full == 'true')");
+  }
   expect(publish.jobs.publish.needs).toEqual(["check", "build"]);
   expect(publish.jobs.publish.if).toBeUndefined();
 
@@ -82,8 +84,8 @@ test("pushes and translation follow-ups check out the same revision for CI and f
 test("dev refs cannot reach production publishing through either workflow", () => {
   expect(publish.on.push?.branches).toEqual(["main"]);
   const mainOnly = "github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'";
-  expect(publish.jobs.check.if).toBe(mainOnly);
-  expect(publish.jobs.build.if).toBe(mainOnly);
+  expect(publish.jobs.check.if).toContain(`${mainOnly} &&`);
+  expect(publish.jobs.build.if).toContain(`${mainOnly} &&`);
   expect(publish.jobs.publish.needs).toEqual(["check", "build"]);
   expect(publish.jobs.publish.if).toBeUndefined();
   expect(translate.on.push?.branches).toEqual(["main"]);
