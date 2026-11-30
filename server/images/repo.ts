@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { type Conn, db, retrySql, transact } from "../db/client";
 import { images, userImageStorage, users } from "../db/schema";
 import { store } from "../storage";
@@ -113,7 +113,13 @@ type Found = { key: string } | { url: string } | { mime: string; data: Uint8Arra
 export async function findImage(id: string): Promise<Found | null> {
   const row = await first(
     db
-      .select({ key: images.key, url: images.url, mime: images.mime, data: images.data })
+      .select({
+        key: images.key,
+        url: images.url,
+        mime: images.mime,
+        // legacy rows keep their bytes inline; object and remote rows have no `data` to load
+        data: sql<Uint8Array | null>`CASE WHEN ${images.key} IS NULL AND ${images.url} IS NULL THEN ${images.data} END`,
+      })
       .from(images)
       .where(eq(images.id, id))
       .limit(1)

@@ -205,6 +205,12 @@ test("finding an image returns its storage key, remote address or inline bytes",
 
   state.imageRows = [[null, null, "image/gif", null]];
   expect(await findImage("a")).toBeNull();
+
+  const lookup = state.queries.find(({ sql }) => sql.startsWith('select "key"'))!;
+  expect(lookup.sql).toContain("CASE WHEN");
+  expect(lookup.sql).toContain('"key" IS NULL');
+  expect(lookup.sql).toContain('"url" IS NULL');
+  expect(lookup.sql).toContain('THEN "data"');
 });
 
 test("a missing image is not found", async () => {
