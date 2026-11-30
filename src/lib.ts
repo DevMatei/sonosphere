@@ -1,5 +1,5 @@
 import { fullTitle, titles } from "../shared/titles";
-import { createContext, useContext, useDeferredValue, useEffect, useReducer, useRef } from "react";
+import { createContext, startTransition, useContext, useDeferredValue, useEffect, useReducer, useRef } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import type { DmClientMessage, DmEvent } from "../shared/dm";
 import type { Me } from "../shared/auth";
@@ -80,6 +80,21 @@ const idleTtl = 5 * 60_000;
 const idle = new Map<string, number>();
 let evictionTimer: ReturnType<typeof setTimeout> | undefined;
 
+const pendingNotifications = new Set<Entry>();
+
+function notify(entry: Entry) {
+  if (!entry.subs.size) return;
+  const queued = pendingNotifications.size > 0;
+  pendingNotifications.add(entry);
+  if (queued) return;
+  queueMicrotask(() => {
+    startTransition(() => {
+      for (const e of pendingNotifications) e.subs.forEach((f) => f());
+      pendingNotifications.clear();
+    });
+  });
+}
+
 function evictIdle() {
   clearTimeout(evictionTimer);
   evictionTimer = undefined;
@@ -130,14 +145,18 @@ function load(path: string, preloadPictures = false): Entry {
   const gen = ++e.gen;
   const controller = new AbortController();
   e.controller = controller;
+  let changed = false;
   const onData = (data: unknown) => {
+    changed = !Object.is(e.data, data) || e.error !== undefined;
     e.data = data;
     e.error = undefined;
     if (preloadPictures && !e.subs.size) pictures(data);
   };
   // a failed refresh keeps what is on screen
   const onError = (error: ApiError) => {
-    if (e.data === undefined) e.error = error;
+    if (e.data !== undefined) return;
+    changed = e.error !== error;
+    e.error = error;
   };
   const p: Promise<void> = api<unknown>(path, { signal: controller.signal })
     .then(
@@ -153,7 +172,7 @@ function load(path: string, preloadPictures = false): Entry {
       e.at = Date.now();
       e.promise = undefined;
       e.controller = undefined;
-      e.subs.forEach((f) => f());
+      if (changed) notify(e);
       if (e.dirty) {
         e.dirty = false;
         load(path);
@@ -240,7 +259,7 @@ export function useApi<T>(path: string | null) {
   const setData = (data: T) => {
     if (!entry) return;
     entry.data = data;
-    entry.subs.forEach((f) => f());
+    notify(entry);
   };
   return {
     data: (entry?.data ?? null) as T | null,
@@ -531,5 +550,5 @@ export function mutate<T>(path: string, fn: (data: T) => T) {
   if (!e || e.data === undefined) return;
   e.data = fn(e.data as T);
   e.at = Date.now();
-  e.subs.forEach((f) => f());
+  notify(e);
 }
