@@ -288,6 +288,14 @@ test("userSummary reads every count and uses the list cache when it is fresh", a
   expect(state.queries[0]!.params).toContain(9);
 });
 
+test("userSummary is cached briefly", async () => {
+  state.rows = [[4, 2, 1, 3, 1, 2, 5, 6, 7, 8, 9, 10, 42]];
+  const first = await repo.userSummary(9);
+  state.queries = [];
+  expect(await repo.userSummary(9)).toEqual(first);
+  expect(state.queries).toHaveLength(0);
+});
+
 test("userSummary computes the play count when the cache has nothing", async () => {
   state.rows = [[7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null]];
 

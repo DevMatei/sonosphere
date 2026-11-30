@@ -82,6 +82,7 @@ const loginOf = (id: SQL) =>
 const SUMMARY_TTL = 15_000;
 const MAX_SUMMARIES = 1_000;
 const listSummaries = new Map<number, { scrobbles: number; lastLogin: number | null; expiresAt: number }>();
+const userSummaries = new Map<number, { at: number; value: Pick<StaffUserPage, "counts" | "lastLogin"> }>();
 
 type UserFilter =
   | "all"
@@ -281,6 +282,8 @@ export async function contentCounts(id: number): Promise<{ scrobbles: number; sh
 }
 
 export async function userSummary(id: number): Promise<Pick<StaffUserPage, "counts" | "lastLogin">> {
+  const memo = userSummaries.get(id);
+  if (memo && Date.now() - memo.at < SUMMARY_TTL) return memo.value;
   const cached = listSummaries.get(id);
   const recent = cached && cached.expiresAt > Date.now() ? cached : undefined;
   const plays = recent ? sql<number>`${recent.scrobbles}::bigint`.mapWith(Number) : playsOf(sql`${id}`);
@@ -301,7 +304,14 @@ export async function userSummary(id: number): Promise<Pick<StaffUserPage, "coun
     })
     .from(sql`(SELECT 1) AS summary`);
   const { lastLogin, ...counts } = summary!;
-  return { counts, lastLogin };
+  const value = { counts, lastLogin };
+  userSummaries.set(id, { at: Date.now(), value });
+  while (userSummaries.size > MAX_SUMMARIES) {
+    const oldest = userSummaries.keys().next();
+    if (oldest.done) break;
+    userSummaries.delete(oldest.value);
+  }
+  return value;
 }
 
 export async function lastScrobbleOf(id: number): Promise<number | null> {
