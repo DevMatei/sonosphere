@@ -1532,7 +1532,11 @@ export async function currentStreak(userId: number, today: string, clock: string
     .where(eq(scrobbles.userId, userId))
     .orderBy(desc(scrobbles.playedAt))
     .limit(1);
-  // Bound each index probe in UTC, then check the local date to handle days with clock changes.
+  const dayStart = (d: SQL) =>
+    typeof clock === "string"
+      ? sql`EXTRACT(EPOCH FROM ((${d})::timestamp AT TIME ZONE ${clock}))::bigint`
+      : sql`(EXTRACT(EPOCH FROM (${d})::timestamp)::bigint - ${clock}::bigint)`;
+  // Each probe is an index range on (user_id, played_at); local-day boundaries handle clock changes.
   const [row] = await db.execute<{ count: number }>(sql`
     WITH RECURSIVE streak(day) AS (
       SELECT day FROM (${latest}) AS latest WHERE day >= ${today}::date - 1
@@ -1541,9 +1545,8 @@ export async function currentStreak(userId: number, today: string, clock: string
       WHERE EXISTS (
         SELECT 1 FROM ${scrobbles}
         WHERE ${scrobbles.userId} = ${userId}
-          AND ${scrobbles.playedAt} >= EXTRACT(EPOCH FROM (streak.day - 2)::timestamp)::bigint
-          AND ${scrobbles.playedAt} < EXTRACT(EPOCH FROM (streak.day + 1)::timestamp)::bigint
-          AND ${day} = streak.day - 1
+          AND ${scrobbles.playedAt} >= ${dayStart(sql`streak.day - 1`)}
+          AND ${scrobbles.playedAt} < ${dayStart(sql`streak.day`)}
       )
     )
     SELECT count(*)::integer AS count FROM streak
