@@ -397,14 +397,8 @@ test("messagesBetween pages backwards inside the group bounds", async () => {
   const [query] = state.queries;
   expect(query!.sql).toContain('"dm_group_messages"."id" >');
   expect(query!.sql).toContain('"dm_group_messages"."id" <');
+  expect(query!.sql).toContain("json_agg(");
   expect(query!.params).toEqual([3, 5, 10, 51]);
-});
-
-test("messageIdsBetween only reads ids for Reactions", async () => {
-  state.messageIds = [[9], [8]];
-
-  expect(await repo.messageIdsBetween(3, 5, 10, 50)).toEqual([{ id: 9 }, { id: 8 }]);
-  expect(state.queries[0]!.params).toEqual([3, 5, 10, 50]);
 });
 
 test("mentionedBy returns distinct senders of a link, newest first limited", async () => {

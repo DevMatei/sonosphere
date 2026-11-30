@@ -17,11 +17,11 @@ import {
   sql,
 } from "drizzle-orm";
 import { db, type Conn, type Tx } from "../db/client";
-import { dmGroupMembers, dmGroupMessages, dmGroups, dmThreads, users, blocks } from "../db/schema";
+import { blocks, dmGroupMembers, dmGroupMessages, dmGroupReactions, dmGroups, dmThreads, users } from "../db/schema";
 import { fail } from "../http";
 import { first } from "../util";
 import { styleCols, withCosmetics } from "../users/appearance";
-import type { DmUser, ReportedMessage } from "../../shared/dm";
+import type { DmReaction, DmUser, ReportedMessage } from "../../shared/dm";
 import type { User } from "../users/repo";
 
 export type Group = typeof dmGroups.$inferSelect;
@@ -254,17 +254,20 @@ const betweenIds = (groupId: number, afterId: number, beforeId: number) =>
 
 export const messagesBetween = (groupId: number, afterId: number, beforeId: number, limit: number) =>
   db
-    .select(messageColumns)
+    .select({
+      ...messageColumns,
+      reactions: sql<DmReaction[]>`coalesce((
+        select json_agg(json_build_object('emoji', x.emoji, 'users', x.users) order by x.ord)
+        from (
+          select r.emoji, array_agg(r.user_id order by r.created_at) as users, min(r.created_at) as ord
+          from ${dmGroupReactions} r
+          where r.message_id = ${dmGroupMessages.id}
+          group by r.emoji
+        ) x
+      ), '[]'::json)`,
+    })
     .from(dmGroupMessages)
     .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
-    .where(betweenIds(groupId, afterId, beforeId))
-    .orderBy(desc(dmGroupMessages.id))
-    .limit(limit);
-
-export const messageIdsBetween = (groupId: number, afterId: number, beforeId: number, limit: number) =>
-  db
-    .select({ id: dmGroupMessages.id })
-    .from(dmGroupMessages)
     .where(betweenIds(groupId, afterId, beforeId))
     .orderBy(desc(dmGroupMessages.id))
     .limit(limit);

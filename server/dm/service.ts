@@ -9,7 +9,7 @@ import { now } from "../util";
 import { mailMessage } from "../notifications/email";
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./repo";
-import { checkReaction, reactionsOf, toggle } from "./reactions";
+import { checkReaction, toggle } from "./reactions";
 import {
   unreadGroups,
   unreadGroupsFor,
@@ -413,22 +413,17 @@ export async function sharesLink(me: User, threadId: unknown, url: string): Prom
 export async function page(locale: Locale, me: User, threadId: unknown, before: number): Promise<DmThreadPage> {
   const t = await myThread(threadId, me.id);
   const cleared = side(t, me.id) === "lo" ? t.loCleared : t.hiCleared;
-  const messages = async () => {
-    const rows = await repo.messagesBetween(t.id, cleared, before, 51);
-    const shown = rows.slice(0, 50).reverse();
-    const reactions = await reactionsOf(
-      "dm",
-      shown.map((m) => m.id)
-    );
-    return { rows, shown: shown.map((m) => messageShape(m, reactions.get(m.id))) };
-  };
-  const [{ rows, shown }, peer, counts, latest] = await Promise.all([
-    messages(),
+  const [rows, peer, counts, latest] = await Promise.all([
+    repo.messagesBetween(t.id, cleared, before, 51),
     repo.pagePeer(me.id, otherId(t, me.id)),
     repo.pageCounts(t, me.id),
     repo.latestOutsidePage(t.id, cleared, before),
   ]);
   if (!peer) return notFound();
+  const shown = rows
+    .slice(0, 50)
+    .reverse()
+    .map((m) => messageShape(m, m.reactions));
   const { user, banned, dmPolicy, blockedByPeer, known } = peer;
   const { can, why, blocked } = await explainAllowed(locale, user.username, peer.blocked, () =>
     opening(me, { id: user.id, banned, dmPolicy }, blockedByPeer, known)

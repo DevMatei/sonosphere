@@ -264,7 +264,6 @@ mock.module("./groups.repo", () => ({
     state.blockedEither ? new Set([`${Math.min(...ids)}:${Math.max(...ids)}`]) : new Set<string>(),
   mentionedBy: async () => state.mentionedBy,
   messagesBetween: async () => state.messages,
-  messageIdsBetween: async () => state.messageIds,
   topMessageId: async () => state.top,
   markRead: async (...args: unknown[]) => {
     state.markReadCalls.push(args);

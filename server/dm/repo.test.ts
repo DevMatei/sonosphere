@@ -448,6 +448,7 @@ test("messagesBetween pages backwards inside the thread bounds", async () => {
   const [query] = state.queries;
   expect(query!.sql).toContain('"dm_messages"."id" >');
   expect(query!.sql).toContain('"dm_messages"."id" <');
+  expect(query!.sql).toContain("json_agg(");
   expect(query!.sql).toContain('order by "dm_messages"."id" desc');
   expect(query!.params).toEqual([3, 5, 10, 51]);
 });

@@ -18,9 +18,9 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact, type Conn, type Tx } from "../db/client";
-import { blocks, dmFlags, dmMessages, dmThreads, follows, users } from "../db/schema";
+import { blocks, dmFlags, dmMessages, dmReactions, dmThreads, follows, users } from "../db/schema";
 import { first } from "../util";
-import type { DmCounts, DmUser, ReportedMessage } from "../../shared/dm";
+import type { DmCounts, DmReaction, DmUser, ReportedMessage } from "../../shared/dm";
 import { appearanceCols, styleCols, withCosmetics } from "../users/appearance";
 
 export type Thread = typeof dmThreads.$inferSelect;
@@ -319,9 +319,20 @@ export const messagesBetween = (
   afterId: number,
   beforeId: number,
   limit: number
-): Promise<Message[]> =>
+): Promise<(Message & { reactions: DmReaction[] })[]> =>
   db
-    .select()
+    .select({
+      ...getTableColumns(dmMessages),
+      reactions: sql<DmReaction[]>`coalesce((
+        select json_agg(json_build_object('emoji', x.emoji, 'users', x.users) order by x.ord)
+        from (
+          select r.emoji, array_agg(r.user_id order by r.created_at) as users, min(r.created_at) as ord
+          from ${dmReactions} r
+          where r.message_id = ${dmMessages.id}
+          group by r.emoji
+        ) x
+      ), '[]'::json)`,
+    })
     .from(dmMessages)
     .where(and(eq(dmMessages.threadId, threadId), gt(dmMessages.id, afterId), lt(dmMessages.id, beforeId)))
     .orderBy(desc(dmMessages.id))

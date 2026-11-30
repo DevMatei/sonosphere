@@ -21,7 +21,7 @@ import {
 } from "./service";
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./groups.repo";
-import { checkReaction, reactionsOf, toggle } from "./reactions";
+import { checkReaction, toggle } from "./reactions";
 import { atomically, connection, followersAmong, lockSender, seenUpTo } from "./repo";
 import type { Group, GroupMessage, Member } from "./groups.repo";
 import type {
@@ -269,17 +269,13 @@ export async function page(locale: Locale, me: User, groupId: unknown, before: n
       .filter((m) => m.event || !blocked.has(m.senderId));
     return { shown, more: rows.length > 50 };
   });
-  const [[summary], { shown, more }, reactions] = await Promise.all([
-    shapeAll([group], me.id),
-    messages,
-    reactionsOf("group", repo.messageIdsBetween(group.id, member.clearedId, before, 50)),
-  ]);
+  const [[summary], { shown, more }] = await Promise.all([shapeAll([group], me.id), messages]);
   let why = "";
   if (me.suspended) why = tr(locale, "errors.suspendedFromPostingNotice");
   else if (me.dmMuted) why = tr(locale, "errors.messagingOffNotice");
   return {
     group: summary!,
-    messages: shown.map((m) => messageShape(m, reactions.get(m.id))),
+    messages: shown.map((m) => messageShape(m, m.reactions)),
     more,
     can: !why,
     why,
