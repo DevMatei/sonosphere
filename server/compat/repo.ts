@@ -73,6 +73,22 @@ export async function sessionUser(key: string, appId: number): Promise<{ user: U
   return row;
 }
 
+// Only what the relay needs to authorize a link.
+export async function sessionUserStatus(key: string, appId: number): Promise<{ id: number; banned: boolean } | null> {
+  const k = digest(key);
+  const row = await first(
+    db
+      .select({ id: users.id, banned: users.banned, lastUsedAt: apiSessions.lastUsedAt })
+      .from(apiSessions)
+      .innerJoin(users, eq(users.id, apiSessions.userId))
+      .where(and(activeSession(k), eq(apiSessions.appId, appId)))
+      .limit(1)
+  );
+  if (!row) return null;
+  await touchSession(k, row.lastUsedAt);
+  return { id: row.id, banned: row.banned };
+}
+
 export async function sessionUserByAppKey(key: string, appKey: string): Promise<typeof users.$inferSelect | null> {
   const k = digest(key);
   const row = await first(

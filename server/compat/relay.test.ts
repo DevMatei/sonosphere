@@ -130,9 +130,9 @@ mock.module("../listenbrainz/relay", () => ({
   },
 }));
 mock.module("./repo", () => ({
-  sessionUser: async (key: string, appId: number) =>
+  sessionUserStatus: async (key: string, appId: number) =>
     key === "session-key" && appId === state.appId && state.sessionUserId && state.user
-      ? { user: state.user, lastUsedAt: now() }
+      ? { id: state.user.id, banned: state.user.banned }
       : null,
 }));
 mock.module("./routes", () => ({

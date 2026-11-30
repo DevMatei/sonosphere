@@ -71,6 +71,21 @@ test("sessionUser leaves a recently used session alone", async () => {
   expect(state.queries).toHaveLength(1);
 });
 
+test("sessionUserStatus reads only the link owner's id and ban flag", async () => {
+  const stale = Math.floor(Date.now() / 1000) - 100_000;
+  state.rows = [[[7, true, stale]], []];
+
+  expect(await repo.sessionUserStatus("session-key", 3)).toEqual({ id: 7, banned: true });
+
+  const [lookup, touch] = state.queries;
+  expect(lookup!.sql).toContain('"users"."id"');
+  expect(lookup!.sql).toContain('"users"."banned"');
+  expect(lookup!.sql).not.toContain('"users"."about"');
+  expect(lookup!.params[0]).toBe(digest("session-key"));
+  expect(lookup!.params[2]).toBe(3);
+  expect(touch!.sql).toContain('update "api_sessions"');
+});
+
 test("sessionUser returns null when no active session matches", async () => {
   expect(await repo.sessionUser("session-key", 3)).toBeNull();
   expect(state.queries).toHaveLength(1);
