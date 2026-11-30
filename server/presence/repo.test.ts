@@ -130,23 +130,40 @@ test("saveLink upserts only the grant fields", async () => {
   ]);
 });
 
-test("updateLink reports whether a grant was changed", async () => {
-  const changed = Object.assign([] as unknown[], { count: 1 });
-  state.rows = [changed];
+test("updateLink returns the changed grant", async () => {
+  state.rows = [
+    [
+      valuesOf(discordRichPresence, {
+        userId: 7,
+        discordId: "discord-7",
+        name: "edi",
+        on: false,
+        image: "logo",
+        broken: false,
+        createdAt: T,
+      }),
+    ],
+  ];
 
-  expect(await repo.updateLink(7, { on: false, image: "logo" })).toBe(true);
+  expect(await repo.updateLink(7, { on: false, image: "logo" })).toMatchObject({
+    userId: 7,
+    discordId: "discord-7",
+    name: "edi",
+    on: false,
+    image: "logo",
+  });
 
   const [query] = state.queries;
   expect(query!.sql).toContain('update "discord_rich_presence"');
   expect(query!.sql).toContain('"discord_rich_presence"."user_id" =');
+  expect(query!.sql).toContain("returning");
   expect(query!.params).toEqual([false, "logo", 7]);
 });
 
-test("updateLink returns false when there was no grant", async () => {
-  const none = Object.assign([] as unknown[], { count: 0 });
-  state.rows = [none];
+test("updateLink returns null when there was no grant", async () => {
+  state.rows = [[]];
 
-  expect(await repo.updateLink(7, { broken: true })).toBe(false);
+  expect(await repo.updateLink(7, { broken: true })).toBeNull();
 });
 
 test("dropLink deletes the grant for one user", async () => {

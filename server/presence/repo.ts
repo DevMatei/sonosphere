@@ -24,9 +24,9 @@ export async function saveLink(row: Omit<NewLink, keyof PresencePreferences>): P
     .onConflictDoUpdate({ target: discordRichPresence.userId, set: grant });
 }
 
-export async function updateLink(userId: number, set: Partial<Omit<NewLink, "userId">>): Promise<boolean> {
-  const result = await db.update(discordRichPresence).set(set).where(eq(discordRichPresence.userId, userId));
-  return result.count > 0;
+export async function updateLink(userId: number, set: Partial<Omit<NewLink, "userId">>): Promise<Link | null> {
+  const [row] = await db.update(discordRichPresence).set(set).where(eq(discordRichPresence.userId, userId)).returning();
+  return row ?? null;
 }
 
 export async function dropLink(userId: number): Promise<void> {

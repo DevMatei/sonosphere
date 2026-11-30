@@ -153,7 +153,7 @@ mock.module("./repo", () => ({
   updateLink: async (userId: number, patch: Record<string, unknown>) => {
     state.updates.push({ userId, patch });
     stopIfDone();
-    return state.updateResult;
+    return state.updateResult && state.link ? { ...state.link, ...patch } : null;
   },
   saveLink: async (row: Record<string, unknown>) => {
     if (state.saveError) throw state.saveError;

@@ -353,12 +353,10 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
   }
 }
 
-export async function status(userId: number): Promise<PresenceStatus> {
-  if (!enabled()) return { enabled: false };
-  const [discordId, link] = await Promise.all([discordIdOf(userId), repo.findLink(userId)]);
+function presenceStatus(linked: boolean, link: repo.Link | null): PresenceStatus {
   return {
     enabled: true,
-    linked: !!discordId,
+    linked,
     link: link
       ? {
           name: link.name,
@@ -374,13 +372,20 @@ export async function status(userId: number): Promise<PresenceStatus> {
   };
 }
 
+export async function status(userId: number): Promise<PresenceStatus> {
+  if (!enabled()) return { enabled: false };
+  const [discordId, link] = await Promise.all([discordIdOf(userId), repo.findLink(userId)]);
+  return presenceStatus(!!discordId, link);
+}
+
 export async function updateSettings(
   userId: number,
   patch: PresencePreferencesPatch | PresenceToggle
 ): Promise<PresenceStatus> {
-  if (!(await repo.updateLink(userId, patch))) bad("isntConnected");
+  const link = await repo.updateLink(userId, patch);
+  if (!link) bad("isntConnected");
   notify(userId);
-  return status(userId);
+  return presenceStatus(!!(await discordIdOf(userId)), link);
 }
 
 export async function disconnect(userId: number): Promise<void> {
