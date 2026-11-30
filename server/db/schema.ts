@@ -1329,10 +1329,12 @@ export const dmMessages = pgTable(
     createdAt: integer("created_at").notNull(),
     deletedAt: integer("deleted_at"),
     deletedBy: integer("deleted_by"),
+    links: text().array().default(sql`'{}'::text[]`).notNull(),
   },
   (table) => [
     index("dm_messages_sender").on(table.senderId, table.createdAt),
     index("dm_messages_thread").on(table.threadId, table.id),
+    index("dm_messages_links").using("gin", table.links),
   ]
 );
 

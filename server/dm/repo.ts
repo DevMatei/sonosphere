@@ -41,6 +41,11 @@ const pair = (a: number, b: number) => and(eq(dmThreads.userLo, Math.min(a, b)),
 const sentBy = (threadId: number, userId: number) =>
   and(eq(dmMessages.threadId, threadId), eq(dmMessages.senderId, userId));
 
+const linkPattern = /https?:\/\/[^\s<>"']+/gi;
+const linksIn = (body: string): string[] => [
+  ...new Set((body.match(linkPattern) ?? []).map((url) => url.replace(/[.,;:!?)\]}'"]+$/, ""))),
+];
+
 const personColumns = {
   ...appearanceCols,
   id: users.id,
@@ -343,7 +348,7 @@ export const mentions = async (threadId: number, afterId: number, url: string): 
           eq(dmMessages.threadId, threadId),
           gt(dmMessages.id, afterId),
           isNull(dmMessages.deletedAt),
-          sql`strpos(${dmMessages.body}, ${url}) > 0`
+          sql`${url} = ANY(${dmMessages.links})`
         )
       )
       .limit(1)
@@ -503,7 +508,10 @@ export async function addMessageTx(
   at: number
 ): Promise<{ message: Message; thread: Thread }> {
   const message = (
-    await tx.insert(dmMessages).values({ threadId: thread.id, senderId, body, createdAt: at }).returning()
+    await tx
+      .insert(dmMessages)
+      .values({ threadId: thread.id, senderId, body, createdAt: at, links: linksIn(body) })
+      .returning()
   )[0];
   const read = thread.userLo === senderId ? { loRead: message.id } : { hiRead: message.id };
   const unread =

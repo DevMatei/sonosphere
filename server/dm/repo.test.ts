@@ -19,7 +19,7 @@ type ThreadRow = [
   number,
   number,
 ];
-type MessageRow = [number, number, number, string, number, number | null, number | null];
+type MessageRow = [number, number, number, string, number, number | null, number | null, string[]];
 
 const thread = (
   id: number,
@@ -59,8 +59,9 @@ const message = (
   threadId: number,
   senderId: number,
   body: string,
-  deletedAt: number | null = null
-): MessageRow => [id, threadId, senderId, body, 1_700_000_000 + id, deletedAt, null];
+  deletedAt: number | null = null,
+  links: string[] = []
+): MessageRow => [id, threadId, senderId, body, 1_700_000_000 + id, deletedAt, null, links];
 
 const asThread = (row: ThreadRow) => ({
   id: row[0]!,
@@ -467,7 +468,7 @@ test("mentions finds a link still present since the viewer cleared the thread", 
   expect(await repo.mentions(3, 5, "https://example.test")).toBe(true);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain("strpos(");
+  expect(query!.sql).toContain('= ANY("dm_messages"."links")');
   expect(query!.params).toEqual([3, 5, "https://example.test", 1]);
 });
 
@@ -508,7 +509,7 @@ test("softDeleteTx leaves an already deleted or missing message alone", async ()
 });
 
 test("reportedMessageTx builds the report with context and marks the reported line", async () => {
-  state.reportRow = [[105, 3, 8, "the reported line", 1_700_000_105, null, null, 7, 8]];
+  state.reportRow = [[105, 3, 8, "the reported line", 1_700_000_105, null, null, [], 7, 8]];
   state.near = [message(106, 3, 7, "after"), message(105, 3, 8, "the reported line"), message(100, 3, 7, "before")];
   state.names.set(7, "lo-name");
   state.names.set(8, "hi-name");
@@ -586,6 +587,26 @@ test("addMessageTx marks the thread read for the sending side and moves it up", 
 
   expect(state.queries[1]!.sql).toContain('update "dm_threads"');
   expect(state.queries[1]!.params).toEqual([100, 9, 9, 3]);
+});
+
+test("addMessageTx stores the links found in the body", async () => {
+  state.inserted = [message(9, 3, 7, "see https://example.test/a, and https://example.test/a")];
+
+  await repo.addMessageTx(
+    db as never,
+    asThread(thread(3, 7, 8)),
+    7,
+    "see https://example.test/a, and https://example.test/a",
+    100
+  );
+
+  expect(state.queries[0]!.params).toEqual([
+    3,
+    7,
+    "see https://example.test/a, and https://example.test/a",
+    100,
+    '{"https://example.test/a"}',
+  ]);
 });
 
 test("addMessageTx marks the high side read when the high user sends", async () => {
