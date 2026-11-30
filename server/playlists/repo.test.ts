@@ -131,14 +131,14 @@ test("createFilledPlaylist inserts the playlist and its tracks in order", async 
   expect(state.queries[0]!.sql).toContain('insert into "playlists"');
   expect(state.queries[1]!.sql).toContain('insert into "playlist_tracks"');
   const params = state.queries[1]!.params;
-  expect(params.slice(0, 3)).toEqual([42, 10, 1]);
+  expect(params.slice(0, 3)).toEqual([42, 10, 65_536]);
   expect(typeof params[3]).toBe("number");
-  expect(params.slice(4, 7)).toEqual([42, 11, 2]);
+  expect(params.slice(4, 7)).toEqual([42, 11, 131_072]);
   expect(params[7]).toBe(params[3]);
 });
 
 test("appendTrack locks the playlist, then appends after the last position", async () => {
-  state.responses = [[[5]], [[4, 3]], []];
+  state.responses = [[[5, 3]], [[4]], []];
 
   await repo.appendTrack(5, async () => 90);
 
@@ -148,12 +148,24 @@ test("appendTrack locks the playlist, then appends after the last position", asy
   expect(state.queries[1]!.sql).toContain("COALESCE(MAX");
   const insert = state.queries[2]!;
   expect(insert.sql).toContain('insert into "playlist_tracks"');
-  expect(insert.params.slice(0, 3)).toEqual([5, 90, 5]);
+  expect(insert.params.slice(0, 3)).toEqual([5, 90, 65_540]);
   expect(typeof insert.params[3]).toBe("number");
 });
 
+test("appendTrack renumbers when the sparse positions reach the integer ceiling", async () => {
+  state.responses = [[[5, 3]], [[2_000_000_000]], [], []];
+
+  await repo.appendTrack(5, async () => 90);
+
+  expect(state.queries).toHaveLength(4);
+  expect(state.queries[2]!.sql).toContain("row_number()");
+  const insert = state.queries[3]!;
+  expect(insert.sql).toContain('insert into "playlist_tracks"');
+  expect(insert.params.slice(0, 3)).toEqual([5, 90, 4 * 65_536]);
+});
+
 test("appendTrack refuses the 1001st entry without resolving or inserting", async () => {
-  state.responses = [[[5]], [[1000, 1000]]];
+  state.responses = [[[5, 1000]]];
   let resolved = false;
 
   await expect(
@@ -164,7 +176,7 @@ test("appendTrack refuses the 1001st entry without resolving or inserting", asyn
   ).rejects.toThrow("400:playlistFull");
 
   expect(resolved).toBe(false);
-  expect(state.queries).toHaveLength(2);
+  expect(state.queries).toHaveLength(1);
   expect(state.events).toEqual(["begin", "rollback"]);
 });
 
@@ -178,20 +190,42 @@ test("appendTrack reports a missing playlist before reading the last position", 
 });
 
 test("moveEntry moves an entry to the end when the target is past the list", async () => {
-  state.responses = [[], [[11], [22], [33]], []];
+  state.responses = [[[5, 3]], [[11]], [[3300]]];
 
   expect(await repo.moveEntry(5, 11, 99)).toBe(true);
 
   expect(state.events).toEqual(["begin", "commit"]);
-  expect(state.queries).toHaveLength(3);
+  expect(state.queries).toHaveLength(4);
   expect(state.queries[0]!.sql).toContain("for update");
-  const update = state.queries[2]!;
-  expect(update.sql).toContain("unnest(");
-  expect(update.params).toContainEqual([22, 33, 11]);
+  const update = state.queries[3]!;
+  expect(update.sql).toContain('update "playlist_tracks"');
+  expect(update.params.slice(0, 3)).toEqual([3300 + 65_536, 11, 5]);
+});
+
+test("moveEntry puts an entry between its siblings without renumbering", async () => {
+  state.responses = [[[5, 3]], [[11]], [[131_072]], [[196_608]]];
+
+  expect(await repo.moveEntry(5, 11, 2)).toBe(true);
+
+  expect(state.queries).toHaveLength(5);
+  expect(state.queries.map((query) => query.sql).join("\n")).not.toContain("row_number()");
+  const update = state.queries[4]!;
+  expect(update.params.slice(0, 3)).toEqual([163_840, 11, 5]);
+});
+
+test("moveEntry renumbers only when adjacent positions leave no room", async () => {
+  state.responses = [[[5, 3]], [[11]], [[101]], [[102]], [], []];
+
+  expect(await repo.moveEntry(5, 11, 2)).toBe(true);
+
+  expect(state.queries).toHaveLength(6);
+  expect(state.queries[4]!.sql).toContain("row_number()");
+  const update = state.queries[5]!;
+  expect(update.params.slice(0, 3)).toEqual([98_304, 11, 5]);
 });
 
 test("moveEntry reports an entry that is not on the playlist without updating", async () => {
-  state.responses = [[], [[11], [22]]];
+  state.responses = [[[5, 2]], []];
 
   expect(await repo.moveEntry(5, 99, 1)).toBe(false);
 
