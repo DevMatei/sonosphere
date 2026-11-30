@@ -15,6 +15,7 @@ import type { UserAppearance } from "../../shared/username-fonts";
 
 const BURST_ALLOWANCE = 30;
 const FRAME_MS = 1000 / 30;
+const CONFETTI_INTERVAL_MS = 250;
 
 type Kind = "star" | "paper" | "heart" | "leaf" | "snow" | "glow" | "bokeh" | "ring" | "note" | "bubble" | "aurora";
 interface Particle {
@@ -105,15 +106,20 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     last = 0;
   let visible = true;
   let paused = document.hidden;
+  let canvasRect: DOMRect | undefined;
+  let pendingPointer: MouseEvent | undefined;
+  let lastPointerSpawn = -Infinity;
   let lastX = -999,
     lastY = -999;
 
   const add = (p: Particle, burst = false) => {
     if (ps.length < cap + (burst ? BURST_ALLOWANCE : 0)) ps.push(p);
   };
-  const resize = () => {
-    const r = canvas.getBoundingClientRect();
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const measure = () => (canvasRect ??= canvas.getBoundingClientRect());
+  const resize = (r: DOMRect) => {
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (r.width === W && r.height === H && dpr === nextDpr) return;
+    dpr = nextDpr;
     W = r.width;
     H = r.height;
     canvas.width = Math.max(1, Math.round(W * dpr));
@@ -214,8 +220,9 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     }
     const dt = Math.min((time - (last || time)) / 1000, 0.05);
     last = time;
-    const cr = canvas.getBoundingClientRect();
-    if (Math.abs(cr.width - W) > 1 || Math.abs(cr.height - H) > 1) resize();
+    const rect = measure();
+    resize(rect);
+    spawnPointer(time, rect);
     if (ambient) spawnAmbient(dt);
 
     for (let i = ps.length - 1; i >= 0; i--) {
@@ -340,12 +347,20 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     if (paused || raf) return;
     (last = 0), (raf = requestAnimationFrame(frame));
   };
+  const invalidateRect = () => {
+    canvasRect = undefined;
+  };
+  const onResize = () => {
+    invalidateRect();
+    wake();
+  };
   const sync = () => {
     paused = document.hidden || !visible;
     if (paused) {
       cancelAnimationFrame(raf);
       raf = 0;
-    } else wake();
+      pendingPointer = undefined;
+    } else onResize();
   };
   const onMotion = () => {
     ambient = ambientPage && !motion.matches && !lowPower;
@@ -356,7 +371,7 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     const el = root.querySelector<HTMLElement>(".now .np");
     if (!el) return null;
     const rect = el.getBoundingClientRect();
-    const cr = canvas.getBoundingClientRect();
+    const cr = measure();
     if (rect.bottom < cr.top || rect.top > cr.bottom || rect.right < cr.left || rect.left > cr.right) return null;
     return {
       x: rect.left + rect.width / 2 - cr.left,
@@ -365,16 +380,11 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     };
   };
 
-  const onMove = (e: Event) => {
-    const m = e as PointerEvent;
-    if (cfg.page !== "fx.cursor" || m.pointerType !== "mouse" || innerWidth <= 600) return;
-    if (Math.hypot(m.clientX - lastX, m.clientY - lastY) < 12) return;
-    (lastX = m.clientX), (lastY = m.clientY);
-    const cr = canvas.getBoundingClientRect();
+  const spawnCursor = (x: number, y: number) => {
     add({
       ...base(),
-      x: m.clientX - cr.left,
-      y: m.clientY - cr.top,
+      x,
+      y,
       vx: rand(-14, 14),
       vy: rand(-10, 10),
       ay: 40,
@@ -382,17 +392,8 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
       size: rand(1.5, 3),
       color: pick(SPARKLE),
     });
-    wake();
   };
-  const onClick = (e: Event) => {
-    const m = e as MouseEvent;
-    if (
-      cfg.page !== "fx.confetti" ||
-      !(m.target instanceof Element) ||
-      !m.target.closest(".hero-art, .hero .cos-avatar, .cos-preview .cos-avatar")
-    )
-      return;
-    const cr = canvas.getBoundingClientRect();
+  const spawnConfetti = (x: number, y: number) => {
     for (let i = 0; i < 24; i++) {
       const a = rand(-Math.PI, 0),
         s = rand(80, 220);
@@ -400,8 +401,8 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
         {
           ...base(),
           kind: "paper",
-          x: m.clientX - cr.left,
-          y: m.clientY - cr.top,
+          x,
+          y,
           vx: Math.cos(a) * s,
           vy: Math.sin(a) * s,
           ay: 420,
@@ -414,29 +415,66 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
         true
       );
     }
+  };
+  const spawnRipple = (x: number, y: number) => {
+    add({
+      ...base(),
+      kind: "ring",
+      x,
+      y,
+      life: 0.7,
+      size: 6,
+      color: "#ffcf33",
+    });
+  };
+
+  const pointerInterval = cfg.page === "fx.confetti" ? CONFETTI_INTERVAL_MS : FRAME_MS;
+  const spawnPointer = (time: number, rect: DOMRect) => {
+    const pointer = pendingPointer;
+    pendingPointer = undefined;
+    if (!pointer || time - lastPointerSpawn < pointerInterval) return;
+
+    const { clientX, clientY } = pointer;
+    if (cfg.page === "fx.cursor" && Math.hypot(clientX - lastX, clientY - lastY) < 12) return;
+    lastX = clientX;
+    lastY = clientY;
+    lastPointerSpawn = time;
+
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    if (cfg.page === "fx.cursor") spawnCursor(x, y);
+    else if (cfg.page === "fx.confetti") spawnConfetti(x, y);
+    else if (cfg.page === "fx.ripple") spawnRipple(x, y);
+  };
+  const queuePointer = (pointer: MouseEvent) => {
+    if (paused) return;
+    pendingPointer = pointer;
     wake();
   };
-  const onPress = (e: Event) => {
-    const m = e as PointerEvent;
-    if (cfg.page !== "fx.ripple" || !(m.target instanceof Element)) return;
+  const onMove = (e: Event) => {
+    const pointer = e as PointerEvent;
+    if (pointer.pointerType === "mouse" && innerWidth > 600) queuePointer(pointer);
+  };
+  const onClick = (e: Event) => {
+    const pointer = e as MouseEvent;
     if (
-      m.target.closest(
+      pointer.target instanceof Element &&
+      pointer.target.closest(".hero-art, .hero .cos-avatar, .cos-preview .cos-avatar")
+    ) {
+      queuePointer(pointer);
+    }
+  };
+  const onPress = (e: Event) => {
+    const pointer = e as PointerEvent;
+    if (!(pointer.target instanceof Element)) return;
+    if (
+      pointer.target.closest(
         "a,button,input,select,textarea,label,[role='button'],dialog,[role='dialog'],[contenteditable='true']"
       )
     )
       return;
     if (window.getSelection()?.toString()) return;
-    const cr = canvas.getBoundingClientRect();
-    add({
-      ...base(),
-      kind: "ring",
-      x: m.clientX - cr.left,
-      y: m.clientY - cr.top,
-      life: 0.7,
-      size: 6,
-      color: "#ffcf33",
-    });
-    wake();
+    queuePointer(pointer);
   };
   const burstHearts = () => {
     const r = labelAt();
@@ -591,11 +629,13 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     else if (cfg.scrobble === "scrob.bubbles") burstBubbles();
   };
 
-  resize();
-  window.addEventListener("resize", resize);
-  events.addEventListener("pointermove", onMove);
-  events.addEventListener("click", onClick);
-  events.addEventListener("pointerdown", onPress);
+  window.addEventListener("resize", onResize);
+  window.addEventListener("scroll", invalidateRect, { capture: true, passive: true });
+  const resizeObserver = new ResizeObserver(onResize);
+  resizeObserver.observe(canvas);
+  if (cfg.page === "fx.cursor") events.addEventListener("pointermove", onMove);
+  if (cfg.page === "fx.confetti") events.addEventListener("click", onClick);
+  if (cfg.page === "fx.ripple") events.addEventListener("pointerdown", onPress);
   const period =
     cfg.scrobble === "scrob.heart"
       ? 1000
@@ -623,13 +663,15 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
   if (ambient) wake();
   return () => {
     io?.disconnect();
+    resizeObserver.disconnect();
     document.removeEventListener("visibilitychange", sync);
     motion.removeEventListener("change", onMotion);
     cancelAnimationFrame(raf);
     raf = 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    window.removeEventListener("resize", resize);
+    window.removeEventListener("resize", onResize);
+    window.removeEventListener("scroll", invalidateRect, true);
     events.removeEventListener("pointermove", onMove);
     events.removeEventListener("click", onClick);
     events.removeEventListener("pointerdown", onPress);
