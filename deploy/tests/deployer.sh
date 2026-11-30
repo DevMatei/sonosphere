@@ -25,7 +25,7 @@ cat > "$fixture/bin/curl" <<'STUB'
 #!/bin/sh
 case "$*" in
   *ghcr.io/token*) echo '{"token":"fixture"}';;
-  *ghcr.io/v2/*/manifests/candidate*) ;;
+  *ghcr.io/v2/*/manifests/candidate*) printf 'docker-content-digest: sha256:fixture\r\n';;
   *) exit 1;;
 esac
 STUB

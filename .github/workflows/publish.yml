@@ -120,7 +120,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha
 
-      # Matches the Dockerfile's final stage, but uploads only the app layer and pushes by digest.
+      # Matches the Dockerfile's final stage, but uploads only the app layer. Tagging it :pending lets the VPS download it
+      # while the gate runs; only the commit tag below deploys.
       - name: Build and push
         id: build
         env:
@@ -136,7 +137,7 @@ jobs:
             package.json shared server dist
           ref=$("$RUNNER_TEMP/crane" mutate "$BASE" --append "$RUNNER_TEMP/app.tar.gz" --env "SENTRY_RELEASE=$SHA" \
             --label org.opencontainers.image.source=https://github.com/sonosphere-fm/sonosphere \
-            --label "org.opencontainers.image.revision=$SHA" --repo ghcr.io/sonosphere-fm/sonosphere)
+            --label "org.opencontainers.image.revision=$SHA" -t ghcr.io/sonosphere-fm/sonosphere:pending)
           echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
 
       # Tagging here instead of in a job that needs the gate skips this job's cleanup and a second runner.

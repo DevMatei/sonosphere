@@ -30,11 +30,19 @@ notify() {
   }' | curl -s -o /dev/null --max-time 10 -H "content-type: application/json" -d @- "$(tr -d ' \n' < $A/discord.webhook)"
 }
 
-published() {
+digest() {
   token=$(curl -sf --max-time 10 "https://ghcr.io/token?scope=repository:${IMAGE#ghcr.io/}:pull" | jq -r .token) &&
-    curl -sfI --max-time 10 -o /dev/null -H "Authorization: Bearer $token" \
+    curl -sfI --max-time 10 -H "Authorization: Bearer $token" \
       -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
-      "https://ghcr.io/v2/${IMAGE#ghcr.io/}/manifests/$1"
+      "https://ghcr.io/v2/${IMAGE#ghcr.io/}/manifests/$1" | tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }'
+}
+
+# CI tags each image :pending before its gate passes, so its layers can download while the gate finishes.
+prefetch() {
+  pending=$(digest pending)
+  [ -n "$pending" ] && [ "$pending" != "$prefetched" ] || return 0
+  prefetched=$pending
+  docker pull -q "$IMAGE@$pending" > /dev/null 2>&1 &
 }
 
 mark_deployed() {
@@ -211,6 +219,7 @@ ship() {
   fi
   timed "Cloudflare cache purge" purge_cloudflare || return $?
   docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f
+  docker image prune -f > /dev/null
 }
 
 fetch() {
@@ -291,7 +300,7 @@ while true; do
   restart_database_if_requested
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
   if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ] && ! waiting_to_retry deploy "$head"; then
-    if published "$head"; then
+    if [ -n "$(digest "$head")" ]; then
       deploy "$head"
     else
       if [ "$head" != "$waiting" ]; then
@@ -300,6 +309,7 @@ while true; do
         waiting_since=$(date +%s)
         fetch "$head" > /dev/null 2>&1
       fi
+      prefetch
       # Catch the image as soon as CI publishes it, without polling fast forever after a failed gate.
       [ $(( $(date +%s) - waiting_since )) -lt 300 ] && pause=1
     fi
