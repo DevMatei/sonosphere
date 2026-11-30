@@ -57,7 +57,7 @@ router.post<LoginResult>("/api/auth/login", async (c) => {
   const account = await findByLogin(norm(ident));
   await limit(loginKey(ipOf(c.req), ident, account), 30, 3600);
   await checkTurnstile(c.body.turnstile, ipOf(c.req), "login");
-  const u = await logIn(ident, String(c.body.password || ""), ipOf(c.req));
+  const u = await logIn(ident, String(c.body.password || ""), ipOf(c.req), account);
   return finishLogin(c, u, safeNext(c.body.next));
 });
 

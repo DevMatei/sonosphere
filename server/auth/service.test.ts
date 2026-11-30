@@ -352,6 +352,19 @@ test("logging in requires a matching password and an unbanned account", async ()
   });
 });
 
+test("logging in reuses the account the route already loaded", async () => {
+  state.userFound = null;
+  const user = await service.logIn("member", "correct horse", "203.0.113.4", { ...base } as never);
+  expect(user.id).toBe(7);
+  expect(state.calls).toEqual([]);
+
+  await expect(service.logIn("member", "correct horse", "203.0.113.4", null)).rejects.toMatchObject({
+    status: 401,
+    key: "wrongUsernamePassword",
+  });
+  expect(state.calls).toEqual([]);
+});
+
 test("a banned network is refused after the password checks", async () => {
   state.loginBanned = true;
   await expect(service.logIn("member", "correct horse", "203.0.113.4")).rejects.toMatchObject({

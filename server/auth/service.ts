@@ -141,8 +141,8 @@ export async function signUp(
   return createAccount(username, email, await hashPassword(password), locale);
 }
 
-export async function logIn(ident: string, password: string, ip: string): Promise<User> {
-  const u = await repo.findByLogin(norm(ident));
+export async function logIn(ident: string, password: string, ip: string, account?: User | null): Promise<User> {
+  const u = account === undefined ? await repo.findByLogin(norm(ident)) : account;
   if (!u || !(await passwordMatches(u, password))) return fail(401, "wrongUsernamePassword");
   if (u.banned) return fail(403, "accountBanned");
   if (await loginBanned(u, ip)) return fail(403, "bannedFromService");

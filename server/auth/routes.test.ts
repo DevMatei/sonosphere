@@ -86,8 +86,8 @@ mock.module("./service", () => ({
     state.calls.push(`hash:${password}`);
     return "hashed-password";
   },
-  logIn: async (ident: string, password: string, ip: string) => {
-    state.calls.push(`login:${ident}:${password}:${ip}`);
+  logIn: async (ident: string, password: string, ip: string, account?: Viewer | null) => {
+    state.calls.push(`login:${ident}:${password}:${ip}:${account?.id ?? "none"}`);
     return state.loginUser;
   },
   loginKey: (ip: string, ident: string, account: Viewer | null) =>
@@ -252,7 +252,7 @@ test("logging in normalizes the name, checks the account and finishes with a saf
   expect(state.calls).toEqual([
     "find:member",
     "turnstile:captcha:203.0.113.9:login",
-    "login:  Member :secret:203.0.113.9",
+    "login:  Member :secret:203.0.113.9:7",
     "finish:7:/",
   ]);
   expect(state.attemptKeys).toEqual(["login:203.0.113.9", "login-id:7:203.0.113.9"]);
