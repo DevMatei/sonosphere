@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
 
+async function setupAction() {
+  const file = Bun.file(new URL("../.github/actions/setup-ci/action.yml", import.meta.url));
+  return Bun.YAML.parse(await file.text()) as { runs: { steps: { name?: string; run?: string }[] } };
+}
+
 async function workflow(name: string) {
   const file = Bun.file(new URL(`../.github/workflows/${name}.yml`, import.meta.url));
   return Bun.YAML.parse(await file.text());
@@ -16,11 +21,14 @@ test("CI runs parallel, isolated tests on the Bun version used by every Docker s
   const manifest = await Bun.file(new URL("../package.json", import.meta.url)).json();
   expect(manifest.scripts["test:ci"]).toBe('env -i PATH="$PATH" HOME="$HOME" bun --no-env-file test --parallel=2');
 
+  expect(await setupAction()).toMatchObject({
+    runs: { steps: expect.arrayContaining([{ uses: "oven-sh/setup-bun@v2", with: { "bun-version": bunVersion } }]) },
+  });
   expect(await workflow("ci")).toMatchObject({
     jobs: {
-      check: {
+      "unit-tests": {
         steps: expect.arrayContaining([
-          expect.objectContaining({ uses: "oven-sh/setup-bun@v2", with: { "bun-version": bunVersion } }),
+          expect.objectContaining({ uses: "./.github/actions/setup-ci" }),
           expect.objectContaining({ run: "bun run test:ci --reporter=junit --reporter-outfile=junit.xml" }),
           expect.objectContaining({ uses: "./.github/actions/test-report", if: "${{ !cancelled() }}" }),
         ]),
@@ -73,10 +81,8 @@ test("publish checks the same revision it builds and waits for CI to pass", asyn
 });
 
 test("reusable CI rejects a moving ref and a SHA that differs from HEAD", async () => {
-  const ci = (await workflow("ci")) as {
-    jobs: { check: { steps: { name?: string; run?: string }[] } };
-  };
-  const guard = ci.jobs.check.steps.find((step) => step.name === "Verify the requested revision was checked out");
+  const action = await setupAction();
+  const guard = action.runs.steps.find((step) => step.name === "Verify the requested revision was checked out");
   if (!guard?.run) throw new Error("Reusable CI is missing the revision check");
 
   const cwd = new URL("../", import.meta.url).pathname;
