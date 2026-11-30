@@ -155,7 +155,9 @@ async function load(id: string, small: boolean): Promise<Picture | null> {
   // not every picture has every size, so the address as saved is the fallback
   const remote = async (url: string) => {
     const want = sized(url, small);
-    return (await get(want)) ?? (want === url ? null : get(url));
+    if (want === url) return get(url);
+    const [preferred, original] = await Promise.all([get(want), get(url)]);
+    return preferred ?? original;
   };
   const img = await repo.findImage(id);
   if (!img) {

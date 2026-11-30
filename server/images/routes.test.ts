@@ -350,23 +350,24 @@ test("stored pictures use their large or small object key", async () => {
   expect(new TextDecoder().decode(await small.arrayBuffer())).toBe("small");
 });
 
-test("remote pictures are requested at the size the page needs", async () => {
-  state.foundImage = { url: "https://i.scdn.co/image/abcdef" };
+test("remote pictures request the sized and original addresses together", async () => {
+  const url = "https://i.scdn.co/image/abcdef";
+  state.foundImage = { url };
   state.remote = { mime: "image/png", data: bytes("remote") };
-  state.sized = (url, small) => {
-    state.remoteCalls.push({ url, small });
-    return `${url}/${small ? "small" : "large"}`;
+  state.sized = (at, small) => {
+    state.remoteCalls.push({ url: at, small });
+    return `${at}/${small ? "small" : "large"}`;
   };
 
   const large = await request(`/api/image/${id(4)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.204" });
   expect(new TextDecoder().decode(await large.arrayBuffer())).toBe("remote");
-  expect(state.remoteCalls).toContainEqual({ url: "https://i.scdn.co/image/abcdef", small: false });
+  expect(state.remoteCalls).toEqual([{ url, small: false }, { url: `${url}/large` }, { url }]);
 
   const small = await request(`/api/image/${id(4)}?s=small`, "GET", undefined, {
     "x-forwarded-for": "203.0.113.205",
   });
   expect(small.status).toBe(200);
-  expect(state.remoteCalls).toContainEqual({ url: "https://i.scdn.co/image/abcdef", small: true });
+  expect(state.remoteCalls.slice(3)).toEqual([{ url, small: true }, { url: `${url}/small` }, { url }]);
 });
 
 test("player artwork saved in KV is fetched through our own address", async () => {
