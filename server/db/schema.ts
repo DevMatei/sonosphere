@@ -634,6 +634,7 @@ export const tags = pgTable(
     id: integer().primaryKey().generatedByDefaultAsIdentity(),
     name: text().notNull(),
     useCount: big("use_count").default(0).notNull(),
+    taggers: big("taggers").default(0).notNull(),
     nameNorm: text("name_norm").notNull().unique(),
   },
   (table) => [index("tags_name_trgm").using("gin", table.nameNorm.op("gin_trgm_ops"))]

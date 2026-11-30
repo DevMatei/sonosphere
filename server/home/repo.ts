@@ -11,7 +11,6 @@ import {
   follows,
   lovedTracks,
   scrobbles,
-  taggings,
   tags,
   tracks,
   userArtists,
@@ -65,24 +64,13 @@ export async function weekTotals(userId: number, since: number, previous: number
 }
 
 export function tagChart(limit: number, offset: number): Promise<ChartTag[]> {
-  const page = db
-    .select({ id: tags.id, name: tags.name, count: tags.useCount })
+  return db
+    .select({ name: tags.name, count: tags.useCount, taggers: tags.taggers })
     .from(tags)
     .where(gt(tags.useCount, 0))
     .orderBy(desc(tags.useCount), tags.id)
     .limit(limit)
-    .offset(offset)
-    .as("tag_page");
-  return db
-    .select({
-      name: page.name,
-      count: page.count,
-      taggers: countDistinct(taggings.userId).mapWith(Number),
-    })
-    .from(page)
-    .leftJoin(taggings, eq(taggings.tagId, page.id))
-    .groupBy(page.id, page.name, page.count)
-    .orderBy(desc(page.count), page.id);
+    .offset(offset);
 }
 
 export const usedTagCount = (): Promise<number> =>

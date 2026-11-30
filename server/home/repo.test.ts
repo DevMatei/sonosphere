@@ -34,7 +34,7 @@ const proxy = drizzle(async (query, params) => {
   const text = query.replace(/\s+/g, " ");
   if (text.includes("pg_class") && state.failures.includes("raw")) throw new Error("statistics unavailable");
   const rows = (): Row[] => {
-    if (text.includes('"tag_page"."name"')) return state.tagRows;
+    if (text.includes('from "tags"') && text.includes('"taggers"')) return state.tagRows;
     if (text.includes('select count(*) from "tags"')) return [[state.usedTags]];
     if (text.includes('from "tags"') && text.includes("order by")) return state.popularTagRows;
     if (text.includes("count(*) filter") && text.includes('"scrobbles"."played_at"')) {
@@ -178,7 +178,7 @@ test("week totals wait out another process' lease and still compute", async () =
   expect(state.writes).toEqual([{ key: "home:week:7", value: { now: 5, before: 8 }, ttl: 60_000 }]);
 });
 
-test("tag charts join taggers onto the used-tag page", async () => {
+test("tag charts read the maintained tagger counts", async () => {
   state.tagRows = [["rock", 10, 3]];
   state.popularTagRows = [["rock", 10]];
   state.usedTags = 42;
@@ -187,6 +187,7 @@ test("tag charts join taggers onto the used-tag page", async () => {
   expect(await popularTags(18)).toEqual([{ name: "rock", count: 10 }]);
   expect(await usedTagCount()).toBe(42);
 
+  expect(state.queries[0]!.sql).toContain('"taggers"');
   expect(state.queries[0]!.params).toEqual([0, 5, 5]);
   expect(state.queries[1]!.params).toEqual([0, 18]);
   expect(state.queries[2]!.sql).toContain('where "tags"."use_count" > $1');
