@@ -48,22 +48,29 @@ const byArtists = (kind: Kind, artistIds: number[], id: number, n: number) =>
     n,
   ]);
 
+const PAGE = 5000;
+const SWEEP_PAUSE = 100;
+
 let templated = false;
 
-async function write(kind: Kind, docs: Doc[], gone: number[]) {
+type Write = { kind: Kind; docs: Doc[]; gone: number[] };
+
+async function write(...writes: Write[]) {
   if (!templated) {
     await putTemplate();
     templated = true;
   }
-  const _index = `ours_${kind}`;
   const seen = now();
-  const lines = [
-    ...docs.flatMap((d) => [
-      { index: { _index, _id: String(d.id) } },
-      { name: d.name, artist: d.artist ?? undefined, pop: Number(d.pop), seen },
-    ]),
-    ...gone.map((id) => ({ delete: { _index, _id: String(id) } })),
-  ];
+  const lines = writes.flatMap(({ kind, docs, gone }) => {
+    const _index = `ours_${kind}`;
+    return [
+      ...docs.flatMap((d) => [
+        { index: { _index, _id: String(d.id) } },
+        { name: d.name, artist: d.artist ?? undefined, pop: Number(d.pop), seen },
+      ]),
+      ...gone.map((id) => ({ delete: { _index, _id: String(id) } })),
+    ];
+  });
   if (!lines.length) return;
   const r = await es<{ errors: boolean; items?: unknown[] }>(
     "POST",
@@ -74,16 +81,21 @@ async function write(kind: Kind, docs: Doc[], gone: number[]) {
   if (r.errors) throw new Error(`search index: ${JSON.stringify(r.items).slice(0, 300)}`);
 }
 
-async function rewriteChildren(artistIds: number[]) {
+// Albums and tracks carry their artist's name, and renaming the artist fires no trigger of theirs.
+async function childWrites(artistIds: number[]): Promise<Write[]> {
+  const writes: Write[] = [];
   for (const kind of ["albums", "tracks"] as const) {
+    const docs: Doc[] = [];
     let last = 0;
     for (;;) {
-      const docs = await byArtists(kind, artistIds, last, 5000);
-      if (!docs.length) break;
-      await write(kind, docs, []);
-      last = docs.at(-1)!.id;
+      const page = await byArtists(kind, artistIds, last, PAGE);
+      if (!page.length) break;
+      docs.push(...page);
+      last = page.at(-1)!.id;
     }
+    if (docs.length) writes.push({ kind, docs, gone: [] });
   }
+  return writes;
 }
 
 async function flush() {
@@ -91,19 +103,16 @@ async function flush() {
     const taken = await setTake(QUEUE, 2000);
     if (!taken.length) return;
     try {
+      const writes: Write[] = [];
       for (const kind of KINDS) {
         const ids = taken.filter((t) => t.startsWith(`${kind}:`)).map((t) => Number(t.slice(kind.length + 1)));
         if (!ids.length) continue;
         const docs = await byIds(kind, ids);
         const found = new Set(docs.map((d) => d.id));
-        await write(
-          kind,
-          docs,
-          ids.filter((id) => !found.has(id))
-        );
-        // albums and tracks carry their artist's name, and renaming the artist fires no trigger of theirs
-        if (kind === "artists" && docs.length) await rewriteChildren(docs.map((d) => d.id));
+        writes.push({ kind, docs, gone: ids.filter((id) => !found.has(id)) });
+        if (kind === "artists" && docs.length) writes.push(...(await childWrites(docs.map((d) => d.id))));
       }
+      await write(...writes);
     } catch (e) {
       await setAdd(QUEUE, taken, QUEUE_CAP);
       throw e;
@@ -111,14 +120,11 @@ async function flush() {
   }
 }
 
-const PAGE = 5000;
-const SWEEP_PAUSE = 100;
-
 async function sweep() {
   const started = now();
   for (const kind of KINDS) {
     for await (const docs of indexPg().unsafe<Doc[]>(SELECT[kind]).cursor(PAGE)) {
-      await write(kind, docs, []);
+      await write({ kind, docs, gone: [] });
       await Bun.sleep(SWEEP_PAUSE);
     }
     const r = await es<{ timed_out?: boolean; failures?: unknown[] }>(
