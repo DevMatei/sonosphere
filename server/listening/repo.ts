@@ -796,22 +796,26 @@ async function recentRows(s: Scope, limit = 50, offset = 0, oldest = false): Pro
   return { items: rows, total: total_ };
 }
 
-/** The user's `ns`th scrobbles, counting from the oldest, in one pass that stops at the largest. */
+/** The user's `ns`th scrobbles, counting from the oldest. */
 export async function milestonePlays(userId: number, ns: number[], viewerId = 0): Promise<Milestone[]> {
-  if (!ns.length) return [];
-  const ranked = db
-    .select({
-      id: scrobbles.id,
-      n: sql<number>`row_number() OVER (ORDER BY ${scrobbles.playedAt}, ${scrobbles.id})`.as("n"),
-    })
-    .from(scrobbles)
-    .where(eq(scrobbles.userId, userId))
-    .as("ranked");
-  const hits = await db
-    // cast outside the window, or Postgres cannot stop counting at the largest milestone
-    .select({ id: ranked.id, n: sql<number>`${ranked.n}::int` })
-    .from(ranked)
-    .where(and(lte(ranked.n, Math.max(...ns)), inArray(ranked.n, ns)));
+  const milestones = [...new Set(ns)].filter((n) => Number.isSafeInteger(n) && n > 0).sort((a, b) => a - b);
+  if (!milestones.length) return [];
+  const values = sql.join(
+    milestones.map((n) => sql`(${n}::bigint)`),
+    sql`, `
+  );
+  const hits = await db.execute<{ id: number; n: number }>(sql`
+    SELECT play.id, milestone.n::int AS n
+    FROM (VALUES ${values}) AS milestone(n)
+    CROSS JOIN LATERAL (
+      SELECT ${scrobbles.id} AS id
+      FROM ${scrobbles}
+      WHERE ${scrobbles.userId} = ${userId}
+      ORDER BY ${scrobbles.playedAt}, ${scrobbles.id}
+      LIMIT 1 OFFSET (milestone.n - 1)
+    ) AS play
+    ORDER BY milestone.n
+  `);
   if (!hits.length) return [];
   const rows = new Map(
     (
