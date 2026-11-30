@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
+import { t } from "../i18n";
 import { Legal, Mail } from "./legal";
 
 export default function Guidelines() {
   return (
-    <Legal title="Community Guidelines">
+    <Legal title={t("common.titleGuidelines")}>
       <p>
         These Community Guidelines set out what is and is not permitted on Sonosphere. They form part of, and are
         enforced under, the <Link to="/terms">Terms of Service</Link>. They apply to everything you post or submit,

@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
+import { t } from "../i18n";
 import { Legal, D, Mail } from "./legal";
 
 export default function Privacy() {
   return (
-    <Legal title="Privacy Policy">
+    <Legal title={t("common.titlePrivacy")}>
       <p>
         This Privacy Policy (this "Policy") describes how the operator of Sonosphere, together with its successors and
         assigns ("Sonosphere," "we," "us" or "our"), collects, uses, discloses, retains and otherwise processes Personal

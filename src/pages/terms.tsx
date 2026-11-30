@@ -1,9 +1,10 @@
 import { Link } from "react-router-dom";
+import { t } from "../i18n";
 import { Legal, D, Mail } from "./legal";
 
 export default function Terms() {
   return (
-    <Legal title="Terms of Service">
+    <Legal title={t("common.titleTerms")}>
       <p>
         PLEASE READ THESE TERMS OF SERVICE CAREFULLY. These Terms of Service (these "Terms") constitute a legally
         binding agreement between you and the operator of Sonosphere, together with its successors and assigns
