@@ -1880,6 +1880,7 @@ export async function deleteAllScrobbles(
   onDeleted?: (tx: Conn, deleted: number) => Promise<void>
 ): Promise<number> {
   return transact(async (tx) => {
+    await tx.execute(sql`SET LOCAL statement_timeout = 0`);
     const result = await tx.delete(scrobbles).where(eq(scrobbles.userId, userId));
     await onDeleted?.(tx, result.count);
     return result.count;
