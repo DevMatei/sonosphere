@@ -108,6 +108,19 @@ suite("catalog, image and search integration", () => {
     expect((await findArtist(exact.toUpperCase(), corrected))?.id).toBe(exactId);
   });
 
+  test("playback resolves a busy track without waiting to fill its duration", async () => {
+    const catalog = await import("./repo");
+    const artist = `duration-${rid()}`;
+    const ref = await catalog.resolveTrack({ artist, track: "Track" });
+    await client.transact(async (tx) => {
+      await tx.select({ id: tracks.id }).from(tracks).where(eq(tracks.id, ref.trackId)).for("no key update");
+      expect(await catalog.resolveTrack({ artist, track: "Track", duration: 120 })).toEqual(ref);
+    });
+    expect((await metadata.trackRow(ref.trackId))?.duration).toBe(0);
+    await catalog.resolveTrack({ artist, track: "Track", duration: 120 });
+    expect((await metadata.trackRow(ref.trackId))?.duration).toBe(120);
+  });
+
   test("only the winning append creates catalogue entries when one playlist slot remains", async () => {
     const { findArtist, resolveTrack } = await import("./repo");
     const { createPlaylist } = await import("../playlists/repo");

@@ -456,7 +456,8 @@ async function ensureTrackTx(
   title: string,
   duration: number,
   albumId: number | null,
-  position?: number
+  position?: number,
+  skipBusyDuration = false
 ): Promise<{ id: number; albumId: number | null }> {
   const n = norm(title);
   const seconds = trackSeconds(duration);
@@ -507,20 +508,18 @@ async function ensureTrackTx(
       needsDuration = seconds > 0 && existing.duration === 0;
     }
   }
-  if (!albumId) {
-    if (needsDuration)
-      await tx
-        .update(tracks)
-        .set({ duration: seconds })
-        .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
-    return { id, albumId: currentAlbumId };
+  if (needsDuration) {
+    const missingDuration = and(eq(tracks.id, id), eq(tracks.duration, 0));
+    const target = skipBusyDuration
+      ? inArray(
+          tracks.id,
+          tx.select({ id: tracks.id }).from(tracks).where(missingDuration).for("no key update", { skipLocked: true })
+        )
+      : missingDuration;
+    await tx.update(tracks).set({ duration: seconds }).where(target);
   }
 
-  if (needsDuration)
-    await tx
-      .update(tracks)
-      .set({ duration: seconds })
-      .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
+  if (albumId === null) return { id, albumId: currentAlbumId };
   if (!listed && (await albumLocked(tx, albumId))) return { id, albumId: currentAlbumId };
   if (currentAlbumId === null) {
     await tx
@@ -777,7 +776,7 @@ export async function resolveTrackTx(
   names: TrackNames,
   evidence: ArtistEvidence,
   cache?: ResolutionCache,
-  newAlbums = true
+  { newAlbums = true, skipBusyDuration = false } = {}
 ): Promise<TrackRef> {
   const artistKey = `${norm(names.artist)}\n${names.artistMbid ?? ""}`;
   const artistId =
@@ -796,14 +795,19 @@ export async function resolveTrackTx(
     artistId,
     names.track,
     names.duration ?? 0,
-    albumId
+    albumId,
+    undefined,
+    skipBusyDuration
   );
   await creditTx(tx, trackId, artistId, names.guests ?? [], cache);
   return { artistId, trackId, albumId: albumId ?? knownAlbumId };
 }
 
 export const resolveTrack = (names: TrackNames): Promise<TrackRef> =>
-  withArtistEvidence((evidence) => transact((tx) => resolveTrackTx(tx, names, evidence)));
+  // Playback can proceed without saving the duration; the scrobble can fill it later.
+  withArtistEvidence((evidence) =>
+    transact((tx) => resolveTrackTx(tx, names, evidence, undefined, { skipBusyDuration: true }))
+  );
 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
