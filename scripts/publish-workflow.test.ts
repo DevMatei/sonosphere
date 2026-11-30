@@ -33,16 +33,14 @@ test("main pushes, including English copy changes, publish independently of Auto
   expect(publish.jobs.gate.needs).toBeUndefined();
   expect(publish.jobs.suites.needs).toBeUndefined();
   expect(publish.jobs.build.needs).toBeUndefined();
-  expect(publish.jobs.publish.needs).toEqual(["gate", "build"]);
-  expect(publish.jobs.publish.if).toBeUndefined();
+  expect(publish.jobs.publish).toBeUndefined();
   expect(publish.jobs.report).toMatchObject({ needs: "suites", if: "failure()" });
 
-  const steps = publish.jobs.publish.steps ?? [];
-  const tag = steps.findIndex((step) => step.run?.includes("docker buildx imagetools create"));
-  expect(tag).toBeGreaterThanOrEqual(0);
-  expect(steps[tag].if).toBeUndefined();
   const build = publish.jobs.build.steps ?? [];
-  expect([...steps, ...build].some((step) => step.run?.includes("shared/i18n/en"))).toBe(false);
+  const tag = build.at(-1);
+  expect(tag?.name).toBe("Tag the image once the CI gate passes");
+  expect(tag?.if).toBeUndefined();
+  expect(build.some((step) => step.run?.includes("shared/i18n/en"))).toBe(false);
 });
 
 test("a successful Auto-translate follow-up passes its own SHA to the same publish workflow", () => {
@@ -85,11 +83,12 @@ test("pushes and translation follow-ups check out the same revision for CI and f
   expect(build?.with?.["build-args"]).toBe("GIT_SHA=${{ steps.meta.outputs.sha }}");
   expect(build?.with?.labels).toContain("org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}");
   expect(build?.with?.outputs).toContain("push-by-digest=true");
-  expect(publish.jobs.build.outputs?.digest).toBe("${{ steps.build.outputs.digest }}");
 
-  const tag = publish.jobs.publish.steps?.find((step) => step.run?.includes("imagetools create"));
-  expect(tag?.env).toMatchObject({ SHA: chosenRef, DIGEST: "${{ needs.build.outputs.digest }}" });
-  expect(tag?.run).toContain('docker buildx imagetools create -t "$repo:$SHA" "$repo@$DIGEST"');
+  const tag = steps.at(-1);
+  expect(tag?.env).toMatchObject({ SHA: chosenRef, DIGEST: "${{ steps.build.outputs.digest }}" });
+  expect(tag?.run).toMatch(
+    /select\(\.name \| endswith\("gate \/ check"\)\)[\s\S]+\[ "\$state" = success \][\s\S]+-X PUT[^\n]+\n[^\n]+"\$registry\/\$SHA"/
+  );
 });
 
 test("dev refs cannot reach production publishing through either workflow", () => {
@@ -98,8 +97,6 @@ test("dev refs cannot reach production publishing through either workflow", () =
   expect(publish.jobs.gate.if).toBe(mainOnly);
   expect(publish.jobs.suites.if).toBe(mainOnly);
   expect(publish.jobs.build.if).toBe(mainOnly);
-  expect(publish.jobs.publish.needs).toEqual(["gate", "build"]);
-  expect(publish.jobs.publish.if).toBeUndefined();
   expect(translate.on.push?.branches).toEqual(["main"]);
   expect(translate.jobs.translate.if).toBe("github.ref == 'refs/heads/main'");
 

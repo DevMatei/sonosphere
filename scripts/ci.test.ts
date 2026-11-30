@@ -41,14 +41,9 @@ test("publish checks the same revision it builds and waits for the CI gate", asy
           expect.objectContaining({
             with: expect.objectContaining({ "build-args": "GIT_SHA=${{ steps.meta.outputs.sha }}" }),
           }),
-        ]),
-      },
-      publish: {
-        needs: ["gate", "build"],
-        steps: expect.arrayContaining([
           expect.objectContaining({
             env: expect.objectContaining({ SHA: revision }),
-            run: expect.stringContaining('imagetools create -t "$repo:$SHA" "$repo@$DIGEST"'),
+            run: expect.stringContaining('"$registry/$SHA"'),
           }),
         ]),
       },
