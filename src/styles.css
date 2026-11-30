@@ -8525,6 +8525,12 @@ html[data-profile-shell="custom"] :focus-visible {
   animation: cos-eclipse-turn 30s linear infinite;
 }
 /* framed avatars already move while scrobbling */
+.nav-avatar {
+  position: relative;
+  display: block;
+  --cos-ring: 2px;
+}
+.nav-avatar[data-now-playing="on"]::before,
 .cos-avatar[data-now-playing="on"]:not(:has(.cos-frame))::before {
   content: "";
   position: absolute;
@@ -8547,7 +8553,8 @@ html[data-profile-shell="custom"] :focus-visible {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cos-avatar[data-now-playing="on"]::before {
+  .cos-avatar[data-now-playing="on"]::before,
+  .nav-avatar[data-now-playing="on"]::before {
     animation: none;
   }
 }

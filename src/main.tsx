@@ -47,12 +47,14 @@ import {
   prefetch,
   qs,
   refreshListening,
+  useApi,
   useAuth,
   useLive,
   userUrl,
   type Me,
 } from "./lib";
 import type { MeResponse } from "../shared/auth";
+import type { UserRecent } from "../shared/users";
 import { DISCORD_INVITE } from "../shared/discord";
 import { reportStart, reportType } from "../shared/listening";
 import { applyDmEvent } from "./dm";
@@ -172,9 +174,9 @@ function Header() {
     className: menuToggle,
     children: (
       <>
-        <span className="avatar" style={{ width: 30, height: 30 }}>
-          <Art image={me.image} kind="user" />
-        </span>
+        <Suspense fallback={<NavAvatar me={me} playing={false} />}>
+          <NavAvatarLive me={me} />
+        </Suspense>
         {badge > 0 && <b className="dot">{badge}</b>}
       </>
     ),
@@ -225,6 +227,19 @@ const searchGo = "order-2 w-11 bg-site-sun text-site-on-sun hover:bg-site-sun-da
 
 const navSearch =
   "inline-flex items-center justify-center size-10 p-0 text-white text-[19px] rounded-[50%] hover:bg-site-bar-hover";
+const NavAvatar = ({ me, playing }: { me: Me; playing: boolean }) => (
+  <span className="nav-avatar" data-now-playing={playing ? "on" : "off"}>
+    <span className="avatar" style={{ width: 30, height: 30 }}>
+      <Art image={me.image} kind="user" />
+    </span>
+  </span>
+);
+
+function NavAvatarLive({ me }: { me: Me }) {
+  const recent = useApi<UserRecent>(`/user/recent${qs({ name: me.username, limit: 5 })}`);
+  return <NavAvatar me={me} playing={!!recent.data && "nowPlaying" in recent.data && !!recent.data.nowPlaying} />;
+}
+
 const menuToggle =
   "menu-toggle flex items-center gap-2 size-[38px] min-w-0 p-0 ms-1.5 rounded-[50%] border-none bg-transparent " +
   "text-white hover:bg-site-bar-hover aria-expanded:bg-site-bar-hover " +
