@@ -255,10 +255,9 @@ export async function closeReportsTx(
   by: number,
   why = ""
 ): Promise<number> {
-  const closed = await conn
+  const result = await conn
     .update(reports)
     .set({ status: "closed", outcome, resolvedBy: by, resolvedAt: now(), resolutionNote: why })
-    .where(and(eq(reports.status, "open"), eq(reports.targetType, type), eq(reports.targetId, id)))
-    .returning({ id: reports.id });
-  return closed.length;
+    .where(and(eq(reports.status, "open"), eq(reports.targetType, type), eq(reports.targetId, id)));
+  return result.count;
 }
