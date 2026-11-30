@@ -761,7 +761,14 @@ async function creditTx(tx: Tx, trackId: number, lead: number, guests: string[],
     const artistId = resolved.get(`${norm(name)}\n`)!;
     return artistId === lead ? [] : [{ trackId, artistId, position: i + 1 }];
   });
-  if (rows.length) await tx.insert(trackArtists).values(rows).onConflictDoNothing();
+  if (rows.length) {
+    await tx.execute(sql`SET LOCAL statement_timeout = 60000`);
+    try {
+      await tx.insert(trackArtists).values(rows).onConflictDoNothing();
+    } finally {
+      await tx.execute(sql`SET LOCAL statement_timeout = DEFAULT`);
+    }
+  }
 }
 
 /** With `newAlbums` off, an album title nobody has used yet is ignored instead of creating a page. */

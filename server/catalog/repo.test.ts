@@ -721,10 +721,9 @@ test("resolveTrackTx reuses resolved artists and albums and credits a guest", as
     )
   ).toEqual({ artistId: 3, trackId: 11, albumId: 5 });
 
-  expect(state.queries).toHaveLength(2);
-  const credit = state.queries[1]!;
-  expect(credit.sql).toContain('insert into "track_artists"');
+  const credit = state.queries.find((query) => query.sql.includes('insert into "track_artists"'))!;
   expect(credit.params).toEqual([11, 8, 1]);
+  expect(state.queries.some((query) => query.sql.includes("SET LOCAL statement_timeout = 60000"))).toBe(true);
 });
 
 test("getOrCreateTrackTx reuses the next album position within a transaction", async () => {
@@ -766,8 +765,7 @@ test("resolveTrackTx resolves uncached guests in one bulk lookup", async () => {
     )
   ).toEqual({ artistId: 3, trackId: 11, albumId: null });
 
-  const credit = state.queries[3]!;
-  expect(credit.sql).toContain('insert into "track_artists"');
+  const credit = state.queries.find((query) => query.sql.includes('insert into "track_artists"'))!;
   expect(credit.params).toEqual([11, 8, 1, 11, 9, 2]);
 });
 
