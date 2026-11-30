@@ -800,8 +800,19 @@ const RECENT_TOTAL_FOR = 60_000;
 const RECENT_TOTALS_MAX = 500;
 const recentTotals = new Map<string, { total: Promise<number>; until: number }>();
 
+const minuteBucket = (t?: number) => (t ? t - (t % 60) : 0);
+
 const recentTotalKey = (s: Scope) =>
-  [s.userId, s.artistId, s.albumId, s.trackId, s.artistIds?.join(","), s.tagArtist, s.from, s.to]
+  [
+    s.userId,
+    s.artistId,
+    s.albumId,
+    s.trackId,
+    s.artistIds?.join(","),
+    s.tagArtist,
+    minuteBucket(s.from),
+    minuteBucket(s.to),
+  ]
     .map((v) => v ?? 0)
     .join(":");
 
