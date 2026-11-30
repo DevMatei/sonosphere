@@ -8,6 +8,7 @@ export default {
   invalidNumber: "Invalid number",
   invalidText: "Invalid text",
   invalidBoolean: "Use true or false",
+  invalidCursor: "Invalid pagination cursor",
   tooManyAttempts: "Too many attempts. Wait a few minutes and try again.",
   goingABitFast: "You are going a bit fast. Wait a moment and try again.",
   goingTooFast: "You are going too fast. Wait a little and try again.",

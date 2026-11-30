@@ -145,6 +145,7 @@ export function DateRange({ def = "overall" }: { def?: string }) {
       if (v) n.set(k, v);
       else n.delete(k);
       n.delete("page");
+      n.delete("before");
       return n;
     });
 
@@ -153,6 +154,8 @@ export function DateRange({ def = "overall" }: { def?: string }) {
       const n = new URLSearchParams(prev);
       n.delete("from");
       n.delete("to");
+      n.delete("page");
+      n.delete("before");
       return n;
     });
 

@@ -4,7 +4,7 @@ import { Button, Input } from "../../kit";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api, artistUrl, date, invalidateAll, enc, num, qs, useApi, userUrl } from "../../lib";
 import { t, tx } from "../../i18n";
-import { Art, Async, DateRange, Empty, Pager, Section, Stat, useAction, useRange } from "../../ui/base";
+import { Art, Async, DateRange, Empty, Section, Stat, useAction, useRange } from "../../ui/base";
 import { BarChart, weekTrend } from "../../ui/charts";
 import { Grid, RankList, TrackList, type TrackRow } from "../../ui/lists";
 import { ScrobbleMenu } from "../../ui/scrobble-menu";
@@ -86,7 +86,7 @@ function kindCount(kind: string, count: number) {
 }
 
 function summary(d: UserRecent | UserTop, kind: string) {
-  if ("hidden" in d) return "";
+  if ("hidden" in d || d.total === undefined) return "";
   if (kind === "scrobbles") return t("user.scrobbleCount", { count: d.total });
   const total = kindCount(kind, d.total);
   if (!("counts" in d && d.counts)) return total;
@@ -99,12 +99,14 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
   const selectedScrobble = state?.selectedScrobble;
   const linkedScrobble = kind === "scrobbles" ? /^#scrobble-(\d+)$/.exec(hash)?.[1] : undefined;
   const base = `${userUrl(name)}/library`;
-  const [sp] = useSearchParams();
-  const page = Number(sp.get("page")) || 1;
-  const params = { name, page, limit: 50, ...useRange() };
+  const [sp, setSp] = useSearchParams();
+  const before = kind === "scrobbles" ? sp.get("before") : null;
+  const page = Math.max(1, Math.floor(Number(sp.get("page"))) || 1);
+  const range = useRange();
+  const params = { name, page, limit: 50, ...range };
   const q = useApi<UserRecent | UserTop>(
     kind === "scrobbles"
-      ? `/user/recent${qs({ ...params, scrobble: linkedScrobble })}`
+      ? `/user/recent${qs({ ...params, scrobble: linkedScrobble, before })}`
       : `/user/top${qs({ ...params, kind })}`
   );
   const [picked, setPicked] = useState<Set<number> | null>(null);
@@ -125,6 +127,7 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
     if (
       mine &&
       kind === "scrobbles" &&
+      !before &&
       page === 1 &&
       typeof selectedScrobble === "number" &&
       Number.isSafeInteger(selectedScrobble) &&
@@ -136,7 +139,19 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
       // keep the router's key/idx and leave its in-memory location alone so this visit keeps the seed.
       window.history.replaceState({ ...window.history.state, usr: null }, "");
     }
-  }, [name, mine, kind, page, selectedScrobble, linkedScrobble, stopPicking]);
+  }, [
+    name,
+    mine,
+    kind,
+    page,
+    before,
+    range.period,
+    range.from,
+    range.to,
+    selectedScrobble,
+    linkedScrobble,
+    stopPicking,
+  ]);
 
   const hasLinkedScrobble = useMemo(
     () => linkedScrobble && recentIds?.some((id) => String(id) === linkedScrobble),
@@ -171,7 +186,17 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
       invalidateAll();
     });
 
-  const search = sp.toString() ? `?${new URLSearchParams([...sp].filter(([k]) => k !== "page"))}` : "";
+  const filters = new URLSearchParams(sp);
+  filters.delete("page");
+  filters.delete("before");
+  const search = filters.size ? `?${filters}` : "";
+  const go = (nextPage?: number, cursor?: string) => {
+    const next = new URLSearchParams(filters);
+    if (nextPage && nextPage > 1) next.set("page", String(nextPage));
+    if (cursor) next.set("before", cursor);
+    setSp(next);
+    window.scrollTo({ top: 0 });
+  };
   const rank = (page - 1) * 50 + 1;
 
   const bulkBar = (ids: number[]) => {
@@ -230,10 +255,10 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
   );
 
   const data = q.data;
-  const selecting = mine && picked !== null;
+  const selecting = mine && !q.loading && picked !== null;
   const actions = selecting ? rowActions : undefined;
   const selectRow = selecting ? onSelect : undefined;
-  const menu = mine && !selecting ? timeActions : undefined;
+  const menu = mine && !q.loading && !selecting ? timeActions : undefined;
   const list = useMemo(() => {
     if (!data) return null;
     if ("hidden" in data) return <Empty>{tx("user.historyPrivate", { name: <Username name={name} /> })}</Empty>;
@@ -268,14 +293,40 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
         {!linkedScrobble && <DateRange />}
       </div>
       <Async q={q}>
-        {(d) => (
-          <>
-            <p className="muted">{summary(d, kind)}</p>
-            {mine && recentIds && recentIds.length > 0 && <div className="bulk-bar">{bulkBar(recentIds)}</div>}
-            {list}
-            <Pager total={d.total} limit={50} />
-          </>
-        )}
+        {(d) => {
+          const label = summary(d, kind);
+          const nextBefore = "before" in d ? d.before : undefined;
+          const more = kind === "scrobbles" ? !!nextBefore : "more" in d && d.more;
+          const back = before || page > 1;
+          return (
+            <>
+              {label && <p className="muted">{label}</p>}
+              {mine && !q.loading && recentIds && recentIds.length > 0 && (
+                <div className="bulk-bar">{bulkBar(recentIds)}</div>
+              )}
+              {list}
+              {!linkedScrobble && !("hidden" in d) && (back || more) && (
+                <div className="pager">
+                  {back && (
+                    <Button disabled={q.loading} onClick={() => go()}>
+                      {before ? t("user.latestScrobbles") : t("user.firstLibraryPage")}
+                    </Button>
+                  )}
+                  {!before && page > 2 && d.items.length > 0 && (
+                    <Button disabled={q.loading} onClick={() => go(page - 1)}>
+                      {t("music.previous")}
+                    </Button>
+                  )}
+                  {more && (
+                    <Button disabled={q.loading} onClick={() => go(nextBefore ? undefined : page + 1, nextBefore)}>
+                      {t("music.next")}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        }}
       </Async>
     </>
   );

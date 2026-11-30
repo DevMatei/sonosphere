@@ -32,6 +32,8 @@ const PRIVATE = "userKeepsTheirListeningPrivate";
 // unfollowing and following again within this window doesn't notify twice
 const REFOLLOW_QUIET = 30 * 86400;
 const KINDS = ["artists", "albums", "tracks"] as const;
+const MAX_LIBRARY_OFFSET = 10_000;
+const positiveId = (n: number | null): n is number => n !== null && n > 0 && n <= 2147483647;
 
 router.get<Profile>("/api/user", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
@@ -44,15 +46,27 @@ router.get<UserRecent>("/api/user/recent", async (c) => {
   if (!canSee(u, c.user)) return { items: [], total: 0, hidden: true, ...pg };
   if (c.q.has("scrobble")) {
     const id = int(c.q.get("scrobble"));
-    if (id === null || id < 1 || id > 2147483647) return { items: [], total: 0, nowPlaying: null, ...pg };
+    if (!positiveId(id)) return { items: [], total: 0, nowPlaying: null, ...pg };
     const plays = await listening.recentPlay(u.id, id, c.user?.id);
     return { ...plays, nowPlaying: null, ...pg };
   }
   const [from, to] = range(c.q);
   const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id };
   if (c.q.get("artist")) scope.artistId = (await requireArtist(c.q.get("artist"))).id;
+  const cursor = c.q.get("before");
+  if (cursor !== null) {
+    const match = /^(-?\d{1,10}),(\d{1,10})$/.exec(cursor);
+    const playedAt = int(match?.[1]);
+    const id = int(match?.[2]);
+    if (playedAt === null || playedAt < -2147483648 || playedAt > 2147483647 || !positiveId(id)) {
+      return bad("invalidCursor");
+    }
+    const plays = await listening.recentPage(scope, pg.limit, 0, { playedAt, id });
+    return { ...plays, nowPlaying: null, limit: pg.limit, page: 1, offset: 0 };
+  }
+  if (pg.offset > MAX_LIBRARY_OFFSET) return { items: [], nowPlaying: null, ...pg };
   const [plays, nowPlaying] = await Promise.all([
-    listening.recent(scope, pg.limit, pg.offset),
+    listening.recentPage(scope, pg.limit, pg.offset),
     pg.page === 1 && !from ? listening.nowPlaying(u.id, c.user?.id) : null,
   ]);
   return { ...plays, nowPlaying, ...pg };
@@ -63,14 +77,15 @@ router.get<UserTop>("/api/user/top", async (c) => {
   const pg = paging(c.q);
   const kind = oneOf(c.q.get("kind"), KINDS) ?? bad("kindArtistsAlbumsTracks");
   if (!canSeeCharts(u, c.user)) return { items: [], total: 0, hidden: true, ...pg };
+  if (pg.offset > MAX_LIBRARY_OFFSET) return { items: [], more: false, ...pg };
   const [from, to] = canSee(u, c.user) ? range(c.q) : coarse(range(c.q));
   const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id };
   if (c.q.get("artist")) scope.artistId = (await requireArtist(c.q.get("artist"))).id;
   const [chart, counts] = await Promise.all([
-    listening.top(kind, scope, pg.limit, pg.offset),
+    listening.topPage(kind, scope, pg.limit, pg.offset, pg.page === 1),
     pg.page === 1 ? listening.counts(scope) : undefined,
   ]);
-  return { ...chart, ...pg, counts };
+  return { ...chart, ...pg, counts, more: chart.more && pg.offset + pg.limit <= MAX_LIBRARY_OFFSET };
 });
 
 router.get<UserArtistLibrary>("/api/user/library/artist", async (c) => {

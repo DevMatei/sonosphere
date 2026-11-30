@@ -44,9 +44,17 @@ export type Profile = PublicUser & {
   banned: boolean;
 };
 
-export type UserRecent = TopList<RecentTrack> & Paging & ({ hidden: true } | { nowPlaying: NowPlaying | null });
-export type UserTop<T extends TopArtist | TopAlbum | TopTrack = TopArtist | TopAlbum | TopTrack> = TopList<T> &
-  Paging & { counts?: Counts; hidden?: true };
+export type UserRecent = Paging & { items: RecentTrack[]; total?: number; before?: string } & (
+    | { hidden: true }
+    | { nowPlaying: NowPlaying | null }
+  );
+export type UserTop<T extends TopArtist | TopAlbum | TopTrack = TopArtist | TopAlbum | TopTrack> = Paging & {
+  items: T[];
+  total?: number;
+  more?: boolean;
+  counts?: Counts;
+  hidden?: true;
+};
 export type UserArtistLibrary = {
   artist: { id: number; name: string; image: string | null };
   counts: Counts;
