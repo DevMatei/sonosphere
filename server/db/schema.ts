@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { PresenceDetails, PresenceImage, PresenceLayout } from "../../shared/discord";
+import type { ImportRow } from "../../shared/imports";
 import type { UsernameFont } from "../../shared/username-fonts";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
@@ -1582,7 +1583,7 @@ export const importChunks = pgTable(
       .notNull()
       .references(() => importJobs.id, { onDelete: "cascade" }),
     n: integer().notNull(),
-    rows: text().notNull(),
+    rows: jsonb().$type<ImportRow[]>().notNull(),
   },
   (table) => [primaryKey({ columns: [table.jobId, table.n], name: "import_chunks_pk" })]
 );

@@ -237,13 +237,21 @@ async function fileStep(j: Job, size: number) {
   const n = Math.floor(j.cursor / IMPORT_CHUNK);
   const offset = j.cursor % IMPORT_CHUNK;
   const thisChunk = and(eq(importChunks.jobId, j.id), eq(importChunks.n, n));
-  const [chunk] = await db.select().from(importChunks).where(thisChunk);
+  const [chunk] = await db
+    .select({
+      length: sql<number>`jsonb_array_length(${importChunks.rows})`,
+      rows: sql<Row[]>`jsonb_path_query_array(
+        ${importChunks.rows},
+        ${`$[${offset} to ${offset + size - 1}]`}::jsonpath
+      )`,
+    })
+    .from(importChunks)
+    .where(thisChunk);
   if (!chunk) {
     await advance(j.id, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" });
     return 0;
   }
-  const rows = JSON.parse(chunk.rows) as Row[];
-  const slice = rows.slice(offset, offset + size);
+  const slice = chunk.rows;
   let accepted = 0;
   let latest = 0;
   if (j.kind === "loved") accepted = await importLoved(j.userId, slice);
@@ -257,7 +265,7 @@ async function fileStep(j: Job, size: number) {
   }
   // Only accepted plays may move the cursor, and never backwards.
   if (latest) await advanceLatestImport(j.userId, "listenbrainz", latest);
-  const end = offset + slice.length >= rows.length;
+  const end = offset + slice.length >= chunk.length;
   const next = {
     status: "running" as const,
     cursor: end ? (n + 1) * IMPORT_CHUNK : j.cursor + slice.length,
@@ -398,7 +406,7 @@ router.post<{ ok: true }>("/api/import/:id/chunk", async (c) => {
   const want = n === chunks - 1 ? j.total - n! * IMPORT_CHUNK : IMPORT_CHUNK;
   if (list.length !== want) bad("chunkWrongSize", { n: String(n), want });
   // unreadable rows stay as gaps so the counts still line up; they are skipped when filed
-  const rows = JSON.stringify(list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" }));
+  const rows = list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" });
   await transact(async (tx) => {
     // Lock the job before touching chunks, in the same order as cancellation.
     const [uploading] = await tx
@@ -416,10 +424,10 @@ router.post<{ ok: true }>("/api/import/:id/chunk", async (c) => {
     if (inserted) return;
 
     const [existing] = await tx
-      .select({ rows: importChunks.rows })
+      .select({ same: sql<boolean>`${importChunks.rows} = ${JSON.stringify(rows)}::jsonb` })
       .from(importChunks)
       .where(and(eq(importChunks.jobId, j.id), eq(importChunks.n, n!)));
-    if (existing?.rows !== rows) fail(409, "importChunkConflict", { n: String(n) });
+    if (!existing?.same) fail(409, "importChunkConflict", { n: String(n) });
   });
   return { ok: true };
 });

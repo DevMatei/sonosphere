@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { IMPORT_CHUNK, type ImportState } from "../../shared/imports";
 import { parseImportFile } from "../../src/file-import";
 import { importChunks, importJobs, sessions, userAlbums, userArtists, users, userTracks } from "../db/schema";
@@ -156,6 +156,11 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     await json(await user.request(`${path}/chunk`, "POST", { n: 0, rows: first }));
     await json(await user.request(`${path}/start`, "POST", {}), 400);
     await json(await user.request(`${path}/chunk`, "POST", { n: 1, rows: tail }));
+    const [stored] = await db
+      .select({ rows: importChunks.rows })
+      .from(importChunks)
+      .where(and(eq(importChunks.jobId, job!.id), eq(importChunks.n, 1)));
+    expect(stored?.rows).toHaveLength(tail.length);
     for (let i = 0; i < 2; i++) {
       expect(await json(await user.request(`${path}/start`, "POST", {}))).toMatchObject({ job: { status: "queued" } });
     }
