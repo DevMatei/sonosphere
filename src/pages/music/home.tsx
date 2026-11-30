@@ -230,10 +230,12 @@ function FriendLoves({ items }: { items: FriendLove[] }) {
 
 export function Home() {
   const { me } = useAuth();
-  if (me) {
+  const username = me?.username;
+  useEffect(() => {
+    if (username === undefined) return;
     prefetch(RECOMMENDED);
-    prefetch(recentOf(me.username));
-  }
+    prefetch(recentOf(username));
+  }, [username]);
   useTitle(me ? TITLES.home : TITLES?.guestHome);
   return (
     <>
@@ -255,7 +257,7 @@ export function Home() {
       )}
       {!me && <SiteBanner />}
       <Suspense fallback={me ? <Spinner page /> : <div role="status" aria-label={t("music.loadingCharts")} />}>
-        <HomeContent name={me?.username} />
+        <HomeContent name={username} />
       </Suspense>
     </>
   );
