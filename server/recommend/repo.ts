@@ -33,7 +33,6 @@ const WATERMARK = "taste_watermark";
 const FAN_DEPTH = 500;
 const rowsOf = async <T>(query: SQL): Promise<T[]> => [...(await db.execute(query))] as T[];
 const maxScrobbleId = sql<number>`COALESCE(MAX(${scrobbles.id}), 0)`;
-const listenerCount = sql<number>`((SELECT COUNT(*) FROM ${userArtists} WHERE ${userArtists.artistId} = ${artists.id}) + ${artists.baseListeners})`;
 const idList = (ids: number[]) =>
   sql.join(
     ids.map((id) => sql`${id}`),
@@ -212,19 +211,19 @@ export async function similarIds(artistId: number, limit: number) {
 }
 
 export async function similarArtistRows(artistId: number, limit: number) {
-  return db
-    .select({
-      id: artists.id,
-      name: artists.name,
-      image: artists.imageId,
-      match: similarArtists.score,
-      listeners: listenerCount,
-    })
-    .from(similarArtists)
-    .innerJoin(artists, eq(artists.id, similarArtists.similarId))
-    .where(eq(similarArtists.artistId, artistId))
-    .orderBy(desc(similarArtists.score), asc(similarArtists.similarId))
-    .limit(limit);
+  return rowsOf<{ id: number; name: string; image: string | null; match: number; listeners: number }>(sql`
+    WITH matched AS (
+      SELECT ${similarArtists.similarId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
+      WHERE ${similarArtists.artistId} = ${artistId}
+      ORDER BY ${similarArtists.score} DESC, ${similarArtists.similarId} LIMIT ${limit}
+    ),
+    counts AS (
+      SELECT ${userArtists.artistId} AS id, COUNT(*) AS c FROM ${userArtists}
+      WHERE ${userArtists.artistId} IN (SELECT id FROM matched) GROUP BY ${userArtists.artistId}
+    )
+    SELECT a.id, a.name, a.image_id AS image, matched.score AS match, a.base_listeners + COALESCE(counts.c, 0) AS listeners
+    FROM matched JOIN ${artists} a ON a.id = matched.id LEFT JOIN counts ON counts.id = matched.id
+    ORDER BY matched.score DESC, matched.id`);
 }
 
 export async function topWeights(userId: number, limit: number) {
@@ -393,10 +392,14 @@ export async function similarFor(artistIds: number[]) {
 
 export async function artistCards(ids: number[]) {
   if (!ids.length) return [];
-  return db
-    .select({ id: artists.id, name: artists.name, image: artists.imageId, listeners: listenerCount })
-    .from(artists)
-    .where(inArray(artists.id, ids));
+  return rowsOf<{ id: number; name: string; image: string | null; listeners: number }>(sql`
+    SELECT a.id, a.name, a.image_id AS image, a.base_listeners + COALESCE(counts.c, 0) AS listeners
+    FROM ${artists} a
+    LEFT JOIN (
+      SELECT ${userArtists.artistId} AS id, COUNT(*) AS c FROM ${userArtists}
+      WHERE ${userArtists.artistId} IN (${idList(ids)}) GROUP BY ${userArtists.artistId}
+    ) counts ON counts.id = a.id
+    WHERE a.id IN (${idList(ids)})`);
 }
 
 /**
