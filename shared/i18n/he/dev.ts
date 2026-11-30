@@ -141,4 +141,10 @@ export default {
   changelogNew: "פוסט חדש",
   changelogEdit: "עריכה",
   changelogEmpty: "אין עדיין פוסטים ביומן השינויים.",
+  lbRelay:
+    'כדי לשלוח האזנות חדשות הן ל-ListenBrainz והן ל-Sonosphere, צור קישור ממסר Scrobble תחת {applications}. הגדר את הנגן כך ש-{root} ישמש כשרת ListenBrainz שלו והשתמש באסימון ListenBrainz האמיתי שלו. הממסר מעביר האזנות בודדות ועדכוני "מתנגן כעת"; הוא אינו מייבא את ההיסטוריה.',
+  helpLbRelay:
+    "רוצים שההאזנות החדשות יופיעו בשני המקומות? תחת {applications}, צרו קישור ממסר ל-Scrobble. הגדירו את שרת ListenBrainz של האפליקציה לכתובת ה-URL של הממסר והשתמשו באסימון ListenBrainz האמיתי שלכם. עדיין יש לייבא את ההיסטוריה הקיימת.",
+  helpNavidromeRelay:
+    "כדי לשלוח השמעות חדשות מ-Navidrome הן ל-ListenBrainz והן ל-Sonosphere, הגדר את {option} לכתובת ה-URL של השרת הממסר של ListenBrainz המופיע ב-{applications} והשתמש באסימון ListenBrainz האמיתי של המאזין.",
 } satisfies Translation<typeof en>;

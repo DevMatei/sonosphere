@@ -376,4 +376,18 @@ export default {
   reportedContentGoneDismiss:
     "El contenido denunciado ya no existe, por lo que solo es posible desestimar la denuncia.",
   cantEditPost: "Solo el autor puede editar esta publicación",
+  databaseRestartUnavailable: "En esta instancia no es posible reiniciar la base de datos.",
+  databaseRestartPending: "Ya hay un reinicio de la base de datos en cola o en curso.",
+  authTemporarilyUnavailable:
+    "El servicio de autenticación no está disponible temporalmente. Inténtalo de nuevo dentro de un momento.",
+  invalidText: "Texto no válido",
+  invalidBoolean: "Utiliza «verdadero» o «falso»",
+  invalidCursor: "Cursor de paginación no válido",
+  passwordRequiredForSecurityChange:
+    "Por motivos de seguridad, utiliza la opción «Olvidé mi contraseña» para confirmar tu correo electrónico y establecer una contraseña antes de realizar este cambio.",
+  invalidAttendanceStatus: "Estado de confirmación de asistencia no válido.",
+  onlyCreatorEditEvent: "Solo el creador puede editar un evento",
+  dislikeFeedbackUnsupported: "La función de «No me gusta» aún no está disponible.",
+  importChunkConflict: "El fragmento {n} ya se había subido con filas diferentes",
+  leaderboardWarming: "La tabla de clasificación se está actualizando. Inténtalo de nuevo dentro de un rato.",
 } satisfies Translation<typeof en>;

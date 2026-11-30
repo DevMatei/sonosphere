@@ -372,4 +372,17 @@ export default {
     "Alguém salvou uma versão mais recente enquanto você estava editando. Verifique no histórico e, em seguida, salve novamente para substituí-la.",
   reportedContentGoneDismiss: "O conteúdo denunciado não existe mais; portanto, a denúncia só pode ser arquivada",
   cantEditPost: "Somente o autor pode editar esta postagem",
+  databaseRestartUnavailable: "A reinicialização do banco de dados não está disponível nesta instância.",
+  databaseRestartPending: "Já há uma reinicialização do banco de dados na fila ou em andamento.",
+  authTemporarilyUnavailable: "A autenticação está temporariamente indisponível. Tente novamente daqui a pouco.",
+  invalidText: "Texto inválido",
+  invalidBoolean: "Use “verdadeiro” ou “falso”",
+  invalidCursor: "Cursor de paginação inválido",
+  passwordRequiredForSecurityChange:
+    "Por motivos de segurança, use a opção “Esqueci minha senha” para confirmar seu e-mail e definir uma senha antes de fazer essa alteração.",
+  invalidAttendanceStatus: "Status de RSVP inválido.",
+  onlyCreatorEditEvent: "Somente o criador pode editar um evento",
+  dislikeFeedbackUnsupported: "A função “Não curti” ainda não está disponível.",
+  importChunkConflict: "O bloco {n} já havia sido enviado com linhas diferentes",
+  leaderboardWarming: "A tabela de classificação está sendo atualizada. Tente novamente daqui a pouco.",
 } satisfies Translation<typeof en>;

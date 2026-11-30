@@ -162,4 +162,11 @@ export default {
   scrobblesAndLoved: "Scrobbles un iecienītās dziesmas",
   scrobblesOnly: "Tikai skrobēti ieraksti",
   lovedOnly: "Tikai iecienītās dziesmas",
+  youtubeBlocked: "Šo video nevar atskaņot mini-atskaņotājā. Atveriet to YouTube vietnē vai izvēlieties citu avotu.",
+  importStatusFailed: "Sonosphere nevarēja pārbaudīt, vai notiek importēšana.",
+  importInvalidCsv: "Šajā failā nav derīga CSV importa.",
+  lbTooBig:
+    "Šis „ListenBrainz“ eksporta fails pārsniedz {max} rindu importa ierobežojumu. Sadaliet to un importējiet pa daļām.",
+  importReadFailed: "Neizdevās atvērt importēšanas failu. Izvēlieties to vēlreiz, lai mēģinātu vēlreiz.",
+  albumKnownOnly: "Ir norādītas tikai tās albuma saites, kas jau atrodas vietnē „Sonosphere“.",
 } satisfies Translation<typeof en>;

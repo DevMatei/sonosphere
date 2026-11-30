@@ -150,4 +150,10 @@ export default {
   changelogNew: "Pos baru",
   changelogEdit: "Sunting",
   changelogEmpty: "Belum ada pos catatan perubahan.",
+  lbRelay:
+    "Untuk mengirim riwayat pemutaran baru ke ListenBrainz dan Sonosphere, buat tautan relai Scrobble di bawah {applications}. Konfigurasikan pemutar dengan {root} sebagai server ListenBrainz-nya dan gunakan token ListenBrainz aslinya. Relai ini meneruskan riwayat pemutaran tunggal dan pembaruan lagu yang sedang diputar; relai ini tidak mengimpor riwayat pemutaran.",
+  helpLbRelay:
+    "Ingin mendengarkan lagu-lagu baru di kedua platform? Di bawah {applications}, buat tautan relai Scrobble. Atur server ListenBrainz pada aplikasi ke URL relai tersebut dan gunakan token ListenBrainz asli Anda. Riwayat yang sudah ada masih perlu diimpor.",
+  helpNavidromeRelay:
+    "Untuk mengirimkan tayangan Navidrome baru ke ListenBrainz dan Sonosphere, atur {option} ke URL relai ListenBrainz dari {applications} dan gunakan token ListenBrainz asli milik pendengar.",
 } satisfies Translation<typeof en>;

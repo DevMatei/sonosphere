@@ -156,4 +156,10 @@ export default {
   scrobblesAndLoved: "שירים שנוגנו ושירים אהובים",
   scrobblesOnly: "רק סקרובלים",
   lovedOnly: "רק שירים אהובים",
+  youtubeBlocked: "לא ניתן להפעיל את הסרטון הזה בנגן המיני. פתח אותו ב-YouTube, או בחר מקור אחר.",
+  importStatusFailed: "Sonosphere לא הצליחה לבדוק אם מתבצע ייבוא.",
+  importInvalidCsv: "הקובץ הזה אינו מכיל ייבוא CSV תקין.",
+  lbTooBig: "ייצוא ListenBrainz זה חורג ממגבלת הייבוא של {max} שורות. יש לפצל אותו ולייבא אותו בחלקים.",
+  importReadFailed: "לא ניתן לקרוא את קובץ הייבוא. בחר אותו שוב כדי לנסות שוב.",
+  albumKnownOnly: "רק אלבומים שכבר נמצאים ב-Sonosphere מקושרים.",
 } satisfies Translation<typeof en>;

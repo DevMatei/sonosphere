@@ -340,4 +340,6 @@ export default {
   statStreak: "Seria",
   draftRestored: "Przywróciliśmy zmiany, których nie zapisałeś.",
   discardDraft: "Wyrzuć je",
+  latestScrobbles: "Najnowsze scrobble",
+  firstLibraryPage: "Strona główna",
 } satisfies Translation<typeof en>;

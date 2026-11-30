@@ -141,4 +141,11 @@ export default {
   scrobblesAndLoved: "스크로블 및 즐겨찾기 곡",
   scrobblesOnly: "스크로블만",
   lovedOnly: "‘좋아하는 곡’만",
+  youtubeBlocked: "이 동영상은 미니 플레이어에서 재생할 수 없습니다. YouTube에서 열거나 다른 소스를 선택하세요.",
+  importStatusFailed: "Sonosphere에서 진행 중인 가져오기 작업을 확인할 수 없습니다.",
+  importInvalidCsv: "해당 파일에는 유효한 CSV 가져오기 데이터가 포함되어 있지 않습니다.",
+  lbTooBig:
+    "해당 ListenBrainz 내보내기 파일은 {max}행의 가져오기 제한을 초과합니다. 파일을 여러 부분으로 나누어 각각 가져오십시오.",
+  importReadFailed: "가져오기 파일을 읽을 수 없습니다. 파일을 다시 선택하여 다시 시도하십시오.",
+  albumKnownOnly: "Sonosphere에 이미 등록된 앨범만 링크되어 있습니다.",
 } satisfies Translation<typeof en>;

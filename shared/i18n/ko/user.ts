@@ -275,4 +275,6 @@ export default {
   statStreak: "연승",
   draftRestored: "저장하지 않으셨던 변경 사항을 복원했습니다.",
   discardDraft: "그것들을 버리세요",
+  latestScrobbles: "최근 스크로블 기록",
+  firstLibraryPage: "첫 페이지",
 } satisfies Translation<typeof en>;

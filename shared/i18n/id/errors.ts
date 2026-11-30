@@ -373,4 +373,18 @@ export default {
   reportedContentGoneDismiss:
     "Konten yang dilaporkan sudah tidak ada lagi, sehingga laporan tersebut hanya dapat ditutup",
   cantEditPost: "Hanya penulis yang dapat mengedit postingan ini",
+  databaseRestartUnavailable: "Fitur restart basis data tidak tersedia pada instans ini.",
+  databaseRestartPending: "Proses restart basis data sudah masuk antrian atau sedang berlangsung.",
+  authTemporarilyUnavailable:
+    "Layanan otentikasi sedang tidak tersedia untuk sementara waktu. Silakan coba lagi sebentar lagi.",
+  invalidText: "Teks tidak valid",
+  invalidBoolean: 'Gunakan "benar" atau "salah"',
+  invalidCursor: "Kursor paginasi tidak valid",
+  passwordRequiredForSecurityChange:
+    'Demi keamanan, gunakan fitur "Lupa Kata Sandi" untuk memverifikasi alamat email Anda dan mengatur kata sandi sebelum melakukan perubahan ini.',
+  invalidAttendanceStatus: "Status RSVP tidak valid.",
+  onlyCreatorEditEvent: "Hanya pembuat acara yang dapat mengedit acara tersebut",
+  dislikeFeedbackUnsupported: 'Fitur "Tidak Suka" pada umpan balik belum didukung.',
+  importChunkConflict: "Chunk {n} sudah diunggah dengan baris yang berbeda",
+  leaderboardWarming: "Papan peringkat sedang diperbarui. Silakan coba lagi sebentar lagi.",
 } satisfies Translation<typeof en>;

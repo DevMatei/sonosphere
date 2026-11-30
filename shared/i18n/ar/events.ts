@@ -50,4 +50,8 @@ export default {
   useConnection: "استخدم اتصالي بدلاً من ذلك",
   cityOptional: "المدينة (اختياري)",
   showEventsThere: "عرض الفعاليات هناك",
+  editEvent: "تعديل الحدث",
+  saveChanges: "حفظ التغييرات",
+  onlyCreatorEdit: "لا يمكن تعديل هذا الحدث إلا لمن أنشأه.",
+  editAnEvent: "تعديل الحدث",
 } satisfies Translation<typeof en>;

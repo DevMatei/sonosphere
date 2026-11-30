@@ -290,4 +290,6 @@ export default {
   statStreak: "Streak",
   draftRestored: "Vi har återställt de ändringar som du inte hade sparat.",
   discardDraft: "Kasta dem",
+  latestScrobbles: "Senaste scrobbles",
+  firstLibraryPage: "Första sidan",
 } satisfies Translation<typeof en>;

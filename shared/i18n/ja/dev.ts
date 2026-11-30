@@ -149,4 +149,10 @@ export default {
   changelogNew: "新しい投稿",
   changelogEdit: "編集",
   changelogEmpty: "まだ更新履歴の投稿はありません。",
+  lbRelay:
+    "ListenBrainz と Sonosphere の両方に新しい再生情報を送信するには、{applications} の下に Scrobble リレーリンクを作成してください。プレーヤーの設定で、ListenBrainz サーバーとして {root} を指定し、実際の ListenBrainz トークンを使用してください。このリレーは、単発の再生情報と「現在再生中」の更新情報を転送しますが、再生履歴はインポートしません。",
+  helpLbRelay:
+    "両方の場所で新しい再生履歴を取得したいですか？ {applications} で、Scrobble リレーリンクを作成してください。アプリ内の ListenBrainz サーバーをそのリレー URL に設定し、ご自身の ListenBrainz トークンを使用してください。既存の履歴については、引き続きインポートを行う必要があります。",
+  helpNavidromeRelay:
+    "Navidromeの新しい再生データをListenBrainzとSonosphereの両方に送信するには、{option}に{applications}から取得したListenBrainzのリレーURLを設定し、リスナーの実際のListenBrainzトークンを使用してください。",
 } satisfies Translation<typeof en>;

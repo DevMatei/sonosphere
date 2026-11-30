@@ -153,4 +153,10 @@ export default {
   changelogNew: "Yeni gönderi",
   changelogEdit: "Düzenle",
   changelogEmpty: "Henüz değişiklik günlüğü gönderisi yok.",
+  lbRelay:
+    "Yeni dinlemeleri hem ListenBrainz’e hem de Sonosphere’e göndermek için, {applications} altında bir Scrobble aktarım bağlantısı oluşturun. Oynatıcıyı, ListenBrainz sunucusu olarak {root}’i kullanacak şekilde yapılandırın ve gerçek ListenBrainz jetonunu kullanın. Bu aktarım, tek seferlik dinlemeleri ve “şu anda çalan” güncellemelerini iletir; geçmişi içe aktarmaz.",
+  helpLbRelay:
+    "Her iki platformda da yeni dinlemeler eklemek mi istiyorsunuz? {applications} altında bir Scrobble aktarım bağlantısı oluşturun. Uygulamanın ListenBrainz sunucusunu aktarım URL’sine ayarlayın ve gerçek ListenBrainz jetonunuzu kullanın. Mevcut dinleme geçmişinin ise yine de içe aktarılması gerekiyor.",
+  helpNavidromeRelay:
+    "Yeni Navidrome çalma listelerini hem ListenBrainz’e hem de Sonosphere’e göndermek için, {option} değerini {applications}’den alınan ListenBrainz aktarım URL’si olarak ayarlayın ve dinleyicinin gerçek ListenBrainz jetonunu kullanın.",
 } satisfies Translation<typeof en>;

@@ -384,4 +384,19 @@ export default {
   reportedContentGoneDismiss:
     "Der gemeldete Inhalt ist nicht mehr vorhanden, daher kann die Meldung nur zurückgewiesen werden.",
   cantEditPost: "Nur der Autor kann diesen Beitrag bearbeiten",
+  databaseRestartUnavailable: "Ein Neustart der Datenbank ist auf dieser Instanz nicht möglich.",
+  databaseRestartPending:
+    "Ein Neustart der Datenbank steht bereits in der Warteschlange oder wird gerade durchgeführt.",
+  authTemporarilyUnavailable:
+    "Die Authentifizierung ist vorübergehend nicht verfügbar. Bitte versuchen Sie es in Kürze erneut.",
+  invalidText: "Ungültiger Text",
+  invalidBoolean: "Verwende „true“ oder „false“",
+  invalidCursor: "Ungültiger Paginierungscursor",
+  passwordRequiredForSecurityChange:
+    "Aus Sicherheitsgründen sollten Sie die Funktion „Passwort vergessen“ nutzen, um Ihre E-Mail-Adresse zu bestätigen und ein Passwort festzulegen, bevor Sie diese Änderung vornehmen.",
+  invalidAttendanceStatus: "Ungültiger RSVP-Status.",
+  onlyCreatorEditEvent: "Nur der Ersteller kann ein Ereignis bearbeiten",
+  dislikeFeedbackUnsupported: "Die Funktion „Nicht gefallen“ wird noch nicht unterstützt.",
+  importChunkConflict: "Der Chunk {n} wurde bereits mit anderen Zeilen hochgeladen",
+  leaderboardWarming: "Die Rangliste wird gerade aktualisiert. Bitte versuche es in Kürze erneut.",
 } satisfies Translation<typeof en>;

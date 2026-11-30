@@ -253,4 +253,8 @@ export default {
   titleLeaderboards: "Topplistor",
   leaderboards: "Topplistor",
   github: "GitHub",
+  titleEditEvent: "Redigera en musikhändelse",
+  home: "Hem",
+  mainNavigation: "Huvudsida",
+  sonosphereHome: "Sonosphere – startsidan",
 } satisfies Translation<typeof en>;

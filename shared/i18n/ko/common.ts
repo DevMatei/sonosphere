@@ -253,4 +253,8 @@ export default {
   titleLeaderboards: "순위표",
   leaderboards: "순위표",
   github: "GitHub",
+  titleEditEvent: "음악 이벤트 편집하기",
+  home: "홈",
+  mainNavigation: "메인",
+  sonosphereHome: "Sonosphere 홈페이지",
 } satisfies Translation<typeof en>;

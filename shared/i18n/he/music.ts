@@ -349,4 +349,7 @@ export default {
   noRecommendationsYet: "אין לי עדיין מה להציע. המשיכו להאזין, ובקרוב יופיעו כאן המלצות חדשות.",
   moveUp: "הזז את {track} כלפי מעלה",
   moveDown: "הזז את {track} כלפי מטה",
+  catalogueGrowsTracks: "הקטלוג של Sonosphere הולך וגדל ככל שיותר אנשים מאזינים. סרקו שיר, ודפי האמן והשיר יופיעו מיד.",
+  searchPlaylists: "חיפוש ברשימות השמעה",
+  noMatchingPlaylists: "אין רשימות השמעה תואמות.",
 } satisfies Translation<typeof en>;

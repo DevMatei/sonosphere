@@ -311,4 +311,6 @@ export default {
   statStreak: "Serie",
   draftRestored: "Am recuperat modificările pe care nu le-ați salvat.",
   discardDraft: "Aruncă-le",
+  latestScrobbles: "Ultimele scrobble-uri",
+  firstLibraryPage: "Prima pagină",
 } satisfies Translation<typeof en>;

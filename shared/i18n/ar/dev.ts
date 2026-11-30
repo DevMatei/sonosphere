@@ -140,4 +140,10 @@ export default {
   changelogNew: "منشور جديد",
   changelogEdit: "تعديل",
   changelogEmpty: "لا منشورات في سجل التغييرات بعد.",
+  lbRelay:
+    "لإرسال عمليات الاستماع الجديدة إلى كل من ListenBrainz وSonosphere، قم بإنشاء رابط ترحيل Scrobble تحت {applications}. قم بتكوين المشغل بحيث يكون {root} هو خادم ListenBrainz الخاص به واستخدم رمز ListenBrainz الفعلي الخاص به. يقوم رابط الترحيل بإعادة توجيه عمليات الاستماع الفردية وتحديثات «التشغيل الحالي»؛ ولا يقوم باستيراد السجل.",
+  helpLbRelay:
+    "هل تريد إضافة الأغاني التي تستمع إليها في كلا المكانين؟ تحت {applications}، أنشئ رابط ترحيل لـ Scrobble. اضبط خادم ListenBrainz الخاص بالتطبيق على عنوان URL الخاص بالترحيل واستخدم رمز ListenBrainz الحقيقي الخاص بك. أما السجل الحالي فلا يزال بحاجة إلى الاستيراد.",
+  helpNavidromeRelay:
+    "لإرسال مقاطع Navidrome الجديدة إلى كل من ListenBrainz وSonosphere، اضبط {option} على عنوان URL الخاص بمرحل ListenBrainz الموجود في {applications} واستخدم رمز ListenBrainz الحقيقي الخاص بالمستمع.",
 } satisfies Translation<typeof en>;

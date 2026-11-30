@@ -155,4 +155,10 @@ export default {
   changelogNew: "Neuer Beitrag",
   changelogEdit: "Bearbeiten",
   changelogEmpty: "Noch keine Beiträge im Änderungsprotokoll.",
+  lbRelay:
+    "Um neue Wiedergaben sowohl an ListenBrainz als auch an Sonosphere zu senden, erstellen Sie unter {applications} einen Scrobble-Relay-Link. Konfigurieren Sie den Player so, dass er {root} als ListenBrainz-Server verwendet, und geben Sie dessen echtes ListenBrainz-Token ein. Der Relay leitet einzelne Wiedergaben und Aktualisierungen der aktuellen Wiedergabe weiter; der Verlauf wird nicht importiert.",
+  helpLbRelay:
+    "Möchtest du an beiden Orten neue Titel erfassen? Erstelle unter {applications} einen Scrobble-Relay-Link. Stelle den ListenBrainz-Server der App auf die Relay-URL ein und verwende dein echtes ListenBrainz-Token. Der bestehende Verlauf muss noch importiert werden.",
+  helpNavidromeRelay:
+    "Um neue Navidrome-Wiedergaben sowohl an ListenBrainz als auch an Sonosphere zu senden, setze {option} auf die ListenBrainz-Relay-URL aus {applications} und verwende das echte ListenBrainz-Token des Hörers.",
 } satisfies Translation<typeof en>;

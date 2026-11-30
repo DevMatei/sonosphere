@@ -253,4 +253,8 @@ export default {
   titleLeaderboards: "Ranglisten",
   leaderboards: "Ranglisten",
   github: "GitHub",
+  titleEditEvent: "Ein Musikereignis bearbeiten",
+  home: "Startseite",
+  mainNavigation: "Startseite",
+  sonosphereHome: "Sonosphere-Startseite",
 } satisfies Translation<typeof en>;

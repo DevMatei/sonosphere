@@ -138,4 +138,10 @@ export default {
   scrobblesAndLoved: "播放记录和收藏曲目",
   scrobblesOnly: "仅限“scrobble”",
   lovedOnly: "仅收藏的歌曲",
+  youtubeBlocked: "此视频无法在迷你播放器中播放。请在 YouTube 上打开，或选择其他来源。",
+  importStatusFailed: "Sonosphere 无法检查是否有正在进行的导入操作。",
+  importInvalidCsv: "该文件不包含有效的 CSV 导入数据。",
+  lbTooBig: "该 ListenBrainz 导出文件超过了 {max} 行的导入限制。请将其拆分，分批导入。",
+  importReadFailed: "无法读取导入文件。请重新选择该文件以重试。",
+  albumKnownOnly: "仅链接了已收录在Sonosphere中的专辑。",
 } satisfies Translation<typeof en>;

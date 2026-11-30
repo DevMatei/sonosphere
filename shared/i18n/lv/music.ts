@@ -359,4 +359,8 @@ export default {
   noRecommendationsYet: "Vēl nav ko ieteikt. Turpiniet klausīties, un šeit parādīsies jauni ieteikumi.",
   moveUp: "Pārvietot {track} uz augšu",
   moveDown: "Pārvietot {track} uz leju",
+  catalogueGrowsTracks:
+    "„Sonosphere“ katalogs paplašinās, jo cilvēki to klausās. Reģistrējiet dziesmu, un tās izpildītāja un dziesmas lapas parādīsies uzreiz.",
+  searchPlaylists: "Meklēt atskaņošanas sarakstus",
+  noMatchingPlaylists: "Nav atbilstošu atskaņošanas sarakstu.",
 } satisfies Translation<typeof en>;

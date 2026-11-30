@@ -151,4 +151,10 @@ export default {
   changelogNew: "Jauns ieraksts",
   changelogEdit: "Rediģēt",
   changelogEmpty: "Izmaiņu žurnālā vēl nav ierakstu.",
+  lbRelay:
+    "Lai nosūtītu jaunus atskaņojumus gan uz „ListenBrainz”, gan uz „Sonosphere”, izveidojiet „Scrobble” starpnieksaiti zem {applications}. Konfigurējiet atskaņotāju, norādot {root} kā „ListenBrainz” serveri, un izmantojiet tā reālo „ListenBrainz” identifikatoru. Starpnieks nosūta atsevišķus atskaņojumus un atjauninājumus par pašlaik atskaņoto dziesmu; tas neimportē vēsturi.",
+  helpLbRelay:
+    "Vēlies, lai jaunie klausīšanās ieraksti tiktu reģistrēti abās vietās? Sadaļā {applications} izveido „Scrobble“ starpnieksaiti. Iestati lietotnes „ListenBrainz“ serveri uz starpnieksaites URL un izmanto savu reālo „ListenBrainz“ tokenu. Esošā vēsture joprojām ir jāimportē.",
+  helpNavidromeRelay:
+    "Lai nosūtītu jaunus „Navidrome” atskaņojumus gan uz „ListenBrainz”, gan uz „Sonosphere”, iestatiet {option} uz „ListenBrainz” starpniekservera URL, kas norādīts {applications}, un izmantojiet klausītāja reālo „ListenBrainz” identifikatoru.",
 } satisfies Translation<typeof en>;

@@ -51,4 +51,8 @@ export default {
   useConnection: "Nutze stattdessen meine Verbindung",
   cityOptional: "Stadt (optional)",
   showEventsThere: "Dort Veranstaltungen anzeigen",
+  editEvent: "Veranstaltung bearbeiten",
+  saveChanges: "Änderungen speichern",
+  onlyCreatorEdit: "Nur der Ersteller kann dieses Ereignis bearbeiten.",
+  editAnEvent: "Veranstaltung bearbeiten",
 } satisfies Translation<typeof en>;

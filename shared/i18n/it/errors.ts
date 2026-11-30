@@ -375,4 +375,18 @@ export default {
   reportedContentGoneDismiss:
     "Il contenuto segnalato non esiste più, pertanto la segnalazione può essere solo archiviata",
   cantEditPost: "Solo l'autore può modificare questo post",
+  databaseRestartUnavailable: "Il riavvio del database non è disponibile su questa istanza.",
+  databaseRestartPending: "Il riavvio del database è già in coda o in corso.",
+  authTemporarilyUnavailable:
+    "Il servizio di autenticazione è temporaneamente non disponibile. Riprova tra qualche istante.",
+  invalidText: "Testo non valido",
+  invalidBoolean: 'Utilizza "vero" o "falso"',
+  invalidCursor: "Cursore di impaginazione non valido",
+  passwordRequiredForSecurityChange:
+    'Per motivi di sicurezza, utilizza la funzione "Password dimenticata" per confermare il tuo indirizzo e-mail e impostare una password prima di effettuare questa modifica.',
+  invalidAttendanceStatus: "Stato RSVP non valido.",
+  onlyCreatorEditEvent: "Solo il creatore può modificare un evento",
+  dislikeFeedbackUnsupported: 'La funzione "Non mi piace" non è ancora disponibile.',
+  importChunkConflict: "Il blocco {n} era già stato caricato con righe diverse",
+  leaderboardWarming: "La classifica si sta aggiornando. Riprova tra poco.",
 } satisfies Translation<typeof en>;

@@ -378,4 +378,8 @@ export default {
     "Na razie nie mam żadnych propozycji. Słuchajcie dalej, a wkrótce pojawią się tu nowe propozycje.",
   moveUp: "Przesuń {track} w górę",
   moveDown: "Przesuń {track} w dół",
+  catalogueGrowsTracks:
+    "Katalog Sonosphere powiększa się wraz z liczbą odsłuchań. Wystarczy scrobblować utwór, a strony poświęcone wykonawcy i utworowi pojawiają się natychmiast.",
+  searchPlaylists: "Wyszukaj listy odtwarzania",
+  noMatchingPlaylists: "Brak pasujących list odtwarzania.",
 } satisfies Translation<typeof en>;

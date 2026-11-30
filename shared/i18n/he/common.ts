@@ -253,4 +253,8 @@ export default {
   titleLeaderboards: "טבלאות דירוג",
   leaderboards: "טבלאות דירוג",
   github: "GitHub",
+  titleEditEvent: "ערוך אירוע מוזיקלי",
+  home: "דף הבית",
+  mainNavigation: "ראשי",
+  sonosphereHome: "דף הבית של Sonosphere",
 } satisfies Translation<typeof en>;

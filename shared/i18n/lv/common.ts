@@ -253,4 +253,8 @@ export default {
   titleLeaderboards: "Reitingu tabulas",
   leaderboards: "Reitingu tabulas",
   github: "GitHub",
+  titleEditEvent: "Rediģēt mūzikas notikumu",
+  home: "Sākums",
+  mainNavigation: "Galvenā lapa",
+  sonosphereHome: "Sonosphere sākumlapa",
 } satisfies Translation<typeof en>;

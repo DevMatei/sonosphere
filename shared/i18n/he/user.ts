@@ -289,4 +289,6 @@ export default {
   statStreak: "רצף",
   draftRestored: "שחזרנו את השינויים שלא שמרת.",
   discardDraft: "זרוק אותם",
+  latestScrobbles: "ה-scrobbles האחרונים",
+  firstLibraryPage: "עמוד ראשון",
 } satisfies Translation<typeof en>;

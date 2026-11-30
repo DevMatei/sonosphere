@@ -142,4 +142,11 @@ export default {
   scrobblesAndLoved: "スクロブルと「お気に入り」に登録した曲",
   scrobblesOnly: "スクロブルのみ",
   lovedOnly: "お気に入りの曲のみ",
+  youtubeBlocked: "この動画はミニプレーヤーでは再生できません。YouTubeで開くか、別の再生元を選択してください。",
+  importStatusFailed: "Sonosphere は、現在進行中のインポートを確認できませんでした。",
+  importInvalidCsv: "そのファイルには、有効なCSVインポートデータが含まれていません。",
+  lbTooBig:
+    "そのListenBrainzのエクスポートデータは、{max}行というインポート制限を超えています。データを分割して、数回に分けてインポートしてください。",
+  importReadFailed: "インポートファイルを読み込めませんでした。再度ファイルを選択して、再試行してください。",
+  albumKnownOnly: "Sonosphereにすでに登録されているアルバムのみがリンクされています。",
 } satisfies Translation<typeof en>;

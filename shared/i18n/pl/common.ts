@@ -258,4 +258,8 @@ export default {
   titleLeaderboards: "Tabele wyników",
   leaderboards: "Tabele wyników",
   github: "GitHub",
+  titleEditEvent: "Edytuj zdarzenie muzyczne",
+  home: "Strona główna",
+  mainNavigation: "Strona główna",
+  sonosphereHome: "Strona główna Sonosphere",
 } satisfies Translation<typeof en>;

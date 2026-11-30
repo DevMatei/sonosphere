@@ -372,4 +372,17 @@ export default {
     "Kamēr jūs veicāt izmaiņas, kāds saglabāja jaunāku versiju. Pārbaudiet to vēsturē, pēc tam saglabājiet atkārtoti, lai aizstātu iepriekšējo versiju.",
   reportedContentGoneDismiss: "Ziņotais saturs vairs nepastāv, tāpēc ziņojumu var tikai noraidīt",
   cantEditPost: "Šo ierakstu var rediģēt tikai autors",
+  databaseRestartUnavailable: "Šajā instancē datu bāzes atkārtota palaišana nav pieejama.",
+  databaseRestartPending: "Datu bāzes atkārtota palaišana jau ir iekļauta rindā vai jau notiek.",
+  authTemporarilyUnavailable: "Autentifikācija pagaidām nav pieejama. Lūdzu, mēģiniet vēlāk.",
+  invalidText: "Nepareizs teksts",
+  invalidBoolean: "Izmanto „true“ vai „false“",
+  invalidCursor: "Nepareizs lappušu numerācijas rādītājs",
+  passwordRequiredForSecurityChange:
+    "Drošības nolūkā, pirms veicat šo izmaiņu, izmantojiet funkciju „Aizmirsu paroli”, lai apstiprinātu savu e-pasta adresi un iestatītu paroli.",
+  invalidAttendanceStatus: "Nepareizs RSVP statuss.",
+  onlyCreatorEditEvent: "Notikumu var rediģēt tikai tā izveidotājs",
+  dislikeFeedbackUnsupported: "Atsauksmes ar „nepatīk” pagaidām netiek atbalstītas.",
+  importChunkConflict: "Bloks {n} jau bija augšupielādēts ar citām rindām",
+  leaderboardWarming: "Rezultātu tabula tiek atjaunināta. Pēc brīža mēģiniet vēlreiz.",
 } satisfies Translation<typeof en>;

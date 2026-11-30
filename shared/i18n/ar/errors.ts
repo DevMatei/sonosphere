@@ -371,4 +371,17 @@ export default {
     "قام شخص ما بحفظ نسخة أحدث أثناء قيامك بالتحرير. تحقق من ذلك في سجل التغييرات، ثم احفظ الملف مرة أخرى لاستبدال تلك النسخة.",
   reportedContentGoneDismiss: "المحتوى الذي تم الإبلاغ عنه لم يعد موجودًا، لذا لا يمكن سوى رفض البلاغ",
   cantEditPost: "لا يمكن تعديل هذه المشاركة إلا من قبل المؤلف",
+  databaseRestartUnavailable: "إعادة تشغيل قاعدة البيانات غير متاحة في هذه الحالة.",
+  databaseRestartPending: "إعادة تشغيل قاعدة البيانات مدرجة بالفعل في قائمة الانتظار أو قيد التنفيذ.",
+  authTemporarilyUnavailable: "خدمة المصادقة غير متاحة مؤقتًا. يرجى المحاولة مرة أخرى بعد قليل.",
+  invalidText: "نص غير صالح",
+  invalidBoolean: "استخدم «صحيح» أو «خطأ»",
+  invalidCursor: "مؤشر ترقيم الصفحات غير صالح",
+  passwordRequiredForSecurityChange:
+    "لأغراض أمنية، يرجى استخدام خيار «نسيت كلمة المرور» لتأكيد بريدك الإلكتروني وتعيين كلمة مرور قبل إجراء هذا التغيير.",
+  invalidAttendanceStatus: "حالة الرد على الدعوة غير صالحة.",
+  onlyCreatorEditEvent: "لا يمكن تعديل الحدث إلا لمن أنشأه",
+  dislikeFeedbackUnsupported: "لا يُدعم خيار «لا يعجبني» في التعليقات حتى الآن.",
+  importChunkConflict: "تم تحميل المقطع {n} مسبقًا مع صفوف مختلفة",
+  leaderboardWarming: "يتم تحديث قائمة المتصدرين. يرجى المحاولة مرة أخرى بعد قليل.",
 } satisfies Translation<typeof en>;

@@ -371,4 +371,17 @@ export default {
     "מישהו שמר גרסה חדשה יותר בזמן שערכת את הקובץ. בדוק זאת בהיסטוריית השינויים, ואז שמור שוב כדי להחליף אותה.",
   reportedContentGoneDismiss: "התוכן שדווח עליו כבר אינו קיים, ולכן ניתן רק לבטל את הדיווח",
   cantEditPost: "רק המחבר יכול לערוך את ההודעה הזו",
+  databaseRestartUnavailable: "לא ניתן להפעיל מחדש את מסד הנתונים במופע זה.",
+  databaseRestartPending: "הפעלה מחדש של מסד הנתונים כבר נמצאת בתור או מתבצעת כעת.",
+  authTemporarilyUnavailable: "שירות האימות אינו זמין כרגע. אנא נסה שוב בעוד רגע.",
+  invalidText: "טקסט לא חוקי",
+  invalidBoolean: "השתמש ב-true או ב-false",
+  invalidCursor: "סמן חלוקה לעמודים לא תקין",
+  passwordRequiredForSecurityChange:
+    'מטעמי אבטחה, השתמש באפשרות "שכחתי את הסיסמה" כדי לאמת את כתובת הדוא"ל שלך ולהגדיר סיסמה לפני ביצוע השינוי הזה.',
+  invalidAttendanceStatus: "סטטוס RSVP לא תקין.",
+  onlyCreatorEditEvent: "רק היוצר יכול לערוך אירוע",
+  dislikeFeedbackUnsupported: 'אפשרות "לא אהבתי" אינה נתמכת כרגע.',
+  importChunkConflict: "הקטע {n} כבר הועלה עם שורות שונות",
+  leaderboardWarming: "טבלת המובילים מתעדכנת. אנא נסה שוב בעוד זמן קצר.",
 } satisfies Translation<typeof en>;

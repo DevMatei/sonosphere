@@ -51,4 +51,8 @@ export default {
   useConnection: "Folosește conexiunea mea în schimb",
   cityOptional: "Oraș (opțional)",
   showEventsThere: "Afișează evenimentele de acolo",
+  editEvent: "Editează evenimentul",
+  saveChanges: "Salvează modificările",
+  onlyCreatorEdit: "Numai creatorul poate edita acest eveniment.",
+  editAnEvent: "Editează evenimentul",
 } satisfies Translation<typeof en>;

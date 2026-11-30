@@ -371,4 +371,17 @@ export default {
     "편집하는 동안 다른 사용자가 더 최신 버전을 저장했습니다. 기록에서 해당 버전을 확인한 다음, 다시 저장하여 기존 파일을 덮어쓰세요.",
   reportedContentGoneDismiss: "신고된 콘텐츠가 더 이상 존재하지 않으므로, 해당 신고는 취하할 수밖에 없습니다.",
   cantEditPost: "이 게시물은 작성자만 편집할 수 있습니다.",
+  databaseRestartUnavailable: "이 인스턴스에서는 데이터베이스 재시작을 수행할 수 없습니다.",
+  databaseRestartPending: "데이터베이스 재시작이 이미 대기 중이거나 진행 중입니다.",
+  authTemporarilyUnavailable: "현재 인증 서비스를 일시적으로 이용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  invalidText: "잘못된 텍스트",
+  invalidBoolean: "'true' 또는 'false'를 사용하십시오",
+  invalidCursor: "잘못된 페이지 번호 커서",
+  passwordRequiredForSecurityChange:
+    "보안상의 이유로, 이 설정을 변경하기 전에 ‘비밀번호 찾기’ 기능을 사용하여 이메일을 확인하고 비밀번호를 설정해 주시기 바랍니다.",
+  invalidAttendanceStatus: "RSVP 상태가 유효하지 않습니다.",
+  onlyCreatorEditEvent: "이벤트를 편집할 수 있는 사람은 작성자뿐입니다.",
+  dislikeFeedbackUnsupported: "‘싫어요’ 피드백 기능은 아직 지원되지 않습니다.",
+  importChunkConflict: "{n} 청크는 이미 다른 행들과 함께 업로드되었습니다.",
+  leaderboardWarming: "순위표가 업데이트 중입니다. 잠시 후 다시 시도해 주세요.",
 } satisfies Translation<typeof en>;

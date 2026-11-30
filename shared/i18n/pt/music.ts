@@ -349,4 +349,8 @@ export default {
   noRecommendationsYet: "Ainda não tenho nada para sugerir. Continue ouvindo, e novas recomendações aparecerão aqui.",
   moveUp: "Mover {track} para cima",
   moveDown: "Mover {track} para baixo",
+  catalogueGrowsTracks:
+    "O catálogo do Sonosphere cresce à medida que as pessoas ouvem música. Basta fazer o scrobble de uma faixa para que as páginas do artista e da faixa apareçam imediatamente.",
+  searchPlaylists: "Pesquisar listas de reprodução",
+  noMatchingPlaylists: "Não há playlists correspondentes.",
 } satisfies Translation<typeof en>;

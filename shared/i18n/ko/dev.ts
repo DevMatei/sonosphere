@@ -146,4 +146,10 @@ export default {
   changelogNew: "새 게시물",
   changelogEdit: "편집",
   changelogEmpty: "아직 변경 내역 게시물이 없어요.",
+  lbRelay:
+    "ListenBrainz와 Sonosphere 모두에 새로운 재생 기록을 전송하려면, {applications} 아래에 스크로블 중계 링크를 생성하세요. 플레이어를 설정할 때 ListenBrainz 서버로 {root}을 지정하고, 실제 ListenBrainz 토큰을 사용하세요. 이 중계 기능은 단일 재생 기록과 현재 재생 중인 곡 업데이트만 전달하며, 재생 내역은 가져오지 않습니다.",
+  helpLbRelay:
+    "두 곳 모두에서 새로 들은 곡을 동기화하고 싶으신가요? {applications}에서 스크로블 중계 링크를 생성하세요. 앱의 ListenBrainz 서버를 해당 중계 URL로 설정하고, 실제 ListenBrainz 토큰을 사용하세요. 기존 기록은 여전히 가져오기 작업이 필요합니다.",
+  helpNavidromeRelay:
+    "새로운 Navidrome 재생 내역을 ListenBrainz와 Sonosphere 모두에 전송하려면, {option}을 {applications}에서 가져온 ListenBrainz 중계 URL로 설정하고 청취자의 실제 ListenBrainz 토큰을 사용하십시오.",
 } satisfies Translation<typeof en>;

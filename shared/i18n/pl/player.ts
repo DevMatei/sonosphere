@@ -179,4 +179,12 @@ export default {
   scrobblesAndLoved: "Scrobble i ulubione utwory",
   scrobblesOnly: "Tylko scrobble",
   lovedOnly: "Tylko ulubione utwory",
+  youtubeBlocked:
+    "Ten film nie może zostać odtworzony w mini-odtwarzaczu. Otwórz go na YouTube lub wybierz inne źródło.",
+  importStatusFailed: "Sonosphere nie mogło sprawdzić, czy trwa import.",
+  importInvalidCsv: "Ten plik nie zawiera prawidłowego importu w formacie CSV.",
+  lbTooBig:
+    "Ten eksport z serwisu ListenBrainz przekracza limit importu wynoszący {max} wierszy. Należy go podzielić i zaimportować w częściach.",
+  importReadFailed: "Nie udało się odczytać pliku importowego. Wybierz go ponownie, aby spróbować jeszcze raz.",
+  albumKnownOnly: "Linki dotyczą wyłącznie albumów, które są już dostępne w serwisie Sonosphere.",
 } satisfies Translation<typeof en>;

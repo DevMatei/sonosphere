@@ -253,4 +253,8 @@ export default {
   titleLeaderboards: "排行榜",
   leaderboards: "排行榜",
   github: "GitHub",
+  titleEditEvent: "编辑音乐事件",
+  home: "首页",
+  mainNavigation: "主页",
+  sonosphereHome: "Sonosphere 首页",
 } satisfies Translation<typeof en>;

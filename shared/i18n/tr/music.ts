@@ -344,4 +344,8 @@ export default {
   noRecommendationsYet: "Şu an için önerilecek bir şey yok. Dinlemeye devam edin, yeni öneriler burada yer alacak.",
   moveUp: "{track}'ı yukarı taşı",
   moveDown: "{track}'ı aşağı kaydır",
+  catalogueGrowsTracks:
+    "Sonosphere'in kataloğu, kullanıcılar müzik dinledikçe büyüyor. Bir parçayı scrobble ettiğinizde, sanatçının ve parçanın sayfaları anında görüntülenir.",
+  searchPlaylists: "Çalma listelerini ara",
+  noMatchingPlaylists: "Eşleşen çalma listesi bulunamadı.",
 } satisfies Translation<typeof en>;

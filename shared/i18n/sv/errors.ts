@@ -374,4 +374,17 @@ export default {
     "Någon har sparat en nyare version medan du redigerade. Kontrollera den i historiken och spara sedan igen för att ersätta den.",
   reportedContentGoneDismiss: "Det anmälda innehållet finns inte längre, så anmälan kan endast avvisas",
   cantEditPost: "Endast författaren kan redigera det här inlägget",
+  databaseRestartUnavailable: "Det går inte att starta om databasen på den här instansen.",
+  databaseRestartPending: "En omstart av databasen står redan i kö eller pågår.",
+  authTemporarilyUnavailable: "Inloggningen fungerar inte just nu. Försök igen om en stund.",
+  invalidText: "Ogiltig text",
+  invalidBoolean: "Använd ”sant” eller ”falskt”",
+  invalidCursor: "Ogiltig pagineringsmarkör",
+  passwordRequiredForSecurityChange:
+    "Av säkerhetsskäl bör du använda funktionen ”Glömt lösenord” för att bekräfta din e-postadress och ställa in ett lösenord innan du genomför denna ändring.",
+  invalidAttendanceStatus: "Ogiltig RSVP-status.",
+  onlyCreatorEditEvent: "Endast den som har skapat evenemanget kan redigera det",
+  dislikeFeedbackUnsupported: "Funktionen ”Gilla inte” stöds inte ännu.",
+  importChunkConflict: "Blocket {n} hade redan laddats upp med andra rader",
+  leaderboardWarming: "Resultatlistan uppdateras just nu. Försök igen om en stund.",
 } satisfies Translation<typeof en>;

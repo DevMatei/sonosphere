@@ -50,4 +50,8 @@ export default {
   useConnection: "차라리 제 인맥을 이용하세요",
   cityOptional: "도시 (선택 사항)",
   showEventsThere: "해당 지역의 행사 보기",
+  editEvent: "이벤트 편집",
+  saveChanges: "변경 사항 저장",
+  onlyCreatorEdit: "이 이벤트는 작성자만 편집할 수 있습니다.",
+  editAnEvent: "이벤트 편집",
 } satisfies Translation<typeof en>;

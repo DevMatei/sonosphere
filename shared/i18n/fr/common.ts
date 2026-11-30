@@ -254,4 +254,8 @@ export default {
   titleLeaderboards: "Classements",
   leaderboards: "Classements",
   github: "GitHub",
+  titleEditEvent: "Modifier un événement musical",
+  home: "Accueil",
+  mainNavigation: "Accueil",
+  sonosphereHome: "Accueil Sonosphere",
 } satisfies Translation<typeof en>;

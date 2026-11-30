@@ -154,4 +154,10 @@ export default {
   changelogNew: "Nueva entrada",
   changelogEdit: "Editar",
   changelogEmpty: "Aún no hay entradas de novedades.",
+  lbRelay:
+    "Para enviar nuevas reproducciones tanto a ListenBrainz como a Sonosphere, crea un enlace de retransmisión de Scrobble en {applications}. Configura el reproductor con {root} como servidor de ListenBrainz y utiliza su token real de ListenBrainz. La retransmisión envía las reproducciones individuales y las actualizaciones de «ahora en reproducción»; no importa el historial.",
+  helpLbRelay:
+    "¿Quieres que se registren las nuevas reproducciones en ambos sitios? En {applications}, crea un enlace de retransmisión de Scrobble. Configura el servidor de ListenBrainz de la aplicación con la URL de retransmisión y utiliza tu token real de ListenBrainz. El historial existente aún debe importarse.",
+  helpNavidromeRelay:
+    "Para enviar nuevas reproducciones de Navidrome tanto a ListenBrainz como a Sonosphere, configura {option} con la URL de retransmisión de ListenBrainz que aparece en {applications} y utiliza el token real de ListenBrainz del oyente.",
 } satisfies Translation<typeof en>;

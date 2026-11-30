@@ -269,4 +269,6 @@ export default {
   statStreak: "连胜",
   draftRestored: "我们恢复了您尚未保存的更改。",
   discardDraft: "把它们扔掉",
+  latestScrobbles: "最新播放记录",
+  firstLibraryPage: "首页",
 } satisfies Translation<typeof en>;

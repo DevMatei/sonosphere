@@ -377,4 +377,18 @@ export default {
   reportedContentGoneDismiss:
     "Le contenu signalé n'existe plus ; le signalement ne peut donc être que classé sans suite.",
   cantEditPost: "Seul l'auteur peut modifier ce message",
+  databaseRestartUnavailable: "Le redémarrage de la base de données n'est pas disponible sur cette instance.",
+  databaseRestartPending: "Un redémarrage de la base de données est déjà en attente ou en cours.",
+  authTemporarilyUnavailable:
+    "L'authentification est temporairement indisponible. Veuillez réessayer dans quelques instants.",
+  invalidText: "Texte non valide",
+  invalidBoolean: "Utilisez « vrai » ou « faux »",
+  invalidCursor: "Curseur de pagination non valide",
+  passwordRequiredForSecurityChange:
+    "Pour des raisons de sécurité, utilisez la fonction « Mot de passe oublié » pour confirmer votre adresse e-mail et définir un mot de passe avant d'effectuer cette modification.",
+  invalidAttendanceStatus: "Statut de réponse non valide.",
+  onlyCreatorEditEvent: "Seul le créateur peut modifier un événement",
+  dislikeFeedbackUnsupported: "La fonction « Je n'aime pas » n'est pas encore prise en charge.",
+  importChunkConflict: "Le bloc {n} avait déjà été téléchargé avec des lignes différentes",
+  leaderboardWarming: "Le classement est en cours de mise à jour. Veuillez réessayer dans quelques instants.",
 } satisfies Translation<typeof en>;

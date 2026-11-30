@@ -50,4 +50,8 @@ export default {
   useConnection: "Onun yerine benim bağlantımı kullan",
   cityOptional: "Şehir (isteğe bağlı)",
   showEventsThere: "Oradaki etkinlikleri göster",
+  editEvent: "Etkinliği düzenle",
+  saveChanges: "Değişiklikleri kaydet",
+  onlyCreatorEdit: "Bu etkinliği yalnızca oluşturucu düzenleyebilir.",
+  editAnEvent: "Etkinliği düzenle",
 } satisfies Translation<typeof en>;

@@ -381,4 +381,8 @@ export default {
   noRecommendationsYet: "Пока ничего предложить не могу. Продолжайте слушать — новые рекомендации появятся здесь.",
   moveUp: "Переместить {track} вверх",
   moveDown: "Сдвинуть {track} вниз",
+  catalogueGrowsTracks:
+    "Каталог Sonosphere пополняется по мере прослушивания пользователями. Добавьте трек в скроббл — и страницы исполнителя и трека сразу же появятся на сайте.",
+  searchPlaylists: "Поиск плейлистов",
+  noMatchingPlaylists: "Соответствующих плейлистов нет.",
 } satisfies Translation<typeof en>;

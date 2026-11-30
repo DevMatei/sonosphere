@@ -311,4 +311,6 @@ export default {
   statStreak: "Sērija",
   draftRestored: "Mēs atjaunojām izmaiņas, kuras jūs nebija saglabājuši.",
   discardDraft: "Izmetiet tos",
+  latestScrobbles: "Jaunākie skrobli",
+  firstLibraryPage: "Pirmā lapa",
 } satisfies Translation<typeof en>;

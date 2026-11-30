@@ -345,4 +345,8 @@ export default {
     "Belum ada rekomendasi untuk saat ini. Tetap ikuti perkembangannya, dan rekomendasi baru akan muncul di sini.",
   moveUp: "Pindahkan {track} ke atas",
   moveDown: "Pindahkan {track} ke bawah",
+  catalogueGrowsTracks:
+    "Katalog Sonosphere terus bertambah seiring dengan semakin banyaknya orang yang mendengarkan. Cukup lakukan scrobble pada sebuah lagu, dan halaman artis serta lagu tersebut akan langsung muncul.",
+  searchPlaylists: "Cari daftar putar",
+  noMatchingPlaylists: "Tidak ada daftar putar yang cocok.",
 } satisfies Translation<typeof en>;

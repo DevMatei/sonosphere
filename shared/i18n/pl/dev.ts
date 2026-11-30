@@ -150,4 +150,10 @@ export default {
   changelogNew: "Nowy wpis",
   changelogEdit: "Edytuj",
   changelogEmpty: "Brak wpisów na liście zmian.",
+  lbRelay:
+    "Aby wysyłać informacje o nowych odsłuchach zarówno do serwisu ListenBrainz, jak i Sonosphere, utwórz łącze przekaźnikowe Scrobble w sekcji {applications}. Skonfiguruj odtwarzacz, podając {root} jako serwer ListenBrainz i używając jego rzeczywistego tokenu ListenBrainz. Przekaźnik przekazuje informacje o pojedynczych odsłuchach oraz aktualizacje dotyczące utworów odtwarzanych w danej chwili; nie importuje jednak historii.",
+  helpLbRelay:
+    "Chcesz, aby nowe utwory pojawiały się w obu serwisach? W sekcji {applications} utwórz łącze przekaźnikowe Scrobble. Ustaw serwer ListenBrainz w aplikacji na adres URL przekaźnika i użyj swojego prawdziwego tokenu ListenBrainz. Istniejącą historię nadal trzeba zaimportować.",
+  helpNavidromeRelay:
+    "Aby wysyłać nowe utwory z serwisu Navidrome zarówno do ListenBrainz, jak i do Sonosphere, należy ustawić {option} na adres URL serwera przekaźnikowego ListenBrainz podany w {applications} oraz użyć prawdziwego tokenu ListenBrainz słuchacza.",
 } satisfies Translation<typeof en>;

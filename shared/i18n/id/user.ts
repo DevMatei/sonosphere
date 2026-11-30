@@ -281,4 +281,6 @@ export default {
   statStreak: "Rentetan",
   draftRestored: "Kami telah memulihkan perubahan yang belum Anda simpan.",
   discardDraft: "Buang saja",
+  latestScrobbles: "Scrobble terbaru",
+  firstLibraryPage: "Halaman pertama",
 } satisfies Translation<typeof en>;

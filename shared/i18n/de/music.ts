@@ -349,4 +349,8 @@ export default {
   noRecommendationsYet: "Noch keine Empfehlungen. Hört weiter zu, dann tauchen hier bald neue Tipps auf.",
   moveUp: "{track} nach oben verschieben",
   moveDown: "{track} nach unten verschieben",
+  catalogueGrowsTracks:
+    "Der Sonosphere-Katalog wächst, je mehr Leute Musik hören. Wenn du einen Titel scrobbelst, werden die Seiten des Interpreten und des Titels sofort angezeigt.",
+  searchPlaylists: "Playlists suchen",
+  noMatchingPlaylists: "Es wurden keine passenden Wiedergabelisten gefunden.",
 } satisfies Translation<typeof en>;

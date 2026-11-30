@@ -254,4 +254,8 @@ export default {
   titleLeaderboards: "Papan Peringkat",
   leaderboards: "Papan Peringkat",
   github: "GitHub",
+  titleEditEvent: "Mengedit Acara Musik",
+  home: "Beranda",
+  mainNavigation: "Beranda",
+  sonosphereHome: "Beranda Sonosphere",
 } satisfies Translation<typeof en>;

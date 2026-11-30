@@ -152,4 +152,10 @@ export default {
   changelogNew: "Новий запис",
   changelogEdit: "Редагувати",
   changelogEmpty: "Записів у списку змін ще немає.",
+  lbRelay:
+    "Щоб надсилати дані про нові прослуховування як до ListenBrainz, так і до Sonosphere, створіть посилання-ретранслятор Scrobble у розділі {applications}. Налаштуйте плеєр, вказавши {root} як сервер ListenBrainz, та використовуйте його справжній токен ListenBrainz. Ретранслятор передає дані про окремі прослуховування та оновлення про те, що зараз відтворюється; він не імпортує історію.",
+  helpLbRelay:
+    "Хочете, щоб нові прослуховування з’являлися в обох сервісах? У розділі {applications} створіть посилання на ретранслятор Scrobble. Встановіть для сервера ListenBrainz у додатку URL-адресу ретранслятора та вкажіть свій справжній токен ListenBrainz. Існуючу історію все одно потрібно імпортувати.",
+  helpNavidromeRelay:
+    "Щоб надсилати нові трансляції Navidrome одночасно до ListenBrainz і Sonosphere, вкажіть у полі {option} URL-адресу ретранслятора ListenBrainz із поля {applications} та використовуйте справжній токен ListenBrainz слухача.",
 } satisfies Translation<typeof en>;

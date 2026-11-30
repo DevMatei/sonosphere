@@ -168,4 +168,11 @@ export default {
   scrobblesAndLoved: "Скробли та улюблені треки",
   scrobblesOnly: "Тільки записи про прослуховування",
   lovedOnly: "Тільки улюблені треки",
+  youtubeBlocked: "Це відео не відтворюється у міні-плеєрі. Відкрийте його на YouTube або виберіть інше джерело.",
+  importStatusFailed: "Sonosphere не зміг перевірити, чи триває імпорт.",
+  importInvalidCsv: "Цей файл не містить коректного імпорту у форматі CSV.",
+  lbTooBig:
+    "Цей експорт з ListenBrainz перевищує обмеження на імпорт у {max} рядків. Розділіть його та імпортуйте частинами.",
+  importReadFailed: "Не вдалося прочитати файл імпорту. Виберіть його ще раз, щоб спробувати ще раз.",
+  albumKnownOnly: "Посилання наводяться лише на альбоми, які вже є на Sonosphere.",
 } satisfies Translation<typeof en>;

@@ -267,4 +267,8 @@ export default {
   titleLeaderboards: "قوائم المتصدرين",
   leaderboards: "قوائم المتصدرين",
   github: "GitHub",
+  titleEditEvent: "تعديل حدث موسيقي",
+  home: "الصفحة الرئيسية",
+  mainNavigation: "الرئيسية",
+  sonosphereHome: "الصفحة الرئيسية لـ Sonosphere",
 } satisfies Translation<typeof en>;

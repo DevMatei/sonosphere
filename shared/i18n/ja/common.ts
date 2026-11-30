@@ -253,4 +253,8 @@ export default {
   titleLeaderboards: "ランキング",
   leaderboards: "ランキング",
   github: "GitHub",
+  titleEditEvent: "音楽イベントを編集する",
+  home: "ホーム",
+  mainNavigation: "メイン",
+  sonosphereHome: "Sonosphere ホーム",
 } satisfies Translation<typeof en>;

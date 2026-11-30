@@ -154,4 +154,10 @@ export default {
   changelogNew: "Nuovo post",
   changelogEdit: "Modifica",
   changelogEmpty: "Ancora nessun post nelle novità.",
+  lbRelay:
+    'Per inviare i nuovi ascolti sia a ListenBrainz che a Sonosphere, crea un collegamento di inoltro Scrobble sotto {applications}. Configura il lettore indicando {root} come server ListenBrainz e utilizza il suo token ListenBrainz effettivo. Il collegamento di inoltro inoltra i singoli ascolti e gli aggiornamenti su "in riproduzione"; non importa la cronologia.',
+  helpLbRelay:
+    "Vuoi che i nuovi brani ascoltati vengano registrati su entrambe le piattaforme? In {applications}, crea un collegamento di inoltro Scrobble. Imposta il server ListenBrainz dell'app sull'URL di inoltro e utilizza il tuo token ListenBrainz effettivo. La cronologia esistente deve comunque essere importata.",
+  helpNavidromeRelay:
+    "Per inviare i nuovi brani di Navidrome sia a ListenBrainz che a Sonosphere, imposta {option} sull'URL di inoltro di ListenBrainz indicato in {applications} e utilizza il token ListenBrainz effettivo dell'ascoltatore.",
 } satisfies Translation<typeof en>;

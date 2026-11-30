@@ -339,4 +339,8 @@ export default {
     "今のところ特におすすめはありません。引き続きチェックしていてください。新しいおすすめがここに表示されるようになります。",
   moveUp: "{track}を上に移動",
   moveDown: "{track}を下に移動",
+  catalogueGrowsTracks:
+    "Sonosphereのカタログは、ユーザーが音楽を聴くにつれて充実していきます。曲をスクロブルすると、そのアーティストや曲のページがすぐに表示されます。",
+  searchPlaylists: "プレイリストを検索",
+  noMatchingPlaylists: "一致するプレイリストはありません。",
 } satisfies Translation<typeof en>;

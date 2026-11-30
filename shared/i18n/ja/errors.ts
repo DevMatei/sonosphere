@@ -376,4 +376,18 @@ export default {
     "編集中に、誰かが新しいバージョンを保存してしまいました。履歴で確認してから、もう一度保存して上書きしてください。",
   reportedContentGoneDismiss: "報告されたコンテンツはすでに存在しないため、この報告は却下するしかありません",
   cantEditPost: "この投稿を編集できるのは投稿者本人だけです",
+  databaseRestartUnavailable: "このインスタンスでは、データベースの再起動は利用できません。",
+  databaseRestartPending: "データベースの再起動がすでにキューに入れられているか、実行中です。",
+  authTemporarilyUnavailable:
+    "現在、認証サービスは一時的にご利用いただけません。しばらくしてからもう一度お試しください。",
+  invalidText: "無効なテキスト",
+  invalidBoolean: "「true」または「false」を使用してください",
+  invalidCursor: "無効なページネーションカーソル",
+  passwordRequiredForSecurityChange:
+    "セキュリティ上の理由から、この変更を行う前に「パスワードをお忘れの方」機能を利用してメールアドレスを確認し、パスワードを設定してください。",
+  invalidAttendanceStatus: "RSVPステータスが無効です。",
+  onlyCreatorEditEvent: "イベントを編集できるのは作成者のみです",
+  dislikeFeedbackUnsupported: "「嫌い」のフィードバック機能は、現時点では対応していません。",
+  importChunkConflict: "チャンク {n} は、異なる行を含む状態で既にアップロードされていました",
+  leaderboardWarming: "ランキングが更新中です。しばらくしてからもう一度お試しください。",
 } satisfies Translation<typeof en>;

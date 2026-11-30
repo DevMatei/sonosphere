@@ -146,4 +146,11 @@ export default {
   scrobblesAndLoved: "Scrobble'lar ve beğenilen şarkılar",
   scrobblesOnly: "Yalnızca scrobble'lar",
   lovedOnly: "Sadece beğenilen şarkılar",
+  youtubeBlocked: "Bu video mini oynatıcıda oynatılamıyor. YouTube'da açın ya da başka bir kaynak seçin.",
+  importStatusFailed: "Sonosphere, devam eden bir içe aktarma işlemini kontrol edemedi.",
+  importInvalidCsv: "Bu dosya geçerli bir CSV içe aktarma biçimi içermiyor.",
+  lbTooBig:
+    "Bu ListenBrainz dışa aktarma dosyası, {max} satırlık içe aktarma sınırını aşıyor. Dosyayı bölün ve parçalar halinde içe aktarın.",
+  importReadFailed: "İçe aktarma dosyası okunamadı. Tekrar denemek için dosyayı yeniden seçin.",
+  albumKnownOnly: "Yalnızca Sonosphere'de halihazırda bulunan albümlere bağlantı verilmiştir.",
 } satisfies Translation<typeof en>;

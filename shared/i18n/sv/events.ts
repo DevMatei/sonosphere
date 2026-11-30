@@ -50,4 +50,8 @@ export default {
   useConnection: "Använd min anslutning istället",
   cityOptional: "Stad (valfritt)",
   showEventsThere: "Visa evenemang där",
+  editEvent: "Redigera evenemang",
+  saveChanges: "Spara ändringarna",
+  onlyCreatorEdit: "Endast skaparen kan redigera detta evenemang.",
+  editAnEvent: "Redigera evenemang",
 } satisfies Translation<typeof en>;

@@ -345,4 +345,8 @@ export default {
   noRecommendationsYet: "Inga förslag än så länge. Fortsätt lyssna, så kommer nya tips att dyka upp här.",
   moveUp: "Flytta {track} uppåt",
   moveDown: "Flytta {track} nedåt",
+  catalogueGrowsTracks:
+    "Sonospheres katalog växer i takt med att användarna lyssnar. Om du scrobblar en låt visas artisten och låtsidan direkt.",
+  searchPlaylists: "Sök i spellistor",
+  noMatchingPlaylists: "Inga matchande spellistor.",
 } satisfies Translation<typeof en>;

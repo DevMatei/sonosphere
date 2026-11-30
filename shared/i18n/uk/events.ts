@@ -50,4 +50,8 @@ export default {
   useConnection: "Краще скористайтеся моїм підключенням",
   cityOptional: "Місто (не обов’язково)",
   showEventsThere: "Показати події в цьому місці",
+  editEvent: "Редагувати подію",
+  saveChanges: "Зберегти зміни",
+  onlyCreatorEdit: "Редагувати цю подію може лише її автор.",
+  editAnEvent: "Редагувати подію",
 } satisfies Translation<typeof en>;

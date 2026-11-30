@@ -50,4 +50,8 @@ export default {
   useConnection: "代わりに私のコネを使ってください",
   cityOptional: "都市（任意）",
   showEventsThere: "その場所のイベントを表示する",
+  editEvent: "イベントを編集",
+  saveChanges: "変更を保存",
+  onlyCreatorEdit: "このイベントを編集できるのは作成者のみです。",
+  editAnEvent: "イベントを編集",
 } satisfies Translation<typeof en>;

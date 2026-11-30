@@ -50,4 +50,8 @@ export default {
   useConnection: "תשתמש בחיבור שלי במקום",
   cityOptional: "עיר (לא חובה)",
   showEventsThere: "הצג אירועים שם",
+  editEvent: "ערוך אירוע",
+  saveChanges: "שמור שינויים",
+  onlyCreatorEdit: "רק היוצר יכול לערוך את האירוע הזה.",
+  editAnEvent: "ערוך אירוע",
 } satisfies Translation<typeof en>;

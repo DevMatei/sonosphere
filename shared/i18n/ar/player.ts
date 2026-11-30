@@ -189,4 +189,11 @@ export default {
   scrobblesAndLoved: 'الأغاني التي تمت إضافتها إلى قائمة "Scrobbles" والأغاني المفضلة',
   scrobblesOnly: "السكروبيلات فقط",
   lovedOnly: "الأغاني المفضلة فقط",
+  youtubeBlocked: "لا يمكن تشغيل هذا الفيديو في المشغل المصغر. افتحه على موقع يوتيوب، أو اختر مصدرًا آخر.",
+  importStatusFailed: "لم تتمكن Sonosphere من التحقق من وجود عملية استيراد جارية.",
+  importInvalidCsv: "لا يحتوي هذا الملف على ملف CSV صالح للاستيراد.",
+  lbTooBig:
+    "تتجاوز عملية التصدير هذه من ListenBrainz الحد الأقصى لعدد الصفوف المسموح باستيرادها، وهو {max}. قم بتقسيمها واستيرادها على أجزاء.",
+  importReadFailed: "تعذر قراءة ملف الاستيراد. اختره مرة أخرى لإعادة المحاولة.",
+  albumKnownOnly: "يتم ربط الألبومات الموجودة بالفعل على Sonosphere فقط.",
 } satisfies Translation<typeof en>;

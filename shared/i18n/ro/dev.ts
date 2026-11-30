@@ -154,4 +154,10 @@ export default {
   changelogNew: "Postare nouă",
   changelogEdit: "Editează",
   changelogEmpty: "Încă nu există postări cu noutăți.",
+  lbRelay:
+    "Pentru a trimite ascultările noi atât către ListenBrainz, cât și către Sonosphere, creează o legătură de retransmitere Scrobble sub {applications}. Configurează playerul cu {root} ca server ListenBrainz și folosește tokenul său real ListenBrainz. Legătura de retransmitere transmite ascultările individuale și actualizările privind melodia redată în prezent; nu importă istoricul.",
+  helpLbRelay:
+    "Vrei să ai melodiile ascultate recent în ambele locuri? În secțiunea {applications}, creează o legătură de retransmitere Scrobble. Configurează serverul ListenBrainz al aplicației cu adresa URL a legăturii de retransmitere și folosește tokenul tău real ListenBrainz. Istoricul existent trebuie totuși importat.",
+  helpNavidromeRelay:
+    "Pentru a trimite noile piese Navidrome atât către ListenBrainz, cât și către Sonosphere, setează {option} la adresa URL a serverului de retransmitere ListenBrainz din {applications} și folosește tokenul real ListenBrainz al ascultătorului.",
 } satisfies Translation<typeof en>;

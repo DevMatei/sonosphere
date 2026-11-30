@@ -372,4 +372,18 @@ export default {
     "Ktoś zapisał nowszą wersję, kiedy wprowadzałeś zmiany. Sprawdź ją w historii, a następnie zapisz ponownie, aby ją zastąpić.",
   reportedContentGoneDismiss: "Zgłoszona treść już nie istnieje, więc zgłoszenie można jedynie odrzucić",
   cantEditPost: "Tylko autor może edytować ten wpis",
+  databaseRestartUnavailable: "W tej instancji nie można ponownie uruchomić bazy danych.",
+  databaseRestartPending:
+    "Ponowne uruchomienie bazy danych zostało już dodane do kolejki lub jest w trakcie realizacji.",
+  authTemporarilyUnavailable: "Usługa uwierzytelniania jest chwilowo niedostępna. Spróbuj ponownie za chwilę.",
+  invalidText: "Nieprawidłowy tekst",
+  invalidBoolean: "Użyj „prawda” lub „fałsz”",
+  invalidCursor: "Nieprawidłowy wskaźnik paginacji",
+  passwordRequiredForSecurityChange:
+    "Ze względów bezpieczeństwa przed wprowadzeniem tej zmiany skorzystaj z opcji „Nie pamiętam hasła”, aby potwierdzić swój adres e-mail i ustawić hasło.",
+  invalidAttendanceStatus: "Nieprawidłowy status potwierdzenia udziału.",
+  onlyCreatorEditEvent: "Tylko twórca wydarzenia może je edytować",
+  dislikeFeedbackUnsupported: "Funkcja „Nie podoba mi się” nie jest jeszcze dostępna.",
+  importChunkConflict: "Fragment {n} został już przesłany z innymi wierszami",
+  leaderboardWarming: "Tabela wyników jest aktualizowana. Spróbuj ponownie za chwilę.",
 } satisfies Translation<typeof en>;

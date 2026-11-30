@@ -50,4 +50,8 @@ export default {
   useConnection: "Izmanto drīzāk manu savienojumu",
   cityOptional: "Pilsēta (pēc izvēles)",
   showEventsThere: "Rādīt tur notiekošos pasākumus",
+  editEvent: "Rediģēt notikumu",
+  saveChanges: "Saglabāt izmaiņas",
+  onlyCreatorEdit: "Šo notikumu var rediģēt tikai tā izveidotājs.",
+  editAnEvent: "Rediģēt notikumu",
 } satisfies Translation<typeof en>;

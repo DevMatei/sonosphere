@@ -163,4 +163,11 @@ export default {
   scrobblesAndLoved: "Scrobble-uri și melodii preferate",
   scrobblesOnly: "Doar scrobble-uri",
   lovedOnly: "Doar melodiile preferate",
+  youtubeBlocked: "Acest videoclip nu poate fi redat în mini-player. Deschide-l pe YouTube sau alege o altă sursă.",
+  importStatusFailed: "Sonosphere nu a putut verifica dacă există un proces de import în curs.",
+  importInvalidCsv: "Fișierul respectiv nu conține un fișier CSV valid pentru import.",
+  lbTooBig:
+    "Exportul ListenBrainz depășește limita de {max} rânduri pentru import. Împărțiți-l și importați-l în părți.",
+  importReadFailed: "Nu s-a putut citi fișierul de import. Selectați-l din nou pentru a încerca din nou.",
+  albumKnownOnly: "Sunt afișate doar albumele care se află deja pe Sonosphere.",
 } satisfies Translation<typeof en>;

@@ -142,4 +142,11 @@ export default {
   scrobblesAndLoved: "Scrobbles och favoritlåtar",
   scrobblesOnly: "Endast scrobbles",
   lovedOnly: "Endast favoritspår",
+  youtubeBlocked: "Den här videon kan inte spelas upp i minispelaren. Öppna den på YouTube eller välj en annan källa.",
+  importStatusFailed: "Sonosphere kunde inte kontrollera om en import pågick.",
+  importInvalidCsv: "Den filen innehåller inte en giltig CSV-import.",
+  lbTooBig:
+    "Denna ListenBrainz-export överskrider importgränsen på {max} rader. Dela upp den och importera den i delar.",
+  importReadFailed: "Det gick inte att läsa importfilen. Välj den igen för att försöka på nytt.",
+  albumKnownOnly: "Endast album som redan finns på Sonosphere är länkade.",
 } satisfies Translation<typeof en>;

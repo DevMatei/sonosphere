@@ -254,4 +254,8 @@ export default {
   titleLeaderboards: "Clasamente",
   leaderboards: "Clasamente",
   github: "GitHub",
+  titleEditEvent: "Editează un eveniment muzical",
+  home: "Acasă",
+  mainNavigation: "Pagina principală",
+  sonosphereHome: "Pagina principală Sonosphere",
 } satisfies Translation<typeof en>;

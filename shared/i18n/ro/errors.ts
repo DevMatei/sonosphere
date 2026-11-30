@@ -373,4 +373,18 @@ export default {
     "Cineva a salvat o versiune mai recentă în timp ce editați. Verificați-o în istoricul modificărilor, apoi salvați din nou pentru a o înlocui.",
   reportedContentGoneDismiss: "Conținutul semnalat nu mai există, așa că sesizarea poate fi doar respinsă",
   cantEditPost: "Numai autorul poate edita această postare",
+  databaseRestartUnavailable: "Repornirea bazei de date nu este disponibilă pe această instanță.",
+  databaseRestartPending: "O repornire a bazei de date este deja programată sau în curs de desfășurare.",
+  authTemporarilyUnavailable:
+    "Funcția de autentificare nu este disponibilă momentan. Vă rugăm să încercați din nou peste câteva momente.",
+  invalidText: "Text nevalid",
+  invalidBoolean: "Folosiți „adevărat” sau „fals”",
+  invalidCursor: "Cursor de paginare nevalid",
+  passwordRequiredForSecurityChange:
+    "Din motive de securitate, folosește opțiunea „Ai uitat parola?” pentru a-ți confirma adresa de e-mail și a seta o parolă înainte de a efectua această modificare.",
+  invalidAttendanceStatus: "Stare RSVP nevalidă.",
+  onlyCreatorEditEvent: "Numai creatorul poate edita un eveniment",
+  dislikeFeedbackUnsupported: "Opțiunea de a da „Nu-mi place” la comentarii nu este încă disponibilă.",
+  importChunkConflict: "Blocul {n} a fost deja încărcat cu rânduri diferite",
+  leaderboardWarming: "Clasamentul se actualizează. Vă rugăm să încercați din nou în scurt timp.",
 } satisfies Translation<typeof en>;

@@ -373,4 +373,17 @@ export default {
     "Siz düzenleme yaparken birisi daha yeni bir sürümü kaydetmiş. Geçmişe bakın, ardından yeniden kaydederek eski sürümü değiştirin.",
   reportedContentGoneDismiss: "Bildirilen içerik artık mevcut olmadığından, bildirim yalnızca reddedilebilir",
   cantEditPost: "Bu gönderiyi yalnızca yazar düzenleyebilir",
+  databaseRestartUnavailable: "Bu örnekte veritabanı yeniden başlatma işlemi kullanılamıyor.",
+  databaseRestartPending: "Veritabanının yeniden başlatılması işlemi halihazırda kuyrukta bekliyor veya devam ediyor.",
+  authTemporarilyUnavailable: "Kimlik doğrulama hizmeti geçici olarak kullanılamıyor. Bir süre sonra tekrar deneyin.",
+  invalidText: "Geçersiz metin",
+  invalidBoolean: '"doğru" veya "yanlış" ifadesini kullanın',
+  invalidCursor: "Geçersiz sayfalandırma imleci",
+  passwordRequiredForSecurityChange:
+    "Güvenlik amacıyla, bu değişikliği yapmadan önce “Şifremi Unuttum” seçeneğini kullanarak e-posta adresinizi doğrulayın ve bir şifre belirleyin.",
+  invalidAttendanceStatus: "Geçersiz RSVP durumu.",
+  onlyCreatorEditEvent: "Bir etkinliği yalnızca oluşturucu düzenleyebilir",
+  dislikeFeedbackUnsupported: "“Beğenmedim” geri bildirimi henüz desteklenmemektedir.",
+  importChunkConflict: "{n} parçası, farklı satırlarla birlikte zaten yüklenmişti",
+  leaderboardWarming: "Sıralama listesi güncelleniyor. Bir süre sonra tekrar deneyin.",
 } satisfies Translation<typeof en>;

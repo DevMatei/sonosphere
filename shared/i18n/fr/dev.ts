@@ -157,4 +157,10 @@ export default {
   changelogNew: "Nouveau billet",
   changelogEdit: "Modifier",
   changelogEmpty: "Aucun billet de nouveautés pour l'instant.",
+  lbRelay:
+    "Pour envoyer les nouvelles écoutes à la fois à ListenBrainz et à Sonosphere, créez un lien de relais Scrobble sous {applications}. Configurez le lecteur en indiquant {root} comme serveur ListenBrainz et en utilisant son jeton ListenBrainz réel. Le relais transmet les écoutes ponctuelles et les mises à jour de la piste en cours de lecture ; il n'importe pas l'historique.",
+  helpLbRelay:
+    "Vous souhaitez synchroniser vos nouvelles écoutes sur les deux plateformes ? Sous {applications}, créez un lien de relais Scrobble. Configurez le serveur ListenBrainz de l'application avec l'URL du relais et utilisez votre jeton ListenBrainz réel. L'historique existant doit tout de même être importé.",
+  helpNavidromeRelay:
+    "Pour envoyer les nouvelles lectures Navidrome à la fois à ListenBrainz et à Sonosphere, définissez {option} sur l'URL de relais ListenBrainz indiquée dans {applications} et utilisez le jeton ListenBrainz réel de l'auditeur.",
 } satisfies Translation<typeof en>;

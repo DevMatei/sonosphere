@@ -1005,4 +1005,47 @@ export default {
   openLower: "otwarte",
   outcomeBy: "{outcome} przez {name}",
   editedSinceReported: "zostało zmienione po zgłoszeniu",
+  navDebugTools: "Narzędzia do debugowania",
+  databaseSessions: "Aktywne sesje",
+  databaseSessionsHint:
+    "Do 50 aktywnych lub pozostających w stanie bezczynności w trakcie transakcji sesji PostgreSQL.",
+  databaseRefresh: "Odśwież migawkę",
+  databaseRestart: "Uruchom ponownie PostgreSQL",
+  databaseRestartHint:
+    "Przerywa aktywne zapytania i niezatwierdzone transakcje. Moduł wdrażający uruchamia tę operację, gdy ma wolne zasoby.",
+  databaseRestartConfirm:
+    "Czy chcesz ponownie uruchomić PostgreSQL? Żądania kierowane do bazy danych mogą przez krótki czas kończyć się niepowodzeniem. Trwające zapytania i niezatwierdzone transakcje zostaną przerwane.",
+  databaseRestartQueued:
+    "Wysłano żądanie ponownego uruchomienia. Narzędzie wdrażające przetworzy je, gdy będzie wolne.",
+  databaseIdle: "W momencie pobrania próby żadne inne zapytania nie były aktywne.",
+  databaseQuery: "Identyfikator zapytania",
+  databaseWait: "Typ oczekiwania",
+  databasePid: "PID",
+  databaseState: "Stan",
+  databaseBlockers: "Blokowanie identyfikatorów PID",
+  databaseQueryAge: "Zapytanie (w sekundach)",
+  databaseTransactionAge: "Czas trwania transakcji (w sekundach)",
+  databaseQuerySetting: "Ustawienie identyfikatora zapytania: {value}",
+  databaseFingerprint: "Odcisk palca {value}",
+  databaseStatementStats: "Statystyki zapytań według całkowitego czasu wykonania",
+  databaseStatsUnavailable:
+    "Statystyki instrukcji są niedostępne, dopóki PostgreSQL nie załaduje modułu pg_stat_statements.",
+  databaseStatsSince: "Reset statystyk: {value}",
+  databaseStatement: "Działanie i tabele",
+  databaseCalls: "Połączenia",
+  databaseTotalMs: "Razem (ms)",
+  databaseMeanMs: "Średnia (ms)",
+  databaseMaxMs: "Maks. (ms)",
+  databaseReadBlocks: "Odczytane bloki współdzielone",
+  databaseNoStatements: "Nie zarejestrowano jeszcze żadnych wypełnionych oświadczeń.",
+  databaseUnknown: "Niedostępne",
+  databaseNoWait: "Nie zgłoszono żadnych przypadków",
+  databaseParallel: "Równoległy proces roboczy",
+  actionCatalogueDelete: "Usunięty album",
+  deleteAlbumTitle: "Usuń album „{name}”",
+  deleteAlbumBody: {
+    one: "Strona albumu, jego tagi, strona wiki i tablica znikną. Dane scrobble {count} oraz utwory pozostaną, ale bez albumu. Czynności tej nie można cofnąć.",
+    other:
+      "Strona albumu, jego tagi, strona wiki i tablica znikną. Jego {count} scrobble i utwory pozostaną, ale bez albumu. Czynności tej nie można cofnąć.",
+  },
 } satisfies Translation<typeof en>;

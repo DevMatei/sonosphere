@@ -145,4 +145,10 @@ export default {
   scrobblesAndLoved: "Scrobbles dan lagu favorit",
   scrobblesOnly: "Hanya scrobble",
   lovedOnly: "Hanya lagu-lagu favorit",
+  youtubeBlocked: "Video ini tidak dapat diputar di pemutar mini. Buka video ini di YouTube, atau pilih sumber lain.",
+  importStatusFailed: "Sonosphere tidak dapat memeriksa apakah ada proses impor yang sedang berlangsung.",
+  importInvalidCsv: "Berkas tersebut tidak berisi data CSV yang valid untuk diimpor.",
+  lbTooBig: "Ekspor ListenBrainz tersebut melebihi batas impor {max} baris. Pisahkan dan impor secara bertahap.",
+  importReadFailed: "Tidak dapat membaca berkas impor. Pilih kembali berkas tersebut untuk mencoba lagi.",
+  albumKnownOnly: "Hanya album yang sudah ada di Sonosphere yang ditautkan.",
 } satisfies Translation<typeof en>;

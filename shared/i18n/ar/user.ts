@@ -401,4 +401,6 @@ export default {
   statStreak: "سلسلة",
   draftRestored: "لقد استعدنا التغييرات التي لم تقم بحفظها.",
   discardDraft: "تخلص منها",
+  latestScrobbles: "أحدث عمليات التسجيل",
+  firstLibraryPage: "الصفحة الأولى",
 } satisfies Translation<typeof en>;

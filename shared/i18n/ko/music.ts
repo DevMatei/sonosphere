@@ -337,4 +337,8 @@ export default {
   noRecommendationsYet: "아직 추천할 만한 곡은 없습니다. 계속 들어보시면, 이곳에 새로운 추천곡이 올라올 것입니다.",
   moveUp: "{track}을 위로 이동",
   moveDown: "{track}을 아래로 이동",
+  catalogueGrowsTracks:
+    "사람들이 음악을 들을수록 Sonosphere의 카탈로그는 점점 더 풍부해집니다. 곡을 스크로블하면 해당 아티스트와 곡 페이지가 즉시 표시됩니다.",
+  searchPlaylists: "재생 목록 검색",
+  noMatchingPlaylists: "일치하는 재생 목록이 없습니다.",
 } satisfies Translation<typeof en>;

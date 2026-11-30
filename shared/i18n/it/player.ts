@@ -145,4 +145,12 @@ export default {
   scrobblesAndLoved: "Scrobble e brani preferiti",
   scrobblesOnly: "Solo scrobble",
   lovedOnly: "Solo brani preferiti",
+  youtubeBlocked:
+    "Questo video non può essere riprodotto nel mini-lettore. Aprilo su YouTube oppure scegli un'altra fonte.",
+  importStatusFailed: "Sonosphere non è riuscito a verificare se fosse in corso un'importazione.",
+  importInvalidCsv: "Quel file non contiene un'importazione CSV valida.",
+  lbTooBig:
+    "L'esportazione da ListenBrainz supera il limite di {max} righe per l'importazione. Suddividila e importala in più parti.",
+  importReadFailed: "Impossibile leggere il file di importazione. Selezionarlo nuovamente per riprovare.",
+  albumKnownOnly: "Sono presenti solo i link agli album già presenti su Sonosphere.",
 } satisfies Translation<typeof en>;

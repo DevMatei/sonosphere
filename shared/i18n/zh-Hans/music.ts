@@ -336,4 +336,8 @@ export default {
   noRecommendationsYet: "目前暂无推荐。请继续收听，新推荐会陆续出现在这里。",
   moveUp: "将 {track} 向上移动",
   moveDown: "将 {track} 向下移动",
+  catalogueGrowsTracks:
+    "随着用户收听，Sonosphere 的曲库也在不断扩充。将一首歌曲进行“Scrobble”操作后，该歌曲的艺人和歌曲页面会立即显示出来。",
+  searchPlaylists: "搜索播放列表",
+  noMatchingPlaylists: "没有匹配的播放列表。",
 } satisfies Translation<typeof en>;

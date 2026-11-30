@@ -287,4 +287,6 @@ export default {
   statStreak: "Seri",
   draftRestored: "Kaydetmediğiniz değişiklikleri geri yükledik.",
   discardDraft: "Onları atın",
+  latestScrobbles: "En son scrobble'lar",
+  firstLibraryPage: "İlk sayfa",
 } satisfies Translation<typeof en>;

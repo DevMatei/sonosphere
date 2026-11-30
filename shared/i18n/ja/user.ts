@@ -276,4 +276,6 @@ export default {
   statStreak: "連勝",
   draftRestored: "保存されていなかった変更内容を復元しました。",
   discardDraft: "それらを捨てる",
+  latestScrobbles: "最新のスクロブル",
+  firstLibraryPage: "最初のページ",
 } satisfies Translation<typeof en>;

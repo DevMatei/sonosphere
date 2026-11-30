@@ -149,4 +149,10 @@ export default {
   changelogNew: "Nytt inlägg",
   changelogEdit: "Redigera",
   changelogEmpty: "Inga inlägg i ändringsloggen än.",
+  lbRelay:
+    "För att skicka uppgifter om nya lyssningar till både ListenBrainz och Sonosphere ska du skapa en Scrobble-relälänk under {applications}. Konfigurera spelaren med {root} som ListenBrainz-server och använd dess riktiga ListenBrainz-token. Reläet vidarebefordrar uppgifter om enstaka lyssningar och uppdateringar om vad som spelas just nu; det importerar inte lyssningshistoriken.",
+  helpLbRelay:
+    "Vill du ha nya lyssningar på båda platserna? Skapa en Scrobble-relälänk under {applications}. Ställ in appens ListenBrainz-server på relä-URL:en och använd ditt riktiga ListenBrainz-token. Befintlig historik måste fortfarande importeras.",
+  helpNavidromeRelay:
+    "För att skicka nya Navidrome-uppspelningar till både ListenBrainz och Sonosphere ska du ställa in {option} till ListenBrainz-relä-URL:en från {applications} och använda lyssnarens riktiga ListenBrainz-token.",
 } satisfies Translation<typeof en>;

@@ -363,4 +363,8 @@ export default {
     "Deocamdată nu am nicio recomandare. Continuați să ascultați, iar aici vor apărea noi recomandări.",
   moveUp: "Deplasează {track} în sus",
   moveDown: "Deplasează {track} în jos",
+  catalogueGrowsTracks:
+    "Catalogul Sonosphere se extinde pe măsură ce utilizatorii ascultă muzică. Dacă scrobblezi o melodie, paginile dedicate artistului și melodiei respective apar imediat.",
+  searchPlaylists: "Căutare liste de redare",
+  noMatchingPlaylists: "Nu există liste de redare corespunzătoare.",
 } satisfies Translation<typeof en>;

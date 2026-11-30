@@ -281,4 +281,6 @@ export default {
   statStreak: "Serie",
   draftRestored: "Wir haben die Änderungen, die Sie nicht gespeichert hatten, wiederhergestellt.",
   discardDraft: "Wirf sie weg",
+  latestScrobbles: "Neueste Scrobbles",
+  firstLibraryPage: "Erste Seite",
 } satisfies Translation<typeof en>;

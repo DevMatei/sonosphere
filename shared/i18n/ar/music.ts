@@ -420,4 +420,8 @@ export default {
   noRecommendationsYet: "لا يوجد ما أقترحه حتى الآن. استمروا في الاستماع، وستظهر هنا اختيارات جديدة.",
   moveUp: "حرك {track} لأعلى",
   moveDown: "حرك {track} لأسفل",
+  catalogueGrowsTracks:
+    "يتوسع كتالوج Sonosphere كلما زاد عدد المستمعين. ما عليك سوى تسجيل أغنية ما، وستظهر صفحات الفنان والأغنية على الفور.",
+  searchPlaylists: "البحث في قوائم التشغيل",
+  noMatchingPlaylists: "لا توجد قوائم تشغيل مطابقة.",
 } satisfies Translation<typeof en>;

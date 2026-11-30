@@ -50,4 +50,8 @@ export default {
   useConnection: "还是用我的关系吧",
   cityOptional: "城市（可选）",
   showEventsThere: "显示那里的活动",
+  editEvent: "编辑活动",
+  saveChanges: "保存更改",
+  onlyCreatorEdit: "只有创建者才能编辑此活动。",
+  editAnEvent: "编辑活动",
 } satisfies Translation<typeof en>;

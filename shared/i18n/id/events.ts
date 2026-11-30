@@ -50,4 +50,8 @@ export default {
   useConnection: "Gunakan koneksi saya saja",
   cityOptional: "Kota (opsional)",
   showEventsThere: "Tampilkan acara di sana",
+  editEvent: "Edit acara",
+  saveChanges: "Simpan perubahan",
+  onlyCreatorEdit: "Hanya pembuat acara yang dapat mengedit acara ini.",
+  editAnEvent: "Edit acara",
 } satisfies Translation<typeof en>;

@@ -333,4 +333,6 @@ export default {
   statStreak: "Серія",
   draftRestored: "Ми відновили зміни, які ви не зберегли.",
   discardDraft: "Викиньте їх",
+  latestScrobbles: "Останні записи",
+  firstLibraryPage: "Перша сторінка",
 } satisfies Translation<typeof en>;

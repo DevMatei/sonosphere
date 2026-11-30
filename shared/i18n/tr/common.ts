@@ -254,4 +254,8 @@ export default {
   titleLeaderboards: "Sıralama Tabloları",
   leaderboards: "Sıralama Tabloları",
   github: "GitHub",
+  titleEditEvent: "Bir Müzik Etkinliğini Düzenle",
+  home: "Ana Sayfa",
+  mainNavigation: "Ana Sayfa",
+  sonosphereHome: "Sonosphere ana sayfası",
 } satisfies Translation<typeof en>;
