@@ -384,23 +384,29 @@ suite("catalog, image and search integration", () => {
 
   test("search falls back per index and during outages, but honors an empty successful index", async () => {
     const { router } = await import("../search/routes");
-    const name = `Search ${rid()}`;
-    const id = await metadata.addArtist(name);
-    const lookup = async () => {
+    const lookup = async (name: string) => {
       const query = new URLSearchParams({ q: name, type: "artists" });
       const response = await router.handle(new Request(`http://localhost/api/search?${query}`));
       expect(response.status).toBe(200);
       return ((await response.json()) as { artists: { id: number }[] }).artists.map((artist) => artist.id);
     };
+    const artist = async () => {
+      const name = `Search ${rid()}`;
+      return { name, id: await metadata.addArtist(name) };
+    };
 
+    const fallback = await artist();
     searchResponses = [{ status: 404 }, { status: 200 }];
-    expect(await lookup()).toEqual([id]);
-    searchResponses = [{ status: 200, hits: { hits: [{ _id: String(id), _source: {} }] } }, { status: 404 }];
-    expect(await lookup()).toEqual([id]);
+    expect(await lookup(fallback.name)).toEqual([fallback.id]);
+    const indexed = await artist();
+    searchResponses = [{ status: 200, hits: { hits: [{ _id: String(indexed.id), _source: {} }] } }, { status: 404 }];
+    expect(await lookup(indexed.name)).toEqual([indexed.id]);
+    const empty = await artist();
     searchResponses = [{ status: 200, hits: { hits: [] } }, { status: 404 }];
-    expect(await lookup()).toEqual([]);
+    expect(await lookup(empty.name)).toEqual([]);
+    const outage = await artist();
     searchStatus = 503;
-    expect(await lookup()).toEqual([id]);
+    expect(await lookup(outage.name)).toEqual([outage.id]);
   });
 
   test("notifications index inserts, renames and deletes and failed bulk items are retried", async () => {

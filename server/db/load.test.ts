@@ -154,7 +154,7 @@ describe.skipIf(!database && !valkey)("database load", () => {
         expect(statements.some((q) => /from "scrobbles"/.test(q.text))).toBe(false);
       } else {
         const scans = statements.filter((q) => q.text.includes('from "scrobbles"'));
-        expect(scans).toHaveLength(4);
+        expect(scans).toHaveLength(3);
         for (const q of scans) {
           expect((await explain(q)).map((node) => node["Index Name"])).toContain("scrobbles_time");
         }
@@ -172,16 +172,17 @@ describe.skipIf(!database && !valkey)("database load", () => {
     statements.length = 0;
     const start = performance.now();
     const feed = await request<Friends>(home, "/api/home/friends", true);
-    await waitFor(() => statements.filter(coversQuery).length >= followees - 1, "friend cover queries");
-    report("friends feed", start, 1_500, statements, 128);
+    expect(statements.some(coversQuery)).toBe(false);
+    report("friends feed", start, 1_500, statements, 68);
     expect(feed.items).toHaveLength(followees);
     expect(feed.items[0]).toMatchObject({ user: { id: 2 }, nowPlaying: true });
     expect(feed.items[1]).toMatchObject({ user: { id: 3 }, nowPlaying: false });
     expect(feed.items.some(({ user }) => user.id === followees + 2)).toBe(false);
     const playing = statements.flatMap((q, index) => (q.text.includes('from "now_playing"') ? [index] : []));
     expect(playing).toHaveLength(followees);
-    const completed = statements.slice(0, playing[20]).filter((q) => q.text.includes('from "user_tracks"'));
-    expect(completed.length).toBeGreaterThanOrEqual(19);
+    const recent = (q: Query) => timelineQuery(q);
+    expect(statements.filter(recent)).toHaveLength(followees - 1);
+    expect(statements.slice(0, playing[20]).filter(recent)).toHaveLength(19);
   }, 8_000);
 
   test("large listener timeline pages and counts without scanning the play log", async () => {

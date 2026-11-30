@@ -331,7 +331,7 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     const url = `${origin}/user/feedlistener/library#scrobble-${id}`;
     const rss = await (await call(feed)).text();
     expect(rss).toContain(`<link>${url}</link>`);
-    expect(rss).toContain(`<guid isPermaLink="false">${url}</guid>`);
+    expect(rss).toContain(`<guid isPermaLink="false">sonosphere:scrobble:${id}</guid>`);
 
     const [play] = await db.select().from(scrobbles).where(eq(scrobbles.id, id));
     const { userId, trackId, artistId, playedAt } = play!;
