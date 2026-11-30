@@ -271,7 +271,7 @@ function getSel(el: HTMLElement): Sel | null {
   return [Math.min(a, b), Math.max(a, b)];
 }
 
-function setSel(el: HTMLElement, [a, b]: Sel) {
+function setSel(el: HTMLElement, [a, b]: Sel, backward = false) {
   const find = (off: number): [Node, number] => {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let n: Node | null;
@@ -285,12 +285,11 @@ function setSel(el: HTMLElement, [a, b]: Sel) {
     }
     return last ? [last, last.nodeValue!.length] : [el, 0];
   };
-  const r = document.createRange();
-  r.setStart(...find(a));
-  r.setEnd(...find(b));
-  const s = window.getSelection();
-  s?.removeAllRanges();
-  s?.addRange(r);
+  const [start, startOffset] = find(a);
+  const [end, endOffset] = a === b ? [start, startOffset] : find(b);
+  const selection = window.getSelection();
+  if (backward) selection?.setBaseAndExtent(end, endOffset, start, startOffset);
+  else selection?.setBaseAndExtent(start, startOffset, end, endOffset);
 }
 
 type Edit = (text: string, sel: Sel) => { text: string; sel: Sel };
@@ -423,6 +422,7 @@ export function MdEditor({
   const ref = useRef<HTMLDivElement>(null);
   const text = useRef<string | null>(null);
   const composing = useRef(false);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const undo = useRef<Snap[]>([]);
   const redo = useRef<Snap[]>([]);
   const change = useRef(onChange);
@@ -462,16 +462,19 @@ export function MdEditor({
   }, [scan]);
 
   const draw = useCallback(
-    (t: string, sel: Sel | null) => {
+    (t: string, sel: Sel | null, backward = false) => {
+      clearTimeout(highlightTimer.current);
       const el = ref.current!;
       text.current = t;
       el.innerHTML = highlight(t);
       el.dataset.empty = t ? "" : "1";
-      if (sel) setSel(el, [Math.min(sel[0], t.length), Math.min(sel[1], t.length)]);
+      if (sel) setSel(el, [Math.min(sel[0], t.length), Math.min(sel[1], t.length)], backward);
       scan();
     },
     [scan]
   );
+
+  useLayoutEffect(() => () => clearTimeout(highlightTimer.current), []);
 
   const remember = (typed: boolean, sel: Sel) => {
     const top = undo.current.at(-1);
@@ -529,7 +532,23 @@ export function MdEditor({
     // where the caret was before this keystroke
     const grown = Math.max(t.length - (text.current ?? "").length, 0);
     const before: Sel = [Math.max(0, sel[0] - grown), Math.max(0, sel[1] - grown)];
-    commit(t, sel, true, before);
+    if (maxLength && t.length > maxLength) {
+      commit(t, sel, true, before);
+      return;
+    }
+
+    clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => {
+      const sel = document.activeElement === el ? getSel(el) : null;
+      const selection = window.getSelection();
+      const backward = selection?.direction === "backward";
+      draw(t, sel, backward);
+    }, 150);
+    if (t === text.current) return;
+    remember(true, before);
+    text.current = t;
+    el.dataset.empty = t ? "" : "1";
+    change.current(t);
   };
   const step = (from: typeof undo, to: typeof redo) => {
     const s = from.current.pop();
@@ -660,6 +679,7 @@ export function MdEditor({
         onInput={onInput}
         onKeyDown={onKeyDown}
         onCompositionStart={() => {
+          clearTimeout(highlightTimer.current);
           composing.current = true;
         }}
         onCompositionEnd={() => {
