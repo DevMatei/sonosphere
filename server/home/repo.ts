@@ -256,7 +256,8 @@ async function devotedBoard(from: number): Promise<FanEntry[]> {
     ? db
         .select({ userId: scrobbles.userId, artistId: scrobbles.artistId, n: count().as("n") })
         .from(scrobbles)
-        .where(gte(scrobbles.playedAt, from))
+        .innerJoin(users, eq(users.id, scrobbles.userId))
+        .where(and(ranked, gte(scrobbles.playedAt, from)))
         .groupBy(scrobbles.userId, scrobbles.artistId)
         .as("p")
     : db
@@ -266,49 +267,59 @@ async function devotedBoard(from: number): Promise<FanEntry[]> {
           n: sql<number>`${userArtists.plays}`.as("n"),
         })
         .from(userArtists)
+        .innerJoin(users, eq(users.id, userArtists.userId))
+        .where(ranked)
         .as("p");
   const best = db
     .selectDistinctOn([pairs.userId], {
       userId: pairs.userId,
       artistId: pairs.artistId,
       n: pairs.n,
-      all: sql<number>`SUM(${pairs.n}) OVER (PARTITION BY ${pairs.userId})`.as("all"),
     })
     .from(pairs)
-    .innerJoin(users, eq(users.id, pairs.userId))
-    .where(ranked)
     .orderBy(pairs.userId, desc(pairs.n), pairs.artistId)
     .as("b");
-  const rows = await withCosmetics(
-    await db
-      .select({ ...publicCols, value: best.n, all: best.all, artist: artists.name })
-      .from(best)
-      .innerJoin(users, eq(users.id, best.userId))
-      .innerJoin(artists, eq(artists.id, best.artistId))
-      .orderBy(desc(best.n), best.userId)
-      .limit(LEADER_ROWS)
-  );
+  const rows = await db
+    .select({ ...publicCols, value: best.n, artist: artists.name })
+    .from(best)
+    .innerJoin(users, eq(users.id, best.userId))
+    .innerJoin(artists, eq(artists.id, best.artistId))
+    .orderBy(desc(best.n), best.userId)
+    .limit(LEADER_ROWS);
   const ids = rows.map((row) => row.id);
-  const totals =
-    !from && ids.length
-      ? new Map(
-          (
-            await db
-              .select({
-                userId: userTracks.userId,
-                all: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)`.mapWith(Number),
-              })
-              .from(userTracks)
-              .where(inArray(userTracks.userId, ids))
-              .groupBy(userTracks.userId)
-          ).map((row) => [row.userId, Number(row.all)])
-        )
-      : null;
-  return rows.map((row) => {
+  if (!ids.length) return [];
+
+  const totalRows = await devotionTotals(from, ids);
+  const decorated = await withCosmetics(rows);
+  const totals = new Map(totalRows.map((row) => [row.userId, row.plays]));
+  return decorated.map((row) => {
     const value = Number(row.value);
-    const all = totals?.get(row.id) ?? Number(row.all);
-    return { ...publicUser(row), value, artist: row.artist, share: value / (all || 1) };
+    const plays = totals.get(row.id) ?? value;
+    return { ...publicUser(row), value, artist: row.artist, share: value / (plays || 1) };
   });
+}
+
+function devotionTotals(from: number, ids: number[]) {
+  if (from) {
+    return db
+      .select({ userId: scrobbles.userId, plays: count() })
+      .from(scrobbles)
+      .where(and(inArray(scrobbles.userId, ids), gte(scrobbles.playedAt, from)))
+      .groupBy(scrobbles.userId);
+  }
+
+  const trackPlays = db
+    .select({ plays: sql`SUM(${userTracks.plays})` })
+    .from(userTracks)
+    .where(eq(userTracks.userId, users.id));
+  const artistPlays = db
+    .select({ plays: sql`SUM(${userArtists.plays})` })
+    .from(userArtists)
+    .where(eq(userArtists.userId, users.id));
+  return db
+    .select({ userId: users.id, plays: sql<number>`COALESCE((${trackPlays}), (${artistPlays}), 0)`.mapWith(Number) })
+    .from(users)
+    .where(inArray(users.id, ids));
 }
 
 const LEADER_DAYS: Record<LeaderPeriod, number> = { "7day": 7, "1month": 30, "12month": 365, overall: 0 };
