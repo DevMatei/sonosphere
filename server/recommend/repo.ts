@@ -57,17 +57,15 @@ export async function queueChanged(): Promise<number> {
     } else {
       const from = Number(mark.value) || 0;
       if (last <= from) return 0;
-      const fresh = and(sql`${scrobbles.id} > ${from}`, sql`${scrobbles.id} <= ${last}`);
-      const artistRows = tx
-        .selectDistinct({ kind: artistKind, id: scrobbles.artistId, queuedAt })
-        .from(scrobbles)
-        .where(fresh);
-      const userRows = tx
-        .selectDistinct({ kind: userKind, id: scrobbles.userId, queuedAt })
-        .from(scrobbles)
-        .where(fresh);
-      await tx.insert(tasteQueue).select(artistRows).onConflictDoNothing();
-      await tx.insert(tasteQueue).select(userRows).onConflictDoNothing();
+      await tx.execute(sql`
+        INSERT INTO ${tasteQueue} (kind, id, queued_at)
+        SELECT CASE GROUPING(${scrobbles.artistId}) WHEN 0 THEN 'artist' ELSE 'user' END,
+               COALESCE(${scrobbles.artistId}, ${scrobbles.userId}), ${at}::integer
+        FROM ${scrobbles}
+        WHERE ${scrobbles.id} > ${from} AND ${scrobbles.id} <= ${last}
+        GROUP BY GROUPING SETS ((${scrobbles.artistId}), (${scrobbles.userId}))
+        ON CONFLICT DO NOTHING
+      `);
     }
     await tx
       .insert(meta)
