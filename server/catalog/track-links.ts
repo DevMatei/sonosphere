@@ -1,8 +1,10 @@
 import type { TrackLinks } from "../../shared/catalog";
+import { logger } from "../../shared/log";
 import { fail } from "../http";
 import { getJson, setJson } from "../kv";
 import { digest, norm } from "../util";
 
+const log = logger("track-links");
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 
@@ -21,11 +23,7 @@ const remoteJson = (url: string) =>
     signal: AbortSignal.timeout(4500),
   }).catch(() => fail(502, "songLinksTemporarilyUnavailable"));
 
-export async function resolveTrackLinks(song: Song): Promise<TrackLinks> {
-  const key = cacheKey(song);
-  const cached = await getJson<TrackLinks>(key);
-  if (cached) return cached;
-
+async function loadTrackLinks(song: Song, key: string): Promise<TrackLinks> {
   const query = new URLSearchParams({
     term: `${song.title} ${song.artist}`.slice(0, 300),
     entity: "song",
@@ -102,4 +100,26 @@ export async function resolveTrackLinks(song: Song): Promise<TrackLinks> {
 
   await setJson(key, links, 90 * DAY);
   return links;
+}
+
+export async function refreshTrackLinks(song: Song): Promise<TrackLinks> {
+  return loadTrackLinks(song, cacheKey(song));
+}
+
+const inFlight = new Map<string, Promise<TrackLinks>>();
+
+export async function resolveTrackLinks(song: Song): Promise<TrackLinks> {
+  const key = cacheKey(song);
+  const cached = await getJson<TrackLinks>(key);
+  if (cached) return cached;
+  if (!inFlight.has(key)) {
+    const job = loadTrackLinks(song, key)
+      .catch((error) => {
+        log.warn("Track link lookup failed", { error: String(error) });
+        return {};
+      })
+      .finally(() => inFlight.delete(key));
+    inFlight.set(key, job);
+  }
+  return {};
 }

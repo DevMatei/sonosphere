@@ -30,6 +30,9 @@ mock.module("../http", () => ({
     throw new TestHttpError(status, key);
   },
 }));
+mock.module("../../shared/log", () => ({
+  logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),
+}));
 mock.module("../kv", () => ({
   getJson: async (key: string) => state.cache.get(key) ?? null,
   setJson: async (key: string, value: unknown, ttl: number) => {
@@ -54,7 +57,7 @@ const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: Re
   throw new Error(`unexpected fetch: ${url}`);
 }) as typeof fetch);
 
-const { resolveTrackLinks } = await import("./track-links");
+const { refreshTrackLinks, resolveTrackLinks } = await import("./track-links");
 
 const song = { artist: "Artist", title: "Song", album: "Album", duration: 200 };
 const linkKey = (s: typeof song) =>
@@ -119,6 +122,33 @@ test("a cached empty answer is not looked up again", async () => {
   expect(state.fetches).toEqual([]);
 });
 
+test("a cold cache answers immediately and resolves the links in the background", async () => {
+  state.search = { body: { results: [result()] } };
+  state.resolve = { body: { spotify: "a".repeat(22) } };
+  const links = {
+    appleMusic: "https://music.apple.com/us/album/456?i=123",
+    spotify: `https://open.spotify.com/track/${"a".repeat(22)}`,
+  };
+
+  expect(await resolveTrackLinks(song)).toEqual({});
+  expect(state.fetches).toHaveLength(1);
+
+  for (let i = 0; i < 200 && !state.cache.has(linkKey(song)); i++) await Bun.sleep(1);
+  expect(state.sets).toEqual([{ key: linkKey(song), value: links, ttl: 90 * DAY }]);
+  expect(await resolveTrackLinks(song)).toEqual(links);
+  expect(state.fetches).toHaveLength(2);
+});
+
+test("a cold cache keeps one background lookup for concurrent requests", async () => {
+  state.search = { body: { results: [] } };
+
+  expect(await Promise.all([resolveTrackLinks(song), resolveTrackLinks(song)])).toEqual([{}, {}]);
+  expect(state.fetches).toHaveLength(1);
+
+  for (let i = 0; i < 200 && !state.cache.has(linkKey(song)); i++) await Bun.sleep(1);
+  expect(state.cache.has(linkKey(song))).toBe(true);
+});
+
 test("casing, spacing and featured credits share a normalized cache key", async () => {
   const cached = { appleMusic: "https://music.apple.com/us/album/1?i=2" };
   state.cache.set(linkKey(song), cached);
@@ -131,7 +161,7 @@ test("casing, spacing and featured credits share a normalized cache key", async 
 test("cache keys are short digests rather than raw spellings", async () => {
   state.search = { body: { results: [] } };
 
-  await resolveTrackLinks({ ...song, artist: "A".repeat(200), title: "T".repeat(299) });
+  await refreshTrackLinks({ ...song, artist: "A".repeat(200), title: "T".repeat(299) });
 
   const key = state.sets[0]!.key;
   expect(key.startsWith("track-links:")).toBe(true);
@@ -146,7 +176,7 @@ test("a match returns the Apple link and every validated platform link", async (
     body: { spotify: "a".repeat(22), tidal: "12345", youtube: "b".repeat(11) },
   };
 
-  expect(await resolveTrackLinks(song)).toEqual({
+  expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/456?i=123",
     spotify: `https://open.spotify.com/track/${"a".repeat(22)}`,
     tidal: "https://tidal.com/track/12345",
@@ -178,7 +208,7 @@ test("the term is capped at three hundred characters", async () => {
   const long = { ...song, title: "T".repeat(299) };
   state.search = { body: { results: [] } };
 
-  await resolveTrackLinks(long);
+  await refreshTrackLinks(long);
 
   expect(new URL(state.fetches[0]!).searchParams.get("term")).toHaveLength(300);
 });
@@ -186,7 +216,7 @@ test("the term is capped at three hundred characters", async () => {
 test("no match is remembered for a day", async () => {
   state.search = { body: { results: [] } };
 
-  expect(await resolveTrackLinks(song)).toEqual({});
+  expect(await refreshTrackLinks(song)).toEqual({});
   expect(state.sets).toEqual([{ key: linkKey(song), value: {}, ttl: DAY }]);
   expect(state.fetches).toHaveLength(1);
 });
@@ -205,17 +235,17 @@ test("tracks of another kind, artist or title are ignored", async () => {
     },
   };
 
-  expect(await resolveTrackLinks(song)).toEqual({});
+  expect(await refreshTrackLinks(song)).toEqual({});
 });
 
 test("a duration more than ten seconds away is not the same recording", async () => {
   state.search = { body: { results: [result({ trackTimeMillis: 211_000 })] } };
-  expect(await resolveTrackLinks(song)).toEqual({});
+  expect(await refreshTrackLinks(song)).toEqual({});
 
   state.cache.clear();
   state.sets = [];
   state.search = { body: { results: [result({ trackTimeMillis: 210_000 })] } };
-  expect(await resolveTrackLinks(song)).toEqual({
+  expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/456?i=123",
   });
 });
@@ -230,7 +260,7 @@ test("the album match wins over a closer duration", async () => {
     },
   };
 
-  expect(await resolveTrackLinks(song)).toEqual({
+  expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/20?i=2",
   });
 });
@@ -245,7 +275,7 @@ test("without a known album the closest duration wins", async () => {
     },
   };
 
-  expect(await resolveTrackLinks({ ...song, album: undefined })).toEqual({
+  expect(await refreshTrackLinks({ ...song, album: undefined })).toEqual({
     appleMusic: "https://music.apple.com/us/album/20?i=2",
   });
 });
@@ -253,20 +283,20 @@ test("without a known album the closest duration wins", async () => {
 test("a featured artist in brackets is not part of the title", async () => {
   state.search = { body: { results: [result({ trackName: "Song (feat. Someone Else)" })] } };
 
-  expect(await resolveTrackLinks({ ...song, title: "Song (feat. Original)" })).toEqual({
+  expect(await refreshTrackLinks({ ...song, title: "Song (feat. Original)" })).toEqual({
     appleMusic: "https://music.apple.com/us/album/456?i=123",
   });
 });
 
 test("a missing search result body counts as no match", async () => {
   state.search = { body: {} };
-  expect(await resolveTrackLinks(song)).toEqual({});
+  expect(await refreshTrackLinks(song)).toEqual({});
 });
 
 test("a failed Apple search is reported as temporarily unavailable", async () => {
   state.search = { status: 503, body: {} };
 
-  const error = await failure(resolveTrackLinks(song));
+  const error = await failure(refreshTrackLinks(song));
   expect(error).toMatchObject({ status: 502, key: "songLinksTemporarilyUnavailable" });
   expect(state.sets).toEqual([]);
 });
@@ -274,14 +304,14 @@ test("a failed Apple search is reported as temporarily unavailable", async () =>
 test("an unreadable Apple response is reported as temporarily unavailable", async () => {
   state.search = { invalidJson: true };
 
-  const error = await failure(resolveTrackLinks(song));
+  const error = await failure(refreshTrackLinks(song));
   expect(error).toMatchObject({ status: 502, key: "songLinksTemporarilyUnavailable" });
 });
 
 test("a network failure asking Apple is reported as temporarily unavailable", async () => {
   state.searchThrows = true;
 
-  const error = await failure(resolveTrackLinks(song));
+  const error = await failure(refreshTrackLinks(song));
   expect(error).toMatchObject({ status: 502, key: "songLinksTemporarilyUnavailable" });
 });
 
@@ -290,7 +320,7 @@ test("a resolution service failure keeps the Apple link for an hour", async () =
   state.resolve = { status: 500, body: {} };
 
   const links = { appleMusic: "https://music.apple.com/us/album/456?i=123" };
-  expect(await resolveTrackLinks(song)).toEqual(links);
+  expect(await refreshTrackLinks(song)).toEqual(links);
   expect(state.sets).toEqual([{ key: linkKey(song), value: links, ttl: HOUR }]);
 });
 
@@ -299,7 +329,7 @@ test("a resolution service that does not know the track caches the Apple link fo
   state.resolve = { status: 404, body: {} };
 
   const links = { appleMusic: "https://music.apple.com/us/album/456?i=123" };
-  expect(await resolveTrackLinks(song)).toEqual(links);
+  expect(await refreshTrackLinks(song)).toEqual(links);
   expect(state.sets).toEqual([{ key: linkKey(song), value: links, ttl: 90 * DAY }]);
 });
 
@@ -307,7 +337,7 @@ test("a network failure asking the resolver keeps the Apple link for an hour", a
   state.search = { body: { results: [result()] } };
   state.resolveThrows = true;
 
-  expect(await resolveTrackLinks(song)).toEqual({
+  expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/456?i=123",
   });
   expect(state.sets[0]!.ttl).toBe(HOUR);
@@ -319,7 +349,7 @@ test("malformed platform ids are left out", async () => {
     body: { spotify: "too-short", tidal: "12a", youtube: "too-long-id!" },
   };
 
-  expect(await resolveTrackLinks(song)).toEqual({
+  expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/456?i=123",
   });
   expect(state.sets[0]!.ttl).toBe(90 * DAY);
@@ -329,7 +359,7 @@ test("an unreadable resolver body keeps the Apple link", async () => {
   state.search = { body: { results: [result()] } };
   state.resolve = { invalidJson: true };
 
-  expect(await resolveTrackLinks(song)).toEqual({
+  expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/456?i=123",
   });
 });
