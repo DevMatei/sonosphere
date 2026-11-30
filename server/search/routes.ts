@@ -6,7 +6,7 @@ import { rankArtists, rankTitles } from "./rank";
 import type { SearchResults } from "../../shared/search";
 import { wantBare, wantCovers } from "../metadata/wanted";
 import { esOn, findAll, type Hit } from "./es";
-import { getJson, setJson } from "../kv";
+import { exclusive, getJson, setJson } from "../kv";
 
 export const router = new Router();
 
@@ -45,27 +45,49 @@ type CatalogResults = Omit<SearchResults, "users" | "more" | "tracks"> & {
 type Candidates = Omit<CatalogResults, "more">;
 const pending = new Map<string, Promise<unknown>>();
 const SEARCH_TTL = 15_000;
+const STALE_TTL = 5 * 60_000;
+const REFRESH_LEASE = 10_000;
+type Cached<T> = { value: T; at: number };
 
+// Entries stay readable while one process replaces them, so an expiring popular term does not make every replica
+// rank the same candidates again.
 function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
-  const running = pending.get(key);
-  if (running) return running as Promise<T>;
-  const lookup = (async () => {
-    const hit = await getJson<T>(key);
-    if (hit) return hit;
-    const result = await load();
-    await setJson(key, result, SEARCH_TTL);
-    return result;
-  })().finally(() => pending.delete(key));
-  pending.set(key, lookup);
-  return lookup;
+  return (async () => {
+    const hit = await getJson<Cached<T>>(key);
+    if (hit) {
+      if (hit.at + SEARCH_TTL <= Date.now()) revalidate(key, load);
+      return hit.value;
+    }
+    const running = pending.get(key);
+    if (running) return running as Promise<T>;
+    const lookup = (async () => {
+      const value = await load();
+      void setJson(key, { value, at: Date.now() } satisfies Cached<T>, STALE_TTL);
+      return value;
+    })().finally(() => pending.delete(key));
+    pending.set(key, lookup);
+    return lookup;
+  })();
+}
+
+function revalidate<T>(key: string, load: () => Promise<T>): void {
+  if (pending.has(key)) return;
+  const running = exclusive(`search-refresh:${key}`, REFRESH_LEASE, async () => {
+    const value = await load();
+    void setJson(key, { value, at: Date.now() } satisfies Cached<T>, STALE_TTL);
+    return value;
+  })
+    .catch((e) => console.error("search cache refresh failed", e))
+    .finally(() => pending.delete(key));
+  pending.set(key, running);
 }
 
 function candidatesKey(termKey: string, type: string) {
-  return `search:ranked:v1:${termKey}:${type}`;
+  return `search:ranked:v2:${termKey}:${type}`;
 }
 
 function batchKey(termKey: string, mode: "scan" | "ids", kinds: readonly Kind[], q: Query) {
-  return `search:batch:${mode}:v1:${termKey}:${kinds.join("+")}:${q.limit}:${q.offset}`;
+  return `search:batch:${mode}:v2:${termKey}:${kinds.join("+")}:${q.limit}:${q.offset}`;
 }
 
 function cachedSearch(type: string, q: Query, termKey: string): Promise<CatalogResults> {

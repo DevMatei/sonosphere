@@ -18,6 +18,7 @@ const state = {
   deletes: 0,
   writes: [] as string[],
   scans: 0,
+  stall: false,
 };
 
 const artists = Array.from({ length: 30 }, (_, i) => ({
@@ -61,6 +62,7 @@ mock.module("../kv", () => ({
   setJson: async (key: string, value: unknown) => {
     state.writes.push(key);
     state.json.set(key, value);
+    if (state.stall) await new Promise(() => {});
   },
   setAdd: async (_key: string, members: string[], cap: number) => {
     state.sets.push({ members, cap });
@@ -138,6 +140,7 @@ beforeEach(() => {
   state.deletes = 0;
   state.writes = [];
   state.scans = 0;
+  state.stall = false;
 });
 
 test("a rename writes the artist and all of its children in one bulk request", async () => {
@@ -257,7 +260,29 @@ test("the candidate cache is keyed by term and type, not by page", async () => {
   await lookup(1);
   await lookup(8);
 
-  const ranked = state.writes.filter((key) => key.startsWith("search:ranked:v1:"));
+  const ranked = state.writes.filter((key) => key.startsWith("search:ranked:v2:"));
   expect(ranked).toHaveLength(1);
   expect(ranked[0]).toEndWith(":artists");
+});
+
+test("a cache fill answers before its write finishes", async () => {
+  state.stall = true;
+
+  const result = await lookup(1);
+
+  expect(result.artists.map((a) => a.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(state.writes).toContainEqual(expect.stringMatching(/^search:ranked:v2:.*:artists$/));
+});
+
+test("a stale entry is served while one replica refreshes it", async () => {
+  await lookup(1);
+  const key = [...state.json.keys()].find((k) => k.startsWith("search:ranked:v2:"))!;
+  const entry = state.json.get(key) as { value: unknown; at: number };
+  state.json.set(key, { ...entry, at: 0 });
+
+  const result = await lookup(1);
+  await Bun.sleep(1);
+
+  expect(result.artists.map((a) => a.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect((state.json.get(key) as { at: number }).at).toBeGreaterThan(0);
 });
