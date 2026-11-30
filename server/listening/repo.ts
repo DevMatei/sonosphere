@@ -892,28 +892,27 @@ export async function firstPlays(userId: number, viewerId = 0, limit = 10): Prom
       WHERE user_id = ${userId}
       ORDER BY plays DESC, artist_id
       LIMIT ${limit}
-    ), candidates AS (
-      SELECT s.artist_id, s.id, s.played_at
-      FROM ${scrobbles} s
-      JOIN top_artists a ON a.artist_id = s.artist_id
-      WHERE s.user_id = ${userId}
-
-      UNION ALL
-
-      SELECT c.artist_id, s.id, s.played_at
-      FROM ${scrobbles} s
-      JOIN ${trackArtists} c ON c.track_id = s.track_id
-      JOIN top_artists a ON a.artist_id = c.artist_id
-      WHERE s.user_id = ${userId}
     ), firsts AS (
-      SELECT DISTINCT ON (artist_id) artist_id, id
-      FROM candidates
-      ORDER BY artist_id, played_at, id
+      SELECT a.artist_id, a.plays, play.id
+      FROM top_artists a
+      CROSS JOIN LATERAL (
+        SELECT s.id
+        FROM ${scrobbles} s
+        WHERE s.user_id = ${userId}
+          AND (
+            s.artist_id = a.artist_id
+            OR EXISTS (
+              SELECT 1 FROM ${trackArtists} c
+              WHERE c.track_id = s.track_id AND c.artist_id = a.artist_id
+            )
+          )
+        ORDER BY s.played_at, s.id
+        LIMIT 1
+      ) play
     )
-    SELECT f.id AS "scrobbleId", a.plays
-    FROM top_artists a
-    JOIN firsts f ON f.artist_id = a.artist_id
-    ORDER BY a.plays DESC, a.artist_id
+    SELECT f.id AS "scrobbleId", f.plays
+    FROM firsts f
+    ORDER BY f.plays DESC, f.artist_id
   `);
   const ids = top.map((t) => t.scrobbleId);
   if (!ids.length) return [];
