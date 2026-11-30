@@ -3,7 +3,7 @@ import { db, transact, type Conn } from "../db/client";
 import { importChunks, importJobs } from "../db/schema";
 import { need } from "../guards";
 import { bad, fail, int, missing, Router, throttle } from "../http";
-import { exclusive } from "../kv";
+import { attempt, exclusive } from "../kv";
 import { advanceLatestImport } from "../listenbrainz/repo";
 import { lastfmCall } from "../metadata/sources";
 import { clean, now, UUID } from "../util";
@@ -26,6 +26,8 @@ const ROUND_MS = 10_000;
 const SLICE_MS = 2_000;
 const ROUND_CONCURRENCY = 3;
 const LASTFM_BATCH_PAGES = 5;
+const LASTFM_WINDOW = 4;
+const LASTFM_RATE = 4;
 const LASTFM_BATCH_MS = 5000;
 
 type Row = ImportRow;
@@ -173,6 +175,15 @@ async function checkpointLastfm(j: Job, set: Partial<Job>, tx: Conn) {
   if (!updated) throw new ImportMoved();
 }
 
+async function lastfmPage(
+  params: Record<string, string>,
+  user: string,
+  page: number
+): Promise<{ recenttracks?: LfmPage; lovedtracks?: LfmPage }> {
+  while (!(await attempt("import-lastfm", LASTFM_RATE, 1000))) await Bun.sleep(100);
+  return lastfm({ ...params, user, page: String(page) });
+}
+
 async function lastfmStep(j: Job) {
   const user = j.lastfmUser!;
   const scrobbles = j.phase === "scrobbles";
@@ -186,36 +197,54 @@ async function lastfmStep(j: Job) {
   let pages = j.pages;
   let total = j.total;
   let last = false;
-  do {
-    let result: { recenttracks?: LfmPage; lovedtracks?: LfmPage };
-    try {
-      result = await lastfm({ ...params, user, page: String(cursor + 1) });
-    } catch (error) {
-      // Save the pages already fetched; the next round retries the failed page.
-      if (cursor === j.cursor) throw error;
-      break;
+  while (!last && cursor - j.cursor < LASTFM_BATCH_PAGES && Date.now() < until) {
+    const left = LASTFM_BATCH_PAGES - (cursor - j.cursor);
+    // the first page tells how many there are, so fetch it alone
+    const count = pages ? Math.min(LASTFM_WINDOW, left, pages - cursor) : 1;
+    if (count <= 0) break;
+    const results = await Promise.allSettled(
+      Array.from({ length: count }, (_, i) => lastfmPage(params, user, cursor + i + 1))
+    );
+    let stopped = false;
+    for (const result of results) {
+      if (result.status === "rejected") {
+        // Save the pages already fetched; the next round retries the failed page.
+        if (cursor === j.cursor) throw result.reason;
+        stopped = true;
+        break;
+      }
+      const p = scrobbles ? result.value.recenttracks : result.value.lovedtracks;
+      let tracks = tracksOf(p);
+      if (scrobbles) {
+        tracks = tracks
+          .filter((t) => t["@attr"]?.nowplaying !== "true" && t.date?.uts)
+          .slice(0, IMPORT_MAX - j.done - rows.length);
+        total = Math.min(IMPORT_MAX, Number(p?.["@attr"]?.total) || total);
+      }
+      for (const t of tracks) {
+        rows.push({
+          artist: text(t.artist),
+          track: t.name ?? "",
+          album: text(t.album),
+          timestamp: Number(t.date?.uts),
+        });
+      }
+      pages = Number(p?.["@attr"]?.totalPages) || 0;
+      cursor++;
+      last = cursor >= pages || !tracks.length || (scrobbles && j.done + rows.length >= IMPORT_MAX);
+      if (last) {
+        stopped = true;
+        break;
+      }
     }
-    const p = scrobbles ? result.recenttracks : result.lovedtracks;
-    let tracks = tracksOf(p);
-    if (scrobbles) {
-      tracks = tracks
-        .filter((t) => t["@attr"]?.nowplaying !== "true" && t.date?.uts)
-        .slice(0, IMPORT_MAX - j.done - rows.length);
-      total = Math.min(IMPORT_MAX, Number(p?.["@attr"]?.total) || total);
-    }
-    for (const t of tracks) {
-      rows.push({ artist: text(t.artist), track: t.name ?? "", album: text(t.album), timestamp: Number(t.date?.uts) });
-    }
-    pages = Number(p?.["@attr"]?.totalPages) || 0;
-    cursor++;
-    last = cursor >= pages || !tracks.length || (scrobbles && j.done + rows.length >= IMPORT_MAX);
-  } while (!last && cursor - j.cursor < LASTFM_BATCH_PAGES && Date.now() < until);
+    if (stopped) break;
+  }
 
   if (scrobbles) {
     const done = j.done + rows.length;
     const next: Partial<Job> = {
       status: "running",
-      pages,
+      pages: last ? 0 : pages,
       lastfmTo,
       total: last ? done : total,
       done,
@@ -227,7 +256,7 @@ async function lastfmStep(j: Job) {
     );
   } else {
     await transact(async (tx) => {
-      await checkpointLastfm(j, last ? { status: "done" } : { cursor }, tx);
+      await checkpointLastfm(j, last ? { status: "done" } : { cursor, pages }, tx);
       if (rows.length) await importLoved(j.userId, rows, tx);
     });
   }

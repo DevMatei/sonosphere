@@ -183,6 +183,59 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect((await tallies(user.id)).track.map((r) => r.plays)).toEqual([first.length + 1]);
   }, 65_000);
 
+  test("fetches Last.fm import pages in a concurrent window", async () => {
+    const user = await listener("lastfm");
+    await db.insert(importJobs).values({
+      userId: user.id,
+      kind: "lastfm",
+      status: "queued",
+      lastfmUser: `fixture-${runId}`,
+      lastfmTo: AT + 10,
+      createdAt: now(),
+      updatedAt: now(),
+    });
+    const original = globalThis.fetch;
+    const requested: number[] = [];
+    let inFlight = 0;
+    let peak = 0;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.searchParams.get("method") !== "user.getrecenttracks") {
+        return Response.json({ lovedtracks: { track: [], "@attr": { totalPages: "0", total: "0" } } });
+      }
+      const page = Number(url.searchParams.get("page"));
+      requested.push(page);
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await Bun.sleep(20);
+      inFlight--;
+      return Response.json({
+        recenttracks: {
+          track: [
+            {
+              name: `Track ${page}`,
+              artist: { "#text": song.artist },
+              album: { "#text": song.album },
+              date: { uts: String(AT + page) },
+            },
+          ],
+          "@attr": { totalPages: "6", total: "6" },
+        },
+      });
+    }) as typeof fetch;
+    try {
+      for (let i = 0; i < 4; i++) await runImportRound();
+    } finally {
+      globalThis.fetch = original;
+    }
+    expect(peak).toBeGreaterThan(1);
+    expect(requested).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(await json(await user.request("/api/import"))).toMatchObject({
+      job: { status: "done", done: 6, accepted: 6 },
+    });
+    expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: 6 });
+  }, 30_000);
+
   test("rolls back a failed second correction batch, then resolves collisions and updates tallies", async () => {
     const user = await listener("correction");
     const replacement = { artist: `${song.artist} corrected`, album: "New album", track: "New title" };
