@@ -23,7 +23,8 @@ if (client) {
   });
 }
 
-const memory = new Map<string, { v: string; until: number }>();
+type MemoryEntry = { v: string; until: number };
+const memory = new Map<string, MemoryEntry>();
 const memGet = (k: string) => {
   const e = memory.get(k);
   if (e && e.until <= Date.now()) {
@@ -32,20 +33,92 @@ const memGet = (k: string) => {
   }
   return e?.v ?? null;
 };
-const memWindows = new Map<string, number[]>();
+
+type Window = { times: number[]; head: number };
+const memWindows = new Map<string, Window>();
+
+type CountEntry = { n: number; until: number };
+const memCounts = new Map<string, CountEntry>();
+type Deadline = { key: string; until: number };
+// expiry index so overflow drains due counters instead of scanning all of memCounts
+const countDeadlines: Deadline[] = [];
+
 const localListeners = new Map<string, Set<(msg: string) => void>>();
+
+const SWEEP_BUDGET = 1000;
+let memorySweep: Iterator<[string, MemoryEntry]> | null = null;
+let windowSweep: Iterator<[string, Window]> | null = null;
+
+function sweepExpired<K, V>(
+  map: Map<K, V>,
+  cursor: Iterator<[K, V]> | null,
+  t: number,
+  expired: (value: V, at: number) => boolean
+) {
+  const it = cursor ?? map.entries();
+  for (let n = 0; n < SWEEP_BUDGET; n++) {
+    const next = it.next();
+    if (next.done) return null;
+    if (expired(next.value[1], t)) map.delete(next.value[0]);
+  }
+  return it;
+}
+
+function scheduleCount(key: string, until: number) {
+  const item = { key, until };
+  countDeadlines.push(item);
+  let i = countDeadlines.length - 1;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (countDeadlines[parent]!.until <= until) break;
+    countDeadlines[i] = countDeadlines[parent]!;
+    i = parent;
+  }
+  countDeadlines[i] = item;
+}
+
+function popDeadline(): Deadline {
+  const top = countDeadlines[0]!;
+  const last = countDeadlines.pop()!;
+  if (countDeadlines.length) {
+    let i = 0;
+    while (true) {
+      const left = i * 2 + 1;
+      if (left >= countDeadlines.length) break;
+      const right = left + 1;
+      const child =
+        right < countDeadlines.length && countDeadlines[right]!.until < countDeadlines[left]!.until ? right : left;
+      if (countDeadlines[child]!.until >= last.until) break;
+      countDeadlines[i] = countDeadlines[child]!;
+      i = child;
+    }
+    countDeadlines[i] = last;
+  }
+  return top;
+}
+
+function sweepCounts(t: number, limit: number) {
+  let popped = 0;
+  while (popped < limit && countDeadlines.length && countDeadlines[0]!.until <= t) {
+    const { key, until } = popDeadline();
+    popped++;
+    if (memCounts.get(key)?.until === until) memCounts.delete(key);
+  }
+}
 
 const g = globalThis as { __spinKvSweep?: ReturnType<typeof setInterval> };
 clearInterval(g.__spinKvSweep);
 g.__spinKvSweep = setInterval(() => {
   const t = Date.now();
-  for (const [k, e] of memory) {
-    if (e.until <= t) memory.delete(k);
-  }
-  for (const [k, v] of memWindows) {
-    if (!v.length || v[v.length - 1]! < t - 3600_000) memWindows.delete(k);
-  }
-}, 600_000);
+  memorySweep = sweepExpired(memory, memorySweep, t, (e, at) => e.until <= at);
+  windowSweep = sweepExpired(
+    memWindows,
+    windowSweep,
+    t,
+    (w, at) => w.head >= w.times.length || w.times[w.times.length - 1]! < at - 3600_000
+  );
+  sweepCounts(t, SWEEP_BUDGET);
+}, 60_000);
 
 // sliding window as a sorted set of attempt times; an attempt over the limit is not counted
 const SLIDING_WINDOW = `
@@ -60,11 +133,26 @@ const WINDOW = `${SLIDING_WINDOW}
 return attempt(KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), ARGV[4])`;
 
 function attemptLocal(key: string, max: number, ms: number, t: number) {
-  const recent = (memWindows.get(key) ?? []).filter((x) => x > t - ms);
-  memWindows.set(key, recent);
-  if (recent.length >= max) return false;
-  recent.push(t);
+  let w = memWindows.get(key);
+  if (!w) {
+    w = { times: [], head: 0 };
+    memWindows.set(key, w);
+  }
+  const cutoff = t - ms;
+  while (w.head < w.times.length && w.times[w.head]! <= cutoff) w.head++;
+  if (w.head > 0 && w.head * 2 >= w.times.length) {
+    w.times = w.times.slice(w.head);
+    w.head = 0;
+  }
+  if (w.times.length - w.head >= max) return false;
+  w.times.push(t);
   return true;
+}
+
+function popLocal(key: string) {
+  const w = memWindows.get(key);
+  if (!w || w.head >= w.times.length) return;
+  w.times.pop();
 }
 
 /** False once there have been `max` attempts within the last `ms`. Falls back to memory when Valkey is down. */
@@ -85,7 +173,7 @@ const REFUND = `redis.call('ZREMRANGEBYRANK', KEYS[1], -1, -1)`;
 
 /** Frees the most recent attempt slot when the work it reserved failed. */
 export async function refundAttempt(key: string): Promise<void> {
-  memWindows.get(key)?.pop();
+  popLocal(key);
   if (!client) return;
   if (ready) await ready;
   try {
@@ -97,7 +185,7 @@ export async function refundAttempt(key: string): Promise<void> {
 
 /** Gives back the latest attempt, for work that failed before it happened. */
 export async function refund(key: string): Promise<void> {
-  memWindows.get(key)?.pop();
+  popLocal(key);
   if (!client) return;
   if (ready) await ready;
   try {
@@ -117,19 +205,16 @@ end`;
 const COUNTER = `${INCREMENT}
 return bump(KEYS[1], ARGV[1], ARGV[2])`;
 
-const memCounts = new Map<string, { n: number; until: number }>();
-
 function bumpLocal(key: string, by: number, ttlMs: number) {
   const t = Date.now();
-  const e = memCounts.get(key);
-  const entry = e && e.until > t ? e : { n: 0, until: t + ttlMs };
-  entry.n += by;
-  memCounts.set(key, entry);
-  if (memCounts.size > 10_000) {
-    for (const [k, v] of memCounts) {
-      if (v.until <= t) memCounts.delete(k);
-    }
+  let entry = memCounts.get(key);
+  if (!entry || entry.until <= t) {
+    entry = { n: 0, until: t + ttlMs };
+    memCounts.set(key, entry);
+    scheduleCount(key, entry.until);
   }
+  entry.n += by;
+  if (memCounts.size > 10_000) sweepCounts(t, Infinity);
   return entry.n;
 }
 
