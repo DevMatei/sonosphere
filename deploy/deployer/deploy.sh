@@ -85,8 +85,11 @@ preflight() (
     docker logs --tail 30 spin-preflight-db
     return 1
   fi
-  docker exec -i spin-preflight-db pg_restore --exit-on-error --no-owner --no-privileges \
+  # Scrobbles dominate the dump, so restore only the schema and the migration journal it needs to apply pending migrations.
+  docker exec -i spin-preflight-db pg_restore --exit-on-error --schema-only --no-owner --no-privileges \
     -U spin -d sonosphere < "$2" || return 1
+  docker exec -i spin-preflight-db pg_restore --exit-on-error --data-only --no-owner --no-privileges \
+    --table=__drizzle_migrations --table=__drizzle_migrations_id_seq -U spin -d sonosphere < "$2" || return 1
   docker run -d --name spin-preflight --network container:spin-preflight-db --env-file "$A/spin.env" \
     -e PREFLIGHT=1 -e MIGRATIONS= -e VALKEY_URL= -e READINESS_SOCKET=/tmp/sonosphere-ready.sock \
     -e DATABASE_URL=postgres://spin:preflight@127.0.0.1/sonosphere "sonosphere:$1" >/dev/null || return 1
