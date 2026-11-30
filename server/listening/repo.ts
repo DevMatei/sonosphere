@@ -1375,8 +1375,8 @@ export async function recordScrobbles(
         await checkpoint?.(tx, 0);
         return [];
       }
-      const refs = await resolvePlays(tx, plays, evidence, source !== "manual");
       await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
+      const refs = await resolvePlays(tx, plays, evidence, source !== "manual");
       const out: Filed[] = [];
       // Bound parameters and lock duration per statement while keeping the whole input transaction atomic.
       for (let offset = 0; offset < plays.length; offset += 500) {
