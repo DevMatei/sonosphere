@@ -1,0 +1,1 @@
+CREATE INDEX "reports_status_resolved" ON "reports" USING btree ("status","resolved_at" DESC NULLS LAST,"id" DESC NULLS LAST);
