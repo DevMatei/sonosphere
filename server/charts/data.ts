@@ -21,9 +21,10 @@ export type ChartItem = {
 export type Gathered = { status: "Ok"; items: ChartItem[] } | Exclude<ChartReply, { status: "Ok" }>;
 
 const PAGE = 200;
-// how far down the top list a chart looks: further when filters may reject most of it
-const SCAN_FILTERED = 10_000;
+// filtered charts read fewer, larger pages: one wave of at most PREFETCH queries
+const SCAN_PAGE = 2000;
 const PREFETCH = 5;
+const SCAN_FILTERED = SCAN_PAGE * PREFETCH;
 const TOP_TAGS = 8;
 const CACHE_TTL = 30_000;
 const CACHE_LIMIT = 1024;
@@ -160,9 +161,9 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   const scope: listening.Scope = { userId: user.id, from, to, viewerId: viewer.id };
   if (artistFilter) scope.artistId = (await requireArtist(artistFilter)).id;
 
-  const loadPage = async (offset: number): Promise<ChartItem[]> => {
+  const loadPage = async (offset: number, size: number): Promise<ChartItem[]> => {
     if (albums) {
-      const rows = await listening.topAlbumsWithoutTotal(scope, PAGE, offset);
+      const rows = await listening.topAlbumsWithoutTotal(scope, size, offset);
       return rows.map((row) => ({
         id: row.id,
         artist: row.artist,
@@ -173,7 +174,7 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
         nsfw: false,
       }));
     }
-    const rows = await listening.topArtistsWithoutTotal(scope, PAGE, offset);
+    const rows = await listening.topArtistsWithoutTotal(scope, size, offset);
     return rows.map((row) => ({
       id: row.id,
       artist: row.name,
@@ -194,14 +195,14 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   const left = { all: 0, genres: 0, released: 0 };
   const rowsIn = (pages: ChartItem[][]) => pages.reduce((total, page) => total + page.length, 0);
 
-  const scan = async (limit: number): Promise<ChartItem[][]> => {
+  const scan = async (limit: number, size: number): Promise<ChartItem[][]> => {
     const pages: ChartItem[][] = [];
     let scanned = 0;
     while (scanned < limit) {
-      const count = Math.min(PREFETCH, Math.ceil((limit - scanned) / PAGE));
-      const offsets = Array.from({ length: count }, (_, index) => scanned + index * PAGE);
-      const fetched = await Promise.all(offsets.map(loadPage));
-      const short = fetched.findIndex((page) => page.length < PAGE);
+      const count = Math.min(PREFETCH, Math.ceil((limit - scanned) / size));
+      const offsets = Array.from({ length: count }, (_, index) => scanned + index * size);
+      const fetched = await Promise.all(offsets.map((offset) => loadPage(offset, size)));
+      const short = fetched.findIndex((page) => page.length < size);
       const taken = short === -1 ? fetched : fetched.slice(0, short + 1);
       pages.push(...taken);
       scanned += rowsIn(taken);
@@ -256,7 +257,7 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   };
 
   const target = needed + extra;
-  const pages = await applyFilters(await scan(filtered ? SCAN_FILTERED : target));
+  const pages = await applyFilters(await scan(filtered ? SCAN_FILTERED : target, filtered ? SCAN_PAGE : PAGE));
   const items = pages.flat();
   if (items.length < needed) {
     const amount = items.length;

@@ -252,12 +252,12 @@ test("release filters look all time and report which release filter fell short",
 
   const year = await gather(req({ releaseFilter: "2004" }), state.viewer);
   expect(year).toEqual({ status: "NotEnoughReleaseYear", amount: 1, extra: 0 });
-  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:200:0`);
+  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:2000:0`);
 
   state.calls = [];
   const decade = await gather(req({ releaseFilter: "1990s" }), state.viewer);
   expect(decade).toEqual({ status: "NotEnoughReleaseDecade", amount: 1, extra: 0 });
-  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:200:0`);
+  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:2000:0`);
 });
 
 test("hiding singles removes albums by title and reports the shortage", async () => {
@@ -295,7 +295,7 @@ test("genre filters match normalised tags and scan filtered pages", async () => 
 });
 
 test("genre filters resolve artist metadata once across the whole scan", async () => {
-  const albums = Array.from({ length: 1001 }, (_, i) => album({ artist: `Scan Artist ${i}` }));
+  const albums = Array.from({ length: 2501 }, (_, i) => album({ artist: `Scan Artist ${i}` }));
   state.albums = albums;
   state.artistRows = new Map(
     albums.map((row, i) => [String(row.artist).trim().toLowerCase(), { id: 5000 + i, imageId: null }])
@@ -307,6 +307,9 @@ test("genre filters resolve artist metadata once across the whole scan", async (
   expect(found.status).toBe("Ok");
   expect(state.calls.filter((call) => call.startsWith("find:"))).toHaveLength(1);
   expect(state.calls.filter((call) => call.startsWith("tags:artist:"))).toHaveLength(1);
+  const scans = state.calls.filter((call) => call.startsWith("albums:"));
+  expect(scans).toHaveLength(5);
+  expect(scans.every((call) => call.includes(":2000:"))).toBe(true);
 });
 
 test("an artist filter scopes the chart and keeps it all time", async () => {
