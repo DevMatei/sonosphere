@@ -85,7 +85,7 @@ const repo = {
   },
   createUser: async () => {
     state.calls.push("create-user");
-    return state.createdUserId!;
+    return { ...base, id: state.createdUserId! };
   },
   openReportCount: async () => {
     state.badgeCalls++;
@@ -122,12 +122,6 @@ mock.module("../site/roles", () => ({
   },
 }));
 mock.module("../site/settings", () => ({ setting: async () => state.settingOpen }));
-mock.module("../users/repo", () => ({
-  findById: async (id: number) => {
-    state.calls.push(`by-id:${id}`);
-    return state.userFound;
-  },
-}));
 mock.module("./email", () => ({ pendingEmail: async () => state.pending }));
 mock.module("./password", () => ({
   passwordMatches: async (_u: unknown, password: string) => password === "correct horse" && state.passwordOk,
@@ -305,19 +299,12 @@ test("a banned address or email cannot sign up", async () => {
   });
 });
 
-test("creating an account syncs configured admins and reloads the row", async () => {
+test("creating an account syncs admins and returns the inserted row", async () => {
   const user = await service.createAccount("newuser", "new@example.test", "hash", "en");
-  expect(user.id).toBe(7);
+  expect(user.id).toBe(42);
+  expect(user.username).toBe("member");
   expect(state.synced).toBe(1);
-  expect(state.calls).toEqual(["create-user", "by-id:42"]);
-});
-
-test("an account that disappeared after creation is a server error", async () => {
-  state.userFound = null;
-  await expect(service.createAccount("newuser", "new@example.test", "hash", "en")).rejects.toMatchObject({
-    status: 500,
-    key: "somethingWentWrong",
-  });
+  expect(state.calls).toEqual(["create-user"]);
 });
 
 test("signing up rejects a short password before any other work", async () => {
@@ -330,8 +317,8 @@ test("signing up rejects a short password before any other work", async () => {
 
 test("signing up hashes the password and creates an unverified account", async () => {
   const user = await service.signUp("newuser", "new@example.test", "long enough", "en", "203.0.113.4");
-  expect(user.id).toBe(7);
-  expect(state.calls).toEqual(["email:new@example.test", "create-user", "by-id:42"]);
+  expect(user.id).toBe(42);
+  expect(state.calls).toEqual(["email:new@example.test", "create-user"]);
 });
 
 test("logging in requires a matching password and an unbanned account", async () => {

@@ -49,7 +49,7 @@ export async function createUser(
   locale: Locale,
   emailVerified = false,
   link?: OAuthLink
-): Promise<number> {
+): Promise<User> {
   return transact(async (tx) => {
     await lockUsernameClaims(tx);
     if (await usernameUnavailable(username, tx)) return bad("usernameTakenTemporarilyReserved");
@@ -64,10 +64,10 @@ export async function createUser(
         registeredAt: now(),
         emailVerifiedAt: emailVerified ? now() : null,
       })
-      .returning({ id: users.id });
+      .returning();
     if (!row) throw new Error("The new account was not stored");
     if (link) await addLink(link, row.id, tx);
-    return row.id;
+    return row;
   });
 }
 

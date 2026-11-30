@@ -73,7 +73,8 @@ const tx = drizzle(async (sql, params) => {
   if (sql.startsWith('select "id", "username"') && sql.includes('from "users"'))
     return { rows: state.login ? [userRow(state.login)] : [] };
   if (sql.startsWith('select 1 from "users"')) return { rows: state.emailRow ?? [] };
-  if (sql.startsWith('insert into "users"')) return { rows: state.userId === null ? [] : [[state.userId]] };
+  if (sql.startsWith('insert into "users"'))
+    return { rows: state.userId === null ? [] : [userRow({ id: state.userId })] };
   if (sql.startsWith('select count(*) from "reports"')) return { rows: [[state.openReports]] };
   if (sql.startsWith('select "unread_notifications" from "users"')) return { rows: [[state.unread]] };
   throw new Error(`Unexpected query: ${sql}`);
@@ -163,13 +164,14 @@ test("an email is taken unless it belongs to the excluded account", async () => 
 });
 
 test("creating an account locks the namespace, stores the user and links the provider", async () => {
-  const id = await repo.createUser("alice", "alice@example.test", "hash", "en", true, {
+  const user = await repo.createUser("alice", "alice@example.test", "hash", "en", true, {
     provider: "google",
     subject: "g-1",
     name: "Alice",
   });
 
-  expect(id).toBe(42);
+  expect(user.id).toBe(42);
+  expect(user.username).toBe("alice");
   expect(state.linked).toEqual([{ provider: "google", subject: "g-1", name: "Alice", userId: 42 }]);
   const insert = state.queries.find((query) => query.sql.startsWith('insert into "users"'))!;
   expect(insert.params).toContain("alice");

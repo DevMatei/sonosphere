@@ -3,7 +3,7 @@ import { loginBanned, refuseBannedSignup } from "./ips";
 import { bad, fail } from "../http";
 import { configAdminClaims, roleOf, syncAdmins } from "../site/roles";
 import { setting } from "../site/settings";
-import { findById, type User } from "../users/repo";
+import { type User } from "../users/repo";
 import { norm, now, rid } from "../util";
 import { pendingEmail } from "./email";
 import { passwordMatches } from "./password";
@@ -123,10 +123,10 @@ export async function createAccount(
   emailVerified = false,
   link?: OAuthLink
 ): Promise<User> {
-  const id = await repo.createUser(username, email, passwordHash, locale, emailVerified, link);
+  const user = await repo.createUser(username, email, passwordHash, locale, emailVerified, link);
   // an account named in ADMIN_USERS becomes staff the moment it exists
   await syncAdmins();
-  return (await findById(id)) ?? fail(500, "somethingWentWrong");
+  return user;
 }
 
 export async function signUp(
