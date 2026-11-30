@@ -36,7 +36,6 @@ export default {
   suspendedOther: "{name} 已被禁止发帖。",
   onlyOwnerWrite: "只有 {name} 可以在这里写。",
   onlyOwnerEdit: "只有 {name} 可以编辑这篇帖子。",
-  onlyOwnerCosmetics: "只有 {name} 可以更改自己的装扮。",
   listeningPrivate: "{name} 将收听设为私密。",
   recentPrivate: "{name} 将最近收听设为私密。",
   historyPrivate: "{name} 将收听历史设为私密。",

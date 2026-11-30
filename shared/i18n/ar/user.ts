@@ -36,7 +36,6 @@ export default {
   suspendedOther: "{name} موقوف عن النشر.",
   onlyOwnerWrite: "{name} فقط يمكنه الكتابة هنا.",
   onlyOwnerEdit: "{name} فقط يمكنه تعديل هذا المنشور.",
-  onlyOwnerCosmetics: "{name} فقط يمكنه تغيير زينته.",
   listeningPrivate: "{name} يُبقي استماعه خاصًا.",
   recentPrivate: "{name} يُبقي استماعه الأخير خاصًا.",
   historyPrivate: "{name} يُبقي سجل استماعه خاصًا.",

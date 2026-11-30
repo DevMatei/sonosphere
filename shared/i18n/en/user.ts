@@ -36,7 +36,6 @@ export default {
   suspendedOther: "{name} is suspended from posting.",
   onlyOwnerWrite: "Only {name} can write here.",
   onlyOwnerEdit: "Only {name} can edit this post.",
-  onlyOwnerCosmetics: "Only {name} can change their cosmetics.",
   listeningPrivate: "{name} keeps their listening private.",
   recentPrivate: "{name} keeps their recent listening private.",
   historyPrivate: "{name} keeps their listening history private.",

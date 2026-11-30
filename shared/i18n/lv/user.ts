@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name} ir liegts publicēt.",
   onlyOwnerWrite: "Šeit var rakstīt tikai {name}.",
   onlyOwnerEdit: "Šo ierakstu var rediģēt tikai {name}.",
-  onlyOwnerCosmetics: "Savu kosmētiku var mainīt tikai {name}.",
   listeningPrivate: "{name} savu klausīšanos patur privātu.",
   recentPrivate: "{name} nesen klausīto patur privātu.",
   historyPrivate: "{name} savu klausīšanās vēsturi patur privātu.",

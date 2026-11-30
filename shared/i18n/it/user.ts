@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name} è sospeso dalla pubblicazione.",
   onlyOwnerWrite: "Solo {name} può scrivere qui.",
   onlyOwnerEdit: "Solo {name} può modificare questo post.",
-  onlyOwnerCosmetics: "Solo {name} può cambiare le sue personalizzazioni.",
   listeningPrivate: "{name} tiene privati i suoi ascolti.",
   recentPrivate: "{name} tiene privati i suoi ascolti recenti.",
   historyPrivate: "{name} tiene privata la sua cronologia di ascolto.",

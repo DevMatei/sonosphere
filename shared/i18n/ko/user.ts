@@ -37,7 +37,6 @@ export default {
   suspendedOther: "{name} 님은 글 작성이 정지됐어요.",
   onlyOwnerWrite: "{name} 님만 여기에 쓸 수 있어요.",
   onlyOwnerEdit: "{name} 님만 이 글을 편집할 수 있어요.",
-  onlyOwnerCosmetics: "{name} 님만 꾸미기를 바꿀 수 있어요.",
   listeningPrivate: "{name} 님은 감상 기록을 비공개로 설정했어요.",
   recentPrivate: "{name} 님은 최근 감상 기록을 비공개로 설정했어요.",
   historyPrivate: "{name} 님은 감상 기록을 비공개로 설정했어요.",

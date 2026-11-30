@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name} är avstängd från att skriva.",
   onlyOwnerWrite: "Bara {name} kan skriva här.",
   onlyOwnerEdit: "Bara {name} kan redigera det här inlägget.",
-  onlyOwnerCosmetics: "Bara {name} kan ändra sina dekorationer.",
   listeningPrivate: "{name} håller sitt lyssnande privat.",
   recentPrivate: "{name} håller sina senaste lyssningar privata.",
   historyPrivate: "{name} håller sin lyssningshistorik privat.",

@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name} gönderi paylaşmaktan men edildi.",
   onlyOwnerWrite: "Buraya yalnızca {name} yazabilir.",
   onlyOwnerEdit: "Bu gönderiyi yalnızca {name} düzenleyebilir.",
-  onlyOwnerCosmetics: "Bu kozmetikleri yalnızca {name} değiştirebilir.",
   listeningPrivate: "{name} dinlediklerini gizli tutuyor.",
   recentPrivate: "{name} son dinlediklerini gizli tutuyor.",
   historyPrivate: "{name} dinleme geçmişini gizli tutuyor.",

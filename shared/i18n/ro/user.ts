@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name} are dreptul de a posta suspendat.",
   onlyOwnerWrite: "Doar {name} poate scrie aici.",
   onlyOwnerEdit: "Doar {name} poate edita această postare.",
-  onlyOwnerCosmetics: "Doar {name} își poate schimba cosmeticele.",
   listeningPrivate: "{name} își păstrează ascultările private.",
   recentPrivate: "{name} își păstrează ascultările recente private.",
   historyPrivate: "{name} își păstrează istoricul ascultărilor privat.",

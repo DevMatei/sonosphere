@@ -36,7 +36,6 @@ export default {
   suspendedOther: "{name} מושעה מפרסום.",
   onlyOwnerWrite: "רק {name} יכול לכתוב כאן.",
   onlyOwnerEdit: "רק {name} יכול לערוך את הפוסט הזה.",
-  onlyOwnerCosmetics: "רק {name} יכול לשנות את הקישוטים שלו.",
   listeningPrivate: "ההאזנות של {name} פרטיות.",
   recentPrivate: "ההאזנות האחרונות של {name} פרטיות.",
   historyPrivate: "היסטוריית ההאזנה של {name} פרטית.",

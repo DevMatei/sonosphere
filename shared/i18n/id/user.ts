@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name} disuspensikan dari memposting.",
   onlyOwnerWrite: "Hanya {name} yang dapat menulis di sini.",
   onlyOwnerEdit: "Hanya {name} yang dapat menyunting pos ini.",
-  onlyOwnerCosmetics: "Hanya {name} yang dapat mengubah kosmetik mereka.",
   listeningPrivate: "{name} menjaga mendengarkannya tetap privat.",
   recentPrivate: "{name} menjaga mendengarkan terbarunya tetap privat.",
   historyPrivate: "{name} menjaga riwayat mendengarkannya tetap privat.",

@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name}は投稿を停止されています。",
   onlyOwnerWrite: "ここに書き込めるのは{name}だけです。",
   onlyOwnerEdit: "この投稿を編集できるのは{name}だけです。",
-  onlyOwnerCosmetics: "コスメティックを変更できるのは{name}だけです。",
   listeningPrivate: "{name}は再生情報を非公開にしています。",
   recentPrivate: "{name}は最近の再生情報を非公開にしています。",
   historyPrivate: "{name}は再生履歴を非公開にしています。",

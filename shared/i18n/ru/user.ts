@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name} не может публиковать записи.",
   onlyOwnerWrite: "Писать здесь может только {name}.",
   onlyOwnerEdit: "Редактировать эту запись может только {name}.",
-  onlyOwnerCosmetics: "Менять оформление может только {name}.",
   listeningPrivate: "{name} скрывает свои прослушивания.",
   recentPrivate: "{name} скрывает недавние прослушивания.",
   historyPrivate: "{name} скрывает историю прослушиваний.",

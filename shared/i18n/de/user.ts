@@ -38,7 +38,6 @@ export default {
   suspendedOther: "{name} ist für Beiträge gesperrt.",
   onlyOwnerWrite: "Nur {name} kann hier schreiben.",
   onlyOwnerEdit: "Nur {name} kann diesen Beitrag bearbeiten.",
-  onlyOwnerCosmetics: "Nur {name} kann die eigene Kosmetik ändern.",
   listeningPrivate: "{name} hält das eigene Hörverhalten privat.",
   recentPrivate: "{name} hält die zuletzt gehörte Musik privat.",
   historyPrivate: "{name} hält den eigenen Hörverlauf privat.",
