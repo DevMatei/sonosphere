@@ -44,7 +44,10 @@ const state = {
   used: 0,
   saveImageResult: "saved-image",
   saveGifResult: "saved-gif",
-  savedImages: [] as { image: unknown; userId: number }[],
+  staged: [] as unknown[],
+  committed: [] as { staged: unknown; userId: number }[],
+  discarded: [] as unknown[],
+  events: [] as string[],
   savedGifs: [] as { data: Uint8Array; userId: number }[],
   userImages: [] as { userId: number; image: string | null }[],
   userBanners: [] as { userId: number; image: string | null }[],
@@ -86,6 +89,7 @@ mock.module("../kv", () => ({
   exclusive: async (name: string, _ttl: number, job: () => Promise<unknown>) => {
     state.exclusiveCalls.push(name);
     if (state.exclusiveNull) return null;
+    state.events.push("lock");
     return job();
   },
 }));
@@ -124,6 +128,7 @@ mock.module("../storage/budget", () => ({
 mock.module("./process", () => ({
   convert: async (data: Uint8Array) => {
     if (state.convert) throw state.convert;
+    state.events.push("convert");
     state.convertCalls.push(data);
     return state.converted;
   },
@@ -167,11 +172,22 @@ mock.module("./repo", () => ({
   },
   fileOf: (key: string, variant: "large" | "small") => (variant === "small" ? `${key}-s.webp` : `${key}.webp`),
   bytesBy: async () => state.used,
-  saveImage: async (image: unknown, userId: number) => {
-    state.savedImages.push({ image, userId });
+  stageImage: async (image: unknown) => {
+    state.events.push("stage");
+    state.staged.push(image);
+    return { id: "staged-image", key: "img/staged-image", size: 3, width: 10, height: 20 };
+  },
+  commitImage: async (staged: unknown, userId: number) => {
+    state.events.push("commit");
+    state.committed.push({ staged, userId });
     return state.saveImageResult;
   },
+  discardImage: async (staged: unknown) => {
+    state.events.push("discard");
+    state.discarded.push(staged);
+  },
   saveGif: async (data: Uint8Array, userId: number) => {
+    state.events.push("gif");
     state.savedGifs.push({ data, userId });
     return state.saveGifResult;
   },
@@ -248,7 +264,10 @@ beforeEach(() => {
   state.used = 0;
   state.saveImageResult = "saved-image";
   state.saveGifResult = "saved-gif";
-  state.savedImages = [];
+  state.staged = [];
+  state.committed = [];
+  state.discarded = [];
+  state.events = [];
   state.savedGifs = [];
   state.userImages = [];
   state.userBanners = [];
@@ -409,10 +428,19 @@ test("uploading a profile picture converts and saves it once", async () => {
 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ image: "saved-image" });
-  expect(state.savedImages).toEqual([{ image: state.converted, userId: 7 }]);
+  expect(state.committed).toEqual([
+    { staged: { id: "staged-image", key: "img/staged-image", size: 3, width: 10, height: 20 }, userId: 7 },
+  ]);
+  expect(state.staged).toEqual([state.converted]);
   expect(new TextDecoder().decode(state.convertCalls[0])).toBe("picture");
   expect(state.userImages).toEqual([{ userId: 7, image: "saved-image" }]);
   expect(state.exclusiveCalls).toEqual(["upload-lock:7"]);
+});
+
+test("body transfer, conversion and object uploads run outside the per-user lock", async () => {
+  await request("/api/image?type=user", "POST", bytes("picture"));
+
+  expect(state.events).toEqual(["convert", "stage", "lock", "commit"]);
 });
 
 test("banner uploads save the banner rather than the profile picture", async () => {
@@ -427,7 +455,7 @@ test("about pictures are saved without changing a user picture", async () => {
   const response = await request("/api/image?type=about", "POST", bytes("picture"));
 
   expect(response.status).toBe(200);
-  expect(state.savedImages).toHaveLength(1);
+  expect(state.committed).toHaveLength(1);
   expect(state.userImages).toEqual([]);
   expect(state.userBanners).toEqual([]);
 });
@@ -435,12 +463,12 @@ test("about pictures are saved without changing a user picture", async () => {
 test("changelog pictures are restricted to admins", async () => {
   const denied = await request("/api/image?type=changelog", "POST", bytes("picture"));
   expect(denied.status).toBe(403);
-  expect(state.savedImages).toEqual([]);
+  expect(state.committed).toEqual([]);
 
   state.user = { ...member, isAdmin: true, role: "admin" } as Viewer;
   const allowed = await request("/api/image?type=changelog", "POST", bytes("picture"));
   expect(allowed.status).toBe(200);
-  expect(state.savedImages).toHaveLength(1);
+  expect(state.committed).toHaveLength(1);
 });
 
 test("uploading requires a confirmed, unsuspended account", async () => {
@@ -452,7 +480,7 @@ test("uploading requires a confirmed, unsuspended account", async () => {
 
   state.user = null;
   expect((await request("/api/image?type=user", "POST", bytes("picture"))).status).toBe(401);
-  expect(state.savedImages).toEqual([]);
+  expect(state.committed).toEqual([]);
 });
 
 test("an empty or oversized upload is refused before conversion", async () => {
@@ -463,18 +491,18 @@ test("an empty or oversized upload is refused before conversion", async () => {
     "content-length": "8000001",
   });
   expect(oversized.status).toBe(400);
-  expect(state.savedImages).toEqual([]);
+  expect(state.committed).toEqual([]);
 });
 
 test("the per-user quota is checked before reading and after conversion", async () => {
   state.used = 100;
   expect((await request("/api/image?type=user", "POST", bytes("picture"))).status).toBe(403);
-  expect(state.savedImages).toEqual([]);
+  expect(state.committed).toEqual([]);
 
   state.used = 0;
   state.converted = { width: 1, height: 1, large: new Uint8Array(60), small: new Uint8Array(60) };
   expect((await request("/api/image?type=user", "POST", bytes("picture"))).status).toBe(403);
-  expect(state.savedImages).toEqual([]);
+  expect(state.committed).toEqual([]);
 });
 
 test("upload limits run before the conversion lock", async () => {
@@ -487,7 +515,8 @@ test("upload limits run before the conversion lock", async () => {
   state.exclusiveNull = true;
   const busy = await request("/api/image?type=user", "POST", bytes("picture"));
   expect(busy.status).toBe(429);
-  expect(state.savedImages).toEqual([]);
+  expect(state.committed).toEqual([]);
+  expect(state.discarded).toHaveLength(1);
 });
 
 test("GIF uploads keep their animation but lose metadata", async () => {
@@ -524,7 +553,7 @@ test("artist and album pictures go through the gallery", async () => {
 test("a full gallery or unknown item refuses the upload", async () => {
   state.hasRoom = false;
   expect((await request("/api/image?type=album&id=4", "POST", bytes("picture"))).status).toBe(403);
-  expect(state.savedImages).toEqual([]);
+  expect(state.committed).toEqual([]);
 
   state.requireItem = new HttpError(404, "itemNotFound");
   expect((await request("/api/image?type=artist&id=3", "POST", bytes("picture"))).status).toBe(404);

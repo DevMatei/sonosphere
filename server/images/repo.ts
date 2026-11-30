@@ -7,10 +7,17 @@ import { first, now, rid } from "../util";
 import type { Converted } from "./process";
 import { releaseSiteBytes, reserveSiteBytes } from "./quota";
 import { sweepUnused as sweepUnusedDb } from "./sweep";
-import { uploadWithCleanup } from "./upload";
 
 type Variant = "large" | "small";
 export const fileOf = (key: string, v: Variant) => (v === "small" ? `${key}-s.webp` : `${key}.webp`);
+
+export type StagedImage = {
+  id: string;
+  key: string;
+  size: number;
+  width: number;
+  height: number;
+};
 
 async function putFiles(img: Converted, key: string): Promise<void> {
   await spendWrites(2);
@@ -33,37 +40,51 @@ async function insertImage(conn: Conn, image: typeof images.$inferInsert): Promi
 }
 
 // files go up before the row exists, so a row never points at missing files
-export async function saveImage(img: Converted, uploaderId: number | null, at = now()): Promise<string> {
+export async function stageImage(img: Converted): Promise<StagedImage> {
   const id = rid(16);
   const key = `img/${id}`;
   const size = img.large.length + img.small.length;
   await reserveSiteBytes(db, size, id);
-  let started = false;
-  return uploadWithCleanup(
-    key,
-    async () => {
-      started = true;
-      await putFiles(img, key);
-      await insertImage(db, {
-        id,
-        mime: "image/webp",
-        key,
-        size,
-        width: img.width,
-        height: img.height,
-        uploaderId,
-        createdAt: at,
-      });
-      return id;
-    },
-    async () => {
-      try {
-        if (started) await deleteFiles(key);
-      } finally {
-        await releaseSiteBytes(db, size, id);
-      }
-    }
-  );
+  try {
+    await putFiles(img, key);
+  } catch (error) {
+    await deleteFiles(key).catch(() => {});
+    await releaseSiteBytes(db, size, id).catch(() => {});
+    throw error;
+  }
+  return { id, key, size, width: img.width, height: img.height };
+}
+
+export async function commitImage(staged: StagedImage, uploaderId: number | null, at = now()): Promise<string> {
+  await insertImage(db, {
+    id: staged.id,
+    mime: "image/webp",
+    key: staged.key,
+    size: staged.size,
+    width: staged.width,
+    height: staged.height,
+    uploaderId,
+    createdAt: at,
+  });
+  return staged.id;
+}
+
+export async function discardImage(staged: StagedImage): Promise<void> {
+  try {
+    await deleteFiles(staged.key);
+  } finally {
+    await releaseSiteBytes(db, staged.size, staged.id);
+  }
+}
+
+export async function saveImage(img: Converted, uploaderId: number | null, at = now()): Promise<string> {
+  const staged = await stageImage(img);
+  try {
+    return await commitImage(staged, uploaderId, at);
+  } catch (error) {
+    await discardImage(staged).catch(() => {});
+    throw error;
+  }
 }
 
 export async function saveGif(data: Uint8Array, uploaderId: number): Promise<string> {

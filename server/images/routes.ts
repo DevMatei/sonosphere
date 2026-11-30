@@ -31,23 +31,21 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array> {
   return Buffer.concat(parts);
 }
 
-// Keep the per-user lock across conversion and saving for the user's quota check.
+type Pending = { kind: "gif"; data: Uint8Array } | { kind: "image"; staged: repo.StagedImage };
+
 async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<string> {
   await limitWindows(
     { kind: "sliding", key: `upload:${userId}`, max: 20, seconds: 3600, message: "tooManyUploadsWaitWhile" },
     { kind: "sliding", key: `upload-ip:${ipOf(c.req)}`, max: 40, seconds: 3600, message: "tooManyUploadsWaitWhile" }
   );
-  const stored = await exclusive(`upload-lock:${userId}`, 60_000, () => convertAndSave(c, userId, preserveGif));
-  return stored ?? fail(429, "tooManyUploadsWaitWhile");
-}
-
-async function convertAndSave(c: Ctx, userId: number, preserveGif: boolean): Promise<string> {
   const full = "pictureSpaceFull";
   const used = await repo.bytesBy(userId);
   if (used >= caps.userBytes) fail(403, full);
   const data = await readCapped(c.req, MAX_BYTES);
   if (!data.length) bad("emptyUpload");
   const img = await convert(data);
+
+  let pending: Pending;
   if (preserveGif && sniff(data) === "gif") {
     let stripped: Uint8Array;
     try {
@@ -56,10 +54,28 @@ async function convertAndSave(c: Ctx, userId: number, preserveGif: boolean): Pro
       return bad("gifCouldNotRead");
     }
     if (used + stripped.length > caps.userBytes) fail(403, full);
-    return repo.saveGif(stripped, userId);
+    pending = { kind: "gif", data: stripped };
+  } else {
+    if (used + img.large.length + img.small.length > caps.userBytes) fail(403, full);
+    pending = { kind: "image", staged: await repo.stageImage(img) };
   }
-  if (used + img.large.length + img.small.length > caps.userBytes) fail(403, full);
-  return repo.saveImage(img, userId);
+
+  try {
+    // Only the quota recheck and row insert wait for the user's other upload.
+    const image = await exclusive(`upload-lock:${userId}`, 60_000, async () => {
+      const current = await repo.bytesBy(userId);
+      if (pending.kind === "gif") {
+        if (current + pending.data.length > caps.userBytes) fail(403, full);
+        return repo.saveGif(pending.data, userId);
+      }
+      if (current + pending.staged.size > caps.userBytes) fail(403, full);
+      return repo.commitImage(pending.staged, userId);
+    });
+    return image ?? fail(429, "tooManyUploadsWaitWhile");
+  } catch (error) {
+    if (pending.kind === "image") await repo.discardImage(pending.staged).catch(() => {});
+    throw error;
+  }
 }
 
 const CACHE_BYTES = 32_000_000;
