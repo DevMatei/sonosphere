@@ -18,20 +18,30 @@ import {
   userTracks,
   users,
 } from "../db/schema";
+import type { User } from "../users/repo";
 import { digest, first, now } from "../util";
 import { countryName } from "../../shared/countries";
 
 const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
 export type App = { id: number; name: string; secret: string };
-export const appByKey = (apiKey: string): Promise<App | null> =>
-  first(
+
+const APP_TTL = 60_000;
+const apps = new Map<string, { app: App; until: number }>();
+
+export async function appByKey(apiKey: string): Promise<App | null> {
+  const hit = apps.get(apiKey);
+  if (hit && hit.until > Date.now()) return hit.app;
+  const app = await first(
     db
       .select({ id: apiApps.id, name: apiApps.name, secret: apiApps.secret })
       .from(apiApps)
       .where(eq(apiApps.apiKey, apiKey))
       .limit(1)
   );
+  if (app) apps.set(apiKey, { app, until: Date.now() + APP_TTL });
+  return app;
+}
 
 // Keys and tokens are stored as their digest; callers pass the real ones.
 const DAY = 86400;
@@ -47,18 +57,20 @@ async function touchSession(key: string, lastUsedAt: number): Promise<void> {
   }
 }
 
-export async function sessionUser(key: string, appId: number): Promise<number | null> {
+// The session row carries its user, so callers do not load it again.
+export async function sessionUser(key: string, appId: number): Promise<{ user: User; lastUsedAt: number } | null> {
   const k = digest(key);
   const row = await first(
     db
-      .select({ userId: apiSessions.userId, lastUsedAt: apiSessions.lastUsedAt })
+      .select({ user: getTableColumns(users), lastUsedAt: apiSessions.lastUsedAt })
       .from(apiSessions)
+      .innerJoin(users, eq(users.id, apiSessions.userId))
       .where(and(activeSession(k), eq(apiSessions.appId, appId)))
       .limit(1)
   );
   if (!row) return null;
   await touchSession(k, row.lastUsedAt);
-  return row.userId;
+  return row;
 }
 
 export async function sessionUserByAppKey(key: string, appKey: string): Promise<typeof users.$inferSelect | null> {

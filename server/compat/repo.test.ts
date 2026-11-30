@@ -1,6 +1,11 @@
 import { beforeEach, expect, mock, test } from "bun:test";
+import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
+import { users } from "../db/schema";
 import { digest } from "../util";
+
+const userColumns = Object.keys(getTableColumns(users));
+const userRow = (values: Record<string, unknown>) => userColumns.map((column) => values[column] ?? null);
 
 type Query = { sql: string; params: unknown[] };
 
@@ -34,14 +39,23 @@ test("appByKey returns null for an unknown key", async () => {
   expect(await repo.appByKey("missing")).toBeNull();
 });
 
-test("sessionUser looks up the digest for the application and touches a stale session", async () => {
-  const stale = Math.floor(Date.now() / 1000) - 100_000;
-  state.rows = [[[7, stale]], []];
+test("appByKey caches a known application by key", async () => {
+  state.rows = [[[4, "Player", "secret"]]];
 
-  expect(await repo.sessionUser("session-key", 3)).toBe(7);
+  expect(await repo.appByKey("cached-key")).toEqual({ id: 4, name: "Player", secret: "secret" });
+  expect(await repo.appByKey("cached-key")).toEqual({ id: 4, name: "Player", secret: "secret" });
+  expect(state.queries).toHaveLength(1);
+});
+
+test("sessionUser loads the user with the session and touches a stale session", async () => {
+  const stale = Math.floor(Date.now() / 1000) - 100_000;
+  state.rows = [[[...userRow({ id: 7, username: "alice" }), stale]], []];
+
+  expect((await repo.sessionUser("session-key", 3))?.user.id).toBe(7);
 
   const [lookup, touch] = state.queries;
   expect(lookup!.sql).toContain('from "api_sessions"');
+  expect(lookup!.sql).toContain('inner join "users"');
   expect(lookup!.params[0]).toBe(digest("session-key"));
   expect(typeof lookup!.params[1]).toBe("number");
   expect(lookup!.params[2]).toBe(3);
@@ -51,9 +65,9 @@ test("sessionUser looks up the digest for the application and touches a stale se
 
 test("sessionUser leaves a recently used session alone", async () => {
   const recent = Math.floor(Date.now() / 1000) - 10;
-  state.rows = [[[7, recent]]];
+  state.rows = [[[...userRow({ id: 7 }), recent]]];
 
-  expect(await repo.sessionUser("session-key", 3)).toBe(7);
+  expect((await repo.sessionUser("session-key", 3))?.user.id).toBe(7);
   expect(state.queries).toHaveLength(1);
 });
 

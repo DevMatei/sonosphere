@@ -85,9 +85,11 @@ function signed(c: Call): void {
   }
 }
 
-async function session(c: Call): Promise<number> {
+async function session(c: Call): Promise<User> {
   signed(c);
-  return (await repo.sessionUser(key(c.p.sk), appOf(c).id)) ?? fail(9, "Invalid session key - Please re-authenticate");
+  return (
+    (await repo.sessionUser(key(c.p.sk), appOf(c).id))?.user ?? fail(9, "Invalid session key - Please re-authenticate")
+  );
 }
 
 async function newSession(c: Call, userId: number): Promise<Reply> {
@@ -104,18 +106,16 @@ const trackOf = async (p: Params) => (await findTrack(text(p.artist), text(p.tra
 const albumOf = async (p: Params) => (await findAlbum(text(p.artist), text(p.album))) ?? fail(6, "Album not found");
 const tagOf = async (p: Params) => (await findTag(text(p.tag))) ?? fail(6, "Tag not found");
 
-async function userOf(name: unknown, fallback?: number): Promise<User> {
-  let u: User | null = null;
-  if (name) u = await findByName(text(name));
-  else if (fallback) u = await findById(fallback);
+async function userOf(name: unknown, fallback?: User): Promise<User> {
+  const u = name ? await findByName(text(name)) : fallback;
   return u && !u.banned ? u : fail(6, "User not found");
 }
 
 // An empty chart for someone who keeps their listening private, or undefined when it may be read.
-const shut = (u: User, me?: number) => (listeningOpen(u, me) ? undefined : { items: [], total: 0 });
+const shut = (u: User, me?: User) => (listeningOpen(u, me) ? undefined : { items: [], total: 0 });
 const forUser = (u: User, r: [number, number]) => (u.hideRecent ? coarse(r) : r);
 
-const listeningOpen = (u: User, me: number | undefined) => u.id === me || (!u.banned && canSeeCharts(u, null));
+const listeningOpen = (u: User, me: User | undefined) => u.id === me?.id || (!u.banned && canSeeCharts(u, null));
 
 // As in the main search, % and _ are plain characters.
 // A single character matches most of the catalogue, so it only finds exact names.
@@ -241,12 +241,11 @@ function wikiShape(wiki: { content: string; createdAt: number } | null) {
 const echoed = (v: unknown) => ({ "#text": v || "", corrected: "0" });
 
 async function tagMutation(c: Call, type: string, id: number, remove: boolean): Promise<Reply> {
-  const uid = await session(c);
+  const u = await session(c);
   if (remove) {
-    await removeTag(uid, type, id, text(c.p.tag));
+    await removeTag(u.id, type, id, text(c.p.tag));
     return {};
   }
-  const u = await userOf(undefined, uid);
   if (u.suspended) refuse(403, "accountSuspendedFromPosting");
   confirmed(u);
   await trustLimit(u, `tag:${u.id}`, 100, 3600, "tooManyTagEdits");
@@ -303,7 +302,7 @@ function artistInfo(artistId: number) {
   );
 }
 
-async function artistUserStats(username: unknown, artistId: number, me: number | undefined) {
+async function artistUserStats(username: unknown, artistId: number, me: User | undefined) {
   if (!username) return {};
   const listener = await userOf(username);
   if (!listeningOpen(listener, me)) return {};
@@ -315,7 +314,9 @@ const tagsOpen = async (c: Call, u: User) => listeningOpen(u, c.p.sk ? await ses
 
 async function tagUser(c: Call): Promise<number | undefined> {
   if (!c.p.user)
-    return c.p.sk ? session(c) : fail(6, "Invalid parameters - Your request is missing a required parameter");
+    return c.p.sk
+      ? (await session(c)).id
+      : fail(6, "Invalid parameters - Your request is missing a required parameter");
   const u = await userOf(c.p.user);
   return (await tagsOpen(c, u)) ? u.id : undefined;
 }
@@ -375,7 +376,7 @@ const methods: Record<string, Method> = {
   },
 
   "track.scrobble": async (c) => {
-    const uid = await session(c);
+    const uid = (await session(c)).id;
     const inputs = scrobbleInputs(c.p);
     if (!inputs.length) fail(6, "Invalid parameters - Your request is missing a required parameter");
     const results = await scrobbleMany(uid, inputs, "api:" + appOf(c).name.slice(0, 16));
@@ -402,7 +403,7 @@ const methods: Record<string, Method> = {
     };
   },
   "track.updatenowplaying": async (c) => {
-    const uid = await session(c);
+    const uid = (await session(c)).id;
     const p = c.p;
     const saved = await setNowPlaying(uid, { artist: p.artist, track: p.track, album: p.album, duration: p.duration });
     if (!saved) fail(6, "Invalid parameters - artist and track are required");
@@ -416,7 +417,7 @@ const methods: Record<string, Method> = {
     };
   },
   "track.love": async (c) => {
-    const uid = await session(c);
+    const uid = (await session(c)).id;
     const p = c.p;
     const r =
       (await resolve({ artist: p.artist, track: p.track, album: p.album, duration: p.duration })) ??
@@ -425,7 +426,7 @@ const methods: Record<string, Method> = {
     return {};
   },
   "track.unlove": async (c) => {
-    const uid = await session(c);
+    const uid = (await session(c)).id;
     const t = await trackOf(c.p);
     await setLoved(uid, t.id, false);
     return {};
@@ -440,7 +441,7 @@ const methods: Record<string, Method> = {
   "user.getinfo": async (c) => {
     const me = c.p.sk ? await session(c) : undefined;
     const u = await userOf(c.p.user, me);
-    const hidden = u.privateListening && u.id !== me;
+    const hidden = u.privateListening && u.id !== me?.id;
     const n = hidden ? { playcount: 0, artists: 0, albums: 0, tracks: 0 } : await countsFor({ userId: u.id });
     return {
       user: {
@@ -463,7 +464,7 @@ const methods: Record<string, Method> = {
     const me = c.p.sk ? await session(c) : undefined;
     const u = await userOf(c.p.user, me);
     const [from, to] = period(c.p, "overall");
-    if (u.id !== me && (u.hideRecent || u.privateListening)) {
+    if (u.id !== me?.id && (u.hideRecent || u.privateListening)) {
       return { recenttracks: { track: [], "@attr": attr({ user: u.username }, c.pg, 0) } };
     }
     const r = await recentWithArt({ userId: u.id, from, to }, c.pg.limit, c.pg.offset);

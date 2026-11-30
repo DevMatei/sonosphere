@@ -275,7 +275,7 @@ mock.module("./repo", () => ({
   appByKey: async (key: string) => (state.app && key === "app-key" ? state.app : null),
   sessionUser: async (key: string) => {
     state.calls.push(`session:${key}`);
-    return state.sessionUser;
+    return state.sessionUser && state.user ? { user: state.user, lastUsedAt: now() } : null;
   },
   createSession: async (key: string, appId: number, userId: number) => {
     state.calls.push(`createSession:${appId}:${userId}:${key.length}`);

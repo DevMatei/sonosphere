@@ -131,7 +131,9 @@ mock.module("../listenbrainz/relay", () => ({
 }));
 mock.module("./repo", () => ({
   sessionUser: async (key: string, appId: number) =>
-    key === "session-key" && appId === state.appId ? state.sessionUserId : null,
+    key === "session-key" && appId === state.appId && state.sessionUserId && state.user
+      ? { user: state.user, lastUsedAt: now() }
+      : null,
 }));
 mock.module("./routes", () => ({
   throttled: async (key: string) => (key.startsWith("relay:") ? state.relayBusy : state.compatWait),

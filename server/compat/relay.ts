@@ -11,7 +11,6 @@ import { proxyValidateToken, relayError, relayJson, relayPreflight, submitRelayL
 import { relayMirrorStore } from "../listenbrainz/mirrors";
 import { submissionStore } from "../listenbrainz/store";
 import { parseSubmissionJson, SubmissionError, type Submission } from "../listenbrainz/submissions";
-import { findById } from "../users/repo";
 import { sessionUser } from "./repo";
 import { throttled } from "./routes";
 import { failed, paramsOf } from "./wire";
@@ -29,10 +28,9 @@ let appId: number | null = null;
 async function userOf(token: string): Promise<number | null> {
   appId ??= await appIdByKey("relay");
   if (!appId || !token) return null;
-  const id = await sessionUser(token, appId);
-  if (!id) return null;
-  const user = await findById(id);
-  return user && !user.banned ? id : null;
+  const row = await sessionUser(token, appId);
+  if (!row) return null;
+  return row.user.banned ? null : row.user.id;
 }
 
 const accepted = (res: Response, body: string) =>
