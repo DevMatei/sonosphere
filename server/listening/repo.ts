@@ -1876,20 +1876,38 @@ export async function deleteScrobblesBy(userId: number, scope: EditScope, itemId
   return r?.n ?? 0;
 }
 
+const CLEAR_BATCH = 2_000;
+
 export async function deleteAllScrobbles(
   userId: number,
   onDeleted?: (tx: Conn, deleted: number) => Promise<void>
 ): Promise<number> {
-  return transactRetry(async (tx) => {
+  await transactRetry(async (tx) => {
     await tx
       .update(importJobs)
       .set({ status: "cancelled", updatedAt: now() })
       .where(and(eq(importJobs.userId, userId), inArray(importJobs.status, ["queued", "running"])));
-    await tx.execute(sql`SET LOCAL statement_timeout = 0`);
-    const result = await tx.delete(scrobbles).where(eq(scrobbles.userId, userId));
-    await onDeleted?.(tx, result.count);
-    return result.count;
   }, 5);
+
+  let deleted = 0;
+  for (;;) {
+    const batch = await transactRetry(async (tx) => {
+      await tx.execute(sql`SET LOCAL statement_timeout = 0`);
+      const ids = tx
+        .select({ id: scrobbles.id })
+        .from(scrobbles)
+        .where(eq(scrobbles.userId, userId))
+        .orderBy(asc(scrobbles.playedAt), asc(scrobbles.id))
+        .limit(CLEAR_BATCH);
+      const result = await tx.delete(scrobbles).where(inArray(scrobbles.id, ids));
+      return result.count;
+    }, 5);
+    deleted += batch;
+    if (batch === 0) break;
+  }
+
+  if (onDeleted) await transact((tx) => onDeleted(tx, deleted));
+  return deleted;
 }
 
 /** How many of the listener's plays share this play's track, album and artist. */
