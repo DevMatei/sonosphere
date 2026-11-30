@@ -336,7 +336,19 @@ async function devotedBoard(from: number): Promise<FanEntry[]> {
 const LEADER_DAYS: Record<LeaderPeriod, number> = { "7day": 7, "1month": 30, "12month": 365, overall: 0 };
 const since = (period: LeaderPeriod) => (LEADER_DAYS[period] ? now() - LEADER_DAYS[period] * 86400 : 0);
 
-type Standings = { totals: Leaderboard["totals"]; listeners: Listener[]; fans: FanEntry[]; loves: Leader[] };
+type Standings = {
+  totals: Leaderboard["totals"];
+  listeners: Record<Metric, ListenerEntry[]>;
+  fans: FanEntry[];
+  loves: Leader[];
+};
+
+function rankListeners(list: Listener[], metric: Metric): ListenerEntry[] {
+  return list
+    .map((listener) => ({ ...listener, value: listener[metric] }))
+    .sort((a, b) => b.value - a.value || a.id - b.id)
+    .slice(0, LEADER_ROWS);
+}
 
 const building = new Map<LeaderPeriod, Promise<Standings>>();
 const STANDINGS_TTL = 600_000;
@@ -348,7 +360,16 @@ async function buildStandings(period: LeaderPeriod, key: string): Promise<Standi
   const queries = [listenerStandings(from), devotedBoard(from), loveBoard(from)] as const;
   try {
     const [{ totals, listeners }, fans, loves] = await Promise.all(queries);
-    const out = { totals, listeners, fans, loves };
+    const out: Standings = {
+      totals,
+      listeners: {
+        seconds: rankListeners(listeners, "seconds"),
+        plays: rankListeners(listeners, "plays"),
+        artists: rankListeners(listeners, "artists"),
+      },
+      fans,
+      loves,
+    };
     await setJson(key, out, STANDINGS_TTL);
     return out;
   } catch (error) {
@@ -359,7 +380,7 @@ async function buildStandings(period: LeaderPeriod, key: string): Promise<Standi
 }
 
 async function loadStandings(period: LeaderPeriod): Promise<Standings> {
-  const key = `leaderboards:${period}`;
+  const key = `leaderboards:v2:${period}`;
   const until = performance.now() + BUILD_WAIT;
   do {
     const cached = await getJson<Standings>(key);
@@ -383,12 +404,9 @@ async function standings(period: LeaderPeriod): Promise<Standings> {
   return pending;
 }
 
-const rankListeners = (list: Listener[], metric: Metric): ListenerEntry[] =>
-  list.map((l) => ({ ...l, value: l[metric] })).sort((a, b) => b.value - a.value || a.id - b.id);
-
 export async function leaderboard(period: LeaderPeriod): Promise<Leaderboard> {
   const s = await standings(period);
-  const top = (metric: Metric) => rankListeners(s.listeners, metric).slice(0, LEADERS);
+  const top = (metric: Metric) => s.listeners[metric].slice(0, LEADERS);
   return {
     period,
     totals: s.totals,
@@ -413,7 +431,7 @@ export async function leaderPage(board: LeaderBoard, period: LeaderPeriod, pg: P
   }
   if (board === "fans") return { board, ...page(s.fans) };
   if (board === "loves") return { board, ...page(s.loves) };
-  return { board, ...page(rankListeners(s.listeners, LISTENER_METRIC[board])) };
+  return { board, ...page(s.listeners[LISTENER_METRIC[board]]) };
 }
 
 export const openFollowees = async (userId: number): Promise<PublicUser[]> =>
