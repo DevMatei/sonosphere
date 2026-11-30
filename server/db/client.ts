@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
 import { applyMigrations, checkMigrations } from "./migrate";
+import { retrySql } from "./retry";
 
 export const databaseUrl = process.env.DATABASE_URL || "postgres://localhost/sonosphere";
 
@@ -29,40 +30,9 @@ export type Conn = Db | Tx;
 
 export const transact = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => db.transaction(fn);
 
-// PostgreSQL asks for another run when it picks our transaction as a deadlock victim (40P01) or loses a
-// serialization race (40001). Drizzle wraps the driver error, so the SQLSTATE may sit in a cause.
-const RETRYABLE = new Set(["40P01", "40001"]);
-function sqlState(e: unknown): string | undefined {
-  let x: unknown = e;
-  for (let depth = 0; depth < 5 && x && typeof x === "object"; depth++) {
-    const code = (x as { code?: unknown }).code;
-    if (typeof code === "string") return code;
-    x = (x as { cause?: unknown }).cause;
-  }
-  return undefined;
-}
+export { retrySql } from "./retry";
 
-/** Runs a transaction again, with a short jitter, when PostgreSQL says the attempt may be retried. */
-export async function transactRetry<T>(fn: (tx: Tx) => Promise<T>, attempts = 3): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await transact(fn);
-    } catch (e) {
-      const code = sqlState(e);
-      if (attempt >= attempts || !code || !RETRYABLE.has(code)) throw e;
-      await new Promise((r) => setTimeout(r, 50 * attempt + Math.random() * 50));
-    }
-  }
-}
-
-export async function retrySql<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await fn();
-    } catch (e) {
-      const code = sqlState(e);
-      if (attempt >= attempts || !code || !RETRYABLE.has(code)) throw e;
-      await new Promise((r) => setTimeout(r, 50 * attempt + Math.random() * 50));
-    }
-  }
+/** Runs a transaction again when PostgreSQL says the attempt may be retried. */
+export function transactRetry<T>(fn: (tx: Tx) => Promise<T>, attempts = 3): Promise<T> {
+  return retrySql(() => transact(fn), attempts);
 }

@@ -5,6 +5,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableColumns, getTableName, isTable } from "drizzle-orm";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { join } from "node:path";
+import { retrySql } from "./retry";
 import * as schema from "./schema";
 
 const migrationsFolder = join(import.meta.dir, "migrations");
@@ -90,7 +91,7 @@ export async function applyMigrations(url: string) {
 
     // End the shared transaction before acquiring the exclusive lock to avoid lock upgrades.
     await one`SELECT pg_advisory_lock(${migrationLock})`;
-    await migrate(drizzle(one), { migrationsFolder });
+    await retrySql(() => migrate(drizzle(one), { migrationsFolder }));
     await assertSchema(one);
   } finally {
     await one.end();
