@@ -1371,6 +1371,7 @@ export const dmGroupMembers = pgTable(
     joinedAt: integer("joined_at").notNull(),
     readId: integer("read_id").default(0).notNull(),
     clearedId: integer("cleared_id").default(0).notNull(),
+    unread: integer().default(0).notNull(),
   },
   (table) => [primaryKey({ columns: [table.groupId, table.userId] }), index("dm_group_members_user").on(table.userId)]
 );

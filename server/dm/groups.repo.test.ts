@@ -4,12 +4,13 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 type Query = { sql: string; params: unknown[] };
 
 const group = (id: number, title = "Band", owner = 7) => [id, title, owner, 100, 200];
-const member = (groupId: number, userId: number, joinedAt = 100, readId = 0, clearedId = 0) => [
+const member = (groupId: number, userId: number, joinedAt = 100, readId = 0, clearedId = 0, unread = 0) => [
   groupId,
   userId,
   joinedAt,
   readId,
   clearedId,
+  unread,
 ];
 const message = (
   id: number,
@@ -75,6 +76,8 @@ const db = drizzle(async (sql, params) => {
   if (query.includes('"dm_group_messages"."sender_id", count(*)')) return { rows: state.unreadSince };
   if (query.includes('left join "dm_group_messages"') && query.includes('from "dm_group_members"'))
     return { rows: state.audience };
+  if (query.includes('select "group_id", "unread" from "dm_group_members"')) return { rows: state.counts };
+  if (query.includes('select "user_id", "unread" from "dm_group_members"')) return { rows: state.audience };
   if (query.includes('select "group_id", count(*)')) return { rows: state.counts };
   if (query.includes("count(*)")) return { rows: state.counts };
   if (query.includes("max(")) return { rows: [[state.top]] };
@@ -171,7 +174,7 @@ test("groupFor only finds the group for a member", async () => {
 
   expect(await repo.groupFor(3, 7)).toEqual({
     group: { id: 3, title: "Band", ownerId: 7, createdAt: 100, lastAt: 200 },
-    member: { groupId: 3, userId: 7, joinedAt: 100, readId: 5, clearedId: 0 },
+    member: { groupId: 3, userId: 7, joinedAt: 100, readId: 5, clearedId: 0, unread: 0 },
   });
 
   const [query] = state.queries;
@@ -307,9 +310,9 @@ test("unreadByGroup counts lines after the read and clear markers", async () => 
   );
 
   const [query] = state.queries;
-  expect(query!.sql).toContain("greatest(");
-  expect(query!.sql).toContain('"dm_group_messages"."event" is null');
-  expect(query!.params).toEqual([7, 3, 4, 7]);
+  expect(query!.sql).toContain('"group_id", "unread"');
+  expect(query!.sql).not.toContain("dm_group_messages");
+  expect(query!.params).toEqual([7, 3, 4]);
 });
 
 test("messageAudience reports unread counts only for members who can see the line", async () => {
@@ -324,11 +327,10 @@ test("messageAudience reports unread counts only for members who can see the lin
   ]);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('left join "dm_group_messages"');
-  expect(query!.sql).toContain('group by "dm_group_members"."user_id"');
-  expect(query!.sql).not.toContain("lateral");
+  expect(query!.sql).toContain('select "user_id", "unread" from "dm_group_members"');
+  expect(query!.sql).not.toContain("dm_group_messages");
   expect(query!.sql).toContain('"dm_group_members"."cleared_id" <');
-  expect(query!.params).toEqual([3, 3, 9]);
+  expect(query!.params).toEqual([3, 9]);
 });
 
 test("unreadGroups counts groups with a line waiting", async () => {
@@ -337,8 +339,9 @@ test("unreadGroups counts groups with a line waiting", async () => {
   expect(await repo.unreadGroups(7)).toBe(3);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('select count(*) from "dm_group_members" "g"');
-  expect(query!.params).toEqual([7, 7]);
+  expect(query!.sql).toContain('from "dm_group_members"');
+  expect(query!.sql).toContain('"dm_group_members"."unread" >');
+  expect(query!.params).toEqual([7, 0]);
 });
 
 test("unreadGroupsFor skips the grouped query without viewers", async () => {
@@ -420,7 +423,7 @@ test("markRead never lowers a member's read marker", async () => {
 
   const [query] = state.queries;
   expect(query!.sql).toContain("GREATEST(");
-  expect(query!.params).toEqual([42, 3, 7]);
+  expect(query!.params).toEqual([42, 42, 3, 7]);
 });
 
 test("markRead reports null for a non-member", async () => {
@@ -544,7 +547,8 @@ test("addMessageTx inserts the line, moves the group and marks the sender read",
   expect(state.queries[1]!.sql).toContain('update "dm_groups"');
   expect(state.queries[1]!.params).toEqual([200, 3]);
   expect(state.queries[2]!.sql).toContain('update "dm_group_members"');
-  expect(state.queries[2]!.params).toEqual([9, 3, 7]);
+  expect(state.queries[2]!.sql).toContain("unread");
+  expect(state.queries[2]!.params).toEqual([7, 9, 7, 3]);
 });
 
 test("sentSinceTx excludes membership event lines", async () => {
@@ -567,12 +571,14 @@ test("createdSinceTx counts only the created event lines", async () => {
 });
 
 test("softDeleteTx reports the removed message or nothing", async () => {
-  state.updated = [[9, 3]];
+  state.updated = [[9, 3, 7]];
 
-  expect(await repo.softDeleteTx(db as never, 9, 7, 300)).toEqual({ id: 9, groupId: 3 });
+  expect(await repo.softDeleteTx(db as never, 9, 7, 300)).toMatchObject({ id: 9, groupId: 3 });
 
   expect(state.queries[0]!.sql).toContain('update "dm_group_messages"');
   expect(state.queries[0]!.params).toEqual([300, 7, 9]);
+  expect(state.queries[1]!.sql).toContain("GREATEST(0");
+  expect(state.queries[1]!.params).toEqual([3, 7, 9]);
 
   state.updated = [];
   expect(await repo.softDeleteTx(db as never, 9, 7, 300)).toBeNull();

@@ -5,7 +5,6 @@ import {
   count,
   desc,
   eq,
-  exists,
   getTableColumns,
   gt,
   inArray,
@@ -17,7 +16,6 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { db, type Conn, type Tx } from "../db/client";
 import { dmGroupMembers, dmGroupMessages, dmGroups, dmThreads, users, blocks } from "../db/schema";
 import { fail } from "../http";
@@ -175,64 +173,27 @@ export const messageById = (id: number): Promise<GroupMessage> =>
     .where(eq(dmGroupMessages.id, id))
     .then((rows) => rows[0]);
 
-const unreadMessage = (userId: number | typeof dmGroupMembers.userId) =>
-  and(
-    gt(dmGroupMessages.id, sql`greatest(${dmGroupMembers.readId}, ${dmGroupMembers.clearedId})`),
-    ne(dmGroupMessages.senderId, userId),
-    isNull(dmGroupMessages.deletedAt),
-    isNull(dmGroupMessages.event)
-  );
-
 export async function unreadByGroup(groupIds: number[], userId: number): Promise<Map<number, number>> {
   const rows = await db
-    .select({ id: dmGroupMessages.groupId, c: count() })
-    .from(dmGroupMessages)
-    .innerJoin(dmGroupMembers, mineIn(userId))
-    .where(and(inArray(dmGroupMessages.groupId, groupIds), unreadMessage(userId)))
-    .groupBy(dmGroupMessages.groupId);
+    .select({ id: dmGroupMembers.groupId, c: dmGroupMembers.unread })
+    .from(dmGroupMembers)
+    .where(and(eq(dmGroupMembers.userId, userId), inArray(dmGroupMembers.groupId, groupIds)));
   return new Map(rows.map((r) => [r.id, r.c]));
 }
 
 export async function messageAudience(groupId: number, messageId: number) {
   return db
-    .select({ id: dmGroupMembers.userId, unread: count(dmGroupMessages.id) })
+    .select({ id: dmGroupMembers.userId, unread: dmGroupMembers.unread })
     .from(dmGroupMembers)
-    .leftJoin(
-      dmGroupMessages,
-      and(
-        eq(dmGroupMessages.groupId, groupId),
-        eq(dmGroupMessages.groupId, dmGroupMembers.groupId),
-        gt(dmGroupMessages.id, sql`greatest(${dmGroupMembers.readId}, ${dmGroupMembers.clearedId})`),
-        ne(dmGroupMessages.senderId, dmGroupMembers.userId),
-        isNull(dmGroupMessages.deletedAt),
-        isNull(dmGroupMessages.event)
-      )
-    )
-    .where(and(eq(dmGroupMembers.groupId, groupId), lt(dmGroupMembers.clearedId, messageId)))
-    .groupBy(dmGroupMembers.userId);
+    .where(and(eq(dmGroupMembers.groupId, groupId), lt(dmGroupMembers.clearedId, messageId)));
 }
 
 export async function unreadGroups(userId: number): Promise<number> {
-  const g = alias(dmGroupMembers, "g");
-  const m = alias(dmGroupMessages, "m");
-  const waiting = db
-    .select({ one: sql`1` })
-    .from(m)
-    .where(
-      and(
-        eq(m.groupId, g.groupId),
-        gt(m.id, g.readId),
-        gt(m.id, g.clearedId),
-        ne(m.senderId, userId),
-        isNull(m.deletedAt),
-        isNull(m.event)
-      )
-    );
   return (
     await db
       .select({ c: count() })
-      .from(g)
-      .where(and(eq(g.userId, userId), exists(waiting)))
+      .from(dmGroupMembers)
+      .where(and(eq(dmGroupMembers.userId, userId), gt(dmGroupMembers.unread, 0)))
   )[0].c;
 }
 
@@ -244,15 +205,7 @@ export async function unreadGroupsFor(userIds: number[]): Promise<Map<number, nu
       SELECT g.user_id AS id, count(*) AS c
       FROM ${dmGroupMembers} AS g
       JOIN unnest(${sql.param(userIds)}::int[]) AS v(id) ON v.id = g.user_id
-      WHERE EXISTS (
-        SELECT 1 FROM ${dmGroupMessages} AS m
-        WHERE m.group_id = g.group_id
-          AND m.id > g.read_id
-          AND m.id > g.cleared_id
-          AND m.sender_id <> g.user_id
-          AND m.deleted_at IS NULL
-          AND m.event IS NULL
-      )
+      WHERE g.unread > 0
       GROUP BY g.user_id
     `)),
   ];
@@ -327,9 +280,19 @@ export const mentionedBy = async (groupId: number, afterId: number, url: string)
   ).map((r) => r.id);
 
 export async function markRead(groupId: number, userId: number, messageId: number): Promise<number | null> {
+  const readNow = sql`(SELECT count(*) FROM ${dmGroupMessages} AS m
+    WHERE m.group_id = ${dmGroupMembers.groupId}
+      AND m.id > greatest(${dmGroupMembers.readId}, ${dmGroupMembers.clearedId})
+      AND m.id <= ${messageId}
+      AND m.sender_id <> ${dmGroupMembers.userId}
+      AND m.deleted_at IS NULL
+      AND m.event IS NULL)`;
   const [row] = await db
     .update(dmGroupMembers)
-    .set({ readId: sql`GREATEST(${dmGroupMembers.readId}, ${messageId})` })
+    .set({
+      readId: sql`GREATEST(${dmGroupMembers.readId}, ${messageId})`,
+      unread: sql`GREATEST(0, ${dmGroupMembers.unread} - ${readNow})`,
+    })
     .where(membership(groupId, userId))
     .returning({ readId: dmGroupMembers.readId });
   return row?.readId ?? null;
@@ -425,7 +388,12 @@ export async function addMessageTx(
     .values({ groupId, senderId, body, event, createdAt: at })
     .returning({ id: dmGroupMessages.id });
   await tx.update(dmGroups).set({ lastAt: at }).where(eq(dmGroups.id, groupId));
-  await tx.update(dmGroupMembers).set({ readId: m.id }).where(membership(groupId, senderId));
+  const read = sql`case when ${dmGroupMembers.userId} = ${senderId} then ${m.id} else ${dmGroupMembers.readId} end`;
+  const bump = sql`case when ${dmGroupMembers.userId} = ${senderId} then ${dmGroupMembers.unread} else ${dmGroupMembers.unread} + 1 end`;
+  await tx
+    .update(dmGroupMembers)
+    .set(event ? { readId: read } : { readId: read, unread: bump })
+    .where(eq(dmGroupMembers.groupId, groupId));
   return m.id;
 }
 
@@ -458,8 +426,19 @@ export async function softDeleteTx(conn: Conn, id: number, byUserId: number, at:
     .update(dmGroupMessages)
     .set({ deletedAt: at, deletedBy: byUserId })
     .where(and(eq(dmGroupMessages.id, id), isNull(dmGroupMessages.deletedAt), isNull(dmGroupMessages.event)))
-    .returning({ id: dmGroupMessages.id, groupId: dmGroupMessages.groupId });
-  return m ?? null;
+    .returning({ id: dmGroupMessages.id, groupId: dmGroupMessages.groupId, senderId: dmGroupMessages.senderId });
+  if (!m) return null;
+  await conn
+    .update(dmGroupMembers)
+    .set({ unread: sql`GREATEST(0, ${dmGroupMembers.unread} - 1)` })
+    .where(
+      and(
+        eq(dmGroupMembers.groupId, m.groupId),
+        ne(dmGroupMembers.userId, m.senderId),
+        lt(sql`greatest(${dmGroupMembers.readId}, ${dmGroupMembers.clearedId})`, m.id)
+      )
+    );
+  return m;
 }
 
 export async function removed(id: number): Promise<boolean> {

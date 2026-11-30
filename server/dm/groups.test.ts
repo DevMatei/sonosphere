@@ -14,7 +14,7 @@ class HttpError extends Error {
 }
 
 type Group = { id: number; title: string; ownerId: number; createdAt: number; lastAt: number };
-type Member = { groupId: number; userId: number; joinedAt: number; readId: number; clearedId: number };
+type Member = { groupId: number; userId: number; joinedAt: number; readId: number; clearedId: number; unread: number };
 type GroupMessage = {
   id: number;
   groupId: number;
@@ -70,6 +70,7 @@ const membership = (userId: number, overrides: Partial<Member> = {}): Member => 
   joinedAt: 100,
   readId: 0,
   clearedId: 0,
+  unread: 0,
   ...overrides,
 });
 
