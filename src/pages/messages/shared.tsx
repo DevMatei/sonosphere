@@ -1,11 +1,14 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Link } from "react-router-dom";
 import { clearSentDraft } from "../../composer";
@@ -174,11 +177,7 @@ export const moreButton = () =>
 type Paged<M> = { messages: M[]; more: boolean };
 
 // Stick to the newest message, but hold the view still when earlier messages are prepended.
-export function useMessagePane<M extends { id: number }, T extends Paged<M>>(
-  path: string,
-  data: T | null,
-  settle: unknown
-) {
+export function useMessagePane<M extends { id: number }, T extends Paged<M>>(path: string, data: T | null) {
   const scroller = useRef<HTMLDivElement>(null);
   const keep = useRef<number | null>(null);
   const [older, setOlder] = useState(false);
@@ -194,7 +193,7 @@ export function useMessagePane<M extends { id: number }, T extends Paged<M>>(
     } else {
       el.scrollTop = el.scrollHeight;
     }
-  }, [lastId, firstId, settle]);
+  }, [lastId, firstId]);
 
   const loadOlder = async () => {
     if (older) return;
@@ -213,6 +212,16 @@ export function useMessagePane<M extends { id: number }, T extends Paged<M>>(
   };
 
   return { scroller, older, loadOlder, lastId };
+}
+
+export function useTypingScroll(scroller: RefObject<HTMLDivElement | null>, count: number) {
+  const previous = useRef(count);
+  useLayoutEffect(() => {
+    if (previous.current === count) return;
+    previous.current = count;
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [count, scroller]);
 }
 
 // Only mark read while the tab is actually visible.
@@ -269,8 +278,8 @@ function Reactions({
 const LINKS = new RegExp(`(${BARE_URL.source})`, "g");
 const OUT = { target: "_blank", rel: "noopener noreferrer nofollow ugc" } as const;
 
-function Linked({ text }: { text: string }) {
-  return text.split(LINKS).map((s, i) =>
+function linked(parts: string[]) {
+  return parts.map((s, i) =>
     i % 2 ? (
       <a key={i} href={s} {...OUT}>
         {s}
@@ -336,7 +345,7 @@ function LinkCard({ where, url }: { where: string; url: string }) {
   );
 }
 
-export function Bubble({
+export const Bubble = memo(function Bubble({
   m,
   mine,
   myId,
@@ -356,28 +365,33 @@ export function Bubble({
   who: (id: number) => string;
   links: string | null;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (id: number) => void;
   unsendable: boolean;
-  onUnsend: () => void;
-  onReport: () => void;
+  onUnsend: (id: number) => void;
+  onReport: (id: number) => void;
   canReact: boolean;
-  onReact: (emoji: string) => void;
+  onReact: (id: number, emoji: string) => void;
 }) {
+  const text = links && !m.deleted ? m.body : null;
+  const parsed = useMemo(() => {
+    if (text === null) return null;
+    const parts = text.split(LINKS);
+    return { body: linked(parts), url: parts[1] };
+  }, [text]);
   if (m.deleted) return <div className="dm-bubble gone">{t("messages.messageDeleted")}</div>;
   let action = null;
   if (!mine)
     action = (
-      <Button kind="link small" type="button" onClick={onReport}>
+      <Button kind="link small" type="button" onClick={() => onReport(m.id)}>
         {t("messages.report")}
       </Button>
     );
   else if (unsendable)
     action = (
-      <Button kind="link small" type="button" onClick={onUnsend}>
+      <Button kind="link small" type="button" onClick={() => onUnsend(m.id)}>
         {t("messages.unsend")}
       </Button>
     );
-  const url = links ? BARE_URL.exec(m.body)?.[0] : undefined;
   return (
     <>
       <div
@@ -387,24 +401,24 @@ export function Bubble({
         title={clock(m.at)}
         aria-expanded={open}
         onClick={(e) => {
-          if (!(e.target instanceof Element && e.target.closest("a"))) onToggle();
+          if (!(e.target instanceof Element && e.target.closest("a"))) onToggle(m.id);
         }}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
           e.preventDefault();
-          onToggle();
+          onToggle(m.id);
         }}
       >
-        {links ? <Linked text={m.body} /> : m.body}
+        {parsed?.body ?? m.body}
       </div>
-      {links && url && <LinkCard where={links} url={url} />}
-      <Reactions m={m} myId={myId} who={who} canReact={canReact} onReact={onReact} />
+      {links && parsed?.url && <LinkCard where={links} url={parsed.url} />}
+      <Reactions m={m} myId={myId} who={who} canReact={canReact} onReact={(emoji) => onReact(m.id, emoji)} />
       {open && canReact && (
         <div className="dm-picker" role="group" aria-label={t("messages.react")}>
           {DM_REACTIONS.map((e) => {
             const on = m.reactions.some((r) => r.emoji === e && r.users.includes(myId));
             return (
-              <button type="button" key={e} aria-pressed={on} onClick={() => onReact(e)}>
+              <button type="button" key={e} aria-pressed={on} onClick={() => onReact(m.id, e)}>
                 {e}
               </button>
             );
@@ -426,7 +440,7 @@ export function Bubble({
       )}
     </>
   );
-}
+});
 
 export const DayDivider = ({ prev, at }: { prev: Msg | undefined; at: number }) =>
   !prev || !sameDay(prev.at, at) ? (

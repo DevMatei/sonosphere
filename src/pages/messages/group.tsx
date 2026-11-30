@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Ico } from "../../icons";
@@ -19,9 +19,18 @@ import type {
   DmUnsent,
   DmUser,
 } from "../../../shared/dm";
-import { type ListReply, type Msg, INBOX, applyDmEvent, groupName, groupPath } from "../../dm";
+import { type ListReply, INBOX, applyDmEvent, groupName, groupPath } from "../../dm";
 import { GroupAvatar } from "./avatar";
-import { Bubble, Composer, DayDivider, Older, moreButton, useMarkRead, useMessagePane } from "./shared";
+import {
+  Bubble,
+  Composer,
+  DayDivider,
+  Older,
+  moreButton,
+  useMarkRead,
+  useMessagePane,
+  useTypingScroll,
+} from "./shared";
 
 function typingLine(names: string[]) {
   if (names.length === 1) return t("messages.isTyping", { name: names[0] });
@@ -29,24 +38,14 @@ function typingLine(names: string[]) {
   return t("messages.severalTyping");
 }
 
-export function GroupConversation({ id }: { id: number }) {
-  const path = groupPath(id);
-  const q = useApi<DmGroupPage>(path);
-  const { me, setMe } = useAuth();
-  const nav = useNavigate();
+function GroupTyping({ id, scroller }: { id: number; scroller: RefObject<HTMLDivElement | null> }) {
   const [typing, setTyping] = useState<string[]>([]);
-  const [info, setInfo] = useState(false);
-  const [picked, setPicked] = useState(0);
-  const [reporting, setReporting] = useState(0);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const d = q.data;
-  const g = d?.group;
-  const { scroller, older, loadOlder, lastId } = useMessagePane<DmGroupMessage, DmGroupPage>(path, d, typing.length);
 
   const stopTyping = (name: string) => {
     clearTimeout(timers.current.get(name));
     timers.current.delete(name);
-    setTyping((names) => names.filter((n) => n !== name));
+    setTyping((names) => (names.includes(name) ? names.filter((n) => n !== name) : names));
   };
 
   useLive((e) => {
@@ -60,13 +59,63 @@ export function GroupConversation({ id }: { id: number }) {
       setTyping((names) => (names.includes(name) ? names : [...names, name]));
     }
     if (e.t === "dm-group" && e.groupId === id) stopTyping(e.message.name);
-    if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
   });
 
   useEffect(() => {
     const pending = timers.current;
     return () => pending.forEach(clearTimeout);
   }, []);
+  useTypingScroll(scroller, typing.length);
+  return typing.length ? (
+    <p className="dm-typing muted small" role="status">
+      {typingLine(typing)}
+    </p>
+  ) : null;
+}
+
+export function GroupConversation({ id }: { id: number }) {
+  const path = groupPath(id);
+  const q = useApi<DmGroupPage>(path);
+  const { me, setMe } = useAuth();
+  const nav = useNavigate();
+  const [info, setInfo] = useState(false);
+  const [picked, setPicked] = useState(0);
+  const [reporting, setReporting] = useState(0);
+  const d = q.data;
+  const g = d?.group;
+  const myId = me!.id;
+  const members = g?.members;
+  const { scroller, older, loadOlder, lastId } = useMessagePane<DmGroupMessage, DmGroupPage>(path, d);
+
+  useLive((e) => {
+    if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
+    if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
+  });
+
+  const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
+  const who = useCallback(
+    (uid: number) => {
+      if (uid === myId) return t("messages.you");
+      return members?.find((u) => u.id === uid)?.username ?? t("messages.someoneWhoLeft");
+    },
+    [myId, members]
+  );
+
+  const unsend = useCallback(
+    (messageId: number) =>
+      api<DmUnsent>(`/dm/group/message/${messageId}`, { method: "DELETE" })
+        .then(() => applyDmEvent({ t: "dm-group-deleted", groupId: id, id: messageId }))
+        .catch(() => {}),
+    [id]
+  );
+
+  const react = useCallback(
+    (messageId: number, emoji: string) =>
+      api<DmReacted>(`/dm/group/message/${messageId}/react`, { body: { emoji } })
+        .then((r) => applyDmEvent({ t: "dm-group-react", groupId: id, id: messageId, reactions: r.reactions }))
+        .catch(() => {}),
+    [id]
+  );
 
   useMarkRead(g?.unread ?? 0, lastId, () => {
     mutate<DmGroupPage>(path, (x) => ({ ...x, group: { ...x.group, unread: 0 } }));
@@ -86,27 +135,11 @@ export function GroupConversation({ id }: { id: number }) {
     );
   }
   if (!d || !g) return null;
-  const myId = me!.id;
   const name = groupName(g, myId);
 
   const send = async (body: string) => {
     const r = await api<DmGroupSent>(`${path}/send`, { body: { body } });
     applyDmEvent({ t: "dm-group", ...r });
-  };
-
-  const unsend = (m: Msg) =>
-    api<DmUnsent>(`/dm/group/message/${m.id}`, { method: "DELETE" })
-      .then(() => applyDmEvent({ t: "dm-group-deleted", groupId: id, id: m.id }))
-      .catch(() => {});
-
-  const react = (m: Msg, emoji: string) =>
-    api<DmReacted>(`/dm/group/message/${m.id}/react`, { body: { emoji } })
-      .then((r) => applyDmEvent({ t: "dm-group-react", groupId: id, id: m.id, reactions: r.reactions }))
-      .catch(() => {});
-
-  const who = (uid: number) => {
-    if (uid === myId) return t("messages.you");
-    return g.members.find((u) => u.id === uid)?.username ?? t("messages.someoneWhoLeft");
   };
 
   return (
@@ -171,22 +204,18 @@ export function GroupConversation({ id }: { id: number }) {
                     who={who}
                     links={`group=${id}`}
                     open={picked === m.id}
-                    onToggle={() => setPicked(picked === m.id ? 0 : m.id)}
+                    onToggle={toggle}
                     unsendable={Date.now() / 1000 - m.at < d.unsendFor}
-                    onUnsend={() => unsend(m)}
-                    onReport={() => setReporting(m.id)}
+                    onUnsend={unsend}
+                    onReport={setReporting}
                     canReact={d.can}
-                    onReact={(e) => react(m, e)}
+                    onReact={react}
                   />
                 </li>
               );
             })}
           </ol>
-          {typing.length > 0 && (
-            <p className="dm-typing muted small" role="status">
-              {typingLine(typing)}
-            </p>
-          )}
+          <GroupTyping id={id} scroller={scroller} />
         </div>
       )}
       {!info &&

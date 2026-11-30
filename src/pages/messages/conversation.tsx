@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { t, tx } from "../../i18n";
@@ -6,8 +6,8 @@ import { Button } from "../../kit";
 import { api, invalidateAll, mutate, useApi, useAuth, useLive, userUrl } from "../../lib";
 import { ReportButton } from "../../ui/shoutbox";
 import { Username } from "../../ui/username";
-import type { DmAccepted, DmCounts, DmDone, DmReacted, DmSent, DmUnsent } from "../../../shared/dm";
-import { type ListReply, type Msg, type ThreadReply, INBOX, REQUESTS, applyDmEvent, place, threadPath } from "../../dm";
+import type { DmAccepted, DmCounts, DmDone, DmReacted, DmSent, DmUnsent, DmUser } from "../../../shared/dm";
+import { type ListReply, type ThreadReply, INBOX, REQUESTS, applyDmEvent, place, threadPath } from "../../dm";
 import {
   Blocked,
   Bubble,
@@ -19,31 +19,69 @@ import {
   setBlocked,
   useMarkRead,
   useMessagePane,
+  useTypingScroll,
 } from "./shared";
 
-export function Conversation({ id, back }: { id: number; back: string }) {
-  const q = useApi<ThreadReply>(threadPath(id));
-  const { me, setMe } = useAuth();
-  const nav = useNavigate();
+function DirectTyping({
+  id,
+  myId,
+  other,
+  scroller,
+}: {
+  id: number;
+  myId: number;
+  other: DmUser;
+  scroller: RefObject<HTMLDivElement | null>;
+}) {
   const [typing, setTyping] = useState(false);
-  const [picked, setPicked] = useState(0);
-  const [reporting, setReporting] = useState(0);
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const d = q.data;
-  const thread = d?.thread;
-  const { scroller, older, loadOlder, lastId } = useMessagePane(threadPath(id), d, typing);
-  const counted = (r: { counts: DmCounts }) => setMe({ ...me!, dm: r.counts });
-
   useLive((e) => {
     if (e.t === "dm-typing" && e.threadId === id) {
       setTyping(true);
       clearTimeout(typingTimer.current);
       typingTimer.current = setTimeout(() => setTyping(false), 4000);
     }
-    if (e.t === "dm" && e.thread.id === id && e.message.from !== me!.id) setTyping(false);
+    if (e.t === "dm" && e.thread.id === id && e.message.from !== myId) setTyping(false);
   });
-
   useEffect(() => () => clearTimeout(typingTimer.current), []);
+  useTypingScroll(scroller, Number(typing));
+  return typing ? (
+    <p className="dm-typing muted small" role="status">
+      {tx("messages.isTyping", { name: <Username user={other} /> })}
+    </p>
+  ) : null;
+}
+
+export function Conversation({ id, back }: { id: number; back: string }) {
+  const q = useApi<ThreadReply>(threadPath(id));
+  const { me, setMe } = useAuth();
+  const nav = useNavigate();
+  const [picked, setPicked] = useState(0);
+  const [reporting, setReporting] = useState(0);
+  const d = q.data;
+  const thread = d?.thread;
+  const myId = me!.id;
+  const username = thread?.user.username ?? "";
+  const { scroller, older, loadOlder, lastId } = useMessagePane(threadPath(id), d);
+  const counted = (r: { counts: DmCounts }) => setMe({ ...me!, dm: r.counts });
+  const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
+  const who = useCallback((uid: number) => (uid === myId ? t("messages.you") : username), [myId, username]);
+
+  const unsend = useCallback(
+    (messageId: number) =>
+      api<DmUnsent>(`/dm/message/${messageId}`, { method: "DELETE" })
+        .then(() => applyDmEvent({ t: "dm-deleted", threadId: id, id: messageId }))
+        .catch(() => {}),
+    [id]
+  );
+
+  const react = useCallback(
+    (messageId: number, emoji: string) =>
+      api<DmReacted>(`/dm/message/${messageId}/react`, { body: { emoji } })
+        .then((r) => applyDmEvent({ t: "dm-react", threadId: id, id: messageId, reactions: r.reactions }))
+        .catch(() => {}),
+    [id]
+  );
 
   useMarkRead(thread?.unread ?? 0, lastId, () => {
     mutate<ThreadReply>(threadPath(id), (x) => ({ ...x, thread: { ...x.thread, unread: 0 } }));
@@ -100,18 +138,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
     q.reload();
   };
 
-  const unsend = (m: Msg) =>
-    api<DmUnsent>(`/dm/message/${m.id}`, { method: "DELETE" })
-      .then(() => applyDmEvent({ t: "dm-deleted", threadId: id, id: m.id }))
-      .catch(() => {});
-
-  const react = (m: Msg, emoji: string) =>
-    api<DmReacted>(`/dm/message/${m.id}/react`, { body: { emoji } })
-      .then((r) => applyDmEvent({ t: "dm-react", threadId: id, id: m.id, reactions: r.reactions }))
-      .catch(() => {});
-
   const canReact = thread.status === "active" && d.can && !d.blocked;
-  const who = (uid: number) => (uid === me!.id ? t("messages.you") : other.username);
 
   // A report is filed against one message; staff see the ones around it.
   const lastTheirs = d.messages.findLast((m) => m.from !== me!.id && !m.deleted);
@@ -202,12 +229,12 @@ export function Conversation({ id, back }: { id: number; back: string }) {
                   who={who}
                   links={thread.status === "active" ? `thread=${id}` : null}
                   open={picked === m.id}
-                  onToggle={() => setPicked(picked === m.id ? 0 : m.id)}
+                  onToggle={toggle}
                   unsendable={Date.now() / 1000 - m.at < d.unsendFor}
-                  onUnsend={() => unsend(m)}
-                  onReport={() => setReporting(m.id)}
+                  onUnsend={unsend}
+                  onReport={setReporting}
                   canReact={canReact}
-                  onReact={(e) => react(m, e)}
+                  onReact={react}
                 />
                 {lastMine?.id === m.id && thread.status === "active" && thread.seen >= m.id && (
                   <div className="dm-meta muted small">{t("messages.seen")}</div>
@@ -216,11 +243,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
             );
           })}
         </ol>
-        {typing && (
-          <p className="dm-typing muted small" role="status">
-            {tx("messages.isTyping", { name: <Username user={other} /> })}
-          </p>
-        )}
+        <DirectTyping id={id} myId={myId} other={other} scroller={scroller} />
       </div>
       {footer}
       {reporting > 0 && <ReportButton type="dm" id={reporting} open onClose={() => setReporting(0)} />}
