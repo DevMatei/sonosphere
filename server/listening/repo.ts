@@ -520,6 +520,7 @@ type SiteList = TopList<TopArtist | TopAlbum | TopTrack>;
 type SiteEntry = { at: number; v: Promise<SiteList>; next?: Promise<unknown> };
 const siteCache = new Map<string, SiteEntry>();
 const SITE_TTL = 60_000;
+const SITE_DEPTH = 500;
 
 export function siteTop(kind: "artists", s: Scope, limit?: number, offset?: number): Promise<TopList<TopArtist>>;
 export function siteTop(kind: "albums", s: Scope, limit?: number, offset?: number): Promise<TopList<TopAlbum>>;
@@ -539,12 +540,30 @@ export async function siteTop(
   // windows like "the last 7 days" move every second; snap them to the minute so they share one entry
   const from = s.from ? s.from - (s.from % 60) : undefined;
   const to = s.to && s.to < FOREVER ? s.to : undefined;
-  const key = `${kind}:${from ?? ""}:${to ?? ""}:${limit}:${offset}`;
+  const scope = { from, to, global: true };
+  // Keep deeper pages accessible without growing the shared cache.
+  const end = offset + limit;
+  const { items, total } =
+    end > SITE_DEPTH
+      ? await top(kind, scope, limit, offset)
+      : await cachedSiteTop(kind, scope).then((list) => ({ items: list.items.slice(offset, end), total: list.total }));
+  if (kind !== "tracks" || !s.viewerId || !items.length) return { items, total };
+  const ids = items.map((i) => i.id);
+  const lovedRows = await db
+    .select({ id: lovedTracks.trackId })
+    .from(lovedTracks)
+    .where(and(eq(lovedTracks.userId, s.viewerId), inArray(lovedTracks.trackId, ids)));
+  const mine = new Set(lovedRows.map((r) => r.id));
+  return { items: items.map((i) => ({ ...i, loved: mine.has(i.id) ? 1 : 0 })), total };
+}
+
+async function cachedSiteTop(kind: Kind, scope: Scope): Promise<SiteList> {
+  const key = `${kind}:${scope.from ?? ""}:${scope.to ?? ""}`;
 
   const load = async (): Promise<{ at: number; list: SiteList }> => {
     const shared = await getJson<{ at: number; list: SiteList }>(`site:${key}`);
     if (shared && Date.now() - shared.at < SITE_TTL) return shared;
-    const fresh = { at: Date.now(), list: await top(kind, { from, to, global: true }, limit, offset) };
+    const fresh = { at: Date.now(), list: await top(kind, scope, SITE_DEPTH) };
     await setJson(`site:${key}`, fresh, 10 * SITE_TTL);
     return fresh;
   };
@@ -578,15 +597,7 @@ export async function siteTop(
     );
   }
 
-  const list = await hit.v;
-  if (kind !== "tracks" || !s.viewerId || !list.items.length) return list;
-  const ids = list.items.map((i) => i.id);
-  const lovedRows = await db
-    .select({ id: lovedTracks.trackId })
-    .from(lovedTracks)
-    .where(and(eq(lovedTracks.userId, s.viewerId), inArray(lovedTracks.trackId, ids)));
-  const mine = new Set(lovedRows.map((r) => r.id));
-  return { ...list, items: list.items.map((i) => ({ ...i, loved: mine.has(i.id) ? 1 : 0 })) };
+  return hit.v;
 }
 
 type BaseTotals = { l: number; p: number } | null;
