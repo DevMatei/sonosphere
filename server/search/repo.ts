@@ -3,7 +3,7 @@ import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { flag, matches } from "../db/dialect";
 import { albums, artists, lovedTracks, tags, tracks, userAlbums, userArtists, userTracks, users } from "../db/schema";
-import { publicCols } from "../users/repo";
+import { playcounts, publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { like } from "../util";
 import type { FoundAlbum, FoundArtist, FoundTrack, FoundUser } from "../../shared/search";
@@ -114,16 +114,18 @@ export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> 
 }
 
 export async function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
-  const playcount = sql<number>`COALESCE(SUM(${userTracks.plays}), 0)`.as("playcount");
-  const named = or(matches(users.usernameNorm, like(term)), matches(sql`lower(${users.realname})`, like(term)));
+  const realname = sql`lower(${users.realname})`;
+  const pattern = like(term);
+  const named = or(matches(users.usernameNorm, pattern), matches(realname, pattern));
+  const exact = or(eq(users.usernameNorm, term), eq(realname, term));
   const rows = await db
-    .select({ ...publicCols, playcount })
+    .select({ ...publicCols, privateListening: users.privateListening })
     .from(users)
-    .leftJoin(userTracks, and(eq(userTracks.userId, users.id), eq(users.privateListening, false)))
     .where(and(named, eq(users.banned, false)))
-    .groupBy(users.id)
-    .orderBy(desc(playcount), users.id)
+    .orderBy(desc(sql`coalesce(${exact}, false)`), users.id)
     .limit(limit)
     .offset(offset);
-  return withCosmetics(rows);
+
+  const counts = await playcounts(rows.filter((row) => !row.privateListening).map((row) => row.id));
+  return withCosmetics(rows.map(({ privateListening, ...row }) => ({ ...row, playcount: counts.get(row.id) ?? 0 })));
 }
