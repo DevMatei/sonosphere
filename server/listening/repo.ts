@@ -438,7 +438,6 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
     const playcount = sql<number>`${candidates.basePlaycount} + COALESCE(${x.pc}, 0)`.as("playcount");
     const listeners = sql<number>`${candidates.baseListeners} + COALESCE(${x.ls}, 0)`.as("listeners");
     const hasBase = or(gt(candidates.baseListeners, 0), gt(candidates.basePlaycount, 0));
-    const hasLocal = exists(db.select({ one: sql`1` }).from(userTracks).where(eq(userTracks.trackId, candidates.id)));
     const page = db.$with("ranked_track_page").as(
       db
         .select({ id: candidates.id, playcount, listeners })
@@ -458,7 +457,12 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
         .innerJoin(artists, eq(artists.id, tracks.artistId))
         .leftJoin(albums, eq(albums.id, tracks.albumId))
         .orderBy(desc(page.listeners), desc(page.playcount), tracks.title, tracks.id);
-      const count_ = db.with(candidates).select({ c: count() }).from(candidates).where(or(hasBase, hasLocal));
+      const count_ = db
+        .with(candidates)
+        .select({ c: count() })
+        .from(candidates)
+        .leftJoin(x, eq(x.trackId, candidates.id))
+        .where(or(hasBase, isNotNull(x.pc)));
       const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
       return { items: await withLoved(rows, s.viewerId, "id"), total: total_ };
     }
