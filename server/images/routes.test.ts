@@ -47,6 +47,7 @@ const state = {
   staged: [] as unknown[],
   committed: [] as { staged: unknown; userId: number }[],
   discarded: [] as unknown[],
+  deletedImages: [] as string[],
   events: [] as string[],
   savedGifs: [] as { data: Uint8Array; userId: number }[],
   userImages: [] as { userId: number; image: string | null }[],
@@ -148,9 +149,9 @@ mock.module("./remote", () => ({
   sized: (url: string, small: boolean) => state.sized(url, small),
 }));
 mock.module("./gallery", () => ({
-  hasRoom: async () => state.hasRoom,
-  add: async (...args: unknown[]) => {
+  offer: async (...args: unknown[]) => {
     state.galleryAdded.push(args);
+    return state.hasRoom;
   },
   list: async (...args: unknown[]) => {
     state.galleryListCalls.push(args);
@@ -185,6 +186,9 @@ mock.module("./repo", () => ({
   discardImage: async (staged: unknown) => {
     state.events.push("discard");
     state.discarded.push(staged);
+  },
+  deleteImage: async (image: string) => {
+    state.deletedImages.push(image);
   },
   saveGif: async (data: Uint8Array, userId: number) => {
     state.events.push("gif");
@@ -267,6 +271,7 @@ beforeEach(() => {
   state.staged = [];
   state.committed = [];
   state.discarded = [];
+  state.deletedImages = [];
   state.events = [];
   state.savedGifs = [];
   state.userImages = [];
@@ -551,13 +556,15 @@ test("artist and album pictures go through the gallery", async () => {
   expect(state.galleryAdded).toEqual([["artist", 3, "saved-image", 7]]);
 });
 
-test("a full gallery or unknown item refuses the upload", async () => {
+test("a full gallery refuses the upload and removes the saved picture", async () => {
   state.hasRoom = false;
   expect((await request("/api/image?type=album&id=4", "POST", bytes("picture"))).status).toBe(403);
-  expect(state.committed).toEqual([]);
+  expect(state.committed).toHaveLength(1);
+  expect(state.deletedImages).toEqual(["saved-image"]);
 
   state.requireItem = new HttpError(404, "itemNotFound");
   expect((await request("/api/image?type=artist&id=3", "POST", bytes("picture"))).status).toBe(404);
+  expect(state.committed).toHaveLength(1);
 });
 
 test("the gallery list requires an item and returns its pictures", async () => {

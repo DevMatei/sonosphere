@@ -6,6 +6,7 @@ type Query = { sql: string; params: unknown[] };
 const state = {
   queries: [] as Query[],
   imageRows: [] as unknown[][],
+  deleteImageRows: [] as unknown[][],
   userRows: [] as unknown[][],
   insertError: null as Error | null,
   puts: [] as { key: string; data: Uint8Array; type: string }[],
@@ -22,6 +23,7 @@ const state = {
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
   if (query.startsWith('select "key"')) return { rows: state.imageRows };
+  if (query.startsWith('delete from "images"')) return { rows: state.deleteImageRows };
   if (query.startsWith('select "used"')) return { rows: state.userRows };
   if (query.startsWith('insert into "images"')) {
     if (state.insertError) throw state.insertError;
@@ -77,6 +79,7 @@ mock.module("./sweep", () => ({
 
 const {
   bytesBy,
+  deleteImage,
   fileOf,
   findImage,
   saveGif,
@@ -101,6 +104,7 @@ const gif = (width: number, height: number, length = 20) => {
 beforeEach(() => {
   state.queries = [];
   state.imageRows = [];
+  state.deleteImageRows = [];
   state.userRows = [];
   state.insertError = null;
   state.puts = [];
@@ -166,6 +170,22 @@ test("a cleanup delete failure still releases the reservation and preserves the 
   await expect(saveImage(IMAGE, 7, 1)).rejects.toThrow("Failed query");
 
   expect(state.released).toEqual([{ conn: db, size: 3, seed: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
+});
+
+test("deleting an image removes its files and releases its bytes", async () => {
+  state.deleteImageRows = [["img/gone", 30]];
+
+  await deleteImage("image-a");
+
+  expect(state.deletes).toEqual(["img/gone.webp", "img/gone-s.webp"]);
+  expect(state.released).toEqual([{ conn: db, size: 30, seed: "image-a" }]);
+});
+
+test("deleting a missing image does nothing", async () => {
+  await deleteImage("image-a");
+
+  expect(state.deletes).toEqual([]);
+  expect(state.released).toEqual([]);
 });
 
 test("saving a GIF stores its original bytes and dimensions without object storage", async () => {

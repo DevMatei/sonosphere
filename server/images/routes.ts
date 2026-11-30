@@ -234,9 +234,11 @@ router.post<ImageSaved>("/api/image", async (c) => {
     return { image };
   }
   const item = await requireItem(type, c.q.get("id"), ["artist", "album"]);
-  if (!(await gallery.hasRoom(item.type, item.row.id))) fail(403, "galleryFull");
   const image = await storeImage(c, u.id);
-  await gallery.add(item.type, item.row.id, image, u.id);
+  if (!(await gallery.offer(item.type, item.row.id, image, u.id))) {
+    await repo.deleteImage(image).catch(() => {});
+    fail(403, "galleryFull");
+  }
   return { image };
 });
 

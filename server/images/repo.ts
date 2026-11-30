@@ -77,6 +77,16 @@ export async function discardImage(staged: StagedImage): Promise<void> {
   }
 }
 
+export async function deleteImage(id: string): Promise<void> {
+  const row = await first(db.delete(images).where(eq(images.id, id)).returning({ key: images.key, size: images.size }));
+  if (!row) return;
+  try {
+    if (row.key) await deleteFiles(row.key);
+  } finally {
+    await releaseSiteBytes(db, row.size, id);
+  }
+}
+
 export async function saveImage(img: Converted, uploaderId: number | null, at = now()): Promise<string> {
   const staged = await stageImage(img);
   try {

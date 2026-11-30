@@ -148,22 +148,14 @@ export async function add(
     const current = await lockItem(tx, kind, itemId);
     if (!current) return missing("itemNotFound");
     const [existing] = await tx
-      .select({ id: catalogueImages.id })
-      .from(catalogueImages)
-      .where(
-        and(
-          eq(catalogueImages.itemType, kind),
-          eq(catalogueImages.itemId, itemId),
-          eq(catalogueImages.imageId, imageId)
-        )
-      )
-      .limit(1);
-    if (existing) return existing.id;
-    const [counted] = await tx
-      .select({ n: sql<number>`COUNT(*)::int` })
+      .select({
+        id: sql<number | null>`MAX(${catalogueImages.id}) FILTER (WHERE ${catalogueImages.imageId} = ${imageId})`,
+        count: sql<number>`COUNT(*)::int`,
+      })
       .from(catalogueImages)
       .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, itemId)));
-    if ((counted?.n ?? 0) >= MAX_IMAGES) bad("galleryFull");
+    if (existing?.id != null) return existing.id;
+    if ((existing?.count ?? 0) >= MAX_IMAGES) bad("galleryFull");
     const [entry] = await tx
       .insert(catalogueImages)
       .values({ itemType: kind, itemId, imageId, uploaderId, createdAt: at })

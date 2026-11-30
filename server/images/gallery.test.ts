@@ -11,6 +11,7 @@ const state = {
   lockRows: [] as unknown[][],
   nameRows: [] as unknown[][],
   counts: [] as number[],
+  existing: null as number | null,
   listRows: [] as unknown[][],
   candidateRows: [] as unknown[][],
   insertRows: [] as unknown[][],
@@ -39,8 +40,8 @@ const tx = drizzle(async (query, params) => {
   if (query.startsWith('select "name" from "artists"') || query.startsWith('select "title" from "albums"'))
     return { rows: state.nameRows.shift() ?? [] };
   if (/count\(\*\)/i.test(query)) {
-    const n = state.counts.shift();
-    return { rows: n === undefined ? [] : [[n]] };
+    const n = state.counts.shift() ?? 0;
+    return { rows: [[state.existing, n]] };
   }
   if (query.includes('inner join "images"')) return { rows: state.listRows };
   if (query.includes('"score"')) return { rows: state.candidateRows.shift() ?? [] };
@@ -92,6 +93,7 @@ const reset = () => {
   state.lockRows = [];
   state.nameRows = [];
   state.counts = [];
+  state.existing = null;
   state.listRows = [];
   state.candidateRows = [];
   state.insertRows = [];
@@ -184,12 +186,14 @@ test("anonymous lists are cached per item, main picture and kind", async () => {
 
 test("a new picture is added and becomes main when the item has none", async () => {
   state.lockRows = [[[null]]];
-  state.catalogRows = [[]];
   state.counts = [0];
   state.insertRows = [[[42]]];
 
   expect(await gallery.add("artist", 3, "image-a", 7, 100)).toBe(42);
 
+  const aggregate = state.queries.filter(({ sql }) => /count\(\*\)/i.test(sql));
+  expect(aggregate).toHaveLength(1);
+  expect(aggregate[0]!.sql).toContain("FILTER");
   expect(state.insertRows).toEqual([]);
   const insert = state.queries.find(({ sql }) => sql.startsWith('insert into "catalogue_images"'))!;
   expect(insert.params).toEqual(["artist", 3, "image-a", 7, 100]);
@@ -200,7 +204,7 @@ test("a new picture is added and becomes main when the item has none", async () 
 
 test("adding an existing picture returns its entry without touching the main picture", async () => {
   state.lockRows = [[["image-a"]]];
-  state.catalogRows = [[[9]]];
+  state.existing = 9;
 
   expect(await gallery.add("album", 5, "image-a", null, 100)).toBe(9);
 
@@ -210,7 +214,6 @@ test("adding an existing picture returns its entry without touching the main pic
 
 test("a full gallery refuses another picture", async () => {
   state.lockRows = [[["image-a"]]];
-  state.catalogRows = [[]];
   state.counts = [12];
 
   await expect(gallery.add("album", 5, "image-b", 7, 100)).rejects.toMatchObject({
@@ -232,13 +235,11 @@ test("adding to an item that no longer exists fails without inserting", async ()
 
 test("offering a picture reports a full gallery instead of throwing", async () => {
   state.lockRows = [[["image-a"]]];
-  state.catalogRows = [[]];
   state.counts = [12];
   expect(await gallery.offer("artist", 3, "image-b")).toBe(false);
 
   reset();
   state.lockRows = [[[null]]];
-  state.catalogRows = [[]];
   state.counts = [0];
   state.insertRows = [[[1]]];
   expect(await gallery.offer("artist", 3, "image-b")).toBe(true);
