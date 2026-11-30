@@ -26,6 +26,7 @@ export type SocketData = {
 type Sock = ServerWebSocket<SocketData>;
 const sockets = new Map<number, Set<Sock>>();
 const listeningSockets = new Map<number, Set<Sock>>();
+const anonymousByIp = new Map<string, number>();
 const MAX_PER_USER = 6;
 const UPGRADE_WINDOW_SECONDS = 60;
 const MAX_BLOCKED_IPS = 10_000;
@@ -79,9 +80,7 @@ export async function upgrade(req: Request, server: Server<SocketData>): Promise
   const token = tokenOf(req);
   const { user, actor } = await viewerOf(req, true);
   if (token && !actor) return new Response("Unauthorized", { status: 401 });
-  const connections = user
-    ? (sockets.get(user.id)?.size ?? 0)
-    : [...(sockets.get(0) ?? [])].filter((ws) => ws.data.ip === ip).length;
+  const connections = user ? (sockets.get(user.id)?.size ?? 0) : (anonymousByIp.get(ip) ?? 0);
   if (connections >= MAX_PER_USER) return new Response("Too many connections", { status: 429 });
   const data: SocketData = {
     userId: user?.id ?? 0,
@@ -125,6 +124,7 @@ export const websocket = {
       sockets.set(ws.data.userId, set);
     }
     set.add(ws);
+    if (!ws.data.userId) anonymousByIp.set(ws.data.ip, (anonymousByIp.get(ws.data.ip) ?? 0) + 1);
   },
   message(ws: Sock, raw: string | Buffer) {
     const d = ws.data;
@@ -203,6 +203,11 @@ export const websocket = {
   close(ws: Sock) {
     ws.data.listenVersion++;
     clearListening(ws);
+    if (!ws.data.userId) {
+      const count = anonymousByIp.get(ws.data.ip) ?? 0;
+      if (count <= 1) anonymousByIp.delete(ws.data.ip);
+      else anonymousByIp.set(ws.data.ip, count - 1);
+    }
     const set = sockets.get(ws.data.userId);
     if (!set) return;
     set.delete(ws);

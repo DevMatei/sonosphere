@@ -211,6 +211,9 @@ test("caps authenticated and anonymous connections per user or address", async (
   const anonymousFull = await upgrade(request(), server as never);
   expect(anonymousFull?.status).toBe(429);
 
+  websocket.close(sockets[0] as never);
+  expect((await upgrade(request(), server as never))?.status).toBeUndefined();
+
   state.ip = "198.51.100.21";
   expect((await upgrade(request(), server as never))?.status).toBeUndefined();
 });
