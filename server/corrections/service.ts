@@ -1,4 +1,5 @@
 import { exclusive } from "../kv";
+import { clearNamesCache } from "../listening/names-cache";
 import { clean, isObject, norm, now } from "../util";
 import * as Sentry from "@sentry/bun";
 import * as repo from "./repo";
@@ -106,6 +107,7 @@ function build(raw: store.Raw): Tables {
 function load(raw: store.Raw) {
   tables = build(raw);
   versions = Object.fromEntries(store.SOURCES.map((k) => [k, String(field(raw[k], "version") ?? "")]));
+  clearNamesCache();
 }
 
 export function correct(artist: string, track: string, album = ""): { artist: string; track: string; album: string } {

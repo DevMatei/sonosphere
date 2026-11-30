@@ -1175,6 +1175,133 @@ export async function firstScrobble(userId: number): Promise<number | null> {
   return row?.t ?? null;
 }
 
+type BlastSpan = { year: number; from: number; to: number };
+type BlastYear = { playcount: number; topArtists: TopArtist[]; topTracks: TopTrack[] };
+
+type BlastRow = {
+  kind: "count" | "artist" | "track";
+  year: number;
+  playcount: number;
+  place: number | null;
+  id: number | null;
+  name: string | null;
+  image: string | null;
+  title: string | null;
+  duration: number | null;
+  artist: string | null;
+  album: string | null;
+  listeners: number | null;
+};
+
+/** Every span's playcount and top artists and tracks, ranked per span in one query. */
+export async function blasts(
+  userId: number,
+  spans: BlastSpan[],
+  limit = 5,
+  viewerId = 0
+): Promise<Map<number, BlastYear>> {
+  const out = new Map<number, BlastYear>();
+  if (!spans.length) return out;
+  const values = sql.join(
+    spans.map((s) => sql`(${s.year}::int, ${s.from}::bigint, ${s.to}::bigint)`),
+    sql`, `
+  );
+  const rows = await db.execute<BlastRow>(sql`
+    WITH spans(year, from_at, to_at) AS (VALUES ${values}),
+    plays AS (
+      SELECT spans.year, ${scrobbles.id}, ${scrobbles.userId}, ${scrobbles.artistId}, ${scrobbles.trackId}
+      FROM spans
+      JOIN ${scrobbles} ON ${scrobbles.playedAt} >= spans.from_at AND ${scrobbles.playedAt} < spans.to_at
+      WHERE ${scrobbles.userId} = ${userId}
+    ),
+    totals AS (
+      SELECT year, count(*)::int AS playcount FROM plays GROUP BY year
+    ),
+    artist_plays AS (
+      SELECT plays.year, artist.id, artist.name, artist.image_id,
+        count(*)::int AS playcount, count(DISTINCT plays.user_id)::int AS listeners
+      FROM plays
+      JOIN LATERAL (
+        SELECT plays.artist_id AS artist_id
+        UNION ALL
+        SELECT ${trackArtists.artistId} FROM ${trackArtists} WHERE ${trackArtists.trackId} = plays.track_id
+      ) credit ON true
+      JOIN ${artists} artist ON artist.id = credit.artist_id
+      GROUP BY plays.year, artist.id
+    ),
+    ranked_artists AS (
+      SELECT *, (row_number() OVER (
+        PARTITION BY year ORDER BY playcount DESC, listeners DESC, name, id
+      ))::int AS place
+      FROM artist_plays
+    ),
+    track_plays AS (
+      SELECT plays.year, track.id, track.title, track.duration, artist.name AS artist, album.title AS album,
+        COALESCE(album.image_id, artist.image_id) AS image,
+        count(*)::int AS playcount, count(DISTINCT plays.user_id)::int AS listeners
+      FROM plays
+      JOIN ${tracks} track ON track.id = plays.track_id
+      JOIN ${artists} artist ON artist.id = track.artist_id
+      LEFT JOIN ${albums} album ON album.id = track.album_id
+      GROUP BY plays.year, track.id, artist.id, album.id
+    ),
+    ranked_tracks AS (
+      SELECT *, (row_number() OVER (
+        PARTITION BY year ORDER BY playcount DESC, listeners DESC, title, id
+      ))::int AS place
+      FROM track_plays
+    )
+    SELECT 'count' AS kind, totals.year, totals.playcount, NULL::int AS place, NULL::int AS id,
+      NULL::text AS name, NULL::text AS image, NULL::text AS title, NULL::int AS duration,
+      NULL::text AS artist, NULL::text AS album, NULL::int AS listeners
+    FROM totals
+    UNION ALL
+    SELECT 'artist', year, playcount, place, id, name, image_id, NULL, NULL, NULL, NULL, listeners
+    FROM ranked_artists WHERE place <= ${limit}
+    UNION ALL
+    SELECT 'track', year, playcount, place, id, NULL, image, title, duration, artist, album, listeners
+    FROM ranked_tracks WHERE place <= ${limit}
+    ORDER BY year DESC, kind, place
+  `);
+  for (const row of rows) {
+    let entry = out.get(row.year);
+    if (!entry) {
+      entry = { playcount: 0, topArtists: [], topTracks: [] };
+      out.set(row.year, entry);
+    }
+    if (row.kind === "count") entry.playcount = row.playcount;
+    else if (row.kind === "artist")
+      entry.topArtists.push({
+        id: row.id!,
+        name: row.name!,
+        image: row.image,
+        playcount: row.playcount,
+        listeners: row.listeners!,
+      });
+    else
+      entry.topTracks.push({
+        id: row.id!,
+        title: row.title!,
+        duration: row.duration!,
+        artist: row.artist!,
+        album: row.album,
+        image: row.image,
+        playcount: row.playcount,
+        listeners: row.listeners!,
+        loved: 0,
+      });
+  }
+  const foundArtists = [...out.values()].flatMap((entry) => entry.topArtists);
+  const foundTracks = [...out.values()].flatMap((entry) => entry.topTracks);
+  if (viewerId && foundTracks.length) {
+    const loved = await withLoved(foundTracks, viewerId, "id");
+    foundTracks.forEach((track, i) => (track.loved = loved[i]!.loved));
+  }
+  if (foundArtists.length) wantBare("artist", foundArtists, (a) => a.id);
+  if (foundTracks.length) wantCovers(foundTracks, (t) => t.id);
+  return out;
+}
+
 /** Most played first. "after" keeps tracks first played since `since`, "before" ones not played since. */
 export async function tracksOnlyPlayed(
   userId: number,
@@ -1718,13 +1845,6 @@ export async function topTracks(s: Scope, limit = 50, offset = 0): Promise<TopLi
   const r = await topTracksRows(s, limit, offset);
   wantCovers(r.items, (r) => r.id);
   return r;
-}
-
-/** For callers that never show a total; skips the count query. */
-export async function topTracksWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<TopTrack[]> {
-  const { items } = await topTracksRows(s, limit, offset, false);
-  wantCovers(items, (t) => t.id);
-  return items;
 }
 
 export async function topPage(kind: Kind, s: Scope, limit: number, offset: number, withTotal: boolean) {

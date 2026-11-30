@@ -6,6 +6,7 @@ import { correct } from "../corrections/service";
 import { bad } from "../http";
 import { tr, type ErrorKey } from "../i18n";
 import { getJson, setJson } from "../kv";
+import { readNames, namesVersion, writeNames } from "./names-cache";
 import type { Locale } from "../../shared/i18n/core";
 import { saveRecordingMbids, tracksOfRecordings } from "../listenbrainz/repo";
 import { clean, norm, now } from "../util";
@@ -71,28 +72,99 @@ export async function unscramble(artist: string, track: string): Promise<{ artis
   return found;
 }
 
-/** The names after community corrections, or null when artist or track is missing. */
-export async function names(input: ScrobbleInput): Promise<TrackNames | null> {
-  let artist = clean(input.artist);
-  let track = clean(input.track);
+type PreparedNames = {
+  key: string;
+  input: ScrobbleInput;
+  artist: string;
+  track: string;
+  album: string;
+};
+
+function prepareNames(input: ScrobbleInput): PreparedNames | null {
+  const artist = clean(input.artist);
+  const track = clean(input.track);
   if (!artist || !track) return null;
+  const album = clean(input.album);
+  return {
+    key: JSON.stringify([artist, track, album, Number(input.duration) || 0, input.artistMbid ?? null]),
+    input,
+    artist,
+    track,
+    album,
+  };
+}
+
+async function calculateNames(prepared: PreparedNames): Promise<TrackNames> {
+  let { artist, track } = prepared;
   const sent = artist;
   const moved = await unscramble(artist, track);
   if (moved) ({ artist, track } = moved);
-  const fixed = correct(artist, track, clean(input.album));
+  const fixed = correct(artist, track, prepared.album);
   const billed = await billing(fixed.artist, fixed.track);
   // the id was for the name as sent
-  const artistMbid = norm(billed.artist) === norm(sent) ? input.artistMbid : null;
-  const sentDuration = Number(input.duration);
+  const artistMbid = norm(billed.artist) === norm(sent) ? prepared.input.artistMbid : null;
+  const sentDuration = Number(prepared.input.duration);
   const duration =
     Number.isFinite(sentDuration) && sentDuration > 0 && sentDuration <= 86_400 ? Math.round(sentDuration) : 0;
   return { ...fixed, ...billed, duration, artistMbid };
+}
+
+const computing = new Map<string, Promise<TrackNames>>();
+
+async function preparedNames(prepared: PreparedNames): Promise<TrackNames> {
+  const cached = readNames(prepared.key);
+  if (cached) return cached;
+  const running = computing.get(prepared.key);
+  if (running) return running;
+  const version = namesVersion();
+  const loading = calculateNames(prepared)
+    .then((names) => {
+      if (namesVersion() === version) writeNames(prepared.key, names);
+      return names;
+    })
+    .finally(() => computing.delete(prepared.key));
+  computing.set(prepared.key, loading);
+  return loading;
+}
+
+/** The names after community corrections, or null when artist or track is missing. */
+export async function names(input: ScrobbleInput): Promise<TrackNames | null> {
+  const prepared = prepareNames(input);
+  return prepared ? preparedNames(prepared) : null;
+}
+
+const NAMES_CONCURRENCY = 8;
+
+/** One result per input, in order, resolving only the distinct name keys in parallel. */
+async function namesMany(inputs: ScrobbleInput[]): Promise<(TrackNames | null)[]> {
+  const prepared = inputs.map(prepareNames);
+  const found = new Map<string, TrackNames>();
+  const seen = new Set<string>();
+  const pending: PreparedNames[] = [];
+  for (const p of prepared) {
+    if (!p || seen.has(p.key)) continue;
+    seen.add(p.key);
+    const cached = readNames(p.key);
+    if (cached) found.set(p.key, cached);
+    else pending.push(p);
+  }
+  let next = 0;
+  const worker = async () => {
+    while (next < pending.length) {
+      const p = pending[next++]!;
+      found.set(p.key, await preparedNames(p));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(NAMES_CONCURRENCY, pending.length) }, worker));
+  return prepared.map((p) => (p ? (found.get(p.key) ?? null) : null));
 }
 
 export async function resolve(input: ScrobbleInput): Promise<TrackRef | null> {
   const n = await names(input);
   return n && resolveTrack(n);
 }
+
+type CheckedScrobble = (TrackNames & { playedAt: number }) | { accepted: false; reason: string; trackId?: number };
 
 /** One result per input, in order. */
 export async function scrobbleMany(
@@ -107,37 +179,24 @@ export async function scrobbleMany(
     reason: tr(locale, `errors.${key}`),
     trackId,
   });
-  const checked = [];
-  const prepared = new Map<string, TrackNames | null>();
-  for (const input of inputs) {
-    const ts = Math.floor(Number(input.timestamp) || now());
-    if (ts > now() + 3600) checked.push(refused("timestampInFuture"));
-    else if (ts < OLDEST) checked.push(refused("timestampTooOld"));
-    else {
-      const key = JSON.stringify([
-        clean(input.artist),
-        clean(input.track),
-        clean(input.album),
-        Number(input.duration) || 0,
-        input.artistMbid,
-      ]);
-      let n = prepared.get(key);
-      if (n === undefined) {
-        n = await names(input);
-        prepared.set(key, n);
-      }
-      checked.push(n ? { ...n, playedAt: ts } : refused("artistTrackRequired"));
-    }
-  }
-  const filed = await repo.recordScrobbles(
-    userId,
-    checked.filter((c) => "playedAt" in c),
-    source,
-    checkpoint
-  );
+  const at = now();
+  const checked: CheckedScrobble[] = new Array(inputs.length);
+  const pending: { index: number; input: ScrobbleInput; playedAt: number }[] = [];
+  inputs.forEach((input, index) => {
+    const ts = Math.floor(Number(input.timestamp) || at);
+    if (ts > at + 3600) checked[index] = refused("timestampInFuture");
+    else if (ts < OLDEST) checked[index] = refused("timestampTooOld");
+    else pending.push({ index, input, playedAt: ts });
+  });
+  const resolved = await namesMany(pending.map((p) => p.input));
+  pending.forEach((p, i) => {
+    const n = resolved[i];
+    checked[p.index] = n ? { ...n, playedAt: p.playedAt } : refused("artistTrackRequired");
+  });
+  const plays = checked.filter((c): c is TrackNames & { playedAt: number } => "playedAt" in c);
+  const filed = await repo.recordScrobbles(userId, plays, source, checkpoint);
   if (filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
   if (source !== "import") {
-    const plays = checked.filter((c) => "playedAt" in c);
     await weigh(
       userId,
       filed.flatMap((r, j) => (r.inserted ? [{ id: r.id!, playedAt: plays[j]!.playedAt }] : []))
@@ -328,30 +387,22 @@ export async function blasts(userId: number, offset: number, z: Zone, viewerId =
   const years = [];
   for (let year = centre.getUTCFullYear() - 1; year >= firstYear; year--) years.push(year);
   const [m, d] = [centre.getUTCMonth(), centre.getUTCDate()];
-  const results: Blasts["years"] = [];
-  const batchSize = 4;
-  for (let i = 0; i < years.length; i += batchSize) {
-    const batch = await Promise.all(
-      years.slice(i, i + batchSize).map(async (year) => {
-        const scope: repo.Scope = {
-          userId,
-          viewerId,
-          from: midnight(z, year, m, d - 3),
-          to: midnight(z, year, m, d + 4),
-        };
-        const playcount = await repo.playcount(scope);
-        if (!playcount) return null;
-
-        const [topArtists, topTracks] = await Promise.all([
-          repo.topArtistsWithoutTotal(scope, 5),
-          repo.topTracksWithoutTotal(scope, 5),
-        ]);
-        const mid = Date.UTC(year, m, d) / 1000;
-        return { year, from: isoDay(mid - 3 * DAY), to: isoDay(mid + 3 * DAY), playcount, topArtists, topTracks };
-      })
-    );
-    results.push(...batch.filter((year) => year !== null));
-  }
+  const found = await repo.blasts(
+    userId,
+    years.map((year) => ({
+      year,
+      from: midnight(z, year, m, d - 3),
+      to: midnight(z, year, m, d + 4),
+    })),
+    5,
+    viewerId
+  );
+  const results: Blasts["years"] = years.flatMap((year) => {
+    const blast = found.get(year);
+    if (!blast) return [];
+    const mid = Date.UTC(year, m, d) / 1000;
+    return [{ year, from: isoDay(mid - 3 * DAY), to: isoDay(mid + 3 * DAY), ...blast }];
+  });
   return { date: isoDay(centre.getTime() / 1000), years: results };
 }
 
