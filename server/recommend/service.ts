@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { TopTrack } from "../../shared/listening";
 import type { Neighbour, Recommendation, SimilarArtist, Taste, TasteLabel } from "../../shared/recommend";
-import { topTracks } from "../listening/repo";
 import { topTagNamesByItem } from "../tags/repo";
 import { getJson, setJson } from "../kv";
 import { now } from "../util";
@@ -21,12 +20,8 @@ async function similarTrackCandidates(artistId: number): Promise<number[][]> {
 
   const close = await repo.similarIds(artistId, 6);
   const sources = [artistId, ...close.map((s) => s.id)];
-  const candidates = await Promise.all(
-    sources.map(async (id, i) => {
-      const { items } = await topTracks({ artistId: id, global: true }, i === 0 ? 5 : 3);
-      return items.map((track) => track.id);
-    })
-  );
+  const top = await repo.topTrackIdsByArtist(sources, 5);
+  const candidates = sources.map((id, i) => (top.get(id) ?? []).slice(0, i === 0 ? 5 : 3));
   await setJson(key, candidates, 10 * 60_000);
   return candidates;
 }

@@ -14,6 +14,7 @@ import {
   tasteFactors,
   tasteNorms,
   tasteQueue,
+  trackArtists,
   tracks,
   userArtists,
   userNeighbours,
@@ -220,6 +221,42 @@ export async function similarIds(artistId: number, limit: number) {
       SELECT ${similarArtists.artistId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
       WHERE ${similarArtists.similarId} = ${artistId}
     ) both GROUP BY id ORDER BY score DESC, id LIMIT ${limit}`);
+}
+
+/** Each artist's `per` chart tracks, lead or credited, without one chart query per artist. */
+export async function topTrackIdsByArtist(artistIds: number[], per: number): Promise<Map<number, number[]>> {
+  const byArtist = new Map<number, number[]>();
+  if (!artistIds.length) return byArtist;
+  const rows = await rowsOf<{ artist: number; id: number }>(sql`
+    WITH candidate_tracks AS MATERIALIZED (
+      SELECT id, title, artist_id, base_listeners, base_playcount FROM ${tracks}
+      WHERE artist_id IN (${idList(artistIds)})
+        OR id IN (SELECT track_id FROM ${trackArtists} WHERE artist_id IN (${idList(artistIds)}))
+    ),
+    pairs AS (
+      SELECT artist_id, id, title, base_listeners, base_playcount FROM candidate_tracks
+      UNION
+      SELECT ta.artist_id, t.id, t.title, t.base_listeners, t.base_playcount
+      FROM candidate_tracks t JOIN ${trackArtists} ta ON ta.track_id = t.id AND ta.artist_id IN (${idList(artistIds)})
+    ),
+    totals AS (
+      SELECT ut.track_id, SUM(ut.plays) AS pc, COUNT(*) AS ls FROM ${userTracks} ut
+      JOIN candidate_tracks c ON c.id = ut.track_id GROUP BY ut.track_id
+    ),
+    ranked AS (
+      SELECT p.artist_id AS artist, p.id, ROW_NUMBER() OVER (PARTITION BY p.artist_id
+          ORDER BY p.base_listeners + COALESCE(totals.ls, 0) DESC, p.base_playcount + COALESCE(totals.pc, 0) DESC,
+            p.title, p.id) AS r
+      FROM pairs p LEFT JOIN totals ON totals.track_id = p.id
+      WHERE p.base_listeners > 0 OR p.base_playcount > 0 OR totals.pc IS NOT NULL
+    )
+    SELECT artist, id FROM ranked WHERE r <= ${per} ORDER BY artist, r`);
+  for (const { artist, id } of rows) {
+    const ids = byArtist.get(artist);
+    if (ids) ids.push(id);
+    else byArtist.set(artist, [id]);
+  }
+  return byArtist;
 }
 
 export async function similarArtistRows(artistId: number, limit: number) {

@@ -112,6 +112,33 @@ test("similarFor reads both directions without repeating a pair", async () => {
   expect(query!.params).toEqual([1, 2, 1, 2]);
 });
 
+test("topTrackIdsByArtist ranks every artist's tracks in one query", async () => {
+  state.rows = [
+    [
+      { artist: 1, id: 11 },
+      { artist: 2, id: 21 },
+    ],
+  ];
+
+  expect(await repo.topTrackIdsByArtist([1, 2], 5)).toEqual(
+    new Map([
+      [1, [11]],
+      [2, [21]],
+    ])
+  );
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("ROW_NUMBER() OVER (PARTITION BY");
+  expect(query!.sql).toContain('"track_artists"');
+  expect(query!.params).toEqual([1, 2, 1, 2, 1, 2, 5]);
+});
+
+test("topTrackIdsByArtist skips the query without artists", async () => {
+  expect(await repo.topTrackIdsByArtist([], 5)).toEqual(new Map());
+  expect(state.queries).toEqual([]);
+});
+
 test("similarArtistRows counts listeners for the limited matches in one query", async () => {
   state.rows = [[{ id: 2, name: "Two", image: null, match: 0.5, listeners: 9 }]];
 

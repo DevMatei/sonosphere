@@ -29,13 +29,11 @@ mock.module("../db/client", () => ({
   databaseUrl: "postgres://test",
 }));
 
-const listening = await import("../listening/repo");
 const tags = await import("../tags/repo");
 const appearance = await import("../users/appearance");
 const wanted = await import("../metadata/wanted");
 const model = await import("./model");
 
-mock.module("../listening/repo", () => ({ ...listening, topTracks: async () => ({ items: [], total: 0 }) }));
 mock.module("../tags/repo", () => ({ ...tags, topTagNamesByItem: async () => new Map() }));
 mock.module("../users/appearance", () => ({ ...appearance, withCosmetics: async <T>(rows: T[]) => rows }));
 mock.module("../metadata/wanted", () => ({
