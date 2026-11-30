@@ -846,21 +846,21 @@ export async function recentWithArt(s: Scope, limit: number, offset: number) {
 export async function milestonePlays(userId: number, ns: number[], viewerId = 0): Promise<Milestone[]> {
   const milestones = [...new Set(ns)].filter((n) => Number.isSafeInteger(n) && n > 0).sort((a, b) => a - b);
   if (!milestones.length) return [];
-  const values = sql.join(
-    milestones.map((n) => sql`(${n}::bigint)`),
+  const wanted = sql.join(
+    milestones.map((n) => sql`${n}::bigint`),
     sql`, `
   );
   const hits = await db.execute<{ id: number; n: number }>(sql`
-    SELECT play.id, milestone.n::int AS n
-    FROM (VALUES ${values}) AS milestone(n)
-    CROSS JOIN LATERAL (
-      SELECT ${scrobbles.id} AS id
+    WITH ranked AS (
+      SELECT ${scrobbles.id} AS id,
+             row_number() OVER (ORDER BY ${scrobbles.playedAt}, ${scrobbles.id}) AS rn
       FROM ${scrobbles}
       WHERE ${scrobbles.userId} = ${userId}
-      ORDER BY ${scrobbles.playedAt}, ${scrobbles.id}
-      LIMIT 1 OFFSET (milestone.n - 1)
-    ) AS play
-    ORDER BY milestone.n
+    )
+    SELECT id, rn::int AS n
+    FROM ranked
+    WHERE rn IN (${wanted})
+    ORDER BY rn
   `);
   if (!hits.length) return [];
   const plays = await playRows().where(
