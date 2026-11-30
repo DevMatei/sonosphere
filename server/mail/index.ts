@@ -4,7 +4,7 @@ import { asc, eq, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
 import { db, transact, type Tx } from "../db/client";
 import { mailLog, outbox } from "../db/schema";
-import { bump, exclusive, tryBump } from "../kv";
+import { bump, exclusive, reserveCounters } from "../kv";
 import { now, rid } from "../util";
 import * as Sentry from "@sentry/bun";
 
@@ -25,16 +25,23 @@ function smtpConfig() {
 }
 
 const smtp = smtpConfig();
-const transport = smtp
-  ? nodemailer.createTransport({
-      ...smtp,
-      // the EHLO name; otherwise it would be this machine's host name
-      name: new URL(SITE_URL).hostname,
-      connectionTimeout: 15_000,
-      greetingTimeout: 15_000,
-      socketTimeout: 30_000,
-    })
-  : nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
+const CONCURRENCY = smtp ? 4 : 1;
+const QUOTA_TTL = 26 * 3600_000;
+const createTransport = () =>
+  smtp
+    ? nodemailer.createTransport({
+        ...smtp,
+        pool: true,
+        maxConnections: CONCURRENCY,
+        maxRequeues: 0,
+        // the EHLO name; otherwise it would be this machine's host name
+        name: new URL(SITE_URL).hostname,
+        connectionTimeout: 15_000,
+        greetingTimeout: 15_000,
+        socketTimeout: 30_000,
+      })
+    : nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
+type Transport = ReturnType<typeof createTransport>;
 const DEV_DIR = join(env.DATA_DIR || "data", "mail");
 
 type Message = { to: string; subject: string; text: string; html: string };
@@ -101,7 +108,7 @@ function compose(m: Message & { messageId?: string | null }): string {
   ].join("\r\n");
 }
 
-async function sendOne(m: Message & { messageId: string }): Promise<void> {
+async function sendOne(transport: Transport, m: Message & { messageId: string }): Promise<void> {
   const info = await transport.sendMail({ envelope: { from: addressOf(FROM), to: [m.to] }, raw: compose(m) });
   if (smtp) return;
   await mkdir(DEV_DIR, { recursive: true });
@@ -120,49 +127,62 @@ async function holdUntilTomorrow() {
   console.error("mail: daily limit reached, holding the rest until tomorrow");
 }
 
+async function deliverOne(transport: Transport, row: typeof outbox.$inferSelect, counter: string) {
+  try {
+    await sendOne(transport, row);
+  } catch (e) {
+    if (DAILY !== null) await bump(counter, -1, QUOTA_TTL);
+    const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    const gap = RETRY[row.attempts];
+    Sentry.captureException(e);
+    if (gap === undefined) {
+      console.error(`mail: giving up on "${row.subject}" after ${row.attempts + 1} tries: ${msg}`);
+      await db.delete(outbox).where(eq(outbox.id, row.id));
+    } else {
+      console.error(`mail: "${row.subject}" failed (try ${row.attempts + 1}), retrying in ${gap}s: ${msg}`);
+      await db
+        .update(outbox)
+        .set({ attempts: row.attempts + 1, nextAt: now() + gap, error: msg })
+        .where(eq(outbox.id, row.id));
+    }
+    return;
+  }
+  // Past this point SMTP has the message; a database failure must not schedule another try.
+  await transact(async (tx) => {
+    await tx.delete(outbox).where(eq(outbox.id, row.id));
+    const at = now();
+    if (row.token) await tx.update(mailLog).set({ sentAt: at, deliveredAt: at }).where(eq(mailLog.token, row.token));
+  });
+}
+
 export async function deliver(): Promise<void> {
   await exclusive("mail", 5 * 60_000, async () => {
-    for (;;) {
-      const due = await db.select().from(outbox).where(lte(outbox.nextAt, now())).orderBy(asc(outbox.id)).limit(20);
-      if (!due.length) return;
-      for (const r of due) {
-        const counter = `mail:${day()}`;
-        let charged = false;
-        if (DAILY !== null) {
-          const used = await tryBump(counter, 1, 26 * 3600_000);
-          if (used === null || used > DAILY) {
-            await holdUntilTomorrow();
-            return;
+    const transport = createTransport();
+    try {
+      for (;;) {
+        const due = await db.select().from(outbox).where(lte(outbox.nextAt, now())).orderBy(asc(outbox.id)).limit(20);
+        if (!due.length) return;
+        for (let offset = 0; offset < due.length; ) {
+          const batch = due.slice(offset, offset + CONCURRENCY);
+          const counter = `mail:${day()}`;
+          const [reserved] =
+            DAILY === null
+              ? [batch.length]
+              : await reserveCounters([{ key: counter, limit: DAILY, ttlMs: QUOTA_TTL }], batch.length);
+          if (!reserved) return await holdUntilTomorrow();
+
+          // Keep the lease until all in-flight sends and their database writes settle.
+          const results = await Promise.allSettled(
+            batch.slice(0, reserved).map((row) => deliverOne(transport, row, counter))
+          );
+          for (const result of results) {
+            if (result.status === "rejected") throw result.reason;
           }
-          charged = true;
+          offset += reserved;
         }
-        try {
-          await sendOne(r);
-        } catch (e) {
-          if (charged) await bump(counter, -1, 26 * 3600_000);
-          const msg = (e instanceof Error ? e.message : String(e)).slice(0, 500);
-          const gap = RETRY[r.attempts];
-          if (gap === undefined) {
-            console.error(`mail: giving up on "${r.subject}" after ${r.attempts + 1} tries: ${msg}`);
-            Sentry.captureException(e);
-            await db.delete(outbox).where(eq(outbox.id, r.id));
-          } else {
-            console.error(`mail: "${r.subject}" failed (try ${r.attempts + 1}), retrying in ${gap}s: ${msg}`);
-            Sentry.captureException(e);
-            await db
-              .update(outbox)
-              .set({ attempts: r.attempts + 1, nextAt: now() + gap, error: msg })
-              .where(eq(outbox.id, r.id));
-          }
-          continue;
-        }
-        // past this point SMTP has the message; a database failure must not schedule another try
-        await transact(async (tx) => {
-          await tx.delete(outbox).where(eq(outbox.id, r.id));
-          const at = now();
-          if (r.token) await tx.update(mailLog).set({ sentAt: at, deliveredAt: at }).where(eq(mailLog.token, r.token));
-        });
       }
+    } finally {
+      if (smtp) transport.close();
     }
   });
 }
