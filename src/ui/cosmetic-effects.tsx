@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
+import { pixelCollection, type PixelCollection } from "../../shared/pixel-cosmetics";
 import type { UserAppearance } from "../../shared/username-fonts";
+import { spritePixels } from "./pixel-sprite";
 
 /*
  * One canvas for page effects (sparkles, leaves, snow, fireflies, ripples,
@@ -17,7 +19,19 @@ const BURST_ALLOWANCE = 30;
 const FRAME_MS = 1000 / 30;
 const CONFETTI_INTERVAL_MS = 250;
 
-type Kind = "star" | "paper" | "heart" | "leaf" | "snow" | "glow" | "bokeh" | "ring" | "note" | "bubble" | "aurora";
+type Kind =
+  | "star"
+  | "paper"
+  | "heart"
+  | "leaf"
+  | "snow"
+  | "glow"
+  | "bokeh"
+  | "ring"
+  | "note"
+  | "bubble"
+  | "aurora"
+  | "pixel";
 interface Particle {
   kind: Kind;
   x: number;
@@ -33,6 +47,8 @@ interface Particle {
   color: string;
   phase: number;
   text?: string;
+  sprite?: { rows: readonly string[]; colors: PixelCollection["colors"] };
+  pixelDelay?: number;
 }
 
 const SPARKLE = ["#f5d66e", "#ef9cc3", "#8ed6eb", "#c7b0ed"];
@@ -94,7 +110,17 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
   const lowPower =
     navigator.hardwareConcurrency <= 2 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 2;
   const cap = mobile ? 30 : 80;
-  const ambientPage = ["fx.sparkles", "fx.leaves", "fx.snow", "fx.fireflies", "fx.bokeh"].includes(cfg.page ?? "");
+  const pagePixel = cfg.page && pixelCollection(cfg.page);
+  const scrobblePixel = cfg.scrobble && pixelCollection(cfg.scrobble);
+  const pixelPageVelocity: Record<string, [number, number]> = {
+    "fx.pixel-mixtape": [4, -14],
+    "fx.pixel-orbit": [24, 3],
+    "fx.pixel-garden": [-8, -11],
+    "fx.pixel-arcade": [0, 28],
+  };
+  const [pageVx, pageVy] = pixelPageVelocity[cfg.page ?? ""] ?? [0, 0];
+  const ambientPage =
+    Boolean(pagePixel) || ["fx.sparkles", "fx.leaves", "fx.snow", "fx.fireflies", "fx.bokeh"].includes(cfg.page ?? "");
   let ambient = ambientPage && !motion.matches && !lowPower;
   const ps: Particle[] = [];
   let accumulator = 0;
@@ -127,7 +153,23 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
   };
 
   const spawnAmbient = (dt: number) => {
-    if (cfg.page === "fx.sparkles") {
+    if (pagePixel) {
+      accumulator += (mobile ? 1 : 2) * dt;
+      while (accumulator >= 1) {
+        accumulator -= 1;
+        add({
+          ...base(),
+          kind: "pixel",
+          sprite: { rows: pagePixel.page, colors: pagePixel.colors },
+          x: rand(8, Math.max(8, W - 8)),
+          y: rand(0, H),
+          vx: pageVx + rand(-5, 5),
+          vy: pageVy + rand(-4, 4),
+          life: rand(3, 5),
+          size: mobile ? 1 : 2,
+        });
+      }
+    } else if (cfg.page === "fx.sparkles") {
       accumulator += clamp((W * H) / 90000, 2, 9) * dt;
       while (accumulator >= 1) {
         accumulator -= 1;
@@ -193,18 +235,18 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
         });
       }
     } else if (cfg.page === "fx.bokeh") {
-      accumulator += (mobile ? 0.35 : 0.55) * dt;
+      accumulator += (mobile ? 0.9 : 1.4) * dt;
       while (accumulator >= 1) {
         accumulator -= 1;
         add({
           ...base(),
           kind: "bokeh",
           x: rand(0, W),
-          y: H + rand(10, 60),
+          y: rand(H * 0.25, H),
           vx: rand(-4, 4),
           vy: rand(-14, -4),
           life: rand(9, 15),
-          size: rand(18, 46),
+          size: mobile ? rand(24, 50) : rand(30, 68),
           color: pick(BOKEH),
         });
       }
@@ -248,6 +290,18 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
       const { x, y } = p;
       ctx.fillStyle = p.color;
       switch (p.kind) {
+        case "pixel": {
+          if (!p.sprite || p.age < (p.pixelDelay ?? 0)) break;
+          const { rows, colors } = p.sprite;
+          const left = Math.round(x - (rows[0].length * p.size) / 2);
+          const top = Math.round(y - (rows.length * p.size) / 2);
+          ctx.globalAlpha = Math.sin(Math.PI * t) * 0.9;
+          spritePixels(rows, (column, row, shade) => {
+            ctx.fillStyle = colors[shade];
+            ctx.fillRect(left + column * p.size, top + row * p.size, p.size, p.size);
+          });
+          break;
+        }
         case "star":
           ctx.globalAlpha = Math.sin(Math.PI * t) * 0.85;
           drawStar(ctx, x, y, p.size);
@@ -293,9 +347,10 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
           break;
         }
         case "bokeh": {
-          ctx.globalAlpha = Math.sin(Math.PI * t) * 0.28;
+          ctx.globalAlpha = Math.sin(Math.PI * t) * 0.48;
           const g = ctx.createRadialGradient(x, y, 0, x, y, p.size);
           g.addColorStop(0, p.color);
+          g.addColorStop(0.35, p.color);
           g.addColorStop(1, "transparent");
           ctx.fillStyle = g;
           ctx.beginPath();
@@ -368,7 +423,7 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
   };
 
   const labelAt = () => {
-    const el = root.querySelector<HTMLElement>(".now .np");
+    const el = root.querySelector<HTMLElement>(cfg.contained ? ".cos-preview-details" : ".now .np");
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     const cr = measure();
@@ -602,31 +657,61 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     wake();
   };
 
-  let track: string | null = null;
+  const burstPixels = (art: PixelCollection) => {
+    const r = labelAt();
+    if (!r) return;
+    const patterns = {
+      "scrob.pixel-mixtape": { speed: -43, spread: 11, gravity: -10, spacing: 8, delay: 0.09 },
+      "scrob.pixel-orbit": { speed: -25, spread: 8, gravity: -64, spacing: 3, delay: 0.05 },
+      "scrob.pixel-garden": { speed: -30, spread: 16, gravity: 42, spacing: 7, delay: 0.07 },
+      "scrob.pixel-arcade": { speed: -78, spread: 26, gravity: 86, spacing: 5, delay: 0.03 },
+    } as const;
+    const pattern = patterns[cfg.scrobble as keyof typeof patterns];
+    if (!pattern) return;
+    for (let lane = -2; lane <= 2; lane++) {
+      add(
+        {
+          ...base(),
+          kind: "pixel",
+          sprite: { rows: art.scrob, colors: art.colors },
+          x: r.x + lane * Math.min(pattern.spacing, r.width / 5),
+          y: r.y + Math.abs(lane) * 2,
+          vx: lane * pattern.spread,
+          vy: pattern.speed + Math.abs(lane) * 7,
+          ay: pattern.gravity,
+          pixelDelay: Math.abs(lane) * pattern.delay,
+          life: 1.2,
+          size: mobile ? 1 : 2,
+        },
+        true
+      );
+    }
+    wake();
+  };
+
+  const scrobbleBursts: Record<string, () => void> = {
+    "scrob.heart": burstHearts,
+    "scrob.notes": burstNotes,
+    "scrob.stars": burstStars,
+    "scrob.bubbles": burstBubbles,
+    "scrob.spark": burstSpark,
+    "scrob.aurora": burstAurora,
+  };
+  const burst = scrobblePixel ? () => burstPixels(scrobblePixel) : scrobbleBursts[cfg.scrobble ?? ""];
+  const trackChangeOnly = cfg.scrobble === "scrob.spark" || cfg.scrobble === "scrob.aurora";
+  let track: string | undefined;
   const scrobbleTick = () => {
+    if (cfg.contained) {
+      burst?.();
+      return;
+    }
     const row = root.querySelector<HTMLElement>(".now");
     const link =
       row?.querySelector<HTMLAnchorElement>(".c-name a.strong") ?? row?.querySelector<HTMLAnchorElement>(".c-name a");
-    const text = link?.getAttribute("href") ?? link?.textContent?.trim() ?? "";
-    if (!row || !link || !text) {
-      track = null;
-      return;
-    }
-    if (cfg.scrobble === "scrob.spark" || cfg.scrobble === "scrob.aurora") {
-      if (track === null) {
-        track = text;
-        return;
-      }
-      if (text === track) return;
-      track = text;
-      if (cfg.scrobble === "scrob.spark") burstSpark();
-      else burstAurora();
-      return;
-    }
-    if (cfg.scrobble === "scrob.heart") burstHearts();
-    else if (cfg.scrobble === "scrob.notes") burstNotes();
-    else if (cfg.scrobble === "scrob.stars") burstStars();
-    else if (cfg.scrobble === "scrob.bubbles") burstBubbles();
+    const next = link?.getAttribute("href") || link?.textContent?.trim() || undefined;
+    const changed = track !== undefined && track !== next;
+    track = next;
+    if (next && (!trackChangeOnly || changed)) burst?.();
   };
 
   window.addEventListener("resize", onResize);
@@ -636,8 +721,9 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
   if (cfg.page === "fx.cursor") events.addEventListener("pointermove", onMove);
   if (cfg.page === "fx.confetti") events.addEventListener("click", onClick);
   if (cfg.page === "fx.ripple") events.addEventListener("pointerdown", onPress);
-  const period =
-    cfg.scrobble === "scrob.heart"
+  const period = scrobblePixel
+    ? 1800
+    : cfg.scrobble === "scrob.heart"
       ? 1000
       : cfg.scrobble === "scrob.notes"
         ? 1500
@@ -648,8 +734,9 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
             : cfg.scrobble === "scrob.spark" || cfg.scrobble === "scrob.aurora"
               ? 300
               : 0;
-  const scrobbleTimer = cfg.nowPlaying && period ? window.setInterval(scrobbleTick, period) : undefined;
-  if (cfg.nowPlaying && period) scrobbleTick();
+  const interval = cfg.contained && trackChangeOnly ? 1900 : period;
+  const scrobbleTimer = cfg.nowPlaying && interval ? window.setInterval(scrobbleTick, interval) : undefined;
+  if (cfg.nowPlaying && interval) scrobbleTick();
   const io =
     typeof IntersectionObserver === "undefined"
       ? undefined

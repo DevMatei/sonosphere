@@ -8329,6 +8329,177 @@ html[data-profile-shell="custom"] :focus-visible {
   border-radius: 50%;
   pointer-events: none;
 }
+.cos-pixel-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cos-pixel-name {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline-start: 0.22em;
+  vertical-align: -0.03em;
+}
+.cos-pixel-frame {
+  overflow: visible;
+}
+.cos-pixel-frame-lights {
+  opacity: 0.65;
+}
+.cos-decoration[data-motion="on"] .cos-frame-pixel-orbit .cos-pixel-frame-lights {
+  transform-origin: center;
+  animation: cos-spin 8s steps(32) infinite;
+}
+.cos-decoration[data-motion="on"] .cos-frame-pixel-mixtape .cos-pixel-frame-rail {
+  animation: cos-pixel-meter 1.6s steps(3) infinite alternate;
+}
+.cos-decoration[data-motion="on"] .cos-frame-pixel-mixtape .cos-pixel-frame-rail:nth-of-type(even) {
+  animation-delay: -0.8s;
+}
+.cos-decoration[data-motion="on"] .cos-frame-pixel-garden .cos-pixel-frame-lights {
+  animation: cos-breathe 2.8s steps(4) infinite;
+}
+.cos-decoration[data-motion="on"] .cos-frame-pixel-arcade .cos-pixel-frame-lights {
+  animation: cos-pixel-meter 1.1s steps(2) infinite alternate;
+}
+@keyframes cos-pixel-meter {
+  from {
+    opacity: 0.38;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.cos-pixel-letter {
+  position: relative;
+  display: inline-block;
+}
+.cos-pixel-letter > span {
+  display: inline-block;
+}
+.cos-pixel-letter > i {
+  position: absolute;
+  inset: 22% 0;
+  opacity: 0;
+  background: var(--pixel-color);
+  clip-path: polygon(
+    0 20%,
+    33% 20%,
+    33% 0,
+    67% 0,
+    67% 20%,
+    100% 20%,
+    100% 60%,
+    67% 60%,
+    67% 100%,
+    33% 100%,
+    33% 80%,
+    0 80%
+  );
+}
+[data-name-fx="pixel-mixtape"] .cos-pixel-letter > i {
+  clip-path: polygon(
+    0 0,
+    40% 0,
+    40% 20%,
+    60% 20%,
+    60% 0,
+    100% 0,
+    100% 55%,
+    80% 55%,
+    80% 75%,
+    60% 75%,
+    60% 100%,
+    40% 100%,
+    40% 75%,
+    20% 75%,
+    20% 55%,
+    0 55%
+  );
+}
+[data-name-fx="pixel-arcade"] .cos-pixel-letter > i {
+  clip-path: polygon(
+    36% 0,
+    100% 0,
+    100% 24%,
+    64% 24%,
+    64% 44%,
+    88% 44%,
+    88% 64%,
+    58% 64%,
+    58% 83%,
+    32% 83%,
+    32% 100%,
+    5% 100%,
+    5% 68%,
+    30% 68%,
+    30% 41%,
+    12% 41%,
+    12% 20%,
+    36% 20%
+  );
+}
+[data-name-fx="pixel-mixtape"] {
+  --pixel-color: light-dark(#af3858, #f27683);
+  --pixel-y: -0.2em;
+  --pixel-x: 0em;
+}
+[data-name-fx="pixel-orbit"] {
+  --pixel-color: light-dark(#4056b3, #aabaff);
+  --pixel-y: 0em;
+  --pixel-x: 0.17em;
+}
+[data-name-fx="pixel-garden"] {
+  --pixel-color: light-dark(#316c44, #74cb8f);
+  --pixel-y: -0.29em;
+  --pixel-x: 0em;
+}
+[data-name-fx="pixel-arcade"] {
+  --pixel-color: light-dark(#9b36ae, #ed80f4);
+  --pixel-y: 0.12em;
+  --pixel-x: -0.15em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-cos-hidden]) .profile-theme[data-effects-active="on"] .hero-name .cos-pixel-letter > span,
+  :root:not([data-cos-hidden]) .cos-item-main:is(:hover, :focus-visible) .cos-pixel-letter > span {
+    animation: cos-pixel-resolve 4.4s steps(5) infinite;
+    animation-delay: calc(var(--letter) * 48ms);
+  }
+  :root:not([data-cos-hidden]) .profile-theme[data-effects-active="on"] .hero-name .cos-pixel-letter > i,
+  :root:not([data-cos-hidden]) .cos-item-main:is(:hover, :focus-visible) .cos-pixel-letter > i {
+    animation: cos-pixel-fragments 4.4s steps(5) infinite;
+    animation-delay: calc(var(--letter) * 48ms);
+  }
+}
+@keyframes cos-pixel-resolve {
+  0%,
+  7%,
+  32%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+  13%,
+  21% {
+    opacity: 0.08;
+    transform: translate(var(--pixel-x), var(--pixel-y));
+  }
+}
+@keyframes cos-pixel-fragments {
+  0%,
+  7%,
+  32%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+  13%,
+  21% {
+    opacity: 1;
+    transform: translate(var(--pixel-x), var(--pixel-y));
+  }
+}
 .cos-frame-vinyl,
 .cos-frame-pixel,
 .cos-frame-holo,
@@ -8373,7 +8544,14 @@ html[data-profile-shell="custom"] :focus-visible {
 }
 .cos-frame-holo {
   background: conic-gradient(from var(--holo-angle), #ff9ad5, #ffe29a, #9affc8, #9ad6ff, #c79aff, #ff9ad5);
-  transition: --holo-angle 0.25s linear;
+}
+.cos-decoration[data-motion="on"] .cos-frame-holo {
+  animation: cos-holo-colors 6s linear infinite;
+}
+@keyframes cos-holo-colors {
+  to {
+    --holo-angle: 360deg;
+  }
 }
 .cos-frame-laurel {
   inset: -9%;
@@ -9143,6 +9321,9 @@ html[data-profile-shell="custom"] :focus-visible {
   z-index: 1;
   border-radius: inherit;
 }
+.cos-preview .cos-canvas {
+  clip-path: inset(0);
+}
 .cos-canvas[hidden] {
   display: none;
 }
@@ -9150,6 +9331,46 @@ html[data-profile-shell="custom"] :focus-visible {
 .cos-preview.profile-theme {
   position: relative;
   isolation: isolate;
+}
+.cos-preview-panel {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.cos-preview-panel > .cos-preview {
+  width: 100%;
+}
+.cos-item-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.2em;
+  height: 1.2em;
+  color: var(--link);
+}
+.cos-item-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.cos-icon-avatar {
+  --avatar-size: 20px;
+  background: var(--card);
+  border-radius: 50%;
+}
+.cos-item-main > .cos-item-icon {
+  width: 36px;
+  height: 36px;
+  margin-bottom: 4px;
+}
+.cos-none-icon::before {
+  content: "";
+  width: 60%;
+  aspect-ratio: 1;
+  border: 1px dashed var(--muted);
+  border-radius: 50%;
 }
 
 /* ---------- Settings ---------- */
@@ -9255,7 +9476,7 @@ html[data-profile-shell="custom"] :focus-visible {
 }
 .cos-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
   gap: 8px;
   margin-top: 16px;
 }
@@ -9265,12 +9486,14 @@ html[data-profile-shell="custom"] :focus-visible {
   gap: 10px;
   padding-bottom: 12px;
   background: var(--panel);
+  border: 1px solid var(--line);
 }
 .cos-item:hover {
   background: var(--card);
 }
 .cos-item[data-equipped] {
   background: var(--now);
+  border-color: var(--link);
 }
 .cos-item-main {
   display: grid;
@@ -9294,9 +9517,8 @@ html[data-profile-shell="custom"] :focus-visible {
   margin-bottom: 8px;
 }
 .cos-item-sample {
-  min-height: 40px;
-  display: grid;
-  place-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 22px;
   font-weight: 700;
 }

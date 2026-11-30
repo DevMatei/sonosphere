@@ -59,7 +59,6 @@ const Loved = lazy(() => import("./social").then((m) => ({ default: m.Loved })))
 const Obsessions = lazy(() => import("./social").then((m) => ({ default: m.Obsessions })));
 const Playlists = lazy(() => import("./social").then((m) => ({ default: m.Playlists })));
 const UserTags = lazy(() => import("./social").then((m) => ({ default: m.UserTags })));
-const CosmeticsSettings = lazy(() => import("../../ui/cosmetics-settings"));
 
 type Tab =
   | "overview"
@@ -157,7 +156,7 @@ function ProfileActions({ u, mine, onChange }: { u: Profile; mine: boolean; onCh
         <Button kind="btn ghost" href="/settings">
           {t("user.editProfile")}
         </Button>
-        <Button kind="btn ghost" href={`${userUrl(u.username)}/cosmetics`}>
+        <Button kind="btn ghost" href="/settings/appearance#cosmetics">
           {t("user.cosmetics")}
         </Button>
         <Button kind="btn ghost" href="/scrobble">
@@ -200,6 +199,9 @@ export function UserPage({ tab }: { tab: Tab }) {
     <Async q={q}>
       {(u) => {
         const mine = me?.username === u.username;
+        if (tab === "cosmetics") {
+          return <Navigate to={mine ? "/settings/appearance#cosmetics" : userUrl(u.username)} replace />;
+        }
         const locked = u.locked && !mine;
         const details = [u.realname, u.pronouns, u.country].filter(Boolean).join(" · ");
         const since = t("user.scrobblingSince", { date: date(u.registeredAt) });
@@ -290,12 +292,6 @@ export function UserPage({ tab }: { tab: Tab }) {
                 {tab === "neighbours" && !locked && <Neighbours name={u.username} />}
                 {tab === "tags" && <UserTags name={u.username} />}
                 {tab === "shoutbox" && <Shoutbox type="user" id={u.id} />}
-                {tab === "cosmetics" &&
-                  (mine ? (
-                    <CosmeticsSettings />
-                  ) : (
-                    <Empty>{tx("user.onlyOwnerCosmetics", { name: <Username user={u} /> })}</Empty>
-                  ))}
               </Pane>
               <FeedLinks name={u.username} hidden={u.hidden || u.locked} locked={u.locked} />
             </div>

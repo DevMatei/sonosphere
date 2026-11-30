@@ -1,18 +1,19 @@
 import { useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { COSMETIC_SLOTS, type CosmeticSlot, type CosmeticsState } from "../../shared/cosmetics";
+import { COSMETIC_SLOTS, PIXEL_COSMETIC_NAMES, type CosmeticSlot, type CosmeticsState } from "../../shared/cosmetics";
 import { t, type MessageKey } from "../i18n";
 import { api, invalidateAll, useApi, useAuth } from "../lib";
 import { Button } from "../kit";
 import { Async, Section, useAction } from "./base";
+import { CosmeticIcon } from "./cosmetic-icon";
 import { COSMETIC_COLORS, CosmeticAvatar } from "./cosmetics";
 import { ProfileCosmetics } from "./profile-cosmetics";
 import { Username } from "./username";
 
 type Equipped = CosmeticsState["equipped"][number];
 type View = { equipped: Equipped[]; showCosmetics: boolean };
-type Patch = { slot: string; id: string | null; color?: string } | { showCosmetics: boolean };
+type Patch = { slot: CosmeticSlot; id: string | null; color?: string } | { showCosmetics: boolean };
 
-const SLOTS: readonly string[] = COSMETIC_SLOTS;
+const SLOTS = COSMETIC_SLOTS;
 const SLOT_LABELS = {
   accessory: "settings.slotAccessory",
   frame: "settings.slotFrame",
@@ -26,18 +27,19 @@ function applyPatch(view: View, patch: Patch): View {
   if ("showCosmetics" in patch) return { ...view, showCosmetics: patch.showCosmetics };
   const rest = view.equipped.filter((e) => e.slot !== patch.slot);
   if (!patch.id) return { ...view, equipped: rest };
-  const next = {
+  const next: Equipped = {
     slot: patch.slot,
     id: patch.id,
     options: patch.color ? { color: patch.color } : {},
-  } as Equipped;
+  };
   return { ...view, equipped: [...rest, next] };
 }
 
 function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
   const { me, refresh } = useAuth();
   const act = useAction();
-  const [slot, setSlot] = useState("accessory");
+  const [slot, setSlot] = useState<CosmeticSlot>("accessory");
+  const [replay, setReplay] = useState(0);
   const [local, setLocal] = useState<View | null>(null);
   useEffect(() => setLocal(null), [d]);
   const view: View = local ?? {
@@ -75,15 +77,32 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
 
   const owned = d.owned.filter((c) => c.slot === slot);
   const current = view.equipped.find((e) => e.slot === slot);
+  const nowPlaying = view.equipped.some((item) => item.slot === "scrobble_fx");
 
   return (
     <div className="cos-settings">
-      <div className="cos-preview profile-theme">
-        <CosmeticAvatar name={me!.username} image={me!.image} size={96} appearance={appearance} />
-        <div className="hero-name">
-          <Username user={{ ...me!, cosmetics: view.equipped }} />
+      <div className="cos-preview-panel">
+        <div className="cos-preview profile-theme" key={replay}>
+          <CosmeticAvatar
+            name={me!.username}
+            image={me!.image}
+            size={88}
+            appearance={appearance}
+            nowPlaying={nowPlaying}
+          />
+          <div className="hero-name cos-preview-details">
+            <Username user={{ ...me!, cosmetics: view.equipped }} font={me?.usernameFont ?? "default"} />
+          </div>
+          <ProfileCosmetics user={appearance} contained nowPlaying={nowPlaying} />
         </div>
-        <ProfileCosmetics user={appearance} contained />
+        <Button
+          type="button"
+          kind="btn ghost small"
+          disabled={!view.showCosmetics || !view.equipped.length}
+          onClick={() => setReplay((value) => value + 1)}
+        >
+          {t("settings.cosmeticReplay")}
+        </Button>
       </div>
 
       <div className="cos-master">
@@ -121,7 +140,8 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
                 data-equipped={view.equipped.some((e) => e.slot === s) ? "" : undefined}
                 onClick={() => setSlot(s)}
               >
-                {t(SLOT_LABELS[s as CosmeticSlot])}
+                <CosmeticIcon item={{ id: "", slot: s }} />
+                {t(SLOT_LABELS[s])}
                 {count > 0 && <span className="cos-count">{count}</span>}
               </button>
             );
@@ -139,12 +159,15 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
                 disabled={act.busy}
                 onClick={() => current && save({ slot, id: null })}
               >
+                <span className="cos-item-icon cos-none-icon" aria-hidden="true" />
                 <b>{t("settings.none")}</b>
               </button>
             </div>
           )}
           {owned.map((c) => {
             const eq = view.equipped.find((e) => e.id === c.id);
+            const nameKey = PIXEL_COSMETIC_NAMES.get(c.id);
+            const name = nameKey ? t(nameKey) : c.name;
             const sample: Equipped = { slot: c.slot, id: c.id, options: { color: eq?.options.color ?? c.colors[0] } };
             return (
               <div key={c.id} className="cos-item" data-equipped={eq ? "" : undefined}>
@@ -155,27 +178,25 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
                   disabled={act.busy}
                   onClick={() => !eq && save({ slot, id: c.id, color: c.colors[0] })}
                 >
-                  {(c.slot === "accessory" || c.slot === "frame") && (
+                  {c.slot === "accessory" || c.slot === "frame" ? (
                     <CosmeticAvatar
                       name={me!.username}
                       image={me!.image}
                       size={64}
                       appearance={{ cosmetics: [sample], showCosmetics: true }}
                     />
+                  ) : (
+                    <CosmeticIcon item={c} />
                   )}
                   {c.slot === "name_fx" && (
                     <span className="cos-item-sample hero-name">
-                      <Username user={{ ...me!, cosmetics: [sample] }} />
+                      <Username user={{ ...me!, cosmetics: [sample] }} font={me?.usernameFont ?? "default"} />
                     </span>
                   )}
-                  <b>{c.name}</b>
+                  <b>{name}</b>
                 </button>
                 {eq && c.colors.length > 1 && (
-                  <div
-                    className="cos-swatches"
-                    role="group"
-                    aria-label={t("settings.cosmeticColour", { name: c.name })}
-                  >
+                  <div className="cos-swatches" role="group" aria-label={t("settings.cosmeticColour", { name })}>
                     {c.colors.map((color) => (
                       <button
                         type="button"

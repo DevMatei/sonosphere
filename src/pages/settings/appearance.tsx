@@ -3,6 +3,7 @@ import { api, useAuth } from "../../lib";
 import { t, type MessageKey } from "../../i18n";
 import { changeTheme, type ThemePref } from "../../theme";
 import { Section, useAction } from "../../ui/base";
+import CosmeticsSettings from "../../ui/cosmetics-settings";
 import type { ProfileSaved } from "../../../shared/account";
 import { useSaveProfile } from "./shared";
 
@@ -12,7 +13,7 @@ const THEMES: [ThemePref, MessageKey][] = [
   ["dark", "settings.themeDark"],
 ];
 
-export function AppearanceSettings() {
+function ThemeSettings() {
   const { me, setMe } = useAuth();
   const act = useAction();
   const profileTheme = useSaveProfile();
@@ -59,5 +60,18 @@ export function AppearanceSettings() {
       </button>
       {profileTheme.act.note}
     </Section>
+  );
+}
+
+export function AppearanceSettings() {
+  return (
+    <>
+      <div className="narrow-col">
+        <ThemeSettings />
+      </div>
+      <div id="cosmetics">
+        <CosmeticsSettings />
+      </div>
+    </>
   );
 }

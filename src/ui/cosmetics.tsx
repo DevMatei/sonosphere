@@ -1,7 +1,9 @@
-import { Suspense, useEffect, useId, useRef, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import type { UserAppearance } from "../../shared/username-fonts";
+import { pixelCollection } from "../../shared/pixel-cosmetics";
 import { imageUrl, useApi } from "../lib";
 import { ImageWithFallback } from "./image";
+import { PixelSprite } from "./pixel-sprite";
 
 type Equipped = NonNullable<UserAppearance["cosmetics"]>[number];
 
@@ -489,7 +491,15 @@ function Accessory({ item }: { item: Equipped }) {
   const color = item.options?.color ?? "";
   let body: ReactNode = null;
   let layer: "back" | "front" = "back";
-  if (group === "ears") body = <Ears kind={kind} color={color} uid={uid} />;
+  const pixel = pixelCollection(item.id);
+  if (pixel) {
+    body = (
+      <g transform="translate(27 -15) scale(46 27)">
+        <PixelSprite art={pixel} part="accessory" nested />
+      </g>
+    );
+    layer = "front";
+  } else if (group === "ears") body = <Ears kind={kind} color={color} uid={uid} />;
   else if (item.id === "acc.horns") body = <Horns color={color} uid={uid} />;
   else if (item.id === "acc.halo") body = <Halo color={color} />;
   else if (item.id === "acc.headphones") (body = <Headphones color={color} />), (layer = "front");
@@ -589,6 +599,42 @@ function Garden() {
 
 function Frame({ id }: { id: string }) {
   const kind = id.slice(id.indexOf(".") + 1);
+  const pixel = pixelCollection(id);
+  if (pixel) {
+    return (
+      <span className={`cos-frame cos-frame-${kind}`} aria-hidden="true">
+        <svg className="cos-pixel-frame" viewBox="0 0 32 32" shapeRendering="crispEdges">
+          <path
+            fill={pixel.colors[0]}
+            d="M9 0h14v2h4v3h3v4h2v14h-2v4h-3v3h-4v2H9v-2H5v-3H2v-4H0V9h2V5h3V2h4z M10 2v2H6v2H4v4H2v12h2v4h2v2h4v2h12v-2h4v-2h2v-4h2V10h-2V6h-2V4h-4V2z"
+            fillRule="evenodd"
+          />
+          {[0, 90, 180, 270].map((angle) => (
+            <g key={angle} className="cos-pixel-frame-rail" transform={`rotate(${angle} 16 16)`}>
+              <g transform="translate(10 0) scale(6 3)">
+                <PixelSprite art={pixel} part="frame" nested />
+              </g>
+              <g transform="translate(16 0) scale(6 3)">
+                <PixelSprite art={pixel} part="frame" nested />
+              </g>
+            </g>
+          ))}
+          <g className="cos-pixel-frame-motif" transform="translate(12 26) scale(8)">
+            <PixelSprite art={pixel} part="name" nested />
+          </g>
+          <g fill={pixel.colors[2]} className="cos-pixel-frame-lights">
+            {kind === "pixel-orbit" ? (
+              <path d="M15-2h2v2h-2zM2 24h2v2H2zM30 24h2v2h-2z" />
+            ) : kind === "pixel-garden" ? (
+              <path d="M3 4h3v1H3zM4 3h1v3H4zM26 4h3v1h-3zM27 3h1v3h-1zM3 27h3v1H3zM4 26h1v3H4zM26 27h3v1h-3zM27 26h1v3h-1z" />
+            ) : (
+              <path d="M4 5h2v2H4zM26 5h2v2h-2zM4 25h2v2H4zM26 25h2v2h-2z" />
+            )}
+          </g>
+        </svg>
+      </span>
+    );
+  }
   return (
     <span aria-hidden="true" className={`cos-frame cos-frame-${kind}`}>
       {kind === "laurel" && <Laurel />}
@@ -665,19 +711,12 @@ export function CosmeticAvatar({
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => (ref.current ? watchOffscreen(ref.current) : undefined), []);
-  const holo = appearance?.cosmetics?.some((c) => c.id === "frame.holo");
-  const onHolo = (e: PointerEvent<HTMLSpanElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const a = Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
-    e.currentTarget.style.setProperty("--holo-angle", `${Math.round((a * 180) / Math.PI + 90)}deg`);
-  };
   return (
     <span
       ref={ref}
       className="cos-avatar"
       data-now-playing={nowPlaying ? "on" : "off"}
       style={{ width: size, height: size, "--avatar-size": `${size}px` } as CSSProperties}
-      onPointerMove={holo ? onHolo : undefined}
     >
       <span className="cos-media">
         {children ?? (

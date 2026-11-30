@@ -1,4 +1,6 @@
 import { Suspense, useEffect, type ComponentProps } from "react";
+import { pixelCollection } from "../../shared/pixel-cosmetics";
+import { PixelSprite } from "./pixel-sprite";
 import { USERNAME_FONTS, type UserAppearance } from "../../shared/username-fonts";
 import { useApi, useAuth } from "../lib";
 
@@ -56,6 +58,7 @@ export function Username({
     document.head.append(link);
   }, [family, selected]);
   const nameEffect = user?.cosmetics?.find((c) => c.slot === "name_fx");
+  const pixel = nameEffect && pixelCollection(nameEffect.id);
   return (
     <span
       {...props}
@@ -67,6 +70,22 @@ export function Username({
         <Suspense fallback={text}>
           <ResolvedUsername name={text} />
         </Suspense>
+      ) : pixel && text ? (
+        <>
+          {Array.from(text).map((letter, index) => (
+            <span
+              className="cos-pixel-letter"
+              key={index}
+              style={{ "--letter": index % 14 } as import("react").CSSProperties}
+            >
+              <span>{letter}</span>
+              <i aria-hidden="true" />
+            </span>
+          ))}
+          <span className="cos-pixel-name">
+            <PixelSprite art={pixel} part="name" />
+          </span>
+        </>
       ) : (nameEffect?.id === "name.bounce" ||
           nameEffect?.id === "name.cascade" ||
           nameEffect?.id === "name.marquee") &&

@@ -1,3 +1,5 @@
+import settings from "./i18n/en/settings";
+
 export const COSMETIC_SLOTS = ["accessory", "frame", "name_fx", "page_fx", "scrobble_fx"] as const;
 export type CosmeticSlot = (typeof COSMETIC_SLOTS)[number];
 export type EquippedCosmetic = {
@@ -19,6 +21,26 @@ const item = (id: string, name: string, slot: CosmeticSlot, colors = "", descrip
   description,
   colors: colors.split(",").filter(Boolean),
 });
+const pixelSlots = { accessory: "acc", frame: "frame", name_fx: "name", page_fx: "fx", scrobble_fx: "scrob" } as const;
+const pixelNames = {
+  mixtape: ["pixelCassette", "pixelTapeLoop", "pixelStereo", "pixelLoveLetters", "pixelChiptune"],
+  orbit: ["pixelSaucer", "pixelDock", "pixelNorthStar", "pixelPlanets", "pixelLiftoff"],
+  garden: ["pixelSprout", "pixelTrellis", "pixelPosy", "pixelPollen", "pixelFallingLeaves"],
+  arcade: ["pixelVisor", "pixelCheckpoint", "pixelHighScore", "pixelInvaders", "pixelPowerUp"],
+} as const;
+
+const pixelItems = Object.entries(pixelNames).flatMap(([theme, names]) =>
+  COSMETIC_SLOTS.map((slot, index) => {
+    const name = names[index];
+    return {
+      key: `settings.${name}` as const,
+      cosmetic: item(`${pixelSlots[slot]}.pixel-${theme}`, settings[name], slot),
+    };
+  })
+);
+
+export const PIXEL_COSMETIC_NAMES = new Map(pixelItems.map(({ key, cosmetic }) => [cosmetic.id, key]));
+
 export const COSMETICS: Cosmetic[] = [
   item("ears.cat", "Cat Ears", "accessory", "orange,black,white,grey,calico,pink"),
   item("ears.dog", "Dog Ears", "accessory", "brown,golden,black,white,spotted"),
@@ -95,6 +117,7 @@ export const COSMETICS: Cosmetic[] = [
   item("scrob.stars", "Star Shower", "scrobble_fx", "", "Small stars drift up while a track plays."),
   item("scrob.bubbles", "Bubbles", "scrobble_fx", "", "Outline bubbles rise and fade."),
   item("scrob.aurora", "Aurora", "scrobble_fx", "", "A brief ribbon of light on track changes."),
+  ...pixelItems.map(({ cosmetic }) => cosmetic),
 ];
 export type CosmeticsState = {
   owned: Cosmetic[];

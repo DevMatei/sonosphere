@@ -36,7 +36,7 @@ export function Settings() {
           </NavLink>
         ))}
       </nav>
-      <div className="narrow-col">
+      <div className={tab === "appearance" ? undefined : "narrow-col"}>
         <Pane key={me?.id}>
           {tab === "profile" && <ProfileSettings />}
           {tab === "profile" && <InviteSettings />}

@@ -3,7 +3,15 @@ import { Ico } from "../icons";
 import { Button, Input } from "../kit";
 import { api, useApi } from "../lib";
 import { Async, Section, useAction } from "../ui/base";
-import { COSMETIC_SLOTS, type CosmeticSlot, type Cosmetic, type CosmeticsState } from "../../shared/cosmetics";
+import {
+  COSMETIC_SLOTS,
+  PIXEL_COSMETIC_NAMES,
+  type CosmeticSlot,
+  type Cosmetic,
+  type CosmeticsState,
+} from "../../shared/cosmetics";
+import { t as siteT } from "../i18n";
+import { CosmeticIcon } from "../ui/cosmetic-icon";
 import type { AdminKey } from "./common";
 import { t } from "./i18n";
 
@@ -14,6 +22,11 @@ const SLOT_LABELS: Record<CosmeticSlot, AdminKey> = {
   page_fx: "admin.slotPageFx",
   scrobble_fx: "admin.slotScrobbleFx",
 };
+
+function cosmeticName(cosmetic: Cosmetic) {
+  const key = PIXEL_COSMETIC_NAMES.get(cosmetic.id);
+  return key ? siteT(key) : cosmetic.name;
+}
 
 type Result = {
   catalog: Cosmetic[];
@@ -67,8 +80,9 @@ export function CosmeticsAdmin({ name }: { name: string }) {
                             setIds((v) => (v.includes(c.id) ? v.filter((id) => id !== c.id) : [...v, c.id]))
                           }
                         >
+                          <CosmeticIcon item={c} />
                           {ids.includes(c.id) && <Ico.Check />}
-                          {c.name}
+                          {cosmeticName(c)}
                         </Button>
                       ))}
                   </div>
