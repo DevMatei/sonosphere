@@ -14,6 +14,8 @@ const state = {
   json: new Map<string, unknown>(),
   sets: [] as { members: string[]; cap: number }[],
   added: undefined as number | undefined,
+  rejectBulk: false,
+  deletes: 0,
 };
 
 const cursor = (pages: Row[][]) => ({
@@ -60,7 +62,11 @@ mock.module("./es", () => ({
   esOn: true,
   putTemplate: async () => {},
   es: async (_method: string, path: string, body?: unknown) => {
-    if (path.startsWith("/_bulk")) state.batches.push(body as unknown[]);
+    if (path.startsWith("/_bulk")) {
+      if (state.rejectBulk) throw new Error("bulk failed");
+      state.batches.push(body as unknown[]);
+    }
+    if (path.includes("_delete_by_query")) state.deletes++;
     return { errors: false };
   },
   EsUnavailable: class EsUnavailable extends Error {},
@@ -70,7 +76,7 @@ mock.module("../../shared/log", () => ({
   logger: () => ({ debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }),
 }));
 
-const { flushSearchIndex } = await import("./sync");
+const { flushSearchIndex, sweepSearchIndex } = await import("./sync");
 
 beforeEach(() => {
   state.queue = [];
@@ -83,6 +89,8 @@ beforeEach(() => {
   state.json.clear();
   state.sets = [];
   state.added = undefined;
+  state.rejectBulk = false;
+  state.deletes = 0;
 });
 
 test("a rename writes the artist and all of its children in one bulk request", async () => {
@@ -144,6 +152,30 @@ test("track documents use the trigger-maintained listener total", async () => {
     { index: { _index: "ours_tracks", _id: "20" } },
     expect.objectContaining({ pop: 9 }),
   ]);
+});
+
+test("a full dirty queue schedules a resweep from the dropped ids", async () => {
+  state.queue = ["tracks:20"];
+  state.byId.tracks = [{ id: 20, name: "Song", artist: "Artist", pop: 9 }];
+  state.rejectBulk = true;
+  state.added = 0;
+
+  await expect(flushSearchIndex()).rejects.toThrow("bulk failed");
+
+  expect(state.json.get("search:resweep")).toEqual({ tracks: 20 });
+});
+
+test("a scheduled resweep walks only from the recorded id and leaves deletions to the daily sweep", async () => {
+  state.json.set("search:resweep", { tracks: 42 });
+  state.sweep.tracks = [[{ id: 43, name: "Song", artist: "Artist", pop: 9 }]];
+
+  await sweepSearchIndex();
+
+  const query = state.queries.find((q) => q.text.includes("FROM tracks x"))!;
+  expect(query.text).toContain("WHERE x.id > $1");
+  expect(query.params).toEqual([42]);
+  expect(state.deletes).toBe(0);
+  expect(state.json.get("search:resweep")).toEqual({});
 });
 
 test("a deleted document is removed in the same batch", async () => {

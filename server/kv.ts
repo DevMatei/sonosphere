@@ -494,33 +494,37 @@ export async function takeJson<T>(key: string): Promise<T | null> {
 }
 
 const SET_ADD = `
-local cap, n = tonumber(ARGV[1]), redis.call('SCARD', KEYS[1])
+local cap, n, added = tonumber(ARGV[1]), redis.call('SCARD', KEYS[1]), 0
 for i = 2, #ARGV do
   if n >= cap then break end
-  if redis.call('SADD', KEYS[1], ARGV[i]) == 1 then n = n + 1 end
+  if redis.call('SADD', KEYS[1], ARGV[i]) == 1 then n = n + 1; added = added + 1 end
 end
-return n`;
+return added`;
 
 const memSets = new Map<string, Set<string>>();
 
-/** Members beyond `cap` are dropped. */
-// adds members one by one until the set holds `cap`, in one step so concurrent callers cannot overshoot
-
-export async function setAdd(key: string, members: string[], cap: number): Promise<void> {
-  if (!members.length) return;
+/** Adds members one by one until the set holds `cap`, in one step so concurrent callers cannot overshoot. Returns how many were stored; fewer than given means the cap was reached. */
+export async function setAdd(key: string, members: string[], cap: number): Promise<number> {
+  if (!members.length) return 0;
   if (!client) {
     const set = memSets.get(key) ?? new Set();
     memSets.set(key, set);
+    let added = 0;
     for (const m of members) {
-      if (set.size < cap) set.add(m);
+      if (set.size >= cap) break;
+      if (!set.has(m)) {
+        set.add(m);
+        added++;
+      }
     }
-    return;
+    return added;
   }
   if (ready) await ready;
   try {
-    await client.send("EVAL", [SET_ADD, "1", PREFIX + "s:" + key, String(cap), ...members]);
+    return Number(await client.send("EVAL", [SET_ADD, "1", PREFIX + "s:" + key, String(cap), ...members]));
   } catch (e) {
     warn(e);
+    return 0;
   }
 }
 

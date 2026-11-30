@@ -19,6 +19,7 @@ const QUEUE = "search:dirty";
 const QUEUE_CAP = 200_000;
 const SWEPT = "search:swept";
 const SWEEP_HELD = "search:sweep-held";
+const RESWEEP = "search:resweep";
 const RETRY = "search:retry";
 const DAY = 86_400;
 
@@ -116,6 +117,30 @@ async function childWrites(artistIds: number[]): Promise<Write[]> {
   return writes;
 }
 
+// A full queue loses the newest changes, so remember where the oldest one was and sweep that range later.
+async function noteOverflow(members: string[]) {
+  const from: Partial<Record<Kind, number>> = {};
+  for (const member of members) {
+    const [kind, raw] = member.split(":");
+    if (!KINDS.includes(kind as Kind)) continue;
+    const id = Number(raw);
+    if (!Number.isFinite(id)) continue;
+    const key = kind as Kind;
+    from[key] = Math.min(from[key] ?? id, id);
+  }
+  if (!Object.keys(from).length) return;
+  const pending = (await getJson<Partial<Record<Kind, number>>>(RESWEEP)) ?? {};
+  let changed = false;
+  for (const [kind, id] of Object.entries(from) as [Kind, number][]) {
+    if (pending[kind] !== undefined && pending[kind]! <= id) continue;
+    pending[kind] = id;
+    changed = true;
+  }
+  if (!changed) return;
+  await setJson(RESWEEP, pending, 7 * DAY * 1000);
+  log.warn("Search dirty queue full, scheduling resweep", { from: pending });
+}
+
 async function flush() {
   for (;;) {
     const taken = await setTake(QUEUE, 2000);
@@ -132,19 +157,23 @@ async function flush() {
       }
       await write(...writes);
     } catch (e) {
-      await setAdd(QUEUE, taken, QUEUE_CAP);
+      const added = await setAdd(QUEUE, taken, QUEUE_CAP);
+      if (added < taken.length) await noteOverflow(taken);
       throw e;
     }
   }
 }
 
-async function sweep() {
+async function sweep(from?: Partial<Record<Kind, number>>) {
   const started = now();
-  for (const kind of KINDS) {
-    for await (const page of indexPg().unsafe<Doc[]>(SELECT[kind]).cursor(PAGE)) {
+  const kinds = from ? KINDS.filter((kind) => from[kind] !== undefined) : KINDS;
+  for (const kind of kinds) {
+    const query = indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id > $1 ORDER BY x.id`, [from?.[kind] ?? 0]);
+    for await (const page of query.cursor(PAGE)) {
       await write({ kind, docs: await withListeners(kind, page), gone: [] });
       await Bun.sleep(SWEEP_PAUSE);
     }
+    if (from) continue;
     const r = await es<{ timed_out?: boolean; failures?: unknown[] }>(
       "POST",
       `/ours_${kind}/_delete_by_query?conflicts=proceed`,
@@ -156,13 +185,23 @@ async function sweep() {
       throw new Error(`search index: sweep of ${kind} incomplete ${JSON.stringify(r.failures ?? []).slice(0, 300)}`);
     }
   }
+  if (from) {
+    await setJson(RESWEEP, {}, 1);
+    log.info("Search index reswept", { seconds: now() - started, from });
+    return;
+  }
   await setJson(SWEPT, started, 3 * DAY * 1000);
   log.info("Search index swept", { seconds: now() - started });
 }
 
 async function sweepIfDue() {
-  const at = await getJson<number>(SWEPT);
   if (await getJson<boolean>(SWEEP_HELD)) return;
+  const from = await getJson<Partial<Record<Kind, number>>>(RESWEEP);
+  if (from && Object.keys(from).length) {
+    await sync("search-sweep", 10 * 60_000, () => sweep(from));
+    return;
+  }
+  const at = await getJson<number>(SWEPT);
   if (!at || at < now() - DAY) await sync("search-sweep", 10 * 60_000, sweep);
 }
 
@@ -214,7 +253,9 @@ export function startSearchSync() {
   if (!esOn) return;
   g.__spinSearchListen?.then((l) => l.unlisten()).catch(report);
   g.__spinSearchListen = indexPg().listen("search", (msg) => {
-    setAdd(QUEUE, [msg], QUEUE_CAP).catch(report);
+    setAdd(QUEUE, [msg], QUEUE_CAP)
+      .then((added) => (added ? undefined : noteOverflow([msg])))
+      .catch(report);
   });
   g.__spinSearchListen.catch(report);
 }
