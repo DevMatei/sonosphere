@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { catalogueGet, NoCapacity } from "../spotify/service";
 import * as mbdb from "./mbdb";
 import { spotifyCatalogue } from "../spotify/catalogue";
+import { cachedLookup } from "./source-cache";
 import type { ArtistCredit, Credits } from "../../shared/credits";
 
 type Json = Record<string, unknown>;
@@ -65,7 +66,13 @@ async function discard(res: Response): Promise<void> {
   } catch {}
 }
 
-async function mb(path: string, params: Record<string, string>): Promise<Json | null> {
+function mb(path: string, params: Record<string, string>): Promise<Json | null> {
+  const query = new URLSearchParams({ ...params, fmt: "json" });
+  query.sort();
+  return cachedLookup("musicbrainz", path, [query.toString()], () => requestMb(path, query));
+}
+
+async function requestMb(path: string, query: URLSearchParams): Promise<Json | null> {
   let res: Response | null = null;
   // MusicBrainz turns requests away (503) when busy overall, even within the limit: try the mirror, then each again
   for (let tries = 0; tries < 4 && !res; tries++) {
@@ -74,7 +81,7 @@ async function mb(path: string, params: Record<string, string>): Promise<Json | 
     if (tries >= MB.length) await wait(1000 + Math.random() * 1000);
     await turn(server.name, 1100);
     try {
-      const r = await fetch(`${server.base}${path}?${new URLSearchParams({ ...params, fmt: "json" })}`, {
+      const r = await fetch(`${server.base}${path}?${query}`, {
         headers: { "User-Agent": agent(), Accept: "application/json" },
         signal: AbortSignal.timeout(15_000),
       });
@@ -98,7 +105,9 @@ async function mb(path: string, params: Record<string, string>): Promise<Json | 
     await discard(res);
     throw new Error(`MusicBrainz ${path} answered ${res.status}`);
   }
-  return asObject(await res.json().catch(() => null));
+  const body = asObject(await res.json());
+  if (!body) throw new Error(`MusicBrainz ${path} returned an invalid response`);
+  return body;
 }
 
 const phrase = (s: string) => `"${s.replace(/[\\"]/g, (m) => `\\${m}`)}"`;
@@ -451,9 +460,14 @@ export async function coverArt(
 const lane = new AsyncLocalStorage<"spare">();
 export const inSpareTime = <T>(job: () => Promise<T>) => lane.run("spare", job);
 
-async function sp(path: string): Promise<Json | null> {
-  if (!spotifyCatalogue()) throw new Busy("spotify");
+function sp(path: string): Promise<Json | null> {
   const spare = lane.getStore() === "spare";
+  // A page lookup must not inherit a background request's shorter wait or capacity limits.
+  return cachedLookup("spotify", "GET", [path], () => requestSpotify(path, spare), spare ? "spare" : "interactive");
+}
+
+async function requestSpotify(path: string, spare: boolean): Promise<Json | null> {
+  if (!spotifyCatalogue()) throw new Busy("spotify");
   await pausedFor("spotify");
   if (spare) await turn("spotify-spare", 1000, 2000);
   else await turn("spotify", 150);
@@ -609,7 +623,13 @@ export async function lastfmCall(
 const LF_BLANK = "2a96cbd8b46e442fc41c2b86b821562f";
 
 /** Null when Last.fm has nothing by that name. */
-async function lastfm(method: string, params: Record<string, string>): Promise<Json | null> {
+function lastfm(method: string, params: Record<string, string>): Promise<Json | null> {
+  const query = new URLSearchParams(params);
+  query.sort();
+  return cachedLookup("lastfm", method, [query.toString()], () => requestLastfm(method, params));
+}
+
+async function requestLastfm(method: string, params: Record<string, string>): Promise<Json | null> {
   await pausedFor("lastfm");
   await turn("lastfm", 250);
   const r = await lastfmCall({ ...params, method, autocorrect: "0" });

@@ -470,7 +470,9 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
       if (res.status === 401 || res.status === 403) continue;
       if (res.status === 404 || res.status === 400) return null;
       if (!res.ok) throw new Error(`Spotify ${path.split("?")[0]} answered ${res.status}`);
-      return asObject(await res.json().catch(() => null));
+      const body = asObject(await res.json());
+      if (!body) throw new Error(`Spotify ${path.split("?")[0]} returned an invalid response`);
+      return body;
     } catch (e) {
       if (e instanceof Slowed || e instanceof Revoked || e instanceof Stale) continue;
       throw e;
