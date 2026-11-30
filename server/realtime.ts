@@ -1,5 +1,5 @@
 import type { Server, ServerWebSocket } from "bun";
-import { sessionUser, viewerOf } from "./auth/session";
+import { sessionActorIds, viewerOf } from "./auth/session";
 import { crossSite, ipOf, tokenOf } from "./http";
 import { hits, publish, subscribe } from "./kv";
 import { findById, findByName, type User } from "./users/repo";
@@ -250,12 +250,26 @@ export function disconnect(userId: number) {
 
 const sweep = globalThis as { __spinSocketSweep?: ReturnType<typeof setInterval> };
 clearInterval(sweep.__spinSocketSweep);
+let sweeping = false;
 sweep.__spinSocketSweep = setInterval(async () => {
-  for (const set of [...sockets.values()]) {
-    for (const ws of [...set]) {
-      if (!ws.data.userId) continue;
-      const user = await sessionUser(ws.data.token).catch(() => null);
-      if (user?.id !== ws.data.actorId) closeQuietly(ws, "Session ended");
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    const authenticated = [...sockets.entries()].flatMap(([userId, set]) => (userId ? [...set] : []));
+    const byToken = Map.groupBy(authenticated, (ws) => ws.data.token);
+    const tokens = [...byToken.keys()];
+    const batchSize = 1000;
+    for (let start = 0; start < tokens.length; start += batchSize) {
+      const batch = tokens.slice(start, start + batchSize);
+      const actors = await sessionActorIds(batch).catch(() => null);
+      for (const token of batch) {
+        const actorId = actors?.get(token);
+        for (const ws of byToken.get(token)!) {
+          if (actorId !== ws.data.actorId) closeQuietly(ws, "Session ended");
+        }
+      }
     }
+  } finally {
+    sweeping = false;
   }
 }, 60_000);

@@ -1,4 +1,4 @@
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, type SQL } from "drizzle-orm";
 import { db } from "../db/client";
 import { sessions, users } from "../db/schema";
 import { digest, now } from "../util";
@@ -31,6 +31,10 @@ function touchSession(hash: string, req: Request) {
     .catch((e) => console.error(e));
 }
 
+function validSession(match: SQL) {
+  return and(match, eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE));
+}
+
 export async function sessionUser(token: string, req?: Request) {
   if (!token) return null;
   const hash = digest(token);
@@ -38,10 +42,22 @@ export async function sessionUser(token: string, req?: Request) {
     .select({ user: users, lastSeenAt: sessions.lastSeenAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.token, hash), eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE)))
+    .where(validSession(eq(sessions.token, hash)))
     .limit(1);
   if (row && req) touchSession(hash, req);
   return row?.user ?? null;
+}
+
+export async function sessionActorIds(tokens: string[]): Promise<Map<string, number>> {
+  if (!tokens.length) return new Map();
+  const hashes = tokens.map(digest);
+  const tokensByHash = new Map(hashes.map((hash, index) => [hash, tokens[index]]));
+  const rows = await db
+    .select({ hash: sessions.token, actorId: users.id })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(validSession(inArray(sessions.token, hashes)));
+  return new Map(rows.map(({ hash, actorId }) => [tokensByHash.get(hash)!, actorId]));
 }
 
 // local development runs over plain http, where a Secure cookie would never be sent back
