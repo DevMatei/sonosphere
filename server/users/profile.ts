@@ -130,13 +130,20 @@ export async function artistLibrary(
   viewerId: number | undefined
 ): Promise<UserArtistLibrary> {
   const scope: listening.Scope = { userId: u.id, artistId: a.id, viewerId };
+  const [counts, first, tracks, albums, weeks] = await Promise.all([
+    listening.counts(scope),
+    repo.firstPlay(u.id, a.id),
+    listening.topTracks(scope, 50),
+    listening.topAlbums(scope, 12),
+    trend(scope, 52),
+  ]);
   return {
     artist: { id: a.id, name: a.name, image: a.imageId },
-    counts: await listening.counts(scope),
-    first: await repo.firstPlay(u.id, a.id),
-    tracks: (await listening.topTracks(scope, 50)).items,
-    albums: (await listening.topAlbums(scope, 12)).items,
-    trend: await trend(scope, 52),
+    counts,
+    first,
+    tracks: tracks.items,
+    albums: albums.items,
+    trend: weeks,
   };
 }
 import { storedProfileLinks } from "../../shared/profile-links";
