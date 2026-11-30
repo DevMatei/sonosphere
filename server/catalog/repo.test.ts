@@ -622,7 +622,7 @@ test("getOrCreateTrackTx respects a locked album track list", async () => {
 
   expect(await repo.getOrCreateTrackTx(conn as unknown as Tx, 3, "Track", 0, 5)).toBe(11);
   expect(state.queries).toHaveLength(2);
-  expect(state.queries[1]!.sql).toContain("for update");
+  expect(state.queries[1]!.sql).toContain("for no key update");
 });
 
 test("getOrCreateTrackTx attaches an album and lists the track at the requested position", async () => {
@@ -734,7 +734,7 @@ test("getOrCreateTrackTx reuses the next album position within a transaction", a
 
   const maxLookups = state.queries.filter((query) => query.sql.toLowerCase().includes("coalesce(max("));
   expect(maxLookups).toHaveLength(1);
-  const locks = state.queries.filter((query) => query.sql.toLowerCase().includes("for update"));
+  const locks = state.queries.filter((query) => query.sql.toLowerCase().includes("for no key update"));
   expect(locks).toHaveLength(1);
   expect(
     state.queries.filter((query) => query.sql.includes('insert into "album_tracks"')).map((query) => query.params)

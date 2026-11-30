@@ -444,7 +444,7 @@ async function albumLocked(tx: Tx, albumId: number): Promise<boolean> {
     .select({ locked: albums.tracklistLocked })
     .from(albums)
     .where(eq(albums.id, albumId))
-    .for("update");
+    .for("no key update");
   const locked = !!album?.locked;
   cache.set(albumId, locked);
   return locked;

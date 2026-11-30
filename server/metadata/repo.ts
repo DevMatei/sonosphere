@@ -60,7 +60,7 @@ export async function attachTrack(trackId: number, albumId: number): Promise<voi
       .select({ locked: albums.tracklistLocked })
       .from(albums)
       .where(eq(albums.id, albumId))
-      .for("update");
+      .for("no key update");
     if (!album || album.locked) return;
     await tx
       .update(tracks)
@@ -130,7 +130,7 @@ export async function setTrackList(
       .select({ locked: albums.tracklistLocked })
       .from(albums)
       .where(eq(albums.id, albumId))
-      .for("update");
+      .for("no key update");
     if (!album || album.locked) return;
     const listed = await tx
       .select({

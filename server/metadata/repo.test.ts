@@ -225,7 +225,7 @@ test("attachTrack does nothing when the album track list is locked", async () =>
   await repo.attachTrack(3, 9);
 
   expect(state.queries).toHaveLength(1);
-  expect(state.queries[0]!.sql).toContain("for update");
+  expect(state.queries[0]!.sql).toContain("for no key update");
 });
 
 test("attachTrack files an unplaced track on the album", async () => {
