@@ -15,6 +15,7 @@ import {
   wikis,
 } from "../db/schema";
 import { timeBucket } from "../db/dialect";
+import { getJson, setJson } from "../kv";
 import { publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import type { Dashboard, DayCount } from "../../shared/admin";
@@ -29,13 +30,24 @@ type Activity = Dashboard["series"];
 // Staff reopen the dashboard repeatedly, and whole-table counts only need to be roughly current.
 let cached: { at: number; pending: Promise<Totals> } | null = null;
 
-export function totals(t: number): Promise<Totals> {
+const totalsKey = (t: number) => `admin:totals:${Math.floor(t / TOTALS_TTL)}`;
+
+export async function totals(t: number): Promise<Totals> {
   if (cached && t - cached.at < TOTALS_TTL) return cached.pending;
+  const key = totalsKey(t);
+  const shared = await getJson<Totals>(key);
+  if (shared) {
+    cached = { at: t, pending: Promise.resolve(shared) };
+    return shared;
+  }
   const entry = { at: t, pending: loadTotals(t) };
   cached = entry;
-  entry.pending.catch(() => {
-    if (cached === entry) cached = null;
-  });
+  entry.pending.then(
+    (value) => setJson(key, value, TOTALS_TTL * 1000),
+    () => {
+      if (cached === entry) cached = null;
+    }
+  );
   return entry.pending;
 }
 
