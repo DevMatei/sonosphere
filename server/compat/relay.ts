@@ -53,6 +53,40 @@ async function mirror(userId: number, p: Params): Promise<void> {
   }
 }
 
+const MIRROR_WORKERS = 2;
+const MIRROR_QUEUE_MAX = 100;
+const mirrorJobs: (() => Promise<void>)[] = [];
+const mirrorWaiters: (() => void)[] = [];
+let mirrorActive = 0;
+
+function reportMirror(userId: number, method: unknown) {
+  return (error: unknown) => {
+    log.error("could not mirror relayed scrobble", { userId, method, error });
+    Sentry.captureException(error);
+  };
+}
+
+function drainMirrors() {
+  while (mirrorActive < MIRROR_WORKERS && mirrorJobs.length) {
+    const job = mirrorJobs.shift()!;
+    mirrorActive++;
+    void job().finally(() => {
+      mirrorActive--;
+      drainMirrors();
+    });
+    if (mirrorJobs.length < MIRROR_QUEUE_MAX && mirrorWaiters.length) mirrorWaiters.shift()!();
+  }
+}
+
+// Full queues wait for a worker, so a replayed backlog cannot keep every relay request writing at once.
+async function queueMirror(userId: number, p: Params): Promise<void> {
+  if (mirrorJobs.length >= MIRROR_QUEUE_MAX) {
+    await new Promise<void>((resolve) => mirrorWaiters.push(resolve));
+  }
+  mirrorJobs.push(() => mirror(userId, p).catch(reportMirror(userId, p.method)));
+  drainMirrors();
+}
+
 async function outboundLimited(req: Request, userId: number): Promise<Response | null> {
   const slow = await throttled(`compat:${ipOf(req)}`, true);
   if (slow) {
@@ -169,12 +203,7 @@ export async function handleRelay(req: Request): Promise<Response> {
     return failed(json, 16, "Last.fm could not be reached. Please try again", 503);
   }
 
-  if (accepted(res, reply)) {
-    mirror(userId, p).catch((e) => {
-      log.error("could not mirror relayed scrobble", { userId, method: p.method, error: e });
-      Sentry.captureException(e);
-    });
-  }
+  if (accepted(res, reply)) await queueMirror(userId, p);
   return new Response(reply, {
     status: res.status,
     headers: {

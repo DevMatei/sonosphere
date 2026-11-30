@@ -21,6 +21,9 @@ const state = {
   fetch: null as null | ((input: string | URL | Request, init?: RequestInit) => Promise<Response>),
   fetchCalls: [] as { url: string; init: RequestInit }[],
   scrobbles: [] as { userId: number; inputs: Record<string, unknown>[]; source: string }[],
+  scrobbleDelay: 0,
+  activeScrobbles: 0,
+  maxActiveScrobbles: 0,
   nowPlaying: [] as { userId: number; track: Record<string, unknown> }[],
   resolved: [] as Record<string, unknown>[],
   loved: [] as { userId: number; trackId: number; loved: boolean }[],
@@ -63,7 +66,11 @@ mock.module("../listening/service", () => ({
     return track.artist === "Glass Harbor" && track.track === "Echoes" ? { trackId: 13 } : null;
   },
   scrobbleMany: async (userId: number, inputs: Record<string, unknown>[], source: string) => {
+    state.activeScrobbles++;
+    state.maxActiveScrobbles = Math.max(state.maxActiveScrobbles, state.activeScrobbles);
+    if (state.scrobbleDelay) await Bun.sleep(state.scrobbleDelay);
     state.scrobbles.push({ userId, inputs, source });
+    state.activeScrobbles--;
     return inputs.map(() => ({ accepted: true, id: 1, artistId: 2, trackId: 3, albumId: null }));
   },
   setNowPlaying: async (userId: number, track: Record<string, unknown>) => {
@@ -184,6 +191,9 @@ beforeEach(() => {
   state.fetch = null;
   state.fetchCalls = [];
   state.scrobbles = [];
+  state.scrobbleDelay = 0;
+  state.activeScrobbles = 0;
+  state.maxActiveScrobbles = 0;
   state.nowPlaying = [];
   state.resolved = [];
   state.loved = [];
@@ -381,6 +391,26 @@ test("the Last.fm relay forwards the call and mirrors an accepted scrobble", asy
       source: "relay",
     },
   ]);
+});
+
+test("relay mirror writes run with bounded concurrency", async () => {
+  state.scrobbleDelay = 10;
+  state.fetch = async () => new Response('<lfm status="ok"></lfm>', { status: 200 });
+
+  const responses = await Promise.all(
+    Array.from({ length: 6 }, (_, i) =>
+      request("/2.0/session-key/2.0/?method=track.scrobble&format=json", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: `method=track.scrobble&artist=Glass+Harbor&track=Echoes&timestamp=${1700000000 + i}`,
+      })
+    )
+  );
+
+  expect(responses.every((response) => response.status === 200)).toBe(true);
+  for (let i = 0; i < 100 && state.scrobbles.length < 6; i++) await Bun.sleep(5);
+  expect(state.scrobbles).toHaveLength(6);
+  expect(state.maxActiveScrobbles).toBeLessThanOrEqual(2);
 });
 
 test("now playing, loved and unloved relays are mirrored", async () => {
