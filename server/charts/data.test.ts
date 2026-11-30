@@ -294,6 +294,21 @@ test("genre filters match normalised tags and scan filtered pages", async () => 
   expect(state.calls).toContain("tags:artist:11,12,13:8");
 });
 
+test("genre filters resolve artist metadata once across the whole scan", async () => {
+  const albums = Array.from({ length: 1001 }, (_, i) => album({ artist: `Scan Artist ${i}` }));
+  state.albums = albums;
+  state.artistRows = new Map(
+    albums.map((row, i) => [String(row.artist).trim().toLowerCase(), { id: 5000 + i, imageId: null }])
+  );
+  state.tags = new Map([[5000, ["Post Rock"]]]);
+
+  const found = await gather(req({ genres: ["post-rock"], width: 1 }), state.viewer);
+
+  expect(found.status).toBe("Ok");
+  expect(state.calls.filter((call) => call.startsWith("find:"))).toHaveLength(1);
+  expect(state.calls.filter((call) => call.startsWith("tags:artist:"))).toHaveLength(1);
+});
+
 test("an artist filter scopes the chart and keeps it all time", async () => {
   state.requireArtistId = 77;
   state.albums = [album({ artist: "Radio Head" })];

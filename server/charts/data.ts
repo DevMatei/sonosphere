@@ -22,7 +22,6 @@ export type Gathered = { status: "Ok"; items: ChartItem[] } | Exclude<ChartReply
 
 const PAGE = 200;
 // how far down the top list a chart looks: further when filters may reject most of it
-const SCAN = 1000;
 const SCAN_FILTERED = 10_000;
 const PREFETCH = 5;
 const TOP_TAGS = 8;
@@ -160,7 +159,6 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   const [from, to] = chartRange(req, user, viewer, !!(year || decade || artistFilter));
   const scope: listening.Scope = { userId: user.id, from, to, viewerId: viewer.id };
   if (artistFilter) scope.artistId = (await requireArtist(artistFilter)).id;
-  const scanLimit = filtered ? SCAN_FILTERED : SCAN;
 
   const loadPage = async (offset: number): Promise<ChartItem[]> => {
     if (albums) {
@@ -192,72 +190,74 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     return found?.get(norm(item.artist))?.id;
   };
 
-  const byGenre = async (pages: ChartItem[][]): Promise<ChartItem[][]> => {
-    if (!genres.length) return pages;
-    const all = pages.flat();
-    const found = albums ? await artistsFor(all.map((item) => item.artist)) : null;
-    const ids = all.map((item) => artistIdOf(item, found)).filter((id): id is number => id !== undefined);
-    const tags = await tagsFor(ids);
-    return pages.map((page) =>
-      page.filter((item) => {
-        const id = artistIdOf(item, found);
-        return id !== undefined && (tags.get(id) ?? []).some((tag) => genres.some((genre) => tag.includes(genre)));
-      })
-    );
-  };
-
-  const byRelease = async (pages: ChartItem[][]): Promise<ChartItem[][]> => {
-    if (!year && !decade) return pages;
-    const dates = await releaseDates(pages.flat().map((item) => item.id));
-    return pages.map((page) =>
-      page.filter((item) => {
-        const found = /^(\d{4})/.exec(dates.get(item.id) ?? "");
-        if (!found) return false;
-        const when = Number(found[1]);
-        return year ? when === year : when >= decade! && when < decade! + 10;
-      })
-    );
-  };
-
-  const bySingles = async (pages: ChartItem[][]): Promise<ChartItem[][]> => {
-    if (!singles) return pages;
-    const all = pages.flat();
-    const found = await artistsFor(all.map((item) => item.artist));
-    const ids = all.map((item) => found.get(norm(item.artist))?.id).filter((id): id is number => id !== undefined);
-    const titles = await singlesFor(ids);
-    return pages.map((page) =>
-      page.filter((item) => {
-        const id = found.get(norm(item.artist))?.id;
-        return id === undefined || titles.get(id)?.has(norm(item.album)) !== true;
-      })
-    );
-  };
-
   // how many survived each filter, to say which one left the chart short
   const left = { all: 0, genres: 0, released: 0 };
   const rowsIn = (pages: ChartItem[][]) => pages.reduce((total, page) => total + page.length, 0);
 
-  // Pages are fetched in batches and filtered as they come, so a match far down the list still counts.
-  const items: ChartItem[] = [];
+  const scan = async (limit: number): Promise<ChartItem[][]> => {
+    const pages: ChartItem[][] = [];
+    let scanned = 0;
+    while (scanned < limit) {
+      const count = Math.min(PREFETCH, Math.ceil((limit - scanned) / PAGE));
+      const offsets = Array.from({ length: count }, (_, index) => scanned + index * PAGE);
+      const fetched = await Promise.all(offsets.map(loadPage));
+      const short = fetched.findIndex((page) => page.length < PAGE);
+      const taken = short === -1 ? fetched : fetched.slice(0, short + 1);
+      pages.push(...taken);
+      scanned += rowsIn(taken);
+      if (short !== -1) break;
+    }
+    return pages;
+  };
+
+  // Resolve every filter's metadata once for the whole scan, not once per batch.
+  const applyFilters = async (pages: ChartItem[][]): Promise<ChartItem[][]> => {
+    const all = pages.flat();
+    left.all = all.length;
+    const dateRows = year || decade ? releaseDates(all.map((item) => item.id)) : null;
+    const found = albums && (genres.length || singles) ? await artistsFor(all.map((item) => item.artist)) : null;
+    const ids = all.map((item) => artistIdOf(item, found)).filter((id): id is number => id !== undefined);
+    const [tags, dates, titles] = await Promise.all([
+      genres.length ? tagsFor(ids) : null,
+      dateRows,
+      singles ? singlesFor(ids) : null,
+    ]);
+
+    let kept = pages;
+    if (genres.length) {
+      kept = kept.map((page) =>
+        page.filter((item) => {
+          const id = artistIdOf(item, found);
+          return id !== undefined && (tags!.get(id) ?? []).some((tag) => genres.some((genre) => tag.includes(genre)));
+        })
+      );
+    }
+    left.genres = rowsIn(kept);
+    if (year || decade) {
+      kept = kept.map((page) =>
+        page.filter((item) => {
+          const date = /^(\d{4})/.exec(dates!.get(item.id) ?? "");
+          if (!date) return false;
+          const when = Number(date[1]);
+          return year ? when === year : when >= decade! && when < decade! + 10;
+        })
+      );
+    }
+    left.released = rowsIn(kept);
+    if (singles) {
+      kept = kept.map((page) =>
+        page.filter((item) => {
+          const id = found?.get(norm(item.artist))?.id;
+          return id === undefined || titles!.get(id)?.has(norm(item.album)) !== true;
+        })
+      );
+    }
+    return kept;
+  };
+
   const target = needed + extra;
-  const batch = filtered ? PREFETCH : Math.ceil(target / PAGE);
-  let scanned = 0;
-  while (items.length < target && scanned < scanLimit) {
-    const count = Math.min(batch, Math.ceil((scanLimit - scanned) / PAGE));
-    const offsets = Array.from({ length: count }, (_, index) => scanned + index * PAGE);
-    const fetched = await Promise.all(offsets.map(loadPage));
-    const short = fetched.findIndex((page) => page.length < PAGE);
-    let pages = short === -1 ? fetched : fetched.slice(0, short + 1);
-    scanned += rowsIn(pages);
-    left.all += rowsIn(pages);
-    pages = await byGenre(pages);
-    left.genres += rowsIn(pages);
-    pages = await byRelease(pages);
-    left.released += rowsIn(pages);
-    pages = await bySingles(pages);
-    items.push(...pages.flat());
-    if (short !== -1) break;
-  }
+  const pages = await applyFilters(await scan(filtered ? SCAN_FILTERED : target));
+  const items = pages.flat();
   if (items.length < needed) {
     const amount = items.length;
     if (left.all < needed || left.genres < needed) return { status: "NotEnough", amount, extra };
