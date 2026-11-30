@@ -95,11 +95,14 @@ test("pushes and translation follow-ups check out the same revision for CI and f
 test("dev refs cannot reach production publishing through either workflow", () => {
   expect(publish.on.push?.branches).toEqual(["main"]);
   const mainOnly = "github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'";
+  const botGuard = "(github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot')";
   expect(publish.jobs.gate.if).toContain(mainOnly);
   expect(publish.jobs.suites.if).toBe(mainOnly);
   expect(publish.jobs.build.if).toContain(mainOnly);
+  expect(publish.jobs.gate.if).toContain(botGuard);
+  expect(publish.jobs.build.if).toContain(botGuard);
   expect(translate.on.push?.branches).toEqual(["main"]);
-  expect(translate.jobs.translate.if).toBe("github.ref == 'refs/heads/main'");
+  expect(translate.jobs.translate.if).toBe(`github.ref == 'refs/heads/main' && ${botGuard}`);
 
   const steps = publish.jobs.build.steps ?? [];
   const verify = steps[steps.findIndex((step) => step.uses?.startsWith("actions/checkout@")) + 1];

@@ -42,7 +42,7 @@ test("reusable CI rejects a moving ref and a SHA that differs from HEAD", async 
   const guard = action.runs.steps.find((step) => step.name === "Verify the requested revision was checked out");
   if (!guard?.run) throw new Error("Reusable CI is missing the revision check");
 
-  const cwd = new URL("../", import.meta.url).pathname;
+  const cwd = Bun.fileURLToPath(new URL("../", import.meta.url));
   const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd });
   expect(head.exitCode).toBe(0);
 
