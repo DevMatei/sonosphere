@@ -24,7 +24,7 @@ Before opening a pull request, please run these checks locally and ensure they p
 - `bun run typecheck`
 - `bun run check` (Biome lint and format)
 - `bun run build` (for frontend changes)
-- `bun run test:ci` (use the Bun version pinned in `Dockerfile`; this runs tests with an empty environment except for `PATH` and `HOME`, ignores `.env` files, and isolates module mocks by test file)
+- `bun run test:ci` (use the Bun version pinned in `Dockerfile`; two Bun workers run test files in parallel with per-file isolation, ignore `.env` files, and inherit only `PATH` and `HOME`)
 
 Run `bun run test:ci scripts/ci.test.ts` to reproduce the workflow checks without publishing an image. Pass a different test file to rerun a failure in isolation.
 

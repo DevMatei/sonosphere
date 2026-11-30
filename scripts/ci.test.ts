@@ -5,7 +5,7 @@ async function workflow(name: string) {
   return Bun.YAML.parse(await file.text());
 }
 
-test("CI runs isolated tests on the Bun version used by every Docker stage", async () => {
+test("CI runs parallel, isolated tests on the Bun version used by every Docker stage", async () => {
   const dockerfile = await Bun.file(new URL("../Dockerfile", import.meta.url)).text();
   const versions = [...dockerfile.matchAll(/^FROM oven\/bun:(\d+\.\d+\.\d+)(?:-slim)?(?:\s|$)/gm)];
   const bunVersion = versions[0]?.[1];
@@ -13,12 +13,16 @@ test("CI runs isolated tests on the Bun version used by every Docker stage", asy
   expect(versions).toHaveLength(dockerfile.match(/^FROM /gm)?.length ?? 0);
   expect(new Set(versions.map((match) => match[1]))).toEqual(new Set([bunVersion]));
 
+  const manifest = await Bun.file(new URL("../package.json", import.meta.url)).json();
+  expect(manifest.scripts["test:ci"]).toBe('env -i PATH="$PATH" HOME="$HOME" bun --no-env-file test --parallel=2');
+
   expect(await workflow("ci")).toMatchObject({
     jobs: {
       check: {
         steps: expect.arrayContaining([
           expect.objectContaining({ uses: "oven-sh/setup-bun@v2", with: { "bun-version": bunVersion } }),
           expect.objectContaining({ run: "bun run test:ci --reporter=junit --reporter-outfile=junit.xml" }),
+          expect.objectContaining({ uses: "./.github/actions/test-report", if: "${{ !cancelled() }}" }),
         ]),
       },
     },
