@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db, transact, type Conn, type Tx } from "../db/client";
 import { albums, artists, catalogueImages, catalogueImageVotes, images, users } from "../db/schema";
 import { HttpError, bad, fail, missing, type Viewer } from "../http";
@@ -6,9 +6,12 @@ import { auditTx } from "../site/audit";
 import { isStaff } from "../site/roles";
 import { now } from "../util";
 import { pickMain, type MainCandidate } from "./main";
-import type { GalleryImage, GalleryKind, GalleryList, GalleryVote } from "../../shared/images";
+import type { GalleryKind, GalleryList, GalleryVote } from "../../shared/images";
 
 const MAX_IMAGES = 12;
+const LIST_CACHE_TTL = 60_000;
+const LIST_CACHE_LIMIT = 512;
+const anonymousLists = new Map<string, { result: GalleryList; expiresAt: number }>();
 
 const candidateScore = sql<number>`COALESCE(SUM(${catalogueImageVotes.value}), 0)::int`;
 
@@ -64,6 +67,16 @@ export async function list(
   main: string | null,
   viewerId: number | null
 ): Promise<GalleryList> {
+  const cacheKey = viewerId === null ? JSON.stringify([kind, itemId, main]) : null;
+  if (cacheKey !== null) {
+    const cached = anonymousLists.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.result;
+  }
+
+  const isMain = sql<boolean>`${catalogueImages.imageId} IS NOT DISTINCT FROM ${main}`;
+  const viewerVote = viewerId
+    ? sql<number>`COALESCE(MAX(${catalogueImageVotes.value}) FILTER (WHERE ${catalogueImageVotes.userId} = ${viewerId}), 0)`
+    : sql<number>`0`;
   const entries = await db
     .select({
       id: catalogueImages.id,
@@ -71,6 +84,11 @@ export async function list(
       width: images.width,
       height: images.height,
       resized: sql<boolean>`${images.key} IS NOT NULL`,
+      score: candidateScore,
+      up: sql<number>`COUNT(*) FILTER (WHERE ${catalogueImageVotes.value} = 1)::int`,
+      down: sql<number>`COUNT(*) FILTER (WHERE ${catalogueImageVotes.value} = -1)::int`,
+      mine: viewerVote,
+      main: isMain,
       uploaderId: catalogueImages.uploaderId,
       uploader: users.username,
       createdAt: catalogueImages.createdAt,
@@ -78,56 +96,22 @@ export async function list(
     .from(catalogueImages)
     .innerJoin(images, eq(images.id, catalogueImages.imageId))
     .leftJoin(users, eq(users.id, catalogueImages.uploaderId))
+    .leftJoin(catalogueImageVotes, eq(catalogueImageVotes.entryId, catalogueImages.id))
     .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, itemId)))
-    .orderBy(catalogueImages.createdAt, catalogueImages.id);
-  if (!entries.length) return { items: [], main };
+    .groupBy(catalogueImages.id, images.id, users.id)
+    .orderBy(desc(isMain), desc(candidateScore), catalogueImages.createdAt, catalogueImages.id);
 
-  const ids = entries.map((e) => e.id);
-  const totals = await db
-    .select({
-      entryId: catalogueImageVotes.entryId,
-      score: sql<number>`SUM(${catalogueImageVotes.value})::int`,
-      up: sql<number>`COUNT(*) FILTER (WHERE ${catalogueImageVotes.value} = 1)::int`,
-      down: sql<number>`COUNT(*) FILTER (WHERE ${catalogueImageVotes.value} = -1)::int`,
-    })
-    .from(catalogueImageVotes)
-    .where(inArray(catalogueImageVotes.entryId, ids))
-    .groupBy(catalogueImageVotes.entryId);
-  const mine = viewerId
-    ? await db
-        .select({ entryId: catalogueImageVotes.entryId, value: catalogueImageVotes.value })
-        .from(catalogueImageVotes)
-        .where(and(eq(catalogueImageVotes.userId, viewerId), inArray(catalogueImageVotes.entryId, ids)))
-    : [];
-
-  const totalsOf = new Map(totals.map((t) => [t.entryId, t]));
-  const mineOf = new Map(mine.map((m) => [m.entryId, m.value]));
-  const voteOf = (id: number): GalleryVote => {
-    const v = mineOf.get(id);
-    return v === 1 || v === -1 ? v : 0;
+  const result: GalleryList = {
+    items: entries.map((entry) => ({ ...entry, mine: entry.mine === 1 || entry.mine === -1 ? entry.mine : 0 })),
+    main,
   };
-  const items: GalleryImage[] = entries.map((e) => {
-    const t = totalsOf.get(e.id);
-    return {
-      id: e.id,
-      image: e.image,
-      width: e.width,
-      height: e.height,
-      resized: e.resized,
-      score: t?.score ?? 0,
-      up: t?.up ?? 0,
-      down: t?.down ?? 0,
-      mine: voteOf(e.id),
-      main: e.image === main,
-      uploader: e.uploader,
-      uploaderId: e.uploaderId,
-      createdAt: e.createdAt,
-    };
-  });
-  items.sort(
-    (a, b) => Number(b.main) - Number(a.main) || b.score - a.score || a.createdAt - b.createdAt || a.id - b.id
-  );
-  return { items, main };
+  if (cacheKey !== null) {
+    anonymousLists.delete(cacheKey);
+    anonymousLists.set(cacheKey, { result, expiresAt: Date.now() + LIST_CACHE_TTL });
+    const oldest = anonymousLists.keys().next();
+    if (anonymousLists.size > LIST_CACHE_LIMIT && !oldest.done) anonymousLists.delete(oldest.value);
+  }
+  return result;
 }
 
 export async function hasRoom(kind: GalleryKind, itemId: number): Promise<boolean> {
