@@ -70,24 +70,7 @@ mock.module("../../shared/log", () => ({
 
 const { apply, applyAll, plans } = await import("./split");
 
-const albumRow = (id: number, artistId: number, titleNorm: string) => [
-  id,
-  artistId,
-  titleNorm,
-  titleNorm,
-  null,
-  null,
-  1,
-  0,
-  0,
-  null,
-  null,
-  false,
-  null,
-  null,
-  null,
-  null,
-];
+const ownedRow = (id: number, titleNorm: string) => [id, titleNorm, titleNorm];
 
 const plan = () => ({
   artistId: 10,
@@ -220,7 +203,7 @@ test("apply claims the kept id and moves the other tracks with their plays", asy
     [],
     [[5], [6]],
     [[5]],
-    [albumRow(5, 10, "album")],
+    [ownedRow(5, "album")],
     [],
     [],
     [],
@@ -249,10 +232,11 @@ test("apply re-files an album that still has the source artist's work", async ()
     [],
     [[6]],
     [],
-    [albumRow(6, 10, "album")],
-    [[99]],
-    [[7]],
-    [[2]],
+    [ownedRow(6, "album")],
+    [[6]],
+    [],
+    [],
+    [[7, "album"]],
     [],
     [],
     [],
@@ -262,33 +246,56 @@ test("apply re-files an album that still has the source artist's work", async ()
   const result = await apply({ ...plan(), move: new Map([["other", [1]]]) });
 
   expect(result).toEqual([{ mbid: "other", to: 20, tracks: [1], albums: [{ albumId: 6, to: 7 }] }]);
-  expect(state.queries[10]!.sql).toContain('update "album_tracks"');
-  expect(state.queries[10]!.sql.toLowerCase()).toContain("not in");
-  expect(state.queries[11]!.sql).toContain('delete from "album_tracks"');
-  expect(state.queries[12]!.sql).toContain('update "tracks"');
-  expect(state.queries[13]!.sql).toContain('update "scrobbles"');
+  expect(state.queries[11]!.sql.toLowerCase()).toContain("update album_tracks");
+  expect(state.queries[11]!.sql.toLowerCase()).toContain("not exists");
+  expect(state.queries[12]!.sql.toLowerCase()).toContain("delete from album_tracks");
+  expect(state.queries[13]!.sql.toLowerCase()).toContain("update tracks");
+  expect(state.queries[14]!.sql.toLowerCase()).toContain("update scrobbles");
 });
 
 test("apply asks for the destination album when no twin exists", async () => {
+  state.rows = [[], [[1, "fresh", 6]], [], [], [[6]], [], [ownedRow(6, "album")], [[6]], [], [], [], [], [], [], []];
+
+  expect((await apply({ ...plan(), move: new Map([["other", [1]]]) }))[0]!.albums).toEqual([{ albumId: 6, to: 99 }]);
+  expect(state.albumFallbacks).toEqual([{ artistId: 20, title: "album" }]);
+});
+
+test("apply checks kept albums and moves their rows in one pass", async () => {
   state.rows = [
     [],
-    [[1, "fresh", 6]],
+    [
+      [1, "one", 5],
+      [2, "two", 6],
+    ],
     [],
     [],
-    [[6]],
+    [[5], [6]],
     [],
-    [albumRow(6, 10, "album")],
-    [[99]],
+    [ownedRow(5, "one"), ownedRow(6, "two")],
+    [[5]],
     [],
-    [[2]],
+    [],
+    [
+      [7, "one"],
+      [8, "two"],
+    ],
     [],
     [],
     [],
     [],
   ];
 
-  expect((await apply({ ...plan(), move: new Map([["other", [1]]]) }))[0]!.albums).toEqual([{ albumId: 6, to: 99 }]);
-  expect(state.albumFallbacks).toEqual([{ artistId: 20, title: "album" }]);
+  const result = await apply({ ...plan(), move: new Map([["other", [1, 2]]]) });
+
+  expect(result[0]!.albums).toEqual([
+    { albumId: 5, to: 7 },
+    { albumId: 6, to: 8 },
+  ]);
+  expect(state.queries[7]!.params).toContain(5);
+  expect(state.queries[7]!.params).toContain(6);
+  expect(state.queries[10]!.params).toContain("one");
+  expect(state.queries[10]!.params).toContain("two");
+  expect(state.queries[11]!.params).toEqual(expect.arrayContaining([5, 7, 6, 8]));
 });
 
 test("apply skips tracks whose title already exists for the destination", async () => {

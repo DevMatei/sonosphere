@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
 import { albums, albumTracks, artists, recordingMbids, scrobbles, tracks } from "../db/schema";
 import { firstCredits } from "../metadata/mbdb";
@@ -72,7 +72,11 @@ export async function plans(): Promise<Plan[]> {
   });
 }
 
-const any = async (q: { limit(n: number): PromiseLike<unknown[]> }) => (await q.limit(1)).length > 0;
+const values = (pairs: { src: number; dst: number }[]) =>
+  sql.join(
+    pairs.map((p) => sql`(${p.src}::int, ${p.dst}::int)`),
+    sql`, `
+  );
 
 /** Moves the tracks with their plays; an album goes along when nothing of the artist's is left on it. */
 async function moveTracksTx(tx: Tx, from: number, to: number, ids: number[]) {
@@ -96,64 +100,93 @@ async function moveTracksTx(tx: Tx, from: number, to: number, ids: number[]) {
     .from(albumTracks)
     .where(inArray(albumTracks.trackId, moving));
   const albumIds = [...new Set([...rows, ...played, ...listed].map((r) => r.albumId).filter((a) => a !== null))];
-  const moved = [];
-  for (const albumId of albumIds) {
-    const [album] = await tx
-      .select()
-      .from(albums)
-      .where(and(eq(albums.id, albumId), eq(albums.artistId, from)));
-    if (!album) continue;
-    const kept =
-      (await any(
-        tx
-          .select({ id: tracks.id })
-          .from(tracks)
-          .where(and(eq(tracks.albumId, albumId), eq(tracks.artistId, from)))
-      )) ||
-      (await any(
-        tx
-          .select({ id: scrobbles.id })
-          .from(scrobbles)
-          .where(and(eq(scrobbles.albumId, albumId), eq(scrobbles.artistId, from)))
-      )) ||
-      (await any(
-        tx
-          .select({ id: albumTracks.trackId })
-          .from(albumTracks)
-          .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))
-          .where(and(eq(albumTracks.albumId, albumId), eq(tracks.artistId, from)))
-      ));
-    const [twin] = await tx
-      .select({ id: albums.id })
-      .from(albums)
-      .where(and(eq(albums.artistId, to), eq(albums.titleNorm, album.titleNorm)));
-    if (!kept && !twin) {
-      await tx.update(albums).set({ artistId: to }).where(eq(albums.id, albumId));
-      moved.push({ albumId, to: albumId });
-      continue;
-    }
-    const dst = twin?.id ?? (await getOrCreateAlbumTx(tx, to, album.title));
-    const ours = and(eq(albumTracks.albumId, albumId), inArray(albumTracks.trackId, moving));
-    const listedThere = await tx
-      .select({ trackId: albumTracks.trackId })
-      .from(albumTracks)
-      .where(eq(albumTracks.albumId, dst));
-    const there = listedThere.map((r) => r.trackId);
-    await tx
-      .update(albumTracks)
-      .set({ albumId: dst })
-      .where(there.length ? and(ours, notInArray(albumTracks.trackId, there)) : ours);
-    await tx.delete(albumTracks).where(ours);
-    await tx
-      .update(tracks)
-      .set({ albumId: dst })
-      .where(and(inArray(tracks.id, moving), eq(tracks.albumId, albumId)));
-    await tx
-      .update(scrobbles)
-      .set({ albumId: dst })
-      .where(and(inArray(scrobbles.trackId, moving), eq(scrobbles.albumId, albumId)));
-    moved.push({ albumId, to: dst });
+  if (!albumIds.length) return { tracks: moving, albums: [] };
+
+  const owned = await tx
+    .select({ id: albums.id, title: albums.title, titleNorm: albums.titleNorm })
+    .from(albums)
+    .where(and(inArray(albums.id, albumIds), eq(albums.artistId, from)));
+  if (!owned.length) return { tracks: moving, albums: [] };
+
+  const keptTracks = await tx
+    .selectDistinct({ albumId: tracks.albumId })
+    .from(tracks)
+    .where(and(eq(tracks.artistId, from), inArray(tracks.albumId, albumIds)));
+  const keptPlays = await tx
+    .selectDistinct({ albumId: scrobbles.albumId })
+    .from(scrobbles)
+    .where(and(eq(scrobbles.artistId, from), inArray(scrobbles.albumId, albumIds)));
+  const keptListed = await tx
+    .selectDistinct({ albumId: albumTracks.albumId })
+    .from(albumTracks)
+    .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))
+    .where(and(eq(tracks.artistId, from), inArray(albumTracks.albumId, albumIds)));
+  const kept = new Set([...keptTracks, ...keptPlays, ...keptListed].map((r) => r.albumId));
+  const titleNorms = [...new Set(owned.map((a) => a.titleNorm))];
+  const twins = await tx
+    .select({ id: albums.id, titleNorm: albums.titleNorm })
+    .from(albums)
+    .where(and(eq(albums.artistId, to), inArray(albums.titleNorm, titleNorms)));
+  const twinOf = new Map(twins.map((t) => [t.titleNorm, t.id]));
+  const ownedById = new Map(owned.map((a) => [a.id, a]));
+
+  const direct = albumIds.filter((id) => {
+    const album = ownedById.get(id);
+    return album !== undefined && !kept.has(id) && !twinOf.has(album.titleNorm);
+  });
+  const directSet = new Set(direct);
+  if (direct.length) await tx.update(albums).set({ artistId: to }).where(inArray(albums.id, direct));
+
+  const refile = albumIds.flatMap((id) => {
+    const album = ownedById.get(id);
+    return album && !directSet.has(id) ? [album] : [];
+  });
+  const dstOf = new Map<number, number>();
+  for (const album of refile) {
+    const twin = twinOf.get(album.titleNorm);
+    dstOf.set(album.id, twin ?? (await getOrCreateAlbumTx(tx, to, album.title)));
   }
+  const pairs = refile.map((album) => ({ src: album.id, dst: dstOf.get(album.id)! }));
+  if (pairs.length) {
+    const mapping = values(pairs);
+    await tx.execute(sql`
+      UPDATE album_tracks AS at
+      SET album_id = m.dst
+      FROM (VALUES ${mapping}) AS m(src, dst)
+      WHERE at.album_id = m.src
+        AND at.track_id = ANY(${moving}::int[])
+        AND NOT EXISTS (
+          SELECT 1 FROM album_tracks AS there WHERE there.album_id = m.dst AND there.track_id = at.track_id
+        )
+    `);
+    await tx.execute(sql`
+      DELETE FROM album_tracks AS at
+      USING (VALUES ${mapping}) AS m(src, dst)
+      WHERE at.album_id = m.src
+        AND at.track_id = ANY(${moving}::int[])
+        AND EXISTS (
+          SELECT 1 FROM album_tracks AS there WHERE there.album_id = m.dst AND there.track_id = at.track_id
+        )
+    `);
+    await tx.execute(sql`
+      UPDATE tracks
+      SET album_id = m.dst
+      FROM (VALUES ${mapping}) AS m(src, dst)
+      WHERE tracks.album_id = m.src AND tracks.id = ANY(${moving}::int[])
+    `);
+    await tx.execute(sql`
+      UPDATE scrobbles
+      SET album_id = m.dst
+      FROM (VALUES ${mapping}) AS m(src, dst)
+      WHERE scrobbles.album_id = m.src AND scrobbles.track_id = ANY(${moving}::int[])
+    `);
+  }
+
+  const moved = albumIds.flatMap((albumId) => {
+    if (directSet.has(albumId)) return [{ albumId, to: albumId }];
+    const dst = dstOf.get(albumId);
+    return dst === undefined ? [] : [{ albumId, to: dst }];
+  });
   return { tracks: moving, albums: moved };
 }
 
