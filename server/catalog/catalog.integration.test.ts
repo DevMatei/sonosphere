@@ -370,6 +370,14 @@ suite("catalog, image and search integration", () => {
     expect(await lookup(fourth.name, 13)).toEqual([fourth.id]);
   });
 
+  test("similar artist lookups run against PostgreSQL in both directions", async () => {
+    const { similarIds, similarArtistRows } = await import("../recommend/repo");
+    const id = await metadata.addArtist(`Similar ${rid()}`);
+
+    expect(await similarIds(id, 5)).toEqual([]);
+    expect(await similarArtistRows(id, 5)).toEqual([]);
+  });
+
   test("notifications index inserts, renames and deletes and failed bulk items are retried", async () => {
     const { flushSearchIndex, startSearchSync } = await import("../search/sync");
     const { db } = client;

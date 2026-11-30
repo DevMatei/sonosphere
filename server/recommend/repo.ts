@@ -224,7 +224,7 @@ export async function similarIds(artistId: number, limit: number) {
       UNION ALL
       SELECT ${similarArtists.artistId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
       WHERE ${similarArtists.similarId} = ${artistId}
-    ) both GROUP BY id ORDER BY score DESC, id LIMIT ${limit}`);
+    ) pairs GROUP BY id ORDER BY score DESC, id LIMIT ${limit}`);
 }
 
 /** Each artist's `per` chart tracks, lead or credited, without one chart query per artist. */
@@ -272,7 +272,7 @@ export async function similarArtistRows(artistId: number, limit: number) {
         UNION ALL
         SELECT ${similarArtists.artistId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
         WHERE ${similarArtists.similarId} = ${artistId}
-      ) both GROUP BY id ORDER BY score DESC, id LIMIT ${limit}
+      ) pairs GROUP BY id ORDER BY score DESC, id LIMIT ${limit}
     ),
     counts AS (
       SELECT ${userArtists.artistId} AS id, COUNT(*) AS c FROM ${userArtists}
