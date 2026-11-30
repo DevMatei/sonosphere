@@ -80,7 +80,9 @@ const modules = {
   onboarding: () => import("./pages/onboarding"),
   invites: () => import("./pages/invites"),
   changelog: () => import("./pages/changelog"),
-  legal: () => import("./pages/legal"),
+  terms: () => import("./pages/terms"),
+  privacy: () => import("./pages/privacy"),
+  guidelines: () => import("./pages/guidelines"),
   admin: () => import("./admin/index"),
 };
 
@@ -115,9 +117,9 @@ const Onboarding = lazy(() => modules.onboarding().then((m) => ({ default: m.Onb
 const Invites = lazy(() => modules.invites().then((m) => ({ default: m.Invites })));
 const InviteLanding = lazy(() => modules.invites().then((m) => ({ default: m.InviteLanding })));
 const Changelog = lazy(() => modules.changelog().then((m) => ({ default: m.Changelog })));
-const Terms = lazy(() => modules.legal().then((m) => ({ default: m.Terms })));
-const PrivacyPolicy = lazy(() => modules.legal().then((m) => ({ default: m.Privacy })));
-const Guidelines = lazy(() => modules.legal().then((m) => ({ default: m.Guidelines })));
+const Terms = lazy(modules.terms);
+const PrivacyPolicy = lazy(modules.privacy);
+const Guidelines = lazy(modules.guidelines);
 
 const AccountMenu = lazy(() => import("./ui/account-menu"));
 const AdminPage = lazy(() => modules.admin().then(async (m) => (await m.ready, m)));
@@ -482,9 +484,9 @@ const chunkSections: Record<string, () => Promise<unknown>> = {
   invites: modules.invites,
   invite: modules.invites,
   changelog: modules.changelog,
-  terms: modules.legal,
-  privacy: modules.legal,
-  guidelines: modules.legal,
+  terms: modules.terms,
+  privacy: modules.privacy,
+  guidelines: modules.guidelines,
 };
 
 function chunkFor(pathname: string): (() => Promise<unknown>) | null {
