@@ -92,25 +92,49 @@ test("journalsOf lists one user's journals newest first with paging", async () =
 test("journalsWithCommentCounts returns an empty page without querying comments", async () => {
   state.responses = [[]];
 
-  expect(await repo.journalsWithCommentCounts(7, 10, 0)).toEqual([]);
+  expect(await repo.journalsWithCommentCounts(7, 10, 0)).toEqual({ items: [], total: 0 });
 
   expect(state.queries).toHaveLength(1);
   expect(state.queries[0]!.params).toEqual([7, 10]);
 });
 
-test("journalsWithCommentCounts counts only live comments on the page", async () => {
+test("journalsWithCommentCounts counts live comments and folds the total into the page", async () => {
   state.responses = [
-    [row(4, 7, "A post", "A long enough body.", 100, 110), row(5, 7, "Another", "Another long body.", 90, 95)],
+    [
+      [4, 7, "A post", "A long enough body.", 100, 110, 2],
+      [5, 7, "Another", "Another long body.", 90, 95, 2],
+    ],
     [[4, 2]],
   ];
 
-  expect(await repo.journalsWithCommentCounts(7, 10, 20)).toEqual([
-    { ...stored(4), comments: 2 },
-    { ...stored(5, 7, "Another", "Another long body.", 90, 95), comments: 0 },
-  ]);
+  expect(await repo.journalsWithCommentCounts(7, 10, 20)).toEqual({
+    items: [
+      {
+        id: 4,
+        userId: 7,
+        title: "A post",
+        excerpt: "A long enough body.",
+        createdAt: 100,
+        updatedAt: 110,
+        comments: 2,
+      },
+      {
+        id: 5,
+        userId: 7,
+        title: "Another",
+        excerpt: "Another long body.",
+        createdAt: 90,
+        updatedAt: 95,
+        comments: 0,
+      },
+    ],
+    total: 2,
+  });
 
   expect(state.queries).toHaveLength(2);
   const [journals, comments] = state.queries;
+  expect(journals!.sql).toContain("left(");
+  expect(journals!.sql).toContain("count(*) over ()");
   expect(journals!.params).toEqual([7, 10, 20]);
   expect(comments!.sql).toContain('from "shouts"');
   expect(comments!.sql).toContain('"shouts"."target_type" = $1');
@@ -120,16 +144,13 @@ test("journalsWithCommentCounts counts only live comments on the page", async ()
   expect(comments!.params).toEqual(["journal", false, 4, 5]);
 });
 
-test("journalCount reads the owner's total and falls back to zero", async () => {
-  state.responses = [[[42]]];
-
-  expect(await repo.journalCount(7)).toBe(42);
-  expect(state.queries[0]!.sql).toContain('select count(*) from "journals"');
-  expect(state.queries[0]!.sql).toContain('"journals"."user_id" = $1');
-  expect(state.queries[0]!.params).toEqual([7]);
-
+test("findJournalWithAuthor joins the author and returns null when absent", async () => {
   state.responses = [[]];
-  expect(await repo.journalCount(7)).toBe(0);
+
+  expect(await repo.findJournalWithAuthor(4)).toBeNull();
+  expect(state.queries[0]!.sql).toContain('inner join "users"');
+  expect(state.queries[0]!.sql).toContain('"journals"."id" = $1');
+  expect(state.queries[0]!.params).toEqual([4, 1]);
 });
 
 test("findJournal looks up one id and returns null when it is absent", async () => {

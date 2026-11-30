@@ -1,6 +1,6 @@
 import { confirmed, need, poster } from "../guards";
 import { bad, missing, paging, Router, throttle, type Body, type Ctx } from "../http";
-import { findById, publicUser } from "../users/repo";
+import { publicUser } from "../users/repo";
 import { hiddenFrom, requireVisibleUser } from "../users/service";
 import { clean } from "../util";
 import * as repo from "./repo";
@@ -11,7 +11,10 @@ export const router = new Router();
 
 const EXCERPT = 320;
 
-const summary = (j: repo.Journal, comments: number): JournalSummary => ({
+const summary = (
+  j: { id: number; title: string; createdAt: number; updatedAt: number },
+  comments: number
+): JournalSummary => ({
   id: j.id,
   title: j.title,
   createdAt: j.createdAt,
@@ -41,16 +44,18 @@ const own = async (c: Ctx): Promise<repo.Journal> =>
 router.get<JournalList>("/api/user/journal", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q, 10, 50);
-  const journals = await repo.journalsWithCommentCounts(u.id, pg.limit, pg.offset);
-  const items = journals.map((j) => ({ ...summary(j, j.comments), excerpt: excerpt(j.body) }));
-  return { items, total: await repo.journalCount(u.id), ...pg };
+  const { items: journals, total } = await repo.journalsWithCommentCounts(u.id, pg.limit, pg.offset);
+  const items = journals.map((j) => ({ ...summary(j, j.comments), excerpt: excerpt(j.excerpt) }));
+  return { items, total, ...pg };
 });
 
 router.get<JournalPost>("/api/journal/:id", async (c) => {
-  const j = (await repo.findJournal(Number(c.params[0]))) ?? missing("postNotFound");
-  const author = (await findById(j.userId)) ?? missing("postNotFound");
-  if (hiddenFrom(author, c.user)) missing("postNotFound");
-  return { ...summary(j, await repo.commentCount(j.id)), body: j.body, author: publicUser(author) };
+  const id = Number(c.params[0]);
+  const [found, comments] = await Promise.all([repo.findJournalWithAuthor(id), repo.commentCount(id)]);
+  if (!found) return missing("postNotFound");
+  const { journal: j, author } = found;
+  if (hiddenFrom(author, c.user)) return missing("postNotFound");
+  return { ...summary(j, comments), body: j.body, author: publicUser(author) };
 });
 
 router.post<JournalSaved>("/api/journal", async (c) => {

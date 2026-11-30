@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import type { Viewer } from "../http";
 import type { ErrorKey } from "../i18n";
-import type { Journal } from "./repo";
+import type { Journal, JournalListing } from "./repo";
 
 const member = {
   id: 7,
@@ -33,8 +33,7 @@ const state = {
   hiddenUser: false,
   author: null as { id: number; username: string; banned: boolean } | null,
   hiddenAuthor: false,
-  list: [] as (Journal & { comments: number })[],
-  total: 0,
+  list: { items: [] as (JournalListing & { comments: number })[], total: 0 },
   journal: null as Journal | null,
   comments: 0,
   own: null as Journal | null,
@@ -95,13 +94,9 @@ mock.module("./repo", () => ({
     state.calls.push(`list:${userId}:${limit}:${offset}`);
     return state.list;
   },
-  journalCount: async (userId: number) => {
-    state.calls.push(`count:${userId}`);
-    return state.total;
-  },
-  findJournal: async (id: number) => {
+  findJournalWithAuthor: async (id: number) => {
     state.calls.push(`journal:${id}`);
-    return state.journal;
+    return state.journal && state.author ? { journal: state.journal, author: state.author } : null;
   },
   commentCount: async (id: number) => {
     state.calls.push(`comments:${id}`);
@@ -146,8 +141,7 @@ beforeEach(() => {
   state.hiddenUser = false;
   state.author = { id: 9, username: "author", banned: false };
   state.hiddenAuthor = false;
-  state.list = [];
-  state.total = 0;
+  state.list = { items: [], total: 0 };
   state.journal = null;
   state.comments = 0;
   state.own = null;
@@ -158,10 +152,12 @@ beforeEach(() => {
 });
 
 test("the journal list paging, totals and short excerpts come from the requested user", async () => {
-  state.list = [
-    { id: 4, userId: 8, title: "A post", body: "A short body.", createdAt: 100, updatedAt: 110, comments: 2 },
-  ];
-  state.total = 7;
+  state.list = {
+    items: [
+      { id: 4, userId: 8, title: "A post", excerpt: "A short body.", createdAt: 100, updatedAt: 110, comments: 2 },
+    ],
+    total: 7,
+  };
 
   const response = await request("/api/user/journal?name=Reader&limit=5&page=2");
   const body = (await response.json()) as Record<string, unknown>;
@@ -183,21 +179,24 @@ test("the journal list paging, totals and short excerpts come from the requested
     page: 2,
     offset: 5,
   });
-  expect(state.calls).toEqual(["visible:Reader:7", "list:8:5:5", "count:8"]);
+  expect(state.calls).toEqual(["visible:Reader:7", "list:8:5:5"]);
 });
 
 test("a long journal excerpt is cut at a word boundary", async () => {
-  state.list = [
-    {
-      id: 4,
-      userId: 8,
-      title: "A post",
-      body: `${"word ".repeat(63)}partial tail`,
-      createdAt: 100,
-      updatedAt: 110,
-      comments: 0,
-    },
-  ];
+  state.list = {
+    items: [
+      {
+        id: 4,
+        userId: 8,
+        title: "A post",
+        excerpt: `${"word ".repeat(63)}partial tail`,
+        createdAt: 100,
+        updatedAt: 110,
+        comments: 0,
+      },
+    ],
+    total: 1,
+  };
 
   const response = await request("/api/user/journal?name=Reader");
   const body = (await response.json()) as { items: { excerpt: string }[] };
@@ -234,7 +233,7 @@ test("a journal page returns its author and live comment count", async () => {
     body: "A long enough body.",
     author: { id: 9, username: "author", realname: "", country: "", image: null },
   });
-  expect(state.calls).toEqual(["journal:4", "find:7", "hidden:false:7", "comments:4", "public:9"]);
+  expect(state.calls).toEqual(["journal:4", "comments:4", "hidden:false:7", "public:9"]);
 });
 
 test("a missing journal page does not load an author", async () => {
@@ -242,7 +241,7 @@ test("a missing journal page does not load an author", async () => {
 
   expect(response.status).toBe(404);
   expect(await response.json()).toEqual({ error: "Post not found" });
-  expect(state.calls).toEqual(["journal:99"]);
+  expect(state.calls).toEqual(["journal:99", "comments:99"]);
 });
 
 test("a journal whose author is gone or hidden is reported as missing", async () => {
@@ -260,7 +259,7 @@ test("a journal whose author is gone or hidden is reported as missing", async ()
   const hidden = await request("/api/journal/4");
   expect(hidden.status).toBe(404);
   expect(await hidden.json()).toEqual({ error: "Post not found" });
-  expect(state.calls).toEqual(["journal:4", "find:7", "hidden:true:7"]);
+  expect(state.calls).toEqual(["journal:4", "comments:4", "hidden:true:7"]);
 });
 
 test("posting cleans the text and counts against the daily allowance", async () => {

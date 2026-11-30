@@ -1,12 +1,12 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
-import { journals, shouts } from "../db/schema";
+import { journals, shouts, users } from "../db/schema";
 import { first, now } from "../util";
 
 export type Journal = typeof journals.$inferSelect;
+export type JournalListing = Omit<Journal, "body"> & { excerpt: string };
 export type JournalText = { title: string; body: string };
 
-const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 const isJournalComment = eq(shouts.targetType, "journal");
 const isCountedJournalComment = and(isJournalComment, eq(shouts.deleted, false));
 
@@ -20,8 +20,22 @@ export const journalsOf = (userId: number, limit: number, offset: number): Promi
     .offset(offset);
 
 export async function journalsWithCommentCounts(userId: number, limit: number, offset: number) {
-  const page = await journalsOf(userId, limit, offset);
-  if (page.length === 0) return [];
+  const page = await db
+    .select({
+      id: journals.id,
+      userId: journals.userId,
+      title: journals.title,
+      excerpt: sql<string>`left(${journals.body}, 400)`.as("excerpt"),
+      createdAt: journals.createdAt,
+      updatedAt: journals.updatedAt,
+      total: sql<number>`count(*) over ()`.mapWith(Number).as("total"),
+    })
+    .from(journals)
+    .where(eq(journals.userId, userId))
+    .orderBy(desc(journals.createdAt), desc(journals.id))
+    .limit(limit)
+    .offset(offset);
+  if (page.length === 0) return { items: [], total: 0 };
 
   const ids = page.map((journal) => journal.id);
   const counts = await db
@@ -31,14 +45,27 @@ export async function journalsWithCommentCounts(userId: number, limit: number, o
     .groupBy(shouts.targetId);
   const countsById = new Map(counts.map(({ journalId, comments }) => [journalId, comments]));
 
-  return page.map((journal) => ({ ...journal, comments: countsById.get(journal.id) ?? 0 }));
+  return {
+    items: page.map(({ total: _total, ...journal }) => ({
+      ...journal,
+      comments: countsById.get(journal.id) ?? 0,
+    })),
+    total: page[0]!.total,
+  };
 }
-
-export const journalCount = (userId: number): Promise<number> =>
-  total(db.select({ c: count() }).from(journals).where(eq(journals.userId, userId)));
 
 export const findJournal = (id: number): Promise<Journal | null> =>
   first(db.select().from(journals).where(eq(journals.id, id)).limit(1));
+
+export const findJournalWithAuthor = (id: number) =>
+  first(
+    db
+      .select({ journal: journals, author: users })
+      .from(journals)
+      .innerJoin(users, eq(users.id, journals.userId))
+      .where(eq(journals.id, id))
+      .limit(1)
+  );
 
 export const findOwnJournal = (id: number, userId: number): Promise<Journal | null> =>
   first(
