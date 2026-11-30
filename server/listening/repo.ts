@@ -15,13 +15,12 @@ import {
   lte,
   max,
   min,
-  notExists,
   or,
   sql,
   type SQL,
 } from "drizzle-orm";
 import { playImage, trackImage } from "../catalog/art";
-import { alias, unionAll } from "drizzle-orm/pg-core";
+import { unionAll } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import { flag, timeBucket, type Bucket } from "../db/dialect";
 import { getJson, setJson } from "../kv";
@@ -1059,21 +1058,26 @@ export async function newArtists(
   from: number,
   to: number
 ): Promise<{ name: string; image: string | null; playcount: number }[]> {
-  const earlier = alias(scrobbles, "o");
-  const playcount = count().as("playcount");
-  const playedBefore = db
-    .select({ one: sql`1` })
-    .from(earlier)
-    .where(
-      and(eq(earlier.userId, scrobbles.userId), eq(earlier.artistId, scrobbles.artistId), lt(earlier.playedAt, from))
-    );
-  return db
-    .select({ name: artists.name, image: artists.imageId, playcount })
+  const inSpan = db
+    .select({ artistId: scrobbles.artistId, playcount: count().as("playcount") })
     .from(scrobbles)
-    .innerJoin(artists, eq(artists.id, scrobbles.artistId))
-    .where(and(span(userId, from, to), notExists(playedBefore)))
-    .groupBy(artists.id)
-    .orderBy(desc(playcount));
+    .where(span(userId, from, to))
+    .groupBy(scrobbles.artistId)
+    .as("in_span");
+  const firstPlay = db
+    .select({ playedAt: scrobbles.playedAt })
+    .from(scrobbles)
+    .where(and(eq(scrobbles.userId, userId), eq(scrobbles.artistId, inSpan.artistId)))
+    .orderBy(asc(scrobbles.playedAt))
+    .limit(1)
+    .as("first_play");
+  return db
+    .select({ name: artists.name, image: artists.imageId, playcount: inSpan.playcount })
+    .from(inSpan)
+    .innerJoinLateral(firstPlay, sql`true`)
+    .innerJoin(artists, eq(artists.id, inSpan.artistId))
+    .where(gte(firstPlay.playedAt, from))
+    .orderBy(desc(inSpan.playcount));
 }
 
 /** The tags of the artists played in a span, weighted by plays. */
