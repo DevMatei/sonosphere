@@ -1642,6 +1642,12 @@ export async function topArtistsWithoutTotal(s: Scope, limit = 50, offset = 0): 
   return items;
 }
 
+export async function topAlbumsWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<TopAlbum[]> {
+  const { items } = await topAlbumsRows(s, limit, offset, false);
+  wantBare("album", items, (r) => r.id);
+  return items;
+}
+
 export async function topAlbums(s: Scope, limit = 50, offset = 0): Promise<TopList<TopAlbum>> {
   const r = await topAlbumsRows(s, limit, offset);
   wantBare("album", r.items, (r) => r.id);

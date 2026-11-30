@@ -1,9 +1,9 @@
-import { findArtist, releaseDates, singleTitles } from "../catalog/repo";
+import { findArtists, releaseDates, singleTitlesByArtist, type Artist } from "../catalog/repo";
 import { requireArtist } from "../catalog/service";
 import type { Viewer } from "../http";
 import { coarse, FOREVER, range } from "../listening/period";
 import * as listening from "../listening/repo";
-import { topTags } from "../tags/repo";
+import { topTagNamesByItem } from "../tags/repo";
 import type { User } from "../users/repo";
 import { canSee, canSeeCharts, requireVisibleUser } from "../users/service";
 import { CHART_PERIODS, parseReleaseFilter, type ChartReply, type ChartRequest } from "../../shared/charts";
@@ -24,31 +24,93 @@ const PAGE = 200;
 // how far down the top list a chart looks: further when filters may reject most of it
 const SCAN = 1000;
 const SCAN_FILTERED = 10_000;
-const LOOKUPS = 4;
+const PREFETCH = 5;
+const TOP_TAGS = 8;
+const CACHE_TTL = 30_000;
+const CACHE_LIMIT = 1024;
 
 const norm = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
 const normGenre = (value: string) => norm(value).replace(/[\s-]/g, "");
 
-async function eachLimited<T, R>(items: T[], worker: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const run = async () => {
-    while (cursor < items.length) {
-      const index = cursor++;
-      results[index] = await worker(items[index]!);
-    }
+function shared<K, T>() {
+  const entries = new Map<K, { value: T; expires: number }>();
+  return {
+    find(key: K): T | undefined {
+      const entry = entries.get(key);
+      if (!entry) return undefined;
+      if (entry.expires <= Date.now()) {
+        entries.delete(key);
+        return undefined;
+      }
+      return entry.value;
+    },
+    save(key: K, value: T) {
+      entries.delete(key);
+      entries.set(key, { value, expires: Date.now() + CACHE_TTL });
+      if (entries.size > CACHE_LIMIT) entries.delete(entries.keys().next().value!);
+    },
   };
-  await Promise.all(Array.from({ length: Math.min(LOOKUPS, items.length) }, run));
-  return results;
 }
 
-function memo<T>(load: (key: string) => Promise<T>) {
-  const seen = new Map<string, Promise<T>>();
-  return (key: string) => {
-    const hit = seen.get(key) ?? load(key);
-    seen.set(key, hit);
-    return hit;
-  };
+const artistsByName = shared<string, Artist | null>();
+const tagsByArtist = shared<number, string[]>();
+const singlesByArtist = shared<number, Set<string>>();
+
+async function artistsFor(names: string[]): Promise<Map<string, Artist | null>> {
+  const found = new Map<string, Artist | null>();
+  const missing: string[] = [];
+  for (const name of new Set(names.map(norm))) {
+    const hit = artistsByName.find(name);
+    if (hit !== undefined) found.set(name, hit);
+    else missing.push(name);
+  }
+  if (missing.length) {
+    const rows = await findArtists(missing);
+    for (const name of missing) {
+      const artist = rows.get(name) ?? null;
+      artistsByName.save(name, artist);
+      found.set(name, artist);
+    }
+  }
+  return found;
+}
+
+async function tagsFor(ids: number[]): Promise<Map<number, string[]>> {
+  const found = new Map<number, string[]>();
+  const missing: number[] = [];
+  for (const id of new Set(ids)) {
+    const hit = tagsByArtist.find(id);
+    if (hit !== undefined) found.set(id, hit);
+    else missing.push(id);
+  }
+  if (missing.length) {
+    const rows = await topTagNamesByItem("artist", missing, TOP_TAGS);
+    for (const id of missing) {
+      const tags = (rows.get(id) ?? []).map(normGenre);
+      tagsByArtist.save(id, tags);
+      found.set(id, tags);
+    }
+  }
+  return found;
+}
+
+async function singlesFor(ids: number[]): Promise<Map<number, Set<string>>> {
+  const found = new Map<number, Set<string>>();
+  const missing: number[] = [];
+  for (const id of new Set(ids)) {
+    const hit = singlesByArtist.find(id);
+    if (hit !== undefined) found.set(id, hit);
+    else missing.push(id);
+  }
+  if (missing.length) {
+    const rows = await singleTitlesByArtist(missing);
+    for (const id of missing) {
+      const titles = new Set((rows.get(id) ?? []).map(norm));
+      singlesByArtist.save(id, titles);
+      found.set(id, titles);
+    }
+  }
+  return found;
 }
 
 function censorList(text: string, album: boolean): Map<string, boolean> {
@@ -98,69 +160,103 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   const [from, to] = chartRange(req, user, viewer, !!(year || decade || artistFilter));
   const scope: listening.Scope = { userId: user.id, from, to, viewerId: viewer.id };
   if (artistFilter) scope.artistId = (await requireArtist(artistFilter)).id;
+  const scanLimit = filtered ? SCAN_FILTERED : SCAN;
 
-  const artistByName = memo((name) => findArtist(name));
-  // keyed by artist name on album charts, and by the artist's own id on artist charts
-  const tagsOf = memo(async (key) => {
-    const id = albums ? (await artistByName(key))?.id : Number(key);
-    return id ? (await topTags("artist", id, 8)).map((tag) => normGenre(tag.name)) : [];
-  });
-  const singlesOf = memo(async (name) => {
-    const artist = await artistByName(name);
-    if (!artist) return new Set<string>();
-    return new Set((await singleTitles(artist.id)).map(norm));
-  });
-  const passing = async (list: ChartItem[], test: (item: ChartItem) => Promise<boolean>) => {
-    const ok = await eachLimited(list, test);
-    return list.filter((_, index) => ok[index]);
-  };
-  // how many survived each filter, to say which one left the chart short
-  const left = { all: 0, genres: 0, released: 0 };
-
-  // Pages are filtered as they come, so a match far down the list still counts.
-  const items: ChartItem[] = [];
-  let scanned = 0;
-  for (let offset = 0; items.length < needed + extra && scanned < (filtered ? SCAN_FILTERED : SCAN); offset += PAGE) {
-    let page: ChartItem[] = (
-      albums
-        ? (await listening.top("albums", scope, PAGE, offset)).items.map((a) => ({
-            id: a.id,
-            artist: a.artist,
-            album: a.title,
-            image: a.image,
-            plays: a.playcount,
-          }))
-        : (await listening.top("artists", scope, PAGE, offset)).items.map((a) => ({
-            id: a.id,
-            artist: a.name,
-            album: null,
-            image: a.image,
-            plays: a.playcount,
-          }))
-    ).map((item) => ({ ...item, censored: false, nsfw: false }));
-    scanned += page.length;
-    left.all += page.length;
-    if (genres.length) {
-      page = await passing(page, async (item) =>
-        (await tagsOf(albums ? item.artist : String(item.id))).some((tag) =>
-          genres.some((genre) => tag.includes(genre))
-        )
-      );
+  const loadPage = async (offset: number): Promise<ChartItem[]> => {
+    if (albums) {
+      const rows = await listening.topAlbumsWithoutTotal(scope, PAGE, offset);
+      return rows.map((row) => ({
+        id: row.id,
+        artist: row.artist,
+        album: row.title,
+        image: row.image,
+        plays: row.playcount,
+        censored: false,
+        nsfw: false,
+      }));
     }
-    left.genres += page.length;
-    if (year || decade) {
-      const dates = await releaseDates(page.map((item) => item.id));
-      page = page.filter((item) => {
+    const rows = await listening.topArtistsWithoutTotal(scope, PAGE, offset);
+    return rows.map((row) => ({
+      id: row.id,
+      artist: row.name,
+      album: null,
+      image: row.image,
+      plays: row.playcount,
+      censored: false,
+      nsfw: false,
+    }));
+  };
+
+  const artistIdOf = (item: ChartItem, found: Map<string, Artist | null> | null) => {
+    if (!albums) return item.id;
+    return found?.get(norm(item.artist))?.id;
+  };
+
+  const byGenre = async (pages: ChartItem[][]): Promise<ChartItem[][]> => {
+    if (!genres.length) return pages;
+    const all = pages.flat();
+    const found = albums ? await artistsFor(all.map((item) => item.artist)) : null;
+    const ids = all.map((item) => artistIdOf(item, found)).filter((id): id is number => id !== undefined);
+    const tags = await tagsFor(ids);
+    return pages.map((page) =>
+      page.filter((item) => {
+        const id = artistIdOf(item, found);
+        return id !== undefined && (tags.get(id) ?? []).some((tag) => genres.some((genre) => tag.includes(genre)));
+      })
+    );
+  };
+
+  const byRelease = async (pages: ChartItem[][]): Promise<ChartItem[][]> => {
+    if (!year && !decade) return pages;
+    const dates = await releaseDates(pages.flat().map((item) => item.id));
+    return pages.map((page) =>
+      page.filter((item) => {
         const found = /^(\d{4})/.exec(dates.get(item.id) ?? "");
         if (!found) return false;
         const when = Number(found[1]);
         return year ? when === year : when >= decade! && when < decade! + 10;
-      });
-    }
-    left.released += page.length;
-    if (singles) page = await passing(page, async (item) => !(await singlesOf(item.artist)).has(norm(item.album)));
-    items.push(...page);
-    if (scanned < offset + PAGE) break;
+      })
+    );
+  };
+
+  const bySingles = async (pages: ChartItem[][]): Promise<ChartItem[][]> => {
+    if (!singles) return pages;
+    const all = pages.flat();
+    const found = await artistsFor(all.map((item) => item.artist));
+    const ids = all.map((item) => found.get(norm(item.artist))?.id).filter((id): id is number => id !== undefined);
+    const titles = await singlesFor(ids);
+    return pages.map((page) =>
+      page.filter((item) => {
+        const id = found.get(norm(item.artist))?.id;
+        return id === undefined || titles.get(id)?.has(norm(item.album)) !== true;
+      })
+    );
+  };
+
+  // how many survived each filter, to say which one left the chart short
+  const left = { all: 0, genres: 0, released: 0 };
+  const rowsIn = (pages: ChartItem[][]) => pages.reduce((total, page) => total + page.length, 0);
+
+  // Pages are fetched in batches and filtered as they come, so a match far down the list still counts.
+  const items: ChartItem[] = [];
+  const target = needed + extra;
+  const batch = filtered ? PREFETCH : Math.ceil(target / PAGE);
+  let scanned = 0;
+  while (items.length < target && scanned < scanLimit) {
+    const count = Math.min(batch, Math.ceil((scanLimit - scanned) / PAGE));
+    const offsets = Array.from({ length: count }, (_, index) => scanned + index * PAGE);
+    const fetched = await Promise.all(offsets.map(loadPage));
+    const short = fetched.findIndex((page) => page.length < PAGE);
+    let pages = short === -1 ? fetched : fetched.slice(0, short + 1);
+    scanned += rowsIn(pages);
+    left.all += rowsIn(pages);
+    pages = await byGenre(pages);
+    left.genres += rowsIn(pages);
+    pages = await byRelease(pages);
+    left.released += rowsIn(pages);
+    pages = await bySingles(pages);
+    items.push(...pages.flat());
+    if (short !== -1) break;
   }
   if (items.length < needed) {
     const amount = items.length;
@@ -171,12 +267,12 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     return { status: "NotEnoughNonSingles", amount, extra };
   }
 
-  const taken = items.slice(0, needed + extra);
+  const taken = items.slice(0, target);
 
   if (albums) {
-    for (const item of taken.filter((item) => !item.image).slice(0, 3)) {
-      item.image = (await artistByName(item.artist))?.imageId ?? null;
-    }
+    const withoutImage = taken.filter((item) => !item.image).slice(0, 3);
+    const found = await artistsFor(withoutImage.map((item) => item.artist));
+    for (const item of withoutImage) item.image = found.get(norm(item.artist))?.imageId ?? null;
   }
 
   const censorArtists = censorList(req.censorArtists, false);

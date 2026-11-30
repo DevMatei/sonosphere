@@ -86,6 +86,13 @@ export function findArtist(name: string, correctedName = name): Promise<Artist |
   );
 }
 
+export async function findArtists(names: string[]): Promise<Map<string, Artist>> {
+  const wanted = [...new Set(names.map(norm))];
+  if (!wanted.length) return new Map();
+  const rows = await db.select().from(artists).where(inArray(artists.nameNorm, wanted));
+  return new Map(rows.map((artist) => [artist.nameNorm, artist]));
+}
+
 export const findAlbum = (artist: string, title: string): Promise<AlbumWithArtist | null> =>
   first(
     db
@@ -602,9 +609,19 @@ const releases = (artistId: number, singles: boolean) =>
     singles ? eq(albums.releaseType, "single") : or(isNull(albums.releaseType), ne(albums.releaseType, "single"))
   );
 
-export async function singleTitles(artistId: number): Promise<string[]> {
-  const rows = await db.select({ title: albums.title }).from(albums).where(releases(artistId, true));
-  return rows.map((r) => r.title);
+export async function singleTitlesByArtist(artistIds: number[]): Promise<Map<number, string[]>> {
+  const byArtist = new Map<number, string[]>();
+  if (!artistIds.length) return byArtist;
+  const rows = await db
+    .select({ artistId: albums.artistId, title: albums.title })
+    .from(albums)
+    .where(and(inArray(albums.artistId, artistIds), eq(albums.releaseType, "single")));
+  for (const { artistId, title } of rows) {
+    const titles = byArtist.get(artistId);
+    if (titles) titles.push(title);
+    else byArtist.set(artistId, [title]);
+  }
+  return byArtist;
 }
 
 export async function releaseDates(albumIds: number[]): Promise<Map<number, string | null>> {
