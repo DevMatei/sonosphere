@@ -416,6 +416,42 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
   }
 }
 
+type LocalPlay = { input: ScrobbleInput; start: number; done: boolean };
+const localKey = (userId: number) => `spotify-local:${userId}`;
+const listenedEnough = (duration: number) => Math.min(duration / 2, 240);
+
+/**
+ * Spotify leaves local files out of the listening history, so they scrobble from now playing instead: once enough has
+ * been heard, or when the next track starts only after the local file would have ended.
+ */
+export async function followLocal(userId: number, reply: Json, input: ScrobbleInput | null) {
+  const heard = Math.floor(numOr(reply.progress_ms) / 1000);
+  const start = now() - heard;
+  const previous = await getJson<LocalPlay>(localKey(userId));
+  const local = asObject(reply.item)?.is_local === true && input && Number(input.duration) >= 30 ? input : null;
+  const duration = Number(local?.duration ?? 0);
+  const same =
+    previous &&
+    local &&
+    previous.input.artist === local.artist &&
+    previous.input.track === local.track &&
+    start >= previous.start - 15 &&
+    start < previous.start + duration - 5;
+  if (previous && !same && !previous.done && start >= previous.start + Number(previous.input.duration) - 5) {
+    await scrobbleMany(userId, [{ ...previous.input, timestamp: previous.start }], "spotify");
+  }
+  if (!local) {
+    if (previous) await takeJson(localKey(userId));
+    return;
+  }
+  const play = same ? previous : { input: local, start, done: false };
+  if (!play.done && heard >= listenedEnough(duration)) {
+    await scrobbleMany(userId, [{ ...local, timestamp: play.start }], "spotify");
+    play.done = true;
+  }
+  await setJson(localKey(userId), play, (duration + 3600) * 1000);
+}
+
 async function mirrorPlaying(link: repo.Link) {
   try {
     const playingAt = await nextPoll(link, PLAYING_EVERY, IDLE_PLAYING_EVERY, IDLE_AFTER);
@@ -438,6 +474,7 @@ async function mirrorPlaying(link: repo.Link) {
       const input = trackInput(reply.item);
       const ref = input && (await setNowPlaying(link.userId, input));
       if (ref) await setJson(mirrored, ref.trackId, 3600_000);
+      await followLocal(link.userId, reply, input);
     });
   } catch (e) {
     await failed(link, e);
