@@ -214,9 +214,9 @@ test("rejects an unknown session token", async () => {
 });
 
 test("caps authenticated and anonymous connections per user or address", async () => {
-  state.user = user(100, "six") as never;
+  state.user = user(100, "four") as never;
   state.actor = { id: 100 };
-  for (let i = 0; i < 6; i++) websocket.open(socket({ userId: 100 }) as never);
+  for (let i = 0; i < 4; i++) websocket.open(socket({ userId: 100 }) as never);
   const full = await upgrade(request(), server as never);
   expect(full?.status).toBe(429);
   expect(full?.headers.get("retry-after")).toBeNull();
@@ -227,7 +227,7 @@ test("caps authenticated and anonymous connections per user or address", async (
   state.actor = null;
 
   state.ip = "198.51.100.20";
-  for (let i = 0; i < 5; i++) websocket.open(socket({ userId: 0, ip: "198.51.100.20" }) as never);
+  for (let i = 0; i < 3; i++) websocket.open(socket({ userId: 0, ip: "198.51.100.20" }) as never);
   expect((await upgrade(request(), server as never))?.status).toBeUndefined();
   websocket.open(socket({ userId: 0, ip: "198.51.100.20" }) as never);
 
