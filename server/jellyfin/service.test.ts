@@ -256,6 +256,16 @@ test("disconnecting removes the link, cached matches and token", async () => {
   expect(state.fetchCalls.at(-1)!.url).toBe("https://jellyfin.test/Users/AuthenticateByName");
 });
 
+test("concurrent token misses share one login", async () => {
+  state.fetch = [json({ AccessToken: "shared", User: { Id: "user" } })];
+
+  const [first, second] = await Promise.all([auth(link(307) as never), auth(link(307) as never)]);
+
+  expect(first.token).toBe("shared");
+  expect(second.token).toBe("shared");
+  expect(state.fetchCalls).toHaveLength(1);
+});
+
 test("a link to a different server logs in instead of reusing the token", async () => {
   state.fetch = [json({ AccessToken: "first", User: { Id: "user" } })];
   expect((await auth(link(306, { url: "https://one.test" }) as never)).token).toBe("first");

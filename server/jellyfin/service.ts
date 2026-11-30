@@ -17,6 +17,7 @@ const TOKENS_MAX = 1000;
 
 type CachedToken = { token: string; url: string; username: string };
 const tokens = new Map<number, CachedToken>();
+const loggingIn = new Map<number, Promise<string>>();
 
 export function forgetToken(userId: number): void {
   tokens.delete(userId);
@@ -110,16 +111,26 @@ export async function disconnect(userId: number): Promise<void> {
   forgetToken(userId);
 }
 
-async function tokenFor(link: repo.Link, force = false): Promise<string> {
-  if (!force) {
-    const cached = tokens.get(link.userId);
-    if (cached && cached.url === link.url && cached.username === link.username) return cached.token;
-  }
+async function loginLink(link: repo.Link): Promise<string> {
   const password = unseal(link.password);
   if (password === null) return fail(400, "musicServerAuthFailed");
   const { token } = await login(link.url, link.username, password, link.deviceId);
   rememberToken(link.userId, link.url, link.username, token);
   return token;
+}
+
+async function tokenFor(link: repo.Link, force = false): Promise<string> {
+  if (!force) {
+    const cached = tokens.get(link.userId);
+    if (cached && cached.url === link.url && cached.username === link.username) return cached.token;
+  }
+  const running = loggingIn.get(link.userId);
+  if (running) return running;
+  const loading = loginLink(link).finally(() => {
+    if (loggingIn.get(link.userId) === loading) loggingIn.delete(link.userId);
+  });
+  loggingIn.set(link.userId, loading);
+  return loading;
 }
 
 async function request(link: repo.Link, path: string): Promise<Response> {
