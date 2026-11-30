@@ -17,6 +17,7 @@ export async function setRole(userId: number, role: Role, conn: Conn = db): Prom
     .update(users)
     .set({ isAdmin: role !== "user", role })
     .where(eq(users.id, userId));
+  clearAdminClaims();
 }
 
 export async function adminCount(conn: Conn = db): Promise<number> {
@@ -47,39 +48,56 @@ export async function changeRole(
 
 const ADMIN_CLAIMS = "config_admins";
 
-const userById = (conn: Conn, id: unknown) =>
-  typeof id === "number"
-    ? first(conn.select({ id: users.id }).from(users).where(eq(users.id, id)).limit(1))
-    : Promise.resolve(undefined);
+const ADMIN_CLAIMS_TTL = 5 * 60_000;
+const adminClaims = new Map<string, { until: number; claims: Map<string, number> }>();
 
-// Staff who renamed away from a configured name before claims were recorded.
-const renamedStaff = (conn: Conn, name: string) =>
-  first(
-    conn
-      .select({ id: usernameHistory.userId })
-      .from(usernameHistory)
-      .innerJoin(users, eq(users.id, usernameHistory.userId))
-      .where(and(eq(usernameHistory.previousNorm, name), eq(users.isAdmin, true)))
-      .orderBy(usernameHistory.id)
-      .limit(1)
-  );
+export function clearAdminClaims(): void {
+  adminClaims.clear();
+}
 
-const holderOf = (conn: Conn, name: string) =>
-  first(conn.select({ id: users.id }).from(users).where(eq(users.usernameNorm, name)).limit(1));
+const byId = (rows: { id: number }[]) => new Map(rows.map((row) => [row.id, row.id]));
 
 // A configured name belongs to the account that held it when first seen, by id, so renames never move it.
 // Takes normalised usernames; returns name to user id for the names an account has claimed.
 export async function claimAdmins(names: string[], conn: Conn = db): Promise<Map<string, number>> {
+  if (!names.length) return new Map();
+  const key = [...names].sort().join(",");
+  const cached = adminClaims.get(key);
+  if (conn === db && cached && cached.until > Date.now()) return new Map(cached.claims);
+
   const row = await first(conn.select({ value: meta.value }).from(meta).where(eq(meta.key, ADMIN_CLAIMS)).limit(1));
   const stored = parseObject(row?.value ?? null);
+  const storedIds = names.flatMap((name) => (typeof stored[name] === "number" ? [stored[name] as number] : []));
+  const [kept, renamed, holders] = await Promise.all([
+    storedIds.length
+      ? conn.select({ id: users.id }).from(users).where(inArray(users.id, storedIds)).then(byId)
+      : new Map<number, number>(),
+    conn
+      .select({ name: usernameHistory.previousNorm, id: usernameHistory.userId })
+      .from(usernameHistory)
+      .innerJoin(users, eq(users.id, usernameHistory.userId))
+      .where(and(inArray(usernameHistory.previousNorm, names), eq(users.isAdmin, true)))
+      .orderBy(usernameHistory.id)
+      .then((rows) => {
+        const found = new Map<string, number>();
+        for (const row of rows) if (!found.has(row.name)) found.set(row.name, row.id);
+        return found;
+      }),
+    conn
+      .select({ name: users.usernameNorm, id: users.id })
+      .from(users)
+      .where(inArray(users.usernameNorm, names))
+      .then((rows) => new Map(rows.map((row) => [row.name, row.id]))),
+  ]);
+
   const claims = new Map<string, number>();
   let changed = false;
   for (const name of names) {
-    const kept = await userById(conn, stored[name]);
-    const found = kept ?? (await renamedStaff(conn, name)) ?? (await holderOf(conn, name));
-    if (!found) continue;
-    claims.set(name, found.id);
-    if (!kept) changed = true;
+    const id = typeof stored[name] === "number" ? (stored[name] as number) : undefined;
+    const found = (id !== undefined && kept.has(id) ? id : undefined) ?? renamed.get(name) ?? holders.get(name);
+    if (found === undefined) continue;
+    claims.set(name, found);
+    if (id === undefined || !kept.has(id)) changed = true;
   }
   if (changed) {
     const value = JSON.stringify({ ...stored, ...Object.fromEntries(claims) });
@@ -88,6 +106,7 @@ export async function claimAdmins(names: string[], conn: Conn = db): Promise<Map
       .values({ key: ADMIN_CLAIMS, value })
       .onConflictDoUpdate({ target: meta.key, set: { value } });
   }
+  if (conn === db) adminClaims.set(key, { until: Date.now() + ADMIN_CLAIMS_TTL, claims: new Map(claims) });
   return claims;
 }
 
