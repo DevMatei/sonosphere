@@ -1127,13 +1127,18 @@ export async function playedTags(
   to: number,
   limit = 8
 ): Promise<{ name: string; weight: number }[]> {
-  const weight = count().as("weight");
+  const artistPlays = db
+    .select({ artistId: scrobbles.artistId, plays: count().as("plays") })
+    .from(scrobbles)
+    .where(span(userId, from, to))
+    .groupBy(scrobbles.artistId)
+    .as("artist_plays");
+  const weight = sql`sum(${artistPlays.plays})`.mapWith(Number).as("weight");
   return db
     .select({ name: tags.name, weight })
-    .from(scrobbles)
-    .innerJoin(taggings, and(eq(taggings.itemType, "artist"), eq(taggings.itemId, scrobbles.artistId)))
+    .from(artistPlays)
+    .innerJoin(taggings, and(eq(taggings.itemType, "artist"), eq(taggings.itemId, artistPlays.artistId)))
     .innerJoin(tags, eq(tags.id, taggings.tagId))
-    .where(span(userId, from, to))
     .groupBy(tags.id)
     .orderBy(desc(weight))
     .limit(limit);
