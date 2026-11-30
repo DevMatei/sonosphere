@@ -154,8 +154,15 @@ integration(
       { user_id: 1, track_id: 1, played_at: 10 },
     ]);
     expect(await tally(upgrade)).toEqual(["album:1:1", "artist:1:1", "artist:2:1", "track:1:1"]);
+    expect([...(await upgrade`SELECT id, local_listeners::int FROM artists ORDER BY id`)]).toEqual([
+      { id: 1, local_listeners: 1 },
+      { id: 2, local_listeners: 1 },
+      { id: 3, local_listeners: 0 },
+    ]);
     await upgrade`DELETE FROM track_artists WHERE track_id = 1 AND artist_id = 2`;
     expect(await tally(upgrade)).toEqual(["album:1:1", "artist:1:1", "track:1:1"]);
+    const [guest] = await upgrade`SELECT local_listeners::int FROM artists WHERE id = 2`;
+    expect(guest?.local_listeners).toBe(0);
   },
   30_000
 );

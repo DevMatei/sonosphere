@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { matches } from "../db/dialect";
-import { albums, artists, tags, tracks, userAlbums, userArtists, userTracks, users } from "../db/schema";
+import { albums, artists, tags, tracks, userAlbums, userTracks, users } from "../db/schema";
 import { playcounts, publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { like } from "../util";
@@ -20,10 +20,7 @@ const inOrder = <T extends { id: number }>(ids: number[], rows: T[]) => {
 };
 
 function artistRows() {
-  const count = sql`(
-    SELECT COUNT(*) FROM ${userArtists} WHERE ${userArtists.artistId} = ${artists.id}
-  )`;
-  const listeners = sql<number>`(${artists.baseListeners} + ${count})`.as("listeners");
+  const listeners = sql<number>`(${artists.localListeners} + ${artists.baseListeners})`.mapWith(Number).as("listeners");
   return db.select({ id: artists.id, name: artists.name, image: artists.imageId, listeners }).from(artists);
 }
 
@@ -32,7 +29,12 @@ export const artistsById = async (ids: number[]) => inOrder(ids, await artistRow
 export function searchArtists({ term, limit, offset }: Query): Promise<FoundArtist[]> {
   return artistRows()
     .where(matches(artists.nameNorm, like(term)))
-    .orderBy(desc(eq(artists.nameNorm, term)), sql`listeners DESC`, artists.id)
+    .orderBy(
+      desc(eq(artists.nameNorm, term)),
+      desc(sql`similarity(${artists.nameNorm}, ${term})`),
+      sql`listeners DESC`,
+      artists.id
+    )
     .limit(limit)
     .offset(offset);
 }
