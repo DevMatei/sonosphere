@@ -320,7 +320,7 @@ test("a source search returns the proxy and the Navidrome album page", async () 
   expect(state.remembered).toEqual(["subsonic:7:Artist:Song"]);
 });
 
-test("a cached search skips the request and the rate limit", async () => {
+test("a cached search skips the request but still counts against the rate limit", async () => {
   state.matches.set("subsonic:7:Artist:Song", [{ id: "cached", albumId: null }]);
 
   expect(await source(link() as never, "Artist", "Song")).toEqual({
@@ -328,7 +328,7 @@ test("a cached search skips the request and the rate limit", async () => {
     albumUrl: "https://music.test",
   });
   expect(state.calls).toEqual([]);
-  expect(state.limits).toEqual([]);
+  expect(state.limits).toEqual([{ key: "music-search:7", max: 240, seconds: 3600 }]);
 });
 
 test("a search without a match is not found", async () => {

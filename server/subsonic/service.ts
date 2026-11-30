@@ -154,9 +154,9 @@ export async function auth(link: repo.Link): Promise<SubsonicAuth> {
 }
 
 async function search(link: repo.Link, artist: string, track: string): Promise<MusicMatch[]> {
+  await limit(`music-search:${link.userId}`, SEARCHES_PER_HOUR, 3600);
   const hit = cachedMatches("subsonic", link.userId, artist, track);
   if (hit) return hit;
-  await limit(`music-search:${link.userId}`, SEARCHES_PER_HOUR, 3600);
   const options = {
     query: `${artist} ${track}`.slice(0, 500),
     artistCount: "0",
