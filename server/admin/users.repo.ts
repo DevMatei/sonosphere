@@ -52,10 +52,20 @@ const against = (userId: SQL | typeof users.id, username: SQL | typeof users.use
 // a query on users alone renders its columns bare, which a subquery would bind to its own table
 const userId = sql`${users}.${sql.identifier("id")}`;
 const username = sql`${users}.${sql.identifier("username")}`;
-const lastLogin = sql<
-  number | null
->`(SELECT MAX(${sessions.createdAt}) FROM ${sessions} WHERE ${sessions.userId} = ${userId})`;
+const playsOf = (id: SQL) =>
+  sql<number>`(SELECT COALESCE(SUM(${userTracks.plays}), 0) FROM ${userTracks} WHERE ${userTracks.userId} = ${id})`.mapWith(
+    Number
+  );
+const loginOf = (id: SQL) =>
+  sql<number | null>`(SELECT MAX(${sessions.createdAt}) FROM ${sessions} WHERE ${sessions.userId} = ${id})`.mapWith(
+    Number
+  );
+const lastLogin = loginOf(userId);
 const openReports = sql<number>`(SELECT COUNT(*) FROM ${reports} WHERE ${reports.status} = 'open' AND ${against(userId, username)})`;
+
+const SUMMARY_TTL = 15_000;
+const MAX_SUMMARIES = 1_000;
+const listSummaries = new Map<number, { scrobbles: number; lastLogin: number | null; expiresAt: number }>();
 
 type UserFilter =
   | "all"
@@ -98,7 +108,7 @@ type UserListRow = User & {
 };
 
 export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; total: number }> {
-  const played = sql<number>`(SELECT COALESCE(SUM(${userTracks.plays}), 0) FROM ${userTracks} WHERE ${userTracks.userId} = ${userId})`;
+  const played = playsOf(userId);
   const p = q.pattern;
   const search =
     p === null
@@ -122,6 +132,7 @@ export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; to
     CASE WHEN EXISTS (SELECT 1 FROM ${oauthAccounts} WHERE ${oauthAccounts.userId} = ${userId} AND ${oauthAccounts.provider} = 'discord') THEN 'discord' END,
     CASE WHEN EXISTS (SELECT 1 FROM ${importJobs} WHERE ${importJobs.userId} = ${userId} AND ${importJobs.kind} = 'lastfm' AND ${importJobs.status} = 'done') THEN 'lastfm' END
   ], NULL)`;
+  const expiresAt = Date.now() + SUMMARY_TTL;
   const rows = await db
     .select({ user: users, scrobbles: played, openReports, lastLogin, probation: probationSql, links })
     .from(users)
@@ -129,6 +140,17 @@ export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; to
     .orderBy(q.ascending ? asc(key) : desc(key), desc(users.id))
     .limit(q.limit)
     .offset(q.offset);
+  for (const { user, scrobbles, lastLogin } of rows) {
+    const previous = listSummaries.get(user.id);
+    if (previous && previous.expiresAt > expiresAt) continue;
+    listSummaries.delete(user.id);
+    listSummaries.set(user.id, { scrobbles, lastLogin, expiresAt });
+  }
+  while (listSummaries.size > MAX_SUMMARIES) {
+    const oldest = listSummaries.keys().next();
+    if (oldest.done) break;
+    listSummaries.delete(oldest.value);
+  }
   return {
     rows: rows.map((r) => ({
       ...r.user,
@@ -142,46 +164,39 @@ export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; to
   };
 }
 
+const contentCountColumns = (id: number, scrobbles: SQL<number>) => ({
+  scrobbles,
+  shouts: db.$count(shouts, eq(shouts.authorId, id)),
+  journals: db.$count(journals, eq(journals.userId, id)),
+});
+
 export async function contentCounts(id: number): Promise<{ scrobbles: number; shouts: number; journals: number }> {
-  const plays = await first(
-    db
-      .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
-      .from(userTracks)
-      .where(eq(userTracks.userId, id))
-  );
-  return {
-    scrobbles: plays?.c ?? 0,
-    shouts: await db.$count(shouts, eq(shouts.authorId, id)),
-    journals: await db.$count(journals, eq(journals.userId, id)),
-  };
+  const [counts] = await db.select(contentCountColumns(id, playsOf(sql`${id}`))).from(sql`(SELECT 1) AS summary`);
+  return counts!;
 }
 
-export async function userCounts(id: number): Promise<StaffUserPage["counts"]> {
-  const c = await contentCounts(id);
-  return {
-    scrobbles: c.scrobbles,
-    loved: await db.$count(lovedTracks, eq(lovedTracks.userId, id)),
-    shouts: c.shouts,
-    journals: c.journals,
-    wikiEdits: await db.$count(wikis, eq(wikis.authorId, id)),
-    playlists: await db.$count(playlists, eq(playlists.userId, id)),
-    tags: await db.$count(taggings, eq(taggings.userId, id)),
-    followers: await db.$count(follows, eq(follows.followeeId, id)),
-    following: await db.$count(follows, eq(follows.followerId, id)),
-    blockedBy: await db.$count(blocks, eq(blocks.blockedId, id)),
-    sessions: await db.$count(sessions, eq(sessions.userId, id)),
-    apiSessions: await db.$count(apiSessions, eq(apiSessions.userId, id)),
-  };
-}
-
-export async function lastLoginOf(id: number): Promise<number | null> {
-  const row = await first(
-    db
-      .select({ t: max(sessions.createdAt) })
-      .from(sessions)
-      .where(eq(sessions.userId, id))
-  );
-  return row?.t ?? null;
+export async function userSummary(id: number): Promise<Pick<StaffUserPage, "counts" | "lastLogin">> {
+  const cached = listSummaries.get(id);
+  const recent = cached && cached.expiresAt > Date.now() ? cached : undefined;
+  const plays = recent ? sql<number>`${recent.scrobbles}::bigint`.mapWith(Number) : playsOf(sql`${id}`);
+  const login = recent ? sql<number | null>`${recent.lastLogin}::bigint`.mapWith(Number) : loginOf(sql`${id}`);
+  const [summary] = await db
+    .select({
+      ...contentCountColumns(id, plays),
+      loved: db.$count(lovedTracks, eq(lovedTracks.userId, id)),
+      wikiEdits: db.$count(wikis, eq(wikis.authorId, id)),
+      playlists: db.$count(playlists, eq(playlists.userId, id)),
+      tags: db.$count(taggings, eq(taggings.userId, id)),
+      followers: db.$count(follows, eq(follows.followeeId, id)),
+      following: db.$count(follows, eq(follows.followerId, id)),
+      blockedBy: db.$count(blocks, eq(blocks.blockedId, id)),
+      sessions: db.$count(sessions, eq(sessions.userId, id)),
+      apiSessions: db.$count(apiSessions, eq(apiSessions.userId, id)),
+      lastLogin: login,
+    })
+    .from(sql`(SELECT 1) AS summary`);
+  const { lastLogin, ...counts } = summary!;
+  return { counts, lastLogin };
 }
 
 export async function lastScrobbleOf(id: number): Promise<number | null> {
