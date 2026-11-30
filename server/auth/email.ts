@@ -1,8 +1,7 @@
 import * as Sentry from "@sentry/bun";
 import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
-import { refuseBannedEmail } from "./ips";
 import { UNVERIFIED_DAYS } from "../../shared/auth";
-import { db, type Conn } from "../db/client";
+import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, oauthAccounts, sessions, users } from "../db/schema";
 import { recordChange } from "../account/history";
 import { deleteAccount } from "../account/repo";
@@ -75,27 +74,20 @@ export async function sendVerification(u: User, fallback: Locale): Promise<void>
   await send(mail.verifyMail(locale, u.email, u.username, await issue(u.id, "verify", u.email)));
 }
 
-export async function startEmailChange(u: User, email: string): Promise<void> {
-  if (await emailTaken(email, u.id)) bad("emailAlreadyUse");
-  await refuseBannedEmail(email);
+export async function startEmailChangeTx(tx: Tx, u: User, email: string): Promise<void> {
   const token = rid(32);
-  await db.transaction(async (tx) => {
-    const [current] = await tx.select().from(users).where(eq(users.id, u.id)).for("update");
-    if (!current || current.email !== u.email || current.passwordHash !== u.passwordHash)
-      bad("credentialsChangedRefreshTryAgain");
-    await tx
-      .delete(emailTokens)
-      .where(and(eq(emailTokens.userId, u.id), inArray(emailTokens.kind, ["change-confirm", "change-approve"])));
-    await tx.insert(emailTokens).values({
-      hash: digest(token),
-      userId: u.id,
-      kind: "change-approve",
-      email,
-      createdAt: now(),
-      expiresAt: now() + LIFE["change-approve"],
-    });
+  await tx
+    .delete(emailTokens)
+    .where(and(eq(emailTokens.userId, u.id), inArray(emailTokens.kind, ["change-confirm", "change-approve"])));
+  await tx.insert(emailTokens).values({
+    hash: digest(token),
+    userId: u.id,
+    kind: "change-approve",
+    email,
+    createdAt: now(),
+    expiresAt: now() + LIFE["change-approve"],
   });
-  await send(mail.approveEmailChangeMail(userLocale(u), u.email, u.username, email, token));
+  await enqueue(tx, mail.approveEmailChangeMail(userLocale(u), u.email, u.username, email, token));
 }
 
 export async function confirmEmail(token: unknown): Promise<{ user: User; approvalPending: boolean }> {

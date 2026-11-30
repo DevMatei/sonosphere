@@ -4,7 +4,7 @@ import type { MeResponse } from "../../shared/auth";
 import type { ActiveSessions } from "../../shared/sessions";
 import type { TotpRecovery, TotpSetup } from "../../shared/totp";
 import type { Mail } from "../mail";
-import { scrobbles, users } from "../db/schema";
+import { emailTokens, mailLog, scrobbles, users } from "../db/schema";
 import { totpCode } from "./totp-code";
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
@@ -18,9 +18,9 @@ const mail: Mail[] = [];
 const restore: (() => void)[] = [];
 let client = 0;
 
-function request(path: string, body?: Record<string, unknown>, cookie?: string) {
+function request(path: string, body?: Record<string, unknown>, cookie?: string, method = body ? "POST" : "GET") {
   return new Request(`${origin}${path}`, {
-    method: body ? "POST" : "GET",
+    method,
     headers: {
       "X-Forwarded-For": `192.0.2.${client}`,
       ...(cookie ? { Cookie: cookie } : {}),
@@ -162,6 +162,30 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     expect(cookieOf(logout)).toBe("sid=");
     await expectViewer(sid, null);
     await expectViewer(original, "passworduser");
+  });
+
+  test("profile PATCH validates the entire request before starting an email change", async () => {
+    const sid = await signup("profileuser");
+    const patch = (body: Record<string, unknown>) => api.handle(request("/api/me", body, sid, "PATCH"));
+    const email = "new-profile@example.test";
+    const original = (await expectViewer(sid, "profileuser"))!;
+    const changeTokens = () => db.select().from(emailTokens).where(eq(emailTokens.email, email));
+    const approvalMail = () => db.select().from(mailLog).where(eq(mailLog.to, original.email));
+
+    expect((await patch({ email, hideRecent: "true" })).status).toBe(400);
+    expect((await patch({ email, realname: "Unverified" })).status).toBe(403);
+    expect(await changeTokens()).toHaveLength(0);
+    expect(await approvalMail()).toHaveLength(0);
+
+    const saved = await patch({ email, hideRecent: true });
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).user).toMatchObject({ email: original.email, pendingEmail: email, hideRecent: true });
+    expect(await changeTokens()).toMatchObject([{ kind: "change-approve", userId: original.id }]);
+    expect(await approvalMail()).toHaveLength(1);
+
+    const theme = await patch({ theme: "dark" });
+    expect(theme.status).toBe(200);
+    expect((await theme.json()).user).toMatchObject({ theme: "dark", pendingEmail: email, hideRecent: true });
   });
 
   test("Google OAuth completes a verified signup and signs the linked user in on their next visit", async () => {

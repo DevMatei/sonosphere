@@ -1,7 +1,9 @@
-import { passwordChanged, startEmailChange } from "../auth/email";
+import { passwordChanged, startEmailChangeTx } from "../auth/email";
+import { refuseBannedEmail } from "../auth/ips";
 import { emailTaken } from "../auth/repo";
 import { confirmedBy, endSession, hashPassword, me, MIN_PASSWORD, passwordMatches, validEmail } from "../auth/service";
 import { POLICIES } from "../dm/service";
+import { db, transact } from "../db/client";
 import { confirmed, need, owner, poster } from "../guards";
 import { recordChange } from "./history";
 import { changeUsername, usernameStatus } from "./usernames";
@@ -13,13 +15,13 @@ import { PLAYBACK_SOURCES } from "../../shared/playback";
 import { isUsernameFont } from "../../shared/username-fonts";
 import { profileColors } from "./profile-accent";
 import { listeningChanged } from "../realtime";
-import { bad, bool, fail, limitWindows, missing, oneOf, Router, throttle, tokenOf } from "../http";
+import { bad, bool, fail, limitWindows, oneOf, Router, throttle, tokenOf, type Viewer } from "../http";
 import { clearActAsCookie } from "../auth/session";
 import { isAdmin } from "../site/roles";
 import { audit, auditTx } from "../site/audit";
 import { deleteAllScrobbles, exportLoved, exportScrobbles } from "../listening/repo";
 import type { ExportRow } from "../../shared/listening";
-import { findById } from "../users/repo";
+import { wakeDelivery } from "../mail";
 import { EMAIL_KINDS, EMAIL_MODES } from "../../shared/notifications";
 import { clean, now } from "../util";
 import * as repo from "./repo";
@@ -47,50 +49,25 @@ router.post<MeResponse>("/api/me/username/undo", async (c) => {
 router.patch<ProfileSaved>("/api/me", async (c) => {
   const u = need(c);
   const b = c.body;
-  if (b.useProfileTheme !== undefined && typeof b.useProfileTheme !== "boolean") bad("chooseWhetherUseProfileTheme");
-  const usernameFont = b.usernameFont === undefined ? u.usernameFont : b.usernameFont;
-  const profileAccent = b.profileAccent === undefined ? u.profileAccent : b.profileAccent;
-  const profileAccentEnd = b.profileAccentEnd === undefined ? u.profileAccentEnd : b.profileAccentEnd;
-  if (!isUsernameFont(usernameFont)) return bad("chooseUsernameFontFromList");
-  const colors = profileColors(profileAccent, profileAccentEnd);
-  const links =
-    b.links === undefined ? u.profileLinks : JSON.stringify(profileLinks(b.links) ?? bad("invalidProfileLinks"));
-  // a new address only takes over once a link sent to it is followed
-  if (b.email !== undefined) {
-    const email = clean(b.email, 200).toLowerCase();
-    if (!validEmail(email)) bad("enterValidEmailAddress");
-    if (email !== u.email) {
-      owner(c);
-      if (await emailTaken(email, u.id)) bad("emailAlreadyUse");
-      await limitWindows(
-        { kind: "sliding", key: `email-change-m:${u.id}`, max: 1, seconds: 30, message: "waitBeforeAnotherAddress" },
-        { kind: "fixed", key: `email-change:${u.id}`, max: 20, seconds: 86_400, message: "tooManyEmailChangesToday" }
-      );
-      await startEmailChange(u, email);
-    }
-  }
-  // what others read on the profile waits for a confirmed address; privacy settings and a new email never do
-  const realname = clean(b.realname ?? u.realname, 60);
-  const pronouns = clean(b.pronouns ?? u.pronouns, 30);
-  const about = String(b.about ?? u.about)
-    .trim()
-    .slice(0, 2000);
+  const useProfileTheme = b.useProfileTheme;
+  if (useProfileTheme !== undefined && typeof useProfileTheme !== "boolean") return bad("chooseWhetherUseProfileTheme");
+  const usernameFont = b.usernameFont;
+  if (usernameFont !== undefined && !isUsernameFont(usernameFont)) return bad("chooseUsernameFontFromList");
+  const colors = profileColors(b.profileAccent, b.profileAccentEnd);
+  const profileLinksJson =
+    b.links === undefined ? undefined : JSON.stringify(profileLinks(b.links) ?? bad("invalidProfileLinks"));
+  const email = b.email === undefined ? undefined : clean(b.email, 200).toLowerCase();
+  if (email !== undefined && !validEmail(email)) bad("enterValidEmailAddress");
+  const nextEmail = email !== u.email ? email : undefined;
+
+  const realname = b.realname == null ? undefined : clean(b.realname, 60);
+  const pronouns = b.pronouns == null ? undefined : clean(b.pronouns, 30);
+  const about = b.about == null ? undefined : String(b.about).trim().slice(0, 2000);
   // a country saved before the list existed stays until it's changed
-  const givenCountry = clean(b.country ?? u.country, 60);
-  const country =
-    givenCountry === u.country || !givenCountry
-      ? givenCountry
-      : countryName(givenCountry) || bad("pickCountryFromList");
-  const publicChanged =
-    realname !== u.realname ||
-    pronouns !== u.pronouns ||
-    about !== u.about ||
-    country !== u.country ||
-    links !== u.profileLinks ||
-    usernameFont !== u.usernameFont ||
-    profileAccent !== u.profileAccent ||
-    profileAccentEnd !== u.profileAccentEnd;
-  if (publicChanged) confirmed(poster(c));
+  const givenCountry = b.country == null ? undefined : clean(b.country, 60);
+  const country = givenCountry && givenCountry !== u.country ? countryName(givenCountry) : givenCountry;
+  if (givenCountry && !country) bad("pickCountryFromList");
+  const publicFields = { realname, pronouns, about, country, profileLinks: profileLinksJson, usernameFont, ...colors };
 
   const dmPolicy = b.dmPolicy === undefined ? undefined : (oneOf(b.dmPolicy, POLICIES) ?? bad("pickWhoMessage"));
   const emailNotify =
@@ -118,29 +95,66 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
       PLAYBACK_SOURCES.every((s) => picked.includes(s));
     playbackOrder = whole ? picked.join(",") : bad("pickPlaybackSource");
   }
-  await repo.updateProfile(u.id, {
-    useProfileTheme: b.useProfileTheme === undefined ? u.useProfileTheme : (b.useProfileTheme as boolean),
-    usernameFont,
-    ...colors,
-    realname,
-    pronouns,
-    about,
-    country,
-    profileLinks: links,
-    hideRecent: bool(b.hideRecent, u.hideRecent),
-    privateListening: bool(b.privateListening, u.privateListening),
-    shoutsEnabled: bool(b.shoutsEnabled, u.shoutsEnabled),
-    notifyPopups: bool(b.notifyPopups, u.notifyPopups),
-    ...(dmPolicy && { dmPolicy }),
-    // a digest starts counting from when it was picked, so the first one doesn't cover everything before
-    ...(emailNotify && { emailNotify, ...(emailNotify !== u.emailNotify && { digestAt: now() }) }),
-    ...(emailMuted !== undefined && { emailMuted }),
-    ...(theme && { theme }),
-    ...(locale !== undefined && { locale }),
-    ...(playbackOrder && { playbackOrder }),
+  const fields = {
+    ...publicFields,
+    useProfileTheme,
+    hideRecent: b.hideRecent === undefined ? undefined : bool(b.hideRecent, u.hideRecent),
+    privateListening: b.privateListening === undefined ? undefined : bool(b.privateListening, u.privateListening),
+    shoutsEnabled: b.shoutsEnabled === undefined ? undefined : bool(b.shoutsEnabled, u.shoutsEnabled),
+    notifyPopups: b.notifyPopups === undefined ? undefined : bool(b.notifyPopups, u.notifyPopups),
+    dmPolicy,
+    emailNotify,
+    emailMuted,
+    theme,
+    locale,
+    playbackOrder,
+  };
+  const publicKeys = Object.keys(publicFields) as (keyof typeof publicFields)[];
+  const hasPublicFields = publicKeys.some((key) => publicFields[key] !== undefined);
+  const validatePublicChanges = (current: Viewer) => {
+    if (colors.profileAccent !== undefined || colors.profileAccentEnd !== undefined) {
+      const accent = colors.profileAccent === undefined ? current.profileAccent : colors.profileAccent;
+      const accentEnd = colors.profileAccentEnd === undefined ? current.profileAccentEnd : colors.profileAccentEnd;
+      profileColors(accent, accentEnd);
+    }
+    if (country && country !== current.country && !countryName(country)) bad("pickCountryFromList");
+    // Public changes require a confirmed address; privacy settings and email changes don't.
+    if (publicKeys.some((key) => publicFields[key] !== undefined && publicFields[key] !== current[key]))
+      confirmed(poster({ ...c, user: current }));
+  };
+  validatePublicChanges(u);
+
+  if (nextEmail !== undefined) {
+    owner(c);
+    if (await emailTaken(nextEmail, u.id)) bad("emailAlreadyUse");
+    await limitWindows(
+      { kind: "sliding", key: `email-change-m:${u.id}`, max: 1, seconds: 30, message: "waitBeforeAnotherAddress" },
+      { kind: "fixed", key: `email-change:${u.id}`, max: 20, seconds: 86_400, message: "tooManyEmailChangesToday" }
+    );
+    await refuseBannedEmail(nextEmail);
+  }
+
+  if (!hasPublicFields && nextEmail === undefined && emailNotify === undefined) {
+    return { user: await me(await repo.updateProfile(db, u, fields), c.actor) };
+  }
+
+  const updated = await transact(async (tx) => {
+    const current = await repo.lockProfile(tx, u.id);
+    validatePublicChanges(current);
+
+    if (nextEmail !== undefined) {
+      if (current.email !== u.email || current.passwordHash !== u.passwordHash)
+        bad("credentialsChangedRefreshTryAgain");
+      await startEmailChangeTx(tx, current, nextEmail);
+    }
+    // A digest starts counting from when it was picked.
+    const digestAt = emailNotify !== undefined && emailNotify !== current.emailNotify ? now() : undefined;
+    const updated = await repo.updateProfile(tx, current, { ...fields, digestAt });
+    await recordChange(u.id, "realname", current.realname, updated.realname, tx);
+    return updated;
   });
-  await recordChange(u.id, "realname", u.realname, realname);
-  return { user: await me((await findById(u.id)) ?? missing("userNotFound"), c.actor) };
+  if (nextEmail !== undefined) wakeDelivery();
+  return { user: await me(updated, c.actor) };
 });
 
 router.post<MeResponse>("/api/me/stop-impersonating", async (c) => {

@@ -19,8 +19,15 @@ import { appearanceFor } from "../users/appearance";
 import { parsePlaybackOrder } from "../../shared/playback";
 
 export async function me(u: User, actor?: User | null): Promise<Me> {
+  const [appearance, openReports, unread, dm, pending] = await Promise.all([
+    appearanceFor(u.id),
+    u.isAdmin ? repo.openReportCount() : 0,
+    repo.unreadCount(u.id),
+    dmCounts(u.id),
+    pendingEmail(u.id),
+  ]);
   return {
-    ...(await appearanceFor(u.id)),
+    ...appearance,
     id: u.id,
     username: u.username,
     email: u.email,
@@ -39,9 +46,9 @@ export async function me(u: User, actor?: User | null): Promise<Me> {
     admin: u.isAdmin,
     role: roleOf(u),
     suspended: u.suspended,
-    openReports: u.isAdmin ? await repo.openReportCount() : 0,
-    unread: await repo.unreadCount(u.id),
-    dm: await dmCounts(u.id),
+    openReports,
+    unread,
+    dm,
     dmPolicy: u.dmPolicy || "requests",
     emailNotify: u.emailNotify,
     emailMuted: u.emailMuted.split(",").filter(Boolean),
@@ -50,7 +57,7 @@ export async function me(u: User, actor?: User | null): Promise<Me> {
     playbackOrder: parsePlaybackOrder(u.playbackOrder),
     useProfileTheme: u.useProfileTheme,
     emailVerified: !!u.emailVerifiedAt,
-    pendingEmail: await pendingEmail(u.id),
+    pendingEmail: pending,
     hasPassword: !!u.passwordHash,
     impersonating: actor && actor.id !== u.id ? { by: actor.username } : null,
   };
