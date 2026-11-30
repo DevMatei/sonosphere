@@ -137,9 +137,14 @@ router.get<Milestones>("/api/user/milestones", async (c) => {
 router.get<UserTags>("/api/user/tags", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const tag = c.q.get("tag");
-  if (!tag) return { items: await repo.tagsUsedBy(u.id) };
-  const t = await requireTag(tag);
-  return { items: await repo.taggedBy(u.id, t.id) };
+  if (tag) {
+    const t = await requireTag(tag);
+    return { items: await repo.taggedBy(u.id, t.id) };
+  }
+  const pg = paging(c.q);
+  const total = await repo.tagsUsedCount(u.id);
+  const items = pg.offset < total ? await repo.tagsUsedBy(u.id, pg.limit, pg.offset) : [];
+  return { items, total, limit: pg.limit };
 });
 
 router.post<FollowResult>("/api/follow", async (c) => {

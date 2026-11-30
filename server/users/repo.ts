@@ -1,4 +1,4 @@
-import { and, count, desc, eq, exists, inArray, min, or, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, exists, inArray, min, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
@@ -263,15 +263,29 @@ export function lovedTracksOf(
     .offset(offset);
 }
 
-export function tagsUsedBy(userId: number): Promise<TagCount[]> {
-  const uses = count().as("count");
-  return db
-    .select({ name: tags.name, count: uses })
+export async function tagsUsedCount(userId: number): Promise<number> {
+  const [row] = await db
+    .select({ total: countDistinct(taggings.tagId) })
     .from(taggings)
-    .innerJoin(tags, eq(tags.id, taggings.tagId))
+    .where(eq(taggings.userId, userId));
+  return row.total;
+}
+
+export function tagsUsedBy(userId: number, limit: number, offset: number): Promise<TagCount[]> {
+  const uses = count().as("count");
+  const usage = db
+    .select({ tagId: taggings.tagId, count: uses })
+    .from(taggings)
     .where(eq(taggings.userId, userId))
-    .groupBy(tags.id)
-    .orderBy(desc(uses), tags.name);
+    .groupBy(taggings.tagId)
+    .as("usage");
+  return db
+    .select({ name: tags.name, count: usage.count })
+    .from(usage)
+    .innerJoin(tags, eq(tags.id, usage.tagId))
+    .orderBy(desc(usage.count), tags.name, tags.id)
+    .limit(limit)
+    .offset(offset);
 }
 
 export function taggedBy(userId: number, tagId: number): Promise<TaggedItem[]> {

@@ -78,6 +78,6 @@ export type People = { items: Person[]; total: number } & Paging;
 export type Neighbours = { items: Neighbour[]; hidden?: true };
 
 export type TaggedItem = { type: string; id: number; name: string | null; artist: string | null };
-export type UserTags = { items: TagCount[] | TaggedItem[] };
+export type UserTags = { items: TagCount[]; total: number; limit: number } | { items: TaggedItem[] };
 
 export type FollowResult = { isFollowing: boolean };
