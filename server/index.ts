@@ -34,7 +34,7 @@ import { startEventSync } from "./events/sync";
 import { startImports } from "./listening/imports";
 import { startRelayDrain } from "./listenbrainz/mirrors";
 import { startMetadata } from "./metadata/service";
-import { startSearchSync } from "./search/sync";
+import { searchJobs, startSearchSync } from "./search/sync";
 import { syncAdmins } from "./site/roles";
 import { pg, preflight } from "./db/client";
 import { readiness, serveReadinessSocket } from "./readiness";
@@ -181,6 +181,7 @@ const housekeeping = [
     run: () => exclusive(`tidy:${job.name}`, 5 * 60_000, job.run),
   })
 );
+housekeeping.push(...searchJobs);
 
 if (!preflight) {
   startBackgroundJobs({

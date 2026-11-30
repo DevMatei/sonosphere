@@ -1,5 +1,5 @@
 import { withLoved as withTrackLove } from "../listening/loved";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { matches } from "../db/dialect";
@@ -13,83 +13,130 @@ import type { TagCount } from "../../shared/tags";
 // `term` is already normalised.
 type Query = { term: string; limit: number; offset: number };
 
+export type CatalogKind = "artists" | "albums" | "tracks";
+export type CatalogTrack = Omit<FoundTrack, "loved">;
+export type CatalogRows = {
+  artists: FoundArtist[];
+  albums: FoundAlbum[];
+  tracks: CatalogTrack[];
+};
+
+const empty = (): CatalogRows => ({ artists: [], albums: [], tracks: [] });
+
 // rows found by the search index, in its order
 const inOrder = <T extends { id: number }>(ids: number[], rows: T[]) => {
   const at = new Map(rows.map((r) => [r.id, r]));
   return ids.flatMap((id) => at.get(id) ?? []);
 };
 
-function artistRows() {
-  const listeners = sql<number>`(${artists.localListeners} + ${artists.baseListeners})`.mapWith(Number).as("listeners");
-  return db.select({ id: artists.id, name: artists.name, image: artists.imageId, listeners }).from(artists);
+type Row = {
+  kind: CatalogKind;
+  id: number;
+  title: string;
+  artist: string | null;
+  album: string | null;
+  image: string | null;
+  listeners: number;
+  duration: number | null;
+  playcount: number | null;
+};
+
+function catalogBranch(kind: CatalogKind, term: string, where: SQL, tail: SQL): SQL {
+  if (kind === "artists")
+    return sql`(SELECT 'artists' AS kind, ${artists.id} AS id, ${artists.name} AS title,
+      NULL::text AS artist, NULL::text AS album, ${artists.imageId} AS image,
+      (${artists.localListeners} + ${artists.baseListeners})::bigint AS listeners,
+      NULL::integer AS duration, NULL::bigint AS playcount,
+      (${artists.nameNorm} = ${term})::int AS exact, similarity(${artists.nameNorm}, ${term})::float8 AS sim
+      FROM ${artists} WHERE ${where} ${tail})`;
+  if (kind === "albums")
+    return sql`(SELECT 'albums' AS kind, ${albums.id} AS id, ${albums.title} AS title,
+      ${artists.name} AS artist, NULL::text AS album, ${albums.imageId} AS image,
+      (${albums.baseListeners} + (
+        SELECT count(*) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}
+      ))::bigint AS listeners,
+      NULL::integer AS duration, NULL::bigint AS playcount,
+      (${albums.titleNorm} = ${term})::int AS exact, 0::float8 AS sim
+      FROM ${albums} JOIN ${artists} ON ${artists.id} = ${albums.artistId} WHERE ${where} ${tail})`;
+  return sql`(SELECT 'tracks' AS kind, ${tracks.id} AS id, ${tracks.title} AS title,
+    ${artists.name} AS artist, ${albums.title} AS album, ${trackImage()} AS image,
+    (${tracks.baseListeners} + ${tracks.localListeners})::bigint AS listeners,
+    ${tracks.duration} AS duration, (${tracks.basePlaycount} + ${tracks.localPlaycount})::bigint AS playcount,
+    (${tracks.titleNorm} = ${term})::int AS exact, 0::float8 AS sim
+    FROM ${tracks} JOIN ${artists} ON ${artists.id} = ${tracks.artistId}
+    LEFT JOIN ${albums} ON ${albums.id} = ${tracks.albumId} WHERE ${where} ${tail})`;
 }
 
-export const artistsById = async (ids: number[]) => inOrder(ids, await artistRows().where(inArray(artists.id, ids)));
-
-export function searchArtists({ term, limit, offset }: Query): Promise<FoundArtist[]> {
-  return artistRows()
-    .where(matches(artists.nameNorm, like(term)))
-    .orderBy(
-      desc(eq(artists.nameNorm, term)),
-      desc(sql`similarity(${artists.nameNorm}, ${term})`),
-      sql`listeners DESC`,
-      artists.id
-    )
-    .limit(limit)
-    .offset(offset);
+function matching(kind: CatalogKind, pattern: string): SQL {
+  if (kind === "artists") return matches(artists.nameNorm, pattern);
+  if (kind === "albums") return matches(albums.titleNorm, pattern);
+  return matches(tracks.titleNorm, pattern);
 }
 
-function albumRows() {
-  const listeners = sql<number>`(${albums.baseListeners} + (
-    SELECT COUNT(*) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}
-  ))`.as("listeners");
-  return db
-    .select({ id: albums.id, title: albums.title, image: albums.imageId, artist: artists.name, listeners })
-    .from(albums)
-    .innerJoin(artists, eq(artists.id, albums.artistId));
+function idColumn(kind: CatalogKind) {
+  if (kind === "artists") return artists.id;
+  if (kind === "albums") return albums.id;
+  return tracks.id;
 }
 
-export const albumsById = async (ids: number[]) => inOrder(ids, await albumRows().where(inArray(albums.id, ids)));
-
-export function searchAlbums({ term, limit, offset }: Query): Promise<FoundAlbum[]> {
-  return albumRows()
-    .where(matches(albums.titleNorm, like(term)))
-    .orderBy(desc(eq(albums.titleNorm, term)), sql`listeners DESC`, albums.id)
-    .limit(limit)
-    .offset(offset);
+function toCatalog(rows: readonly Row[]): CatalogRows {
+  const out = empty();
+  for (const row of rows) {
+    if (row.kind === "artists")
+      out.artists.push({ id: row.id, name: row.title, image: row.image, listeners: row.listeners });
+    else if (row.kind === "albums")
+      out.albums.push({
+        id: row.id,
+        title: row.title,
+        image: row.image,
+        artist: row.artist ?? "",
+        listeners: row.listeners,
+      });
+    else
+      out.tracks.push({
+        id: row.id,
+        title: row.title,
+        duration: row.duration ?? 0,
+        artist: row.artist ?? "",
+        album: row.album,
+        image: row.image,
+        listeners: row.listeners,
+        playcount: row.playcount ?? 0,
+      });
+  }
+  return out;
 }
 
-type PublicTrack = Omit<FoundTrack, "loved">;
-
-function trackRows() {
-  const listeners = sql<number>`(${tracks.baseListeners} + ${tracks.localListeners})`.mapWith(Number).as("listeners");
-  return db
-    .select({
-      id: tracks.id,
-      title: tracks.title,
-      duration: tracks.duration,
-      artist: artists.name,
-      album: albums.title,
-      image: trackImage(),
-      listeners,
-      playcount: sql<number>`(${tracks.basePlaycount} + ${tracks.localPlaycount})`.mapWith(Number),
-    })
-    .from(tracks)
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .leftJoin(albums, eq(albums.id, tracks.albumId));
+/** Every wanted kind searched in one round trip; each branch keeps its own ranking and paging. */
+export async function searchCatalogRows(kinds: readonly CatalogKind[], q: Query): Promise<CatalogRows> {
+  if (!kinds.length) return empty();
+  const pattern = like(q.term);
+  const tail = sql`ORDER BY exact DESC, sim DESC, listeners DESC, id LIMIT ${q.limit} OFFSET ${q.offset}`;
+  const branches = kinds.map((kind) => catalogBranch(kind, q.term, matching(kind, pattern), tail));
+  const rows = await db.execute<Row>(sql`${sql.join(branches, sql` UNION ALL `)}
+    ORDER BY kind, exact DESC, sim DESC, listeners DESC, id`);
+  return toCatalog(rows);
 }
 
-export const tracksById = async (ids: number[]) => inOrder(ids, await trackRows().where(inArray(tracks.id, ids)));
-
-export function searchTracks({ term, limit, offset }: Query): Promise<PublicTrack[]> {
-  return trackRows()
-    .where(matches(tracks.titleNorm, like(term)))
-    .orderBy(desc(eq(tracks.titleNorm, term)), sql`listeners DESC`, tracks.id)
-    .limit(limit)
-    .offset(offset);
+/** Every wanted kind's rows for the ids the search index picked, in one round trip. */
+export async function catalogRowsByIds(ids: Partial<Record<CatalogKind, number[]>>): Promise<CatalogRows> {
+  const branches: SQL[] = [];
+  for (const kind of ["artists", "albums", "tracks"] as const) {
+    const list = ids[kind];
+    if (!list?.length) continue;
+    branches.push(catalogBranch(kind, "", inArray(idColumn(kind), list), sql``));
+  }
+  if (!branches.length) return empty();
+  const rows = await db.execute<Row>(sql`${sql.join(branches, sql` UNION ALL `)}`);
+  const found = toCatalog(rows);
+  return {
+    artists: inOrder(ids.artists ?? [], found.artists),
+    albums: inOrder(ids.albums ?? [], found.albums),
+    tracks: inOrder(ids.tracks ?? [], found.tracks),
+  };
 }
 
-export const withLoved = (page: PublicTrack[], viewerId?: number): Promise<FoundTrack[]> =>
+export const withLoved = (page: CatalogTrack[], viewerId?: number): Promise<FoundTrack[]> =>
   withTrackLove(page, viewerId, "id");
 
 export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> {

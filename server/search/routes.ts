@@ -1,12 +1,11 @@
 import { ipOf, limitWindows, paging, Router } from "../http";
-import { norm } from "../util";
+import { digest, norm } from "../util";
 import * as repo from "./repo";
 import * as mbdb from "../metadata/mbdb";
 import { rankArtists, rankTitles } from "./rank";
 import type { SearchResults } from "../../shared/search";
 import { wantBare, wantCovers } from "../metadata/wanted";
 import { esOn, findAll, type Hit } from "./es";
-import { createHash } from "node:crypto";
 import { getJson, setJson } from "../kv";
 
 export const router = new Router();
@@ -22,9 +21,10 @@ router.get<SearchResults>("/api/search", async (c) => {
     { kind: "fixed", key: `search-h:${who}`, max: 1000, seconds: 3600, message: "tooManySearchesTryAgain" }
   );
   const q = { term, limit: pg.limit, offset: pg.offset };
+  const termKey = digest(term);
   // Keep account visibility and listening privacy changes effective even on cache hits.
   const [result, users] = await Promise.all([
-    cachedSearch(type, q),
+    cachedSearch(type, q, termKey),
     type === "all" || type === "users" ? repo.searchUsers({ ...q, limit: q.limit + 1 }) : [],
   ]);
   const tracks = await repo.withLoved(result.tracks, c.user?.id);
@@ -39,33 +39,40 @@ router.get<SearchResults>("/api/search", async (c) => {
 
 type Query = { term: string; limit: number; offset: number };
 type CatalogResults = Omit<SearchResults, "users" | "more" | "tracks"> & {
-  tracks: Awaited<ReturnType<typeof repo.searchTracks>>;
+  tracks: repo.CatalogTrack[];
   more: Omit<NonNullable<SearchResults["more"]>, "users">;
 };
-const pending = new Map<string, Promise<CatalogResults>>();
+const pending = new Map<string, Promise<unknown>>();
+const SEARCH_TTL = 15_000;
 
-function cachedSearch(type: string, q: Query): Promise<CatalogResults> {
-  if (!CACHED_TYPES.has(type)) return searchCatalog(type, q);
-  const hash = createHash("sha256")
-    .update(JSON.stringify([type, q.term, q.limit, q.offset]))
-    .digest("base64url");
-  const key = `search:catalog:v1:${hash}`;
+function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
   const running = pending.get(key);
-  if (running) return running;
-  const lookup = loadCatalog(key, type, q).finally(() => pending.delete(key));
+  if (running) return running as Promise<T>;
+  const lookup = (async () => {
+    const hit = await getJson<T>(key);
+    if (hit) return hit;
+    const result = await load();
+    await setJson(key, result, SEARCH_TTL);
+    return result;
+  })().finally(() => pending.delete(key));
   pending.set(key, lookup);
   return lookup;
 }
 
-async function loadCatalog(key: string, type: string, q: Query): Promise<CatalogResults> {
-  const cached = await getJson<CatalogResults>(key);
-  if (cached) return cached;
-  const result = await searchCatalog(type, q);
-  await setJson(key, result, 15_000);
-  return result;
+function catalogKey(termKey: string, type: string, q: Query) {
+  return `search:catalog:v2:${termKey}:${type}:${q.limit}:${q.offset}`;
 }
 
-async function searchCatalog(type: string, q: Query): Promise<CatalogResults> {
+function batchKey(termKey: string, mode: "scan" | "ids", kinds: readonly Kind[], q: Query) {
+  return `search:batch:${mode}:v1:${termKey}:${kinds.join("+")}:${q.limit}:${q.offset}`;
+}
+
+function cachedSearch(type: string, q: Query, termKey: string): Promise<CatalogResults> {
+  if (!CACHED_TYPES.has(type)) return searchCatalog(type, q, termKey);
+  return cached(catalogKey(termKey, type, q), () => searchCatalog(type, q, termKey));
+}
+
+async function searchCatalog(type: string, q: Query, termKey: string): Promise<CatalogResults> {
   const { term } = q;
   // Every page ranks the same blend of ours and MusicBrainz's from the top, then shows its own slice of it, so
   // nothing repeats or goes missing between pages.
@@ -74,94 +81,114 @@ async function searchCatalog(type: string, q: Query): Promise<CatalogResults> {
   const ranked = { term, limit: Math.max(depth, 30), offset: 0 };
   const page = <T>(all: T[]) => all.slice(q.offset, q.offset + q.limit + 1);
   const want = (t: string) => type === "all" || type === t;
-  const found = await lookUp(KINDS.filter(want), ranked);
-  const ours = <T>(kind: Kind, byId: (ids: number[]) => Promise<T[]>, scan: (q: Query) => Promise<T[]>) => {
-    const hits = found.get(`ours_${kind}`);
-    if (!hits) return scan(ranked);
-    return hits.length ? byId(hits.map((h) => Number(h.id))) : Promise.resolve([]);
-  };
+  const wanted = KINDS.filter(want);
+  const found = await lookUp(wanted, ranked);
+  const none = (): Promise<never[]> => Promise.resolve([]);
   const theirs = <T, D>(kind: Kind, hit: (d: D) => T, scan: () => Promise<T[]>): Promise<T[]> => {
     const hits = found.get(`mb_${kind}`);
     if (hits) return Promise.resolve(hits.map((h) => hit(h.doc as D)));
-    return mbdb.mbdbOn ? inTime(scan) : Promise.resolve([]);
+    return mbdb.mbdbOn ? inTime(scan) : none();
   };
-
-  const artists = async () => {
-    const [mine, mb] = await Promise.all([
-      ours("artists", repo.artistsById, repo.searchArtists),
-      theirs(
-        "artists",
-        (d: mbdb.IndexedArtist) => mbdb.artistHit(d, term),
-        () => mbdb.searchArtists(term)
-      ),
-    ]);
-    return page(
-      rankArtists(
-        wantBare("artist", mine, (r) => r.id),
-        mb,
-        term,
-        depth
-      )
-    );
-  };
-  const albums = async () => {
-    const [mine, mb] = await Promise.all([
-      ours("albums", repo.albumsById, repo.searchAlbums),
-      theirs("albums", mbdb.titleHit, () => mbdb.searchAlbums(term)),
-    ]);
-    const kept = wantBare("album", mine, (r) => r.id);
-    const all = rankTitles(kept, mb, term, depth, (h) => ({
-      id: 0,
-      title: h.title,
-      artist: h.artist,
-      image: null,
-      listeners: 0,
-    }));
-    return page(all);
-  };
-  const tracks = async () => {
-    const [mine, mb] = await Promise.all([
-      ours("tracks", repo.tracksById, repo.searchTracks),
-      theirs("tracks", mbdb.titleHit, () => mbdb.searchTracks(term)),
-    ]);
-    const kept = wantCovers(mine, (r) => r.id);
-    const all = rankTitles(kept, mb, term, depth, (h) => ({
-      id: 0,
-      title: h.title,
-      artist: h.artist,
-      album: null,
-      image: null,
-      duration: h.seconds,
-      listeners: 0,
-      playcount: 0,
-    }));
-    return page(all);
-  };
-  const none = () => Promise.resolve([]);
-  const [a, l, t, tags] = await Promise.all([
-    want("artists") ? artists() : none(),
-    want("albums") ? albums() : none(),
-    want("tracks") ? tracks() : none(),
+  const [mine, mbArtists, mbAlbums, mbTracks, tags] = await Promise.all([
+    mineRows(wanted, ranked, found, termKey),
+    want("artists")
+      ? theirs(
+          "artists",
+          (d: mbdb.IndexedArtist) => mbdb.artistHit(d, term),
+          () => mbdb.searchArtists(term)
+        )
+      : none(),
+    want("albums") ? theirs("albums", mbdb.titleHit, () => mbdb.searchAlbums(term)) : none(),
+    want("tracks") ? theirs("tracks", mbdb.titleHit, () => mbdb.searchTracks(term)) : none(),
     want("tags") ? repo.searchTags({ ...q, limit: q.limit + 1 }) : none(),
   ]);
+
+  const artists = page(
+    rankArtists(
+      wantBare("artist", mine.artists, (r) => r.id),
+      mbArtists,
+      term,
+      depth
+    )
+  );
+  const albums = page(
+    rankTitles(
+      wantBare("album", mine.albums, (r) => r.id),
+      mbAlbums,
+      term,
+      depth,
+      (h) => ({
+        id: 0,
+        title: h.title,
+        artist: h.artist,
+        image: null,
+        listeners: 0,
+      })
+    )
+  );
+  const tracks = page(
+    rankTitles(
+      wantCovers(mine.tracks, (r) => r.id),
+      mbTracks,
+      term,
+      depth,
+      (h) => ({
+        id: 0,
+        title: h.title,
+        artist: h.artist,
+        album: null,
+        image: null,
+        duration: h.seconds,
+        listeners: 0,
+        playcount: 0,
+      })
+    )
+  );
   const shown = <T>(xs: T[]) => xs.slice(0, q.limit);
   return {
-    artists: shown(a),
-    albums: shown(l),
-    tracks: shown(t),
+    artists: shown(artists),
+    albums: shown(albums),
+    tracks: shown(tracks),
     tags: shown(tags),
     more: {
-      artists: a.length > q.limit,
-      albums: l.length > q.limit,
-      tracks: t.length > q.limit,
+      artists: artists.length > q.limit,
+      albums: albums.length > q.limit,
+      tracks: tracks.length > q.limit,
       tags: tags.length > q.limit,
     },
   };
 }
 
+async function mineRows(
+  kinds: readonly Kind[],
+  q: Query,
+  found: Map<string, Hit<unknown>[]>,
+  termKey: string
+): Promise<repo.CatalogRows> {
+  const scans: Kind[] = [];
+  const ids: Partial<Record<Kind, number[]>> = {};
+  for (const kind of kinds) {
+    const hits = found.get(`ours_${kind}`);
+    if (!hits) scans.push(kind);
+    else if (hits.length) ids[kind] = hits.map((h) => Number(h.id));
+  }
+  const indexed = KINDS.filter((kind) => ids[kind]?.length);
+  const [scanned, fetched] = await Promise.all([
+    scans.length ? cached(batchKey(termKey, "scan", scans, q), () => repo.searchCatalogRows(scans, q)) : emptyRows(),
+    indexed.length ? cached(batchKey(termKey, "ids", indexed, q), () => repo.catalogRowsByIds(ids)) : emptyRows(),
+  ]);
+  return {
+    artists: [...scanned.artists, ...fetched.artists],
+    albums: [...scanned.albums, ...fetched.albums],
+    tracks: [...scanned.tracks, ...fetched.tracks],
+  };
+}
+
+const emptyRows = (): repo.CatalogRows => ({ artists: [], albums: [], tracks: [] });
+
 // how deep paging goes into the blended ranking
 const MAX_RANKED = 400;
-type Kind = "artists" | "albums" | "tracks";
+type Kind = repo.CatalogKind;
 const KINDS: Kind[] = ["artists", "albums", "tracks"];
 const CACHED_TYPES = new Set(["all", "tags", ...KINDS]);
 

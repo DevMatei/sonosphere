@@ -3,6 +3,7 @@ import { pg } from "../db/client";
 import { exclusive, getJson, setAdd, setJson, setTake } from "../kv";
 import { now } from "../util";
 import { logger } from "../../shared/log";
+import type { HousekeepingJob } from "../background-jobs";
 import { es, esOn, EsUnavailable, putTemplate } from "./es";
 
 const log = logger("search");
@@ -154,10 +155,30 @@ const report = (e: unknown) => {
   Sentry.captureException(e);
 };
 
+export async function flushSearchIndex() {
+  if (!esOn) return;
+  await sync("search-flush", 60_000, flush);
+}
+
+export async function sweepSearchIndex() {
+  if (!esOn) return;
+  await sweepIfDue();
+}
+
+export const searchJobs: HousekeepingJob[] = esOn
+  ? [
+      { name: "search-flush", every: 3000, budget: 30_000, lane: "search-index", run: flushSearchIndex },
+      {
+        name: "search-sweep",
+        every: 15 * 60_000,
+        budget: 10 * 60_000,
+        lane: "search-index",
+        run: sweepSearchIndex,
+      },
+    ]
+  : [];
+
 const g = globalThis as {
-  __spinSearchFlush?: ReturnType<typeof setInterval>;
-  __spinSearchSweep?: ReturnType<typeof setInterval>;
-  __spinSearchFirst?: ReturnType<typeof setTimeout>;
   __spinSearchListen?: Promise<{ unlisten: () => Promise<void> }>;
 };
 
@@ -168,10 +189,4 @@ export function startSearchSync() {
     setAdd(QUEUE, [msg], QUEUE_CAP).catch(report);
   });
   g.__spinSearchListen.catch(report);
-  clearInterval(g.__spinSearchFlush);
-  clearInterval(g.__spinSearchSweep);
-  clearTimeout(g.__spinSearchFirst);
-  g.__spinSearchFlush = setInterval(() => sync("search-flush", 60_000, flush).catch(report), 3000);
-  g.__spinSearchSweep = setInterval(() => sweepIfDue().catch(report), 15 * 60_000);
-  g.__spinSearchFirst = setTimeout(() => sweepIfDue().catch(report), 30_000);
 }
