@@ -253,7 +253,7 @@ mock.module("./groups.repo", () => ({
       ? { group: state.group, member: state.member.userId === userId ? state.member : membership(userId) }
       : null,
   memberIds: async () => state.members.map((m) => m.id),
-  membersOf: async () => state.members,
+  membersOf: async () => state.members.map((m) => ({ ...m, unread: 0, clearedId: 0 })),
   lastMessages: async () => state.lastMessages,
   unreadByGroup: async () => state.unread,
   listGroups: async () => state.listGroups,
@@ -305,7 +305,6 @@ mock.module("./groups.repo", () => ({
   createdSinceTx: async () => state.createdSince,
   findGroup: async () => state.findGroupResult,
   messageById: async () => state.messageById,
-  messageAudience: async () => state.audience,
   findMessage: async () => state.findMessage,
   ownMessage: async () => state.ownMessage,
   softDeleteTx: async () => state.softRemoved,
@@ -346,7 +345,6 @@ beforeEach(() => {
   state.sentDay = 0;
   state.findGroupResult = group();
   state.messageById = message();
-  state.audience = [{ id: 8, unread: 1 }];
   state.findMessage = null;
   state.ownMessage = null;
   state.softRemoved = null;

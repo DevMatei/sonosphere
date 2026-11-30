@@ -41,7 +41,6 @@ const state = {
   senders: [] as unknown[][],
   counts: [] as unknown[][],
   top: 0,
-  audience: [] as unknown[][],
   unreadSince: [] as unknown[][],
   longest: [] as unknown[][],
   equipped: [] as unknown[][],
@@ -74,10 +73,7 @@ const db = drizzle(async (sql, params) => {
   if (query.includes("unnest(")) return { rows: state.executeRows };
   if (query.includes('from "user_equipped"')) return { rows: state.equipped };
   if (query.includes('"dm_group_messages"."sender_id", count(*)')) return { rows: state.unreadSince };
-  if (query.includes('left join "dm_group_messages"') && query.includes('from "dm_group_members"'))
-    return { rows: state.audience };
   if (query.includes('select "group_id", "unread" from "dm_group_members"')) return { rows: state.counts };
-  if (query.includes('select "user_id", "unread" from "dm_group_members"')) return { rows: state.audience };
   if (query.includes('select "group_id", count(*)')) return { rows: state.counts };
   if (query.includes("count(*)")) return { rows: state.counts };
   if (query.includes("max(")) return { rows: [[state.top]] };
@@ -144,7 +140,6 @@ beforeEach(() => {
   state.senders = [];
   state.counts = [];
   state.top = 0;
-  state.audience = [];
   state.unreadSince = [];
   state.longest = [];
   state.equipped = [];
@@ -315,24 +310,6 @@ test("unreadByGroup counts lines after the read and clear markers", async () => 
   expect(query!.sql).toContain('"group_id", "unread"');
   expect(query!.sql).not.toContain("dm_group_messages");
   expect(query!.params).toEqual([7, 3, 4]);
-});
-
-test("messageAudience reports unread counts only for members who can see the line", async () => {
-  state.audience = [
-    [7, 2],
-    [8, 0],
-  ];
-
-  expect(await repo.messageAudience(3, 9)).toEqual([
-    { id: 7, unread: 2 },
-    { id: 8, unread: 0 },
-  ]);
-
-  const [query] = state.queries;
-  expect(query!.sql).toContain('select "user_id", "unread" from "dm_group_members"');
-  expect(query!.sql).not.toContain("dm_group_messages");
-  expect(query!.sql).toContain('"dm_group_members"."cleared_id" <');
-  expect(query!.params).toEqual([3, 9]);
 });
 
 test("unreadGroups counts groups with a line waiting", async () => {

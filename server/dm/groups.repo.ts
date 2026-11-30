@@ -68,10 +68,17 @@ export async function groupFor(id: number, userId: number): Promise<{ group: Gro
   return row;
 }
 
-export const membersOf = async (groupIds: number[]): Promise<(DmUser & { groupId: number })[]> =>
+export const membersOf = async (
+  groupIds: number[]
+): Promise<(DmUser & { groupId: number; unread: number; clearedId: number })[]> =>
   withCosmetics(
     await db
-      .select({ ...personColumns, groupId: dmGroupMembers.groupId })
+      .select({
+        ...personColumns,
+        groupId: dmGroupMembers.groupId,
+        unread: dmGroupMembers.unread,
+        clearedId: dmGroupMembers.clearedId,
+      })
       .from(dmGroupMembers)
       .innerJoin(users, eq(users.id, dmGroupMembers.userId))
       .where(inArray(dmGroupMembers.groupId, groupIds))
@@ -186,13 +193,6 @@ export async function unreadByGroup(groupIds: number[], userId: number): Promise
     .from(dmGroupMembers)
     .where(and(eq(dmGroupMembers.userId, userId), inArray(dmGroupMembers.groupId, groupIds)));
   return new Map(rows.map((r) => [r.id, r.c]));
-}
-
-export async function messageAudience(groupId: number, messageId: number) {
-  return db
-    .select({ id: dmGroupMembers.userId, unread: dmGroupMembers.unread })
-    .from(dmGroupMembers)
-    .where(and(eq(dmGroupMembers.groupId, groupId), lt(dmGroupMembers.clearedId, messageId)));
 }
 
 export async function unreadGroups(userId: number): Promise<number> {

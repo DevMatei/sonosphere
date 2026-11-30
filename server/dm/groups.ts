@@ -109,7 +109,9 @@ async function shapeAll(groups: Group[], userId: number): Promise<DmGroup[]> {
       id: group.id,
       title: group.title,
       owner: group.ownerId,
-      members: members.filter((m) => m.groupId === group.id).map(({ groupId: _, ...person }) => person),
+      members: members
+        .filter((m) => m.groupId === group.id)
+        .map(({ groupId: _, unread: __, clearedId: ___, ...person }) => person),
       last: last ? messageShape(last) : null,
       at: group.lastAt,
       unread: unread.get(group.id) ?? 0,
@@ -130,9 +132,8 @@ async function audience(groupId: number, userId: number): Promise<number[]> {
 }
 
 async function announce(groupId: number, messageId: number, gone: number[] = []) {
-  const [row, recipients, profiles, group] = await Promise.all([
+  const [row, profiles, group] = await Promise.all([
     repo.messageById(messageId),
-    repo.messageAudience(groupId, messageId),
     repo.membersOf([groupId]),
     repo.findGroup(groupId),
   ]);
@@ -142,7 +143,10 @@ async function announce(groupId: number, messageId: number, gone: number[] = [])
     return notFound();
   }
   const message = messageShape(row);
-  const members = profiles.map(({ groupId: _, ...person }) => person);
+  const members = profiles.map(({ groupId: _, unread: __, clearedId: ___, ...person }) => person);
+  const recipients = profiles
+    .filter((member) => member.id !== message.from && member.clearedId < messageId)
+    .map((member) => ({ id: member.id, unread: member.unread }));
   const blocked = message.event
     ? new Set<number>()
     : await blockedAmong(
