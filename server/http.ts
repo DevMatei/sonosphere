@@ -2,7 +2,7 @@ import type { users } from "./db/schema";
 import { impersonating, viewerOf } from "./auth/session";
 export { tokenOf } from "./auth/session";
 import { cacheAnonymousAtEdge } from "./edge-cache";
-import { attempt, hits } from "./kv";
+import { attempt, hits, hitWindows } from "./kv";
 import { isStaff } from "./site/roles";
 import { audit } from "./site/audit";
 import { requestLocale, tr, type ErrorKey } from "./i18n";
@@ -190,11 +190,10 @@ async function budget(req: Request, url: URL, user: Viewer | null): Promise<void
   else if (user && url.pathname.startsWith("/api/import")) rules = [];
   else rules = WRITES;
   const kind = isRead ? "r" : "w";
-  const waits = await Promise.all([
-    ...rules.map(([max, secs]) => hits(`api-${kind}:${who}`, max, secs)),
-    ...PER_ADDRESS.map(([max, secs]) => hits(`api-ip:${ip}`, max, secs)),
+  const wait = await hitWindows([
+    ...rules.map(([max, secs]) => [`api-${kind}:${who}`, max, secs] as const),
+    ...PER_ADDRESS.map(([max, secs]) => [`api-ip:${ip}`, max, secs] as const),
   ]);
-  const wait = Math.max(...waits);
   if (wait) throw new HttpError(429, SLOW, wait);
 }
 

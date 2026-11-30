@@ -147,10 +147,58 @@ export const hits = (key: string, max: number, seconds: number) => charge(key, 1
 
 /** Charges `count` against a fixed window, for work measured in items rather than requests. */
 export async function charge(key: string, count: number, max: number, seconds: number): Promise<number> {
+  const window = fixedWindow(key, max, seconds, Date.now());
+  return windowWait(window, await bump(window.key, count, window.ttl));
+}
+
+function fixedWindow(key: string, max: number, seconds: number, now: number) {
   const ms = seconds * 1000;
-  const slot = Math.floor(Date.now() / ms);
-  if ((await bump(`w:${key}:${seconds}:${slot}`, count, ms + 1000)) <= max) return 0;
-  return Math.max(1, Math.ceil(((slot + 1) * ms - Date.now()) / 1000));
+  const slot = Math.floor(now / ms);
+  return { key: `w:${key}:${seconds}:${slot}`, ttl: ms + 1000, resets: (slot + 1) * ms, max };
+}
+
+function windowWait(window: ReturnType<typeof fixedWindow>, total: number) {
+  return total <= window.max ? 0 : Math.max(1, Math.ceil((window.resets - Date.now()) / 1000));
+}
+
+const HIT_WINDOWS = `
+local counts = {}
+for i, key in ipairs(KEYS) do
+  local n = redis.pcall('INCRBY', key, 1)
+  if type(n) == 'number' then
+    if redis.call('PTTL', key) < 0 then redis.call('PEXPIRE', key, ARGV[i]) end
+    counts[i] = n
+  else
+    counts[i] = false
+  end
+end
+return counts
+`;
+
+/** Charges every fixed window in one Valkey call and returns the longest retry delay. */
+export async function hitWindows(rules: readonly (readonly [key: string, max: number, seconds: number])[]) {
+  if (!rules.length) return 0;
+  const now = Date.now();
+  const windows = rules.map(([key, max, seconds]) => fixedWindow(key, max, seconds, now));
+  let counts: (number | null)[] = [];
+  if (client) {
+    if (ready) await ready;
+    try {
+      const keys = windows.map(({ key }) => PREFIX + "n:" + key);
+      const ttls = windows.map(({ ttl }) => String(Math.ceil(ttl)));
+      counts = (await client.send("EVAL", [HIT_WINDOWS, String(keys.length), ...keys, ...ttls])) as typeof counts;
+      if (counts.some((n) => typeof n !== "number")) warn("Could not increment a rate limit counter");
+    } catch (e) {
+      warn(e);
+    }
+  }
+  let wait = 0;
+  for (const [i, window] of windows.entries()) {
+    const n = counts[i];
+    const total = typeof n === "number" ? n : bumpLocal(window.key, 1, window.ttl);
+    wait = Math.max(wait, windowWait(window, total));
+  }
+  return wait;
 }
 
 /** `ok` is false when the shared store failed and the value came from this process's fallback. */
