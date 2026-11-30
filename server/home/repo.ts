@@ -67,13 +67,15 @@ export function tagChart(limit: number, offset: number): Promise<ChartTag[]> {
     .limit(limit)
     .offset(offset)
     .as("tag_page");
-  const taggers = db
-    .select({ count: countDistinct(taggings.userId) })
-    .from(taggings)
-    .where(eq(taggings.tagId, page.id));
   return db
-    .select({ name: page.name, count: page.count, taggers: sql`(${taggers})`.mapWith(Number) })
+    .select({
+      name: page.name,
+      count: page.count,
+      taggers: countDistinct(taggings.userId).mapWith(Number),
+    })
     .from(page)
+    .leftJoin(taggings, eq(taggings.tagId, page.id))
+    .groupBy(page.id, page.name, page.count)
     .orderBy(desc(page.count), page.id);
 }
 
@@ -95,7 +97,9 @@ const SITE_TOTALS_KEY = "site-totals:v2";
 const SITE_TOTALS_FRESH = 30 * 60_000;
 const SITE_TOTALS_TTL = 24 * 60 * 60_000;
 type CachedSiteTotals = { totals: SiteTotals; refreshedAt: number };
-let refreshingTotals: Promise<SiteTotals> | undefined;
+type TotalsRefresh = { stale?: SiteTotals; promise: Promise<SiteTotals> };
+let refreshingTotals: TotalsRefresh | undefined;
+const inFlightTotals = (): TotalsRefresh | undefined => refreshingTotals;
 
 async function refreshSiteTotals(): Promise<SiteTotals> {
   // A negative reltuples means the table has never been analyzed; count exactly until statistics exist.
@@ -117,16 +121,23 @@ async function refreshSiteTotals(): Promise<SiteTotals> {
 }
 
 export async function siteTotals(): Promise<SiteTotals> {
+  const active = inFlightTotals();
+  if (active) return active.stale ?? active.promise;
+
   const cached = await getJson<CachedSiteTotals>(SITE_TOTALS_KEY);
   if (cached && Date.now() - cached.refreshedAt < SITE_TOTALS_FRESH) return cached.totals;
 
-  if (!refreshingTotals) {
-    refreshingTotals = refreshSiteTotals().finally(() => {
-      refreshingTotals = undefined;
-    });
-    if (cached) void refreshingTotals.catch((error) => Sentry.captureException(error));
-  }
-  return cached?.totals ?? refreshingTotals;
+  const started = inFlightTotals();
+  if (started) return started.stale ?? started.promise;
+
+  const promise = refreshSiteTotals().finally(() => {
+    refreshingTotals = undefined;
+  });
+  refreshingTotals = { stale: cached?.totals, promise };
+  if (!cached) return promise;
+
+  void promise.catch((error) => Sentry.captureException(error));
+  return cached.totals;
 }
 
 const LEADERS = 5;
