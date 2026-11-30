@@ -2,18 +2,7 @@ import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { flag, matches } from "../db/dialect";
-import {
-  albums,
-  artists,
-  lovedTracks,
-  taggings,
-  tags,
-  tracks,
-  userAlbums,
-  userArtists,
-  userTracks,
-  users,
-} from "../db/schema";
+import { albums, artists, lovedTracks, tags, tracks, userAlbums, userArtists, userTracks, users } from "../db/schema";
 import { publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { like } from "../util";
@@ -115,14 +104,11 @@ export function searchTracks({ term, limit, offset }: Query, viewerId: number): 
 }
 
 export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> {
-  const uses = sql<number>`COUNT(${taggings.tagId})`.mapWith(Number).as("count");
   return db
-    .select({ name: tags.name, count: uses })
+    .select({ name: tags.name, count: tags.useCount })
     .from(tags)
-    .leftJoin(taggings, eq(taggings.tagId, tags.id))
     .where(matches(tags.nameNorm, like(term)))
-    .groupBy(tags.id)
-    .orderBy(desc(uses), tags.id)
+    .orderBy(desc(tags.useCount), tags.id)
     .limit(limit)
     .offset(offset);
 }
