@@ -387,4 +387,5 @@ export default {
   dislikeFeedbackUnsupported: 'Fitur "Tidak Suka" pada umpan balik belum didukung.',
   importChunkConflict: "Chunk {n} sudah diunggah dengan baris yang berbeda",
   leaderboardWarming: "Papan peringkat sedang diperbarui. Silakan coba lagi sebentar lagi.",
+  payloadTooLarge: "Isi permintaan terlalu besar",
 } satisfies Translation<typeof en>;

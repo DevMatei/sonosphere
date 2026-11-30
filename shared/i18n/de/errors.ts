@@ -399,4 +399,5 @@ export default {
   dislikeFeedbackUnsupported: "Die Funktion „Nicht gefallen“ wird noch nicht unterstützt.",
   importChunkConflict: "Der Chunk {n} wurde bereits mit anderen Zeilen hochgeladen",
   leaderboardWarming: "Die Rangliste wird gerade aktualisiert. Bitte versuche es in Kürze erneut.",
+  payloadTooLarge: "Der Request-Body ist zu groß",
 } satisfies Translation<typeof en>;

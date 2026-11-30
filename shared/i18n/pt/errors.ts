@@ -385,4 +385,5 @@ export default {
   dislikeFeedbackUnsupported: "A função “Não curti” ainda não está disponível.",
   importChunkConflict: "O bloco {n} já havia sido enviado com linhas diferentes",
   leaderboardWarming: "A tabela de classificação está sendo atualizada. Tente novamente daqui a pouco.",
+  payloadTooLarge: "O corpo da solicitação é muito grande",
 } satisfies Translation<typeof en>;

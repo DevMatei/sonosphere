@@ -386,4 +386,5 @@ export default {
   dislikeFeedbackUnsupported: "“Beğenmedim” geri bildirimi henüz desteklenmemektedir.",
   importChunkConflict: "{n} parçası, farklı satırlarla birlikte zaten yüklenmişti",
   leaderboardWarming: "Sıralama listesi güncelleniyor. Bir süre sonra tekrar deneyin.",
+  payloadTooLarge: "İstek gövdesi çok büyük",
 } satisfies Translation<typeof en>;

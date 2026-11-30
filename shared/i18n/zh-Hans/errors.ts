@@ -381,4 +381,5 @@ export default {
   dislikeFeedbackUnsupported: "目前尚不支持“不喜欢”反馈功能。",
   importChunkConflict: "数据块 {n} 已随其他行一起上传",
   leaderboardWarming: "排行榜正在更新。请稍后再试。",
+  payloadTooLarge: "请求正文过大",
 } satisfies Translation<typeof en>;

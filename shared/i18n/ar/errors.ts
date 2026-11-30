@@ -384,4 +384,5 @@ export default {
   dislikeFeedbackUnsupported: "لا يُدعم خيار «لا يعجبني» في التعليقات حتى الآن.",
   importChunkConflict: "تم تحميل المقطع {n} مسبقًا مع صفوف مختلفة",
   leaderboardWarming: "يتم تحديث قائمة المتصدرين. يرجى المحاولة مرة أخرى بعد قليل.",
+  payloadTooLarge: "حجم نص الطلب كبير جدًّا",
 } satisfies Translation<typeof en>;

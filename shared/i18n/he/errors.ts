@@ -384,4 +384,5 @@ export default {
   dislikeFeedbackUnsupported: 'אפשרות "לא אהבתי" אינה נתמכת כרגע.',
   importChunkConflict: "הקטע {n} כבר הועלה עם שורות שונות",
   leaderboardWarming: "טבלת המובילים מתעדכנת. אנא נסה שוב בעוד זמן קצר.",
+  payloadTooLarge: "גוף הבקשה גדול מדי",
 } satisfies Translation<typeof en>;

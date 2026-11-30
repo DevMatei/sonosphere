@@ -387,4 +387,5 @@ export default {
   dislikeFeedbackUnsupported: "Funktionen ”Gilla inte” stöds inte ännu.",
   importChunkConflict: "Blocket {n} hade redan laddats upp med andra rader",
   leaderboardWarming: "Resultatlistan uppdateras just nu. Försök igen om en stund.",
+  payloadTooLarge: "Förfrågans innehåll är för stort",
 } satisfies Translation<typeof en>;

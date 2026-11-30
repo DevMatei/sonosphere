@@ -386,4 +386,5 @@ export default {
   dislikeFeedbackUnsupported: "Funkcja „Nie podoba mi się” nie jest jeszcze dostępna.",
   importChunkConflict: "Fragment {n} został już przesłany z innymi wierszami",
   leaderboardWarming: "Tabela wyników jest aktualizowana. Spróbuj ponownie za chwilę.",
+  payloadTooLarge: "Treść żądania jest zbyt duża",
 } satisfies Translation<typeof en>;

@@ -390,4 +390,5 @@ export default {
   dislikeFeedbackUnsupported: "「嫌い」のフィードバック機能は、現時点では対応していません。",
   importChunkConflict: "チャンク {n} は、異なる行を含む状態で既にアップロードされていました",
   leaderboardWarming: "ランキングが更新中です。しばらくしてからもう一度お試しください。",
+  payloadTooLarge: "リクエスト本文のサイズが大きすぎます",
 } satisfies Translation<typeof en>;

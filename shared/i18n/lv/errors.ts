@@ -385,4 +385,5 @@ export default {
   dislikeFeedbackUnsupported: "Atsauksmes ar „nepatīk” pagaidām netiek atbalstītas.",
   importChunkConflict: "Bloks {n} jau bija augšupielādēts ar citām rindām",
   leaderboardWarming: "Rezultātu tabula tiek atjaunināta. Pēc brīža mēģiniet vēlreiz.",
+  payloadTooLarge: "Pieprasījuma saturs ir pārāk liels",
 } satisfies Translation<typeof en>;

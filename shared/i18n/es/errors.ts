@@ -390,4 +390,5 @@ export default {
   dislikeFeedbackUnsupported: "La función de «No me gusta» aún no está disponible.",
   importChunkConflict: "El fragmento {n} ya se había subido con filas diferentes",
   leaderboardWarming: "La tabla de clasificación se está actualizando. Inténtalo de nuevo dentro de un rato.",
+  payloadTooLarge: "El cuerpo de la solicitud es demasiado grande",
 } satisfies Translation<typeof en>;

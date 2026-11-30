@@ -387,4 +387,5 @@ export default {
   dislikeFeedbackUnsupported: "Opțiunea de a da „Nu-mi place” la comentarii nu este încă disponibilă.",
   importChunkConflict: "Blocul {n} a fost deja încărcat cu rânduri diferite",
   leaderboardWarming: "Clasamentul se actualizează. Vă rugăm să încercați din nou în scurt timp.",
+  payloadTooLarge: "Corpul cererii este prea mare",
 } satisfies Translation<typeof en>;

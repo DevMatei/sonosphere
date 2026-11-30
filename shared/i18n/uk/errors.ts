@@ -385,4 +385,5 @@ export default {
   dislikeFeedbackUnsupported: "Функція «Не подобається» поки що не підтримується.",
   importChunkConflict: "Блок {n} вже було завантажено з іншими рядками",
   leaderboardWarming: "Таблиця лідерів оновлюється. Спробуйте ще раз через деякий час.",
+  payloadTooLarge: "Тіло запиту занадто велике",
 } satisfies Translation<typeof en>;

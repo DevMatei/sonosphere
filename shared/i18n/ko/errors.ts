@@ -384,4 +384,5 @@ export default {
   dislikeFeedbackUnsupported: "‘싫어요’ 피드백 기능은 아직 지원되지 않습니다.",
   importChunkConflict: "{n} 청크는 이미 다른 행들과 함께 업로드되었습니다.",
   leaderboardWarming: "순위표가 업데이트 중입니다. 잠시 후 다시 시도해 주세요.",
+  payloadTooLarge: "요청 본문의 크기가 너무 큽니다",
 } satisfies Translation<typeof en>;
