@@ -1,5 +1,4 @@
-import { DotsSixVertical } from "@phosphor-icons/react";
-import { Ico } from "./icons";
+import { Ico, DotsSixVertical } from "./icons";
 import {
   createContext,
   useCallback,
@@ -1320,7 +1319,7 @@ function SourceMenu({
                     onPointerUp={() => setGrabbed(null)}
                     onKeyDown={nudge(item)}
                   >
-                    <DotsSixVertical aria-hidden weight="bold" />
+                    <DotsSixVertical aria-hidden />
                   </button>
                   {available[item] === false ? (
                     <Link

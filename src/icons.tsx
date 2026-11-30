@@ -1,57 +1,123 @@
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  ChatCircle,
-  PaperPlaneRight,
-  ArrowRight,
-  ArrowUpRight,
-  Books,
-  Broadcast,
-  CalendarBlank,
-  CaretDown,
-  CaretLeft,
-  CaretRight,
-  ChartBar,
-  Check,
-  CircleNotch,
-  DotsThree,
-  DotsThreeVertical,
-  Eyedropper,
-  GearSix,
-  Heart,
-  LastfmLogo,
-  MagnifyingGlass,
-  MusicNotes,
-  Pause,
-  PencilSimple,
-  Play,
-  Plus,
-  ShieldCheck,
-  SignOut,
-  SkipBack,
-  SkipForward,
-  Sparkle,
-  Star,
-  ThumbsDown,
-  ThumbsUp,
-  Trash,
-  Tray,
-  TrendDown,
-  TrendUp,
-  User,
-  VinylRecord,
-  X,
-  XCircle,
-  type Icon,
-  SpotifyLogo,
-} from "@phosphor-icons/react";
+import arrowDownSvg from "@phosphor-icons/core/bold/arrow-down-bold.svg" with { type: "text" };
+import arrowLeftSvg from "@phosphor-icons/core/bold/arrow-left-bold.svg" with { type: "text" };
+import arrowRightSvg from "@phosphor-icons/core/bold/arrow-right-bold.svg" with { type: "text" };
+import arrowUpSvg from "@phosphor-icons/core/bold/arrow-up-bold.svg" with { type: "text" };
+import arrowUpRightSvg from "@phosphor-icons/core/bold/arrow-up-right-bold.svg" with { type: "text" };
+import booksSvg from "@phosphor-icons/core/fill/books-fill.svg" with { type: "text" };
+import broadcastSvg from "@phosphor-icons/core/fill/broadcast-fill.svg" with { type: "text" };
+import calendarBlankSvg from "@phosphor-icons/core/fill/calendar-blank-fill.svg" with { type: "text" };
+import caretDownSvg from "@phosphor-icons/core/bold/caret-down-bold.svg" with { type: "text" };
+import caretLeftSvg from "@phosphor-icons/core/bold/caret-left-bold.svg" with { type: "text" };
+import caretRightSvg from "@phosphor-icons/core/bold/caret-right-bold.svg" with { type: "text" };
+import chartBarSvg from "@phosphor-icons/core/fill/chart-bar-fill.svg" with { type: "text" };
+import chatCircleSvg from "@phosphor-icons/core/fill/chat-circle-fill.svg" with { type: "text" };
+import checkSvg from "@phosphor-icons/core/bold/check-bold.svg" with { type: "text" };
+import circleNotchSvg from "@phosphor-icons/core/bold/circle-notch-bold.svg" with { type: "text" };
+import dotsSixVerticalSvg from "@phosphor-icons/core/bold/dots-six-vertical-bold.svg" with { type: "text" };
+import dotsThreeSvg from "@phosphor-icons/core/bold/dots-three-bold.svg" with { type: "text" };
+import dotsThreeVerticalSvg from "@phosphor-icons/core/bold/dots-three-vertical-bold.svg" with { type: "text" };
+import eyedropperSvg from "@phosphor-icons/core/bold/eyedropper-bold.svg" with { type: "text" };
+import gearSixSvg from "@phosphor-icons/core/fill/gear-six-fill.svg" with { type: "text" };
+import globeSvg from "@phosphor-icons/core/bold/globe-bold.svg" with { type: "text" };
+import globeFillSvg from "@phosphor-icons/core/fill/globe-fill.svg" with { type: "text" };
+import heartSvg from "@phosphor-icons/core/bold/heart-bold.svg" with { type: "text" };
+import heartFillSvg from "@phosphor-icons/core/fill/heart-fill.svg" with { type: "text" };
+import lastfmLogoSvg from "@phosphor-icons/core/fill/lastfm-logo-fill.svg" with { type: "text" };
+import lightningSvg from "@phosphor-icons/core/fill/lightning-fill.svg" with { type: "text" };
+import magnifyingGlassSvg from "@phosphor-icons/core/bold/magnifying-glass-bold.svg" with { type: "text" };
+import medalSvg from "@phosphor-icons/core/fill/medal-fill.svg" with { type: "text" };
+import moonSvg from "@phosphor-icons/core/bold/moon-bold.svg" with { type: "text" };
+import musicNotesSvg from "@phosphor-icons/core/fill/music-notes-fill.svg" with { type: "text" };
+import paperPlaneRightSvg from "@phosphor-icons/core/fill/paper-plane-right-fill.svg" with { type: "text" };
+import pauseSvg from "@phosphor-icons/core/fill/pause-fill.svg" with { type: "text" };
+import pencilSimpleSvg from "@phosphor-icons/core/bold/pencil-simple-bold.svg" with { type: "text" };
+import playSvg from "@phosphor-icons/core/fill/play-fill.svg" with { type: "text" };
+import plusSvg from "@phosphor-icons/core/bold/plus-bold.svg" with { type: "text" };
+import shieldCheckSvg from "@phosphor-icons/core/fill/shield-check-fill.svg" with { type: "text" };
+import signOutSvg from "@phosphor-icons/core/bold/sign-out-bold.svg" with { type: "text" };
+import skipBackSvg from "@phosphor-icons/core/fill/skip-back-fill.svg" with { type: "text" };
+import skipForwardSvg from "@phosphor-icons/core/fill/skip-forward-fill.svg" with { type: "text" };
+import sparkleSvg from "@phosphor-icons/core/fill/sparkle-fill.svg" with { type: "text" };
+import spotifyLogoSvg from "@phosphor-icons/core/fill/spotify-logo-fill.svg" with { type: "text" };
+import starSvg from "@phosphor-icons/core/fill/star-fill.svg" with { type: "text" };
+import sunSvg from "@phosphor-icons/core/bold/sun-bold.svg" with { type: "text" };
+import thumbsDownSvg from "@phosphor-icons/core/bold/thumbs-down-bold.svg" with { type: "text" };
+import thumbsDownFillSvg from "@phosphor-icons/core/fill/thumbs-down-fill.svg" with { type: "text" };
+import thumbsUpSvg from "@phosphor-icons/core/bold/thumbs-up-bold.svg" with { type: "text" };
+import thumbsUpFillSvg from "@phosphor-icons/core/fill/thumbs-up-fill.svg" with { type: "text" };
+import translateSvg from "@phosphor-icons/core/fill/translate-fill.svg" with { type: "text" };
+import trashSvg from "@phosphor-icons/core/bold/trash-bold.svg" with { type: "text" };
+import traySvg from "@phosphor-icons/core/fill/tray-fill.svg" with { type: "text" };
+import trendDownSvg from "@phosphor-icons/core/bold/trend-down-bold.svg" with { type: "text" };
+import trendUpSvg from "@phosphor-icons/core/bold/trend-up-bold.svg" with { type: "text" };
+import userSvg from "@phosphor-icons/core/fill/user-fill.svg" with { type: "text" };
+import vinylRecordSvg from "@phosphor-icons/core/fill/vinyl-record-fill.svg" with { type: "text" };
+import xSvg from "@phosphor-icons/core/bold/x-bold.svg" with { type: "text" };
+import xCircleSvg from "@phosphor-icons/core/fill/x-circle-fill.svg" with { type: "text" };
 import { t } from "./i18n";
+import { phosphorIcon } from "./phosphor-icon";
 
-const mk =
-  (C: Icon, solid = false) =>
-  () => <C className="ico" aria-hidden weight={solid ? "fill" : "bold"} />;
-const directional = (C: Icon) => () => <C className="ico flip-rtl" aria-hidden weight="bold" />;
+type Icon = ReturnType<typeof phosphorIcon>;
+
+const ArrowDown = phosphorIcon(arrowDownSvg);
+const ArrowLeft = phosphorIcon(arrowLeftSvg);
+const ArrowRight = phosphorIcon(arrowRightSvg);
+const ArrowUp = phosphorIcon(arrowUpSvg);
+const ArrowUpRight = phosphorIcon(arrowUpRightSvg);
+const Books = phosphorIcon(booksSvg);
+const Broadcast = phosphorIcon(broadcastSvg);
+const CalendarBlank = phosphorIcon(calendarBlankSvg);
+const CaretDown = phosphorIcon(caretDownSvg);
+const CaretLeft = phosphorIcon(caretLeftSvg);
+const CaretRight = phosphorIcon(caretRightSvg);
+const ChartBar = phosphorIcon(chartBarSvg);
+export const ChatCircle = phosphorIcon(chatCircleSvg);
+const Check = phosphorIcon(checkSvg);
+const CircleNotch = phosphorIcon(circleNotchSvg);
+export const DotsSixVertical = phosphorIcon(dotsSixVerticalSvg);
+const DotsThree = phosphorIcon(dotsThreeSvg);
+const DotsThreeVertical = phosphorIcon(dotsThreeVerticalSvg);
+const Eyedropper = phosphorIcon(eyedropperSvg);
+const GearSix = phosphorIcon(gearSixSvg);
+export const Globe = phosphorIcon(globeSvg);
+export const GlobeFill = phosphorIcon(globeFillSvg);
+const Heart = phosphorIcon(heartSvg);
+export const HeartFill = phosphorIcon(heartFillSvg);
+const LastfmLogo = phosphorIcon(lastfmLogoSvg);
+export const Lightning = phosphorIcon(lightningSvg);
+const MagnifyingGlass = phosphorIcon(magnifyingGlassSvg);
+export const Medal = phosphorIcon(medalSvg);
+export const Moon = phosphorIcon(moonSvg);
+export const MusicNotes = phosphorIcon(musicNotesSvg);
+const PaperPlaneRight = phosphorIcon(paperPlaneRightSvg);
+const Pause = phosphorIcon(pauseSvg);
+const PencilSimple = phosphorIcon(pencilSimpleSvg);
+const Play = phosphorIcon(playSvg);
+const Plus = phosphorIcon(plusSvg);
+export const ShieldCheck = phosphorIcon(shieldCheckSvg);
+const SignOut = phosphorIcon(signOutSvg);
+const SkipBack = phosphorIcon(skipBackSvg);
+const SkipForward = phosphorIcon(skipForwardSvg);
+export const Sparkle = phosphorIcon(sparkleSvg);
+const SpotifyLogo = phosphorIcon(spotifyLogoSvg);
+export const Star = phosphorIcon(starSvg);
+export const Sun = phosphorIcon(sunSvg);
+const ThumbsDown = phosphorIcon(thumbsDownSvg);
+const ThumbsDownFill = phosphorIcon(thumbsDownFillSvg);
+const ThumbsUp = phosphorIcon(thumbsUpSvg);
+const ThumbsUpFill = phosphorIcon(thumbsUpFillSvg);
+export const Translate = phosphorIcon(translateSvg);
+const Trash = phosphorIcon(trashSvg);
+const Tray = phosphorIcon(traySvg);
+const TrendDown = phosphorIcon(trendDownSvg);
+const TrendUp = phosphorIcon(trendUpSvg);
+const User = phosphorIcon(userSvg);
+const VinylRecord = phosphorIcon(vinylRecordSvg);
+const X = phosphorIcon(xSvg);
+const XCircle = phosphorIcon(xCircleSvg);
+
+const mk = (C: Icon) => () => <C className="ico" aria-hidden />;
+const directional = (C: Icon) => () => <C className="ico flip-rtl" aria-hidden />;
 
 const DISCORD =
   "M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z";
@@ -62,52 +128,55 @@ export const Ico = {
   External: mk(ArrowUpRight),
   Check: mk(Check),
   Search: mk(MagnifyingGlass),
-  XCircle: mk(XCircle, true),
+  XCircle: mk(XCircle),
   Chevron: directional(CaretRight),
   ChevLeft: directional(CaretLeft),
   ChevDown: mk(CaretDown),
-  Calendar: mk(CalendarBlank, true),
+  Calendar: mk(CalendarBlank),
   Eyedropper: mk(Eyedropper),
-  Music: mk(MusicNotes, true),
-  Star: mk(Star, true),
-  Disc: mk(VinylRecord, true),
+  Music: mk(MusicNotes),
+  Star: mk(Star),
+  Disc: mk(VinylRecord),
   Plus: mk(Plus),
   X: mk(X),
-  Play: mk(Play, true),
-  Pause: mk(Pause, true),
-  Prev: mk(SkipBack, true),
-  Next: mk(SkipForward, true),
+  Play: mk(Play),
+  Pause: mk(Pause),
+  Prev: mk(SkipBack),
+  Next: mk(SkipForward),
   Up: mk(TrendUp),
   MoveUp: mk(ArrowUp),
   MoveDown: mk(ArrowDown),
   Down: mk(TrendDown),
-  User: mk(User, true),
-  Library: mk(Books, true),
-  Reports: mk(ChartBar, true),
-  Recommended: mk(Sparkle, true),
-  Inbox: mk(Tray, true),
-  Scrobble: mk(Broadcast, true),
-  Settings: mk(GearSix, true),
+  User: mk(User),
+  Library: mk(Books),
+  Reports: mk(ChartBar),
+  Recommended: mk(Sparkle),
+  Inbox: mk(Tray),
+  Scrobble: mk(Broadcast),
+  Settings: mk(GearSix),
   LogOut: mk(SignOut),
   Discord: () => (
     <svg className="ico" aria-hidden viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor">
       <path d={DISCORD} />
     </svg>
   ),
-  Spotify: mk(SpotifyLogo, true),
-  Lastfm: mk(LastfmLogo, true),
+  Spotify: mk(SpotifyLogo),
+  Lastfm: mk(LastfmLogo),
   More: mk(DotsThree),
   MoreV: mk(DotsThreeVertical),
   Edit: mk(PencilSimple),
   Delete: mk(Trash),
-  Shield: mk(ShieldCheck, true),
-  Chat: mk(ChatCircle, true),
-  Send: mk(PaperPlaneRight, true),
+  Shield: mk(ShieldCheck),
+  Chat: mk(ChatCircle),
+  Send: mk(PaperPlaneRight),
   SortUp: mk(ArrowUp),
   SortDown: mk(ArrowDown),
-  Heart: ({ on }: { on?: boolean }) => <Heart className="ico" aria-hidden weight={on ? "fill" : "bold"} />,
-  ThumbsDown: ({ on }: { on?: boolean }) => <ThumbsDown className="ico" aria-hidden weight={on ? "fill" : "bold"} />,
-  ThumbsUp: ({ on }: { on?: boolean }) => <ThumbsUp className="ico" aria-hidden weight={on ? "fill" : "bold"} />,
+  Heart: ({ on }: { on?: boolean }) =>
+    on ? <HeartFill className="ico" aria-hidden /> : <Heart className="ico" aria-hidden />,
+  ThumbsDown: ({ on }: { on?: boolean }) =>
+    on ? <ThumbsDownFill className="ico" aria-hidden /> : <ThumbsDown className="ico" aria-hidden />,
+  ThumbsUp: ({ on }: { on?: boolean }) =>
+    on ? <ThumbsUpFill className="ico" aria-hidden /> : <ThumbsUp className="ico" aria-hidden />,
 };
 
 const srOnly = "absolute w-px h-px overflow-hidden [clip:rect(0_0_0_0)] [clip-path:inset(50%)] whitespace-nowrap";
@@ -115,7 +184,7 @@ const srOnly = "absolute w-px h-px overflow-hidden [clip:rect(0_0_0_0)] [clip-pa
 /** An arrow between two words, as in "old > new". Screen readers hear `say`. */
 export const Arrow = ({ say = t("common.arrowTo") }: { say?: string }) => (
   <span className="arrow">
-    <ArrowRight className="ico flip-rtl" aria-hidden weight="bold" />
+    <ArrowRight className="ico flip-rtl" aria-hidden />
     <span className={srOnly}>{say}</span>
   </span>
 );
@@ -130,6 +199,6 @@ export const arrowed = (s: string | null) => {
 
 export const Spinner = ({ page }: { page?: boolean }) => (
   <div className={page ? "spinner page-spinner" : "spinner"} role="status" aria-label={t("common.loading")}>
-    <CircleNotch aria-hidden weight="bold" />
+    <CircleNotch aria-hidden />
   </div>
 );

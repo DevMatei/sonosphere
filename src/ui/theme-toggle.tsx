@@ -1,5 +1,5 @@
+import { Moon, Sun } from "../icons";
 import { useEffect, useState } from "react";
-import { Moon, Sun } from "@phosphor-icons/react";
 import { api, useAuth } from "../lib";
 import { changeTheme } from "../theme";
 import { t } from "../i18n";
@@ -52,7 +52,7 @@ export function ThemeToggle() {
   return (
     <span className="footer-theme inline-flex items-center gap-2.5">
       <button type="button" className={button} aria-label={label} title={label} onClick={toggle} disabled={act.busy}>
-        {dark ? <Sun size={18} weight="bold" aria-hidden /> : <Moon size={18} weight="bold" aria-hidden />}
+        {dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
       </button>
       {act.note}
     </span>

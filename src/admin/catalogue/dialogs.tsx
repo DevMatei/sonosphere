@@ -1,4 +1,3 @@
-import { DotsSixVertical } from "@phosphor-icons/react";
 import { Suspense, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Button, Input, Modal, SearchField, Select } from "../../kit";
 import { api, num, qs, useApi } from "../../lib";
@@ -14,7 +13,7 @@ import type {
   Tracklist,
   TracklistTrack,
 } from "../../../shared/admin-content";
-import { Ico } from "../../icons";
+import { Ico, DotsSixVertical } from "../../icons";
 
 type KindKeys = Record<string, AdminKey>;
 const RENAME_KIND: KindKeys = { artist: "admin.renameArtist", album: "admin.renameAlbum", track: "admin.renameTrack" };
@@ -341,7 +340,7 @@ function TracklistForm({ item, initial, close, done }: TracklistProps & { initia
                 onPointerUp={() => setGrabbed(null)}
                 onKeyDown={nudge(i)}
               >
-                <DotsSixVertical aria-hidden weight="bold" size={18} />
+                <DotsSixVertical aria-hidden size={18} />
               </button>
               <span className="muted small w-6 text-end tabular-nums">{i + 1}</span>
               <span className="grow min-w-0 truncate">

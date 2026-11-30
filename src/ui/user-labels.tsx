@@ -1,16 +1,16 @@
-import { Suspense, type CSSProperties } from "react";
 import {
   Star,
   ShieldCheck,
-  Heart,
+  HeartFill as Heart,
   MusicNotes,
   ChatCircle,
-  Globe,
+  GlobeFill as Globe,
   Lightning,
   Medal,
   Translate,
   Sparkle,
-} from "@phosphor-icons/react";
+} from "../icons";
+import { Suspense, type CSSProperties } from "react";
 import { useApi } from "../lib";
 import type { LabelDirectory, UserLabel } from "../../shared/user-labels";
 
@@ -40,7 +40,7 @@ export function UserLabelBadge({ label, large }: { label: UserLabel; large?: boo
       className={`${badge} ${sizes[large ? "large" : "small"]}`}
       style={{ "--label-color": label.color } as CSSProperties}
     >
-      <Icon className="flex-none" size="1em" weight="fill" aria-hidden />
+      <Icon className="flex-none" size="1em" aria-hidden />
       <span>{label.text}</span>
     </span>
   );
