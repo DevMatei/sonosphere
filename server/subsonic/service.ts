@@ -225,40 +225,33 @@ async function errorCode(response: Response): Promise<number> {
   return Number(/<error[^>]*\bcode="(\d+)"/.exec(text)?.[1]) || 0;
 }
 
-async function streamIds(link: repo.Link, ids: string[], range: string | null): Promise<Response> {
+export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
   const credentials = credentialsOf(link);
   await requireReachable(credentials.url);
-  let failed = false;
   const deadline = Date.now() + 20_000;
-  for (const id of ids.slice(0, 8)) {
-    let authFailed = true;
-    for (const token of [true, false]) {
-      const left = deadline - Date.now();
-      if (left <= 0) return failed ? fail(502, "musicServerRequestFailed") : fail(404, "musicServerNoMatch");
-      const result = await streamRequest(credentials, id, token, range, Math.min(15_000, left));
-      if (result.kind === "audio") {
-        const headers = new Headers({
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "private, no-store",
-          "Content-Disposition": "inline",
-        });
-        for (const name of ["content-type", "content-length", "content-range", "etag", "last-modified"]) {
-          const value = result.response.headers.get(name);
-          if (value) headers.set(name, value);
-        }
-        return new Response(result.response.body, { status: result.response.status, headers });
-      }
-      if (result.kind !== "auth") {
-        authFailed = false;
-        failed ||= result.kind === "failed";
-        break;
-      }
-    }
-    if (authFailed) return fail(400, "musicServerAuthFailed");
+  let token = link.tokenAuth;
+  let result = await streamRequest(credentials, id, token, range, 15_000);
+  if (result.kind === "auth") {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return fail(404, "musicServerNoMatch");
+    token = !token;
+    result = await streamRequest(credentials, id, token, range, Math.min(15_000, remaining));
   }
-  return failed ? fail(502, "musicServerRequestFailed") : fail(404, "musicServerNoMatch");
-}
+  if (result.kind === "auth") return fail(400, "musicServerAuthFailed");
+  if (result.kind === "missing") return fail(404, "musicServerNoMatch");
+  if (result.kind !== "audio") return fail(502, "musicServerRequestFailed");
 
-export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
-  return streamIds(link, [id], range);
+  if (token !== link.tokenAuth && result.response.ok) {
+    await repo.setTokenAuth(link, token).catch(() => {});
+  }
+  const headers = new Headers({
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+    "Content-Disposition": "inline",
+  });
+  for (const name of ["content-type", "content-length", "content-range", "etag", "last-modified"]) {
+    const value = result.response.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(result.response.body, { status: result.response.status, headers });
 }
