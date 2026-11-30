@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -254,7 +255,9 @@ const SPOTIFY_IDLE_MS = 5 * 60_000;
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth();
-  const [state, setState] = useState<State>(() => loadSaved(me?.id ?? null));
+  const userId = me?.id ?? null;
+  const owner = useRef({ id: userId });
+  const [state, setState] = useState<State>(() => loadSaved(userId));
   const [seekCount, setSeekCount] = useState(0);
   const [embedBlocked, setEmbedBlocked] = useState<string | null>(null);
   const ref = useRef(state);
@@ -417,13 +420,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         return out;
       }));
   };
-  useEffect(() => {
-    closeSpotify(me?.id);
-    return () => {
+  useEffect(
+    () => () => {
       closeSpotify();
       resetSpotifyToken();
-    };
-  }, [me?.id]);
+    },
+    []
+  );
 
   useEffect(() => {
     if (!state.spotify || state.playing || state.status !== "ready") return;
@@ -500,10 +503,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Kept for the page, so every track does not ask for it again.
   const musicAuth = async (): Promise<MusicAuth | null> => {
     if (!meRef.current) return null;
+    const account = owner.current;
     const key = String(meRef.current.id);
     const cached = musicAuthRef.current;
     if (cached?.key === key) return cached.value;
     const value = await api<MusicAuth>("/music/auth").catch(() => null);
+    if (owner.current !== account) return null;
     if (value) musicAuthRef.current = { key, value };
     return value;
   };
@@ -728,18 +733,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     orderRef.current = next;
     setOrder(next);
     // saved one at a time, and only the newest reply touches what is shown
-    const n = ++orderSave.current.n;
-    orderSave.current.chain = orderSave.current.chain.then(() =>
-      api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
+    const writes = orderSave.current;
+    const n = ++writes.n;
+    writes.chain = writes.chain.then(() => {
+      if (writes !== orderSave.current) return;
+      return api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
         .then((r) => {
-          if (n === orderSave.current.n) setMe(r.user);
+          if (writes === orderSave.current && n === writes.n) setMe(r.user);
         })
         .catch(() => {
-          if (n !== orderSave.current.n) return;
+          if (writes !== orderSave.current || n !== writes.n) return;
           orderRef.current = previous;
           setOrder(previous);
-        })
-    );
+        });
+    });
     const first = (o: PlaybackSource[]) => usable(o, availableRef.current)[0];
     if (first(next) !== first(previous) || (selected && selected !== s.source)) restart(selected ?? first(next));
   };
@@ -748,6 +755,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const id = state.videoId;
     if (!id) return;
+    const account = owner.current;
     if (yt.current?.loadVideoById) {
       yt.current.loadVideoById(id, from.current);
       return;
@@ -755,7 +763,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     let dead = false;
     let ready = false;
     const fail = () => {
-      if (dead || ready) return;
+      if (dead || ready || owner.current !== account) return;
       const s = ref.current;
       if (s.videoId !== id || s.source !== "youtube" || s.status !== "ready") return;
       const t = s.queue[s.index];
@@ -772,13 +780,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
     };
     loadYouTube().then((YT) => {
-      if (dead || !mount.current || yt.current) {
+      if (dead || owner.current !== account || !mount.current || yt.current) {
         clearTimeout(timer);
         return;
       }
       const el = document.createElement("div");
       mount.current.appendChild(el);
       const onStateChange = (e: { data: number }) => {
+        if (owner.current !== account) return;
         if (e.data === YT.PlayerState.ENDED) next();
         else if (e.data === YT.PlayerState.PLAYING) {
           started();
@@ -787,6 +796,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       };
       // removed, private or not embeddable: try the next candidate, then the next source
       const onError = () => {
+        if (owner.current !== account) return;
         clearTimeout(timer);
         const t = ref.current.queue[ref.current.index];
         const gone = cands.current[0];
@@ -808,7 +818,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         height: "100%",
         host: "https://www.youtube-nocookie.com",
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, start: Math.floor(from.current) },
-        events: { onReady: started, onStateChange, onError },
+        events: {
+          onReady: () => {
+            if (owner.current === account) started();
+          },
+          onStateChange,
+          onError,
+        },
       });
     });
     return () => {
@@ -820,6 +836,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Once a second while playing: move the progress line and count listening time towards a scrobble.
   useEffect(() => {
     if (!state.playing || state.status !== "ready") return;
+    const account = owner.current;
     const tickSpotify = async () => {
       const link = sp.current;
       const st = await link.out?.state();
@@ -827,6 +844,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setState((v) => (v.spotify ? { ...v, position: st.position / 1000, length: st.duration / 1000 } : v));
     };
     const tick = () => {
+      if (owner.current !== account) return;
       const s = ref.current;
       const t = s.queue[s.index];
       if (!t) return;
@@ -879,14 +897,46 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, [state.playing, state.status, state.index, state.source]);
+  }, [userId, state.playing, state.status, state.index, state.source]);
 
-  const userId = me?.id ?? null;
   const cancelSave = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (owner.current.id === userId) return;
+    cancelSave.current?.();
+    cancelSave.current = null;
+    save(ref.current, owner.current.id);
+    owner.current = { id: userId };
+    closeSpotify(me?.id);
+    resetSpotifyToken();
+    run.current = { token: run.current.token + 1, listened: 0, startedAt: 0, nextTry: 0 };
+    stationSeq.current++;
+    fallBack.current = () => {};
+    cands.current = [];
+    orderSave.current = { chain: Promise.resolve(), n: 0 };
+    const nextOrder = me?.playbackOrder ?? [...PLAYBACK_SOURCES];
+    orderRef.current = nextOrder;
+    setOrder(nextOrder);
+    setRequestedFor(null);
+    setChecked(null);
+    setEmbedBlocked(null);
+    const player = audio.current;
+    player?.pause();
+    player?.removeAttribute("src");
+    player?.load();
+    try {
+      yt.current?.destroy?.();
+    } catch {}
+    yt.current = null;
+    const saved = loadSaved(userId);
+    ref.current = saved;
+    station.current = saved.station && { ...saved.station, loading: false };
+    from.current = saved.position;
+    setState(saved);
+  }, [userId]);
   const flushSave = useCallback(() => {
     cancelSave.current?.();
     cancelSave.current = null;
-    save(ref.current, userId);
+    if (owner.current.id === userId) save(ref.current, userId);
   }, [userId]);
   const scheduleSave = useCallback(() => {
     if (cancelSave.current) return;
@@ -984,15 +1034,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const track = s.queue[s.index];
     if (!track) return;
     const at = player.currentTime || s.position;
+    const token = run.current.token;
     player.pause();
     const giveUp = () => {
+      if (run.current.token !== token) return;
       from.current = at;
       setState((v) => ({ ...v, source: null, status: "finding", playing: false }));
       fallBack.current();
     };
     if (!s.music?.direct) return giveUp();
     // the browser lost the server: try the same track through the proxy before another source
-    const token = run.current.token;
     setState((v) => ({ ...v, status: "finding", playing: false }));
     api<MusicSource>(`/music/source${qs({ artist: track.artist, track: track.title })}`)
       .then(async (source) => {

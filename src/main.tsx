@@ -944,7 +944,7 @@ function App() {
             <PersonalShellTheme />
             <Favicon />
             <PageMetadata />
-            <PlayerProvider key={me?.id ?? "guest"}>
+            <PlayerProvider>
               <ScrollTop />
               <LookAhead />
               <Header />
