@@ -134,6 +134,10 @@ integration(
     await upgrade`INSERT INTO scrobbles (user_id, track_id, artist_id, album_id, played_at) VALUES (1, 1, 1, 1, 10)`;
     await upgrade`INSERT INTO track_artists (track_id, artist_id, position) VALUES (1, 2, 1)`;
     await upgrade`INSERT INTO tags (id, name, name_norm) VALUES (1, 'rock', 'rock'), (2, 'rockabilly', 'rockabilly')`;
+    await upgrade`INSERT INTO images (id, mime, created_at) VALUES ('vote-fixture', 'image/png', 0)`;
+    await upgrade`INSERT INTO catalogue_images (id, item_type, item_id, image_id, created_at)
+      VALUES (1, 'artist', 1, 'vote-fixture', 0), (2, 'album', 1, 'vote-fixture', 0)`;
+    await upgrade`INSERT INTO catalogue_image_votes (entry_id, user_id, value, created_at) VALUES (1, 1, 1, 0)`;
     await upgrade`
       INSERT INTO taggings (user_id, tag_id, item_type, item_id, created_at, weight)
       VALUES (1, 1, 'artist', 1, 0, 5), (NULL, 1, 'artist', 1, 0, 20)
@@ -175,6 +179,51 @@ integration("backfills tag use counts and maintains them through tagging changes
   expect(await counts()).toEqual([1, 0]);
   await upgrade`TRUNCATE taggings`;
   expect(await counts()).toEqual([0, 0]);
+});
+
+integration("backfills image vote counts and maintains them through vote changes and cascades", async () => {
+  const counts = async () =>
+    (await upgrade`SELECT score, up, down FROM catalogue_images ORDER BY id`).map(({ score, up, down }) => [
+      score,
+      up,
+      down,
+    ]);
+  expect(await counts()).toEqual([
+    [1, 1, 0],
+    [0, 0, 0],
+  ]);
+
+  await upgrade`INSERT INTO catalogue_image_votes (entry_id, user_id, value, created_at) VALUES (2, 1, 1, 0)`;
+  await upgrade`INSERT INTO catalogue_image_votes (entry_id, user_id, value, created_at) VALUES (1, 1, -1, 0)
+    ON CONFLICT (entry_id, user_id) DO UPDATE SET value = EXCLUDED.value`;
+  expect(await counts()).toEqual([
+    [-1, 0, 1],
+    [1, 1, 0],
+  ]);
+
+  await upgrade`DELETE FROM catalogue_image_votes WHERE entry_id = 2`;
+  await upgrade`UPDATE catalogue_image_votes SET entry_id = 2 WHERE entry_id = 1`;
+  expect(await counts()).toEqual([
+    [0, 0, 0],
+    [-1, 0, 1],
+  ]);
+
+  await upgrade`INSERT INTO users (id, username, username_norm, email, password_hash, registered_at)
+    VALUES (2, 'voter', 'voter', 'voter@example.invalid', '', 0)`;
+  await upgrade`INSERT INTO catalogue_image_votes (entry_id, user_id, value, created_at) VALUES (2, 2, 1, 0)`;
+  expect(await counts()).toEqual([
+    [0, 0, 0],
+    [0, 1, 1],
+  ]);
+  await upgrade`DELETE FROM users WHERE id = 2`;
+  expect(await counts()).toEqual([
+    [0, 0, 0],
+    [-1, 0, 1],
+  ]);
+
+  await upgrade`DELETE FROM catalogue_images WHERE id = 2`;
+  expect(await counts()).toEqual([[0, 0, 0]]);
+  expect(await upgrade`SELECT entry_id FROM catalogue_image_votes`).toHaveLength(0);
 });
 
 integration(

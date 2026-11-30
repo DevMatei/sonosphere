@@ -14,20 +14,16 @@ const LIST_CACHE_TTL = 60_000;
 const LIST_CACHE_LIMIT = 512;
 const anonymousLists = new Map<string, { result: GalleryList; expiresAt: number }>();
 
-const candidateScore = sql<number>`COALESCE(SUM(${catalogueImageVotes.value}), 0)::int`;
-
 async function candidateRows(conn: Conn, kind: GalleryKind, id: number): Promise<MainCandidate[]> {
   return conn
     .select({
       entryId: catalogueImages.id,
       imageId: catalogueImages.imageId,
       createdAt: catalogueImages.createdAt,
-      score: candidateScore,
+      score: catalogueImages.score,
     })
     .from(catalogueImages)
-    .leftJoin(catalogueImageVotes, eq(catalogueImageVotes.entryId, catalogueImages.id))
-    .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, id)))
-    .groupBy(catalogueImages.id, catalogueImages.imageId, catalogueImages.createdAt);
+    .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, id)));
 }
 
 async function lockItem(tx: Tx, kind: GalleryKind, id: number): Promise<string | null | undefined> {
@@ -75,9 +71,7 @@ export async function list(
   }
 
   const isMain = sql<boolean>`${catalogueImages.imageId} IS NOT DISTINCT FROM ${main}`;
-  const viewerVote = viewerId
-    ? sql<number>`COALESCE(MAX(${catalogueImageVotes.value}) FILTER (WHERE ${catalogueImageVotes.userId} = ${viewerId}), 0)`
-    : sql<number>`0`;
+  const viewerVote = sql<number>`COALESCE(${catalogueImageVotes.value}, 0)`;
   const entries = await db
     .select({
       id: catalogueImages.id,
@@ -85,22 +79,24 @@ export async function list(
       width: images.width,
       height: images.height,
       resized: sql<boolean>`${images.key} IS NOT NULL`,
-      score: candidateScore,
-      up: sql<number>`COUNT(*) FILTER (WHERE ${catalogueImageVotes.value} = 1)::int`,
-      down: sql<number>`COUNT(*) FILTER (WHERE ${catalogueImageVotes.value} = -1)::int`,
       mine: viewerVote,
       main: isMain,
       uploaderId: catalogueImages.uploaderId,
       uploader: users.username,
       createdAt: catalogueImages.createdAt,
+      score: catalogueImages.score,
+      up: catalogueImages.up,
+      down: catalogueImages.down,
     })
     .from(catalogueImages)
     .innerJoin(images, eq(images.id, catalogueImages.imageId))
     .leftJoin(users, eq(users.id, catalogueImages.uploaderId))
-    .leftJoin(catalogueImageVotes, eq(catalogueImageVotes.entryId, catalogueImages.id))
+    .leftJoin(
+      catalogueImageVotes,
+      and(eq(catalogueImageVotes.entryId, catalogueImages.id), eq(catalogueImageVotes.userId, viewerId ?? 0))
+    )
     .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, itemId)))
-    .groupBy(catalogueImages.id, images.id, users.id)
-    .orderBy(desc(isMain), desc(candidateScore), catalogueImages.createdAt, catalogueImages.id);
+    .orderBy(desc(isMain), desc(catalogueImages.score), catalogueImages.createdAt, catalogueImages.id);
 
   const result: GalleryList = {
     items: entries.map((entry) => ({ ...entry, mine: entry.mine === 1 || entry.mine === -1 ? entry.mine : 0 })),
