@@ -164,7 +164,6 @@ if (!preflight) {
           dropOldMailLog(),
           purgeUnverified(),
           warnUnverified(),
-          sendDigests(),
           reviewProbation(),
           dropOldIps(),
           syncRoles(),
@@ -173,6 +172,7 @@ if (!preflight) {
       ),
     corrections: syncCorrections,
     expirePlaying: () => exclusive("nowplaying-expiry", 30_000, dropExpiredNowPlaying),
+    digests: () => exclusive("notification-digests", 60_000, sendDigests),
     deliver,
     report: (error) => {
       console.error(error);

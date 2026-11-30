@@ -4,7 +4,7 @@ import { notifications, users } from "../db/schema";
 import { unreadSince } from "../dm/repo";
 import { unreadSince as groupUnreadSince } from "../dm/groups.repo";
 import { attempt, refund } from "../kv";
-import { enqueue, send, SITE_URL, wakeDelivery } from "../mail";
+import { enqueue, send, SITE_URL } from "../mail";
 import { digestMail, noticeMail, type NoticeLine } from "../mail/templates";
 import { findById, type User } from "../users/repo";
 import { tr, userLocale, type ServerKey } from "../i18n";
@@ -134,9 +134,11 @@ export async function mailMessage(
 
 const PERIOD = { daily: 86400, weekly: 7 * 86400 };
 const MAX_LINES = 25;
-const DIGEST_CONCURRENCY = 5;
+const DIGEST_CONCURRENCY = 4;
+const DIGEST_BUDGET_MS = 20_000;
 
 export async function sendDigests(): Promise<void> {
+  const deadline = performance.now() + DIGEST_BUDGET_MS;
   const t = now();
   const isDue = or(
     isNull(users.digestAt),
@@ -155,31 +157,33 @@ export async function sendDigests(): Promise<void> {
         isDue
       )
     )
-    .orderBy(asc(users.digestAt))
+    .orderBy(asc(users.digestAt), asc(users.id))
     .limit(200);
-  const remaining = due.values();
-  const workers = Array.from({ length: Math.min(due.length, DIGEST_CONCURRENCY) }, async () => {
-    for (const u of remaining) await queueDigest(u, t);
-  });
-  await Promise.all(workers);
+  const pending = due.values();
+  const work = async () => {
+    // Finish in-flight digests, but leave unstarted users due for the next run.
+    while (performance.now() < deadline) {
+      const next = pending.next();
+      if (next.done) return;
+      await queueDigest(next.value, t);
+    }
+  };
+  await Promise.all(Array.from({ length: DIGEST_CONCURRENCY }, work));
 }
 
-async function queueDigest(u: User, t: number): Promise<void> {
+async function queueDigest(u: User, until: number): Promise<void> {
   const since = u.digestAt;
   try {
     // First pass after picking a digest: start counting from now.
-    const mail = since === null ? null : await buildDigest(u, since, t);
-    const queued = await transact(async (tx) => {
+    const mail = since === null ? null : await buildDigest(u, since, until);
+    await transact(async (tx) => {
       const [claimed] = await tx
         .update(users)
-        .set({ digestAt: t })
+        .set({ digestAt: until })
         .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
         .returning({ id: users.id });
-      if (!claimed || !mail) return false;
-      await enqueue(tx, mail);
-      return true;
+      if (claimed && mail) await enqueue(tx, mail);
     });
-    if (queued) wakeDelivery();
   } catch (e) {
     console.error(`digest (user ${u.id}):`, e);
     Sentry.captureException(e);

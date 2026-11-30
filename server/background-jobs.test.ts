@@ -25,6 +25,7 @@ test("schedules startup corrections and replaces every timer on restart", async 
       tidy: job("tidy"),
       corrections: job("corrections"),
       expirePlaying: job("playing"),
+      digests: job("digests"),
       deliver: job("mail"),
       report: (error: unknown) => events.push(String(error)),
     };
@@ -37,10 +38,11 @@ test("schedules startup corrections and replaces every timer on restart", async 
       [60_000, false],
       [600_000, true],
       [30_000, true],
+      [60_000, true],
       [30_000, true],
     ]);
     for (const { run } of timers.values()) run();
-    expect(events.slice(2)).toEqual(["corrections", "tidy", "corrections", "tidy", "playing", "mail"]);
+    expect(events.slice(2)).toEqual(["corrections", "tidy", "corrections", "tidy", "playing", "digests", "mail"]);
     stopBackgroundJobs();
     expect(timers.size).toBe(0);
   } finally {
