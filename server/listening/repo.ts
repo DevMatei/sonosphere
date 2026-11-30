@@ -831,33 +831,36 @@ export async function milestonePlays(userId: number, ns: number[], viewerId = 0)
 
 /** The first scrobble of each of the user's top artists, most played first. */
 export async function firstPlays(userId: number, viewerId = 0, limit = 10): Promise<FirstPlay[]> {
-  const top = await db
-    .select({
-      // tallies count credited artists too, so their first play may be on a track that is not primarily theirs
-      scrobbleId: sql<number>`(
-        SELECT f.id FROM (
-          (SELECT s.id, s.played_at FROM ${scrobbles} s
-            WHERE s.user_id = ${userId} AND s.artist_id = "user_artists"."artist_id"
-            ORDER BY s.played_at, s.id LIMIT 1)
-          UNION ALL
-          (SELECT s.id, s.played_at FROM ${trackArtists} c
-            CROSS JOIN LATERAL (
-              SELECT s.id, s.played_at FROM ${scrobbles} s
-              WHERE s.user_id = ${userId} AND s.track_id = c.track_id
-              ORDER BY s.played_at LIMIT 1
-            ) s
-            WHERE c.artist_id = "user_artists"."artist_id")
-        ) f
-        ORDER BY f.played_at, f.id
-        LIMIT 1
-      )`,
-      plays: userArtists.plays,
-    })
-    .from(userArtists)
-    .where(eq(userArtists.userId, userId))
-    .orderBy(desc(userArtists.plays), asc(userArtists.artistId))
-    .limit(limit);
-  const ids = top.flatMap((t) => (t.scrobbleId ? [t.scrobbleId] : []));
+  const top = await db.execute<{ scrobbleId: number; plays: number }>(sql`
+    WITH top_artists AS (
+      SELECT artist_id, plays FROM ${userArtists}
+      WHERE user_id = ${userId}
+      ORDER BY plays DESC, artist_id
+      LIMIT ${limit}
+    ), candidates AS (
+      SELECT s.artist_id, s.id, s.played_at
+      FROM ${scrobbles} s
+      JOIN top_artists a ON a.artist_id = s.artist_id
+      WHERE s.user_id = ${userId}
+
+      UNION ALL
+
+      SELECT c.artist_id, s.id, s.played_at
+      FROM ${scrobbles} s
+      JOIN ${trackArtists} c ON c.track_id = s.track_id
+      JOIN top_artists a ON a.artist_id = c.artist_id
+      WHERE s.user_id = ${userId}
+    ), firsts AS (
+      SELECT DISTINCT ON (artist_id) artist_id, id
+      FROM candidates
+      ORDER BY artist_id, played_at, id
+    )
+    SELECT f.id AS "scrobbleId", a.plays
+    FROM top_artists a
+    JOIN firsts f ON f.artist_id = a.artist_id
+    ORDER BY a.plays DESC, a.artist_id
+  `);
+  const ids = top.map((t) => t.scrobbleId);
   if (!ids.length) return [];
   const rows = new Map((await playRows(viewerId).where(inArray(scrobbles.id, ids))).map((r) => [r.id, r]));
   wantCovers([...rows.values()], (r) => r.trackId);
