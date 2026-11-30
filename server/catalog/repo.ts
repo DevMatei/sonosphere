@@ -543,7 +543,6 @@ export const resolveTrack = (names: TrackNames): Promise<TrackRef> =>
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
 // running totals plus any imported base figures
-const albumListeners = sql<number>`((SELECT COUNT(*) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}) + ${albums.baseListeners})`;
 const albumTotals = (artistId: number) =>
   db
     .select({
@@ -704,11 +703,13 @@ export const latestAlbum = (artistId: number): Promise<LatestAlbum | null> =>
   );
 
 export async function otherAlbums(artistId: number, exceptAlbumId: number, limit: number): Promise<OtherAlbum[]> {
-  const listeners = albumListeners.as("listeners");
+  const totals = albumTotals(artistId);
+  const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
   return db
     .select({ ...albumCard, artist: artists.name, listeners })
     .from(albums)
     .innerJoin(artists, eq(artists.id, albums.artistId))
+    .leftJoin(totals, eq(totals.albumId, albums.id))
     .where(and(eq(albums.artistId, artistId), ne(albums.id, exceptAlbumId)))
     .orderBy(desc(listeners))
     .limit(limit);

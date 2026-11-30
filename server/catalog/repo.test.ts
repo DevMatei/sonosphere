@@ -288,7 +288,8 @@ test("otherAlbums excludes the current album and orders by listeners", async () 
   expect(rows).toEqual([{ id: 6, title: "Other", image: null, artist: "Artist", listeners: 4 }]);
   const [query] = state.queries;
   expect(query!.sql).toContain('"albums"."id" <>');
-  expect(query!.params).toEqual([3, 5, 6]);
+  expect(query!.sql).toContain("album_totals");
+  expect(query!.params).toEqual([3, 3, 5, 6]);
 });
 
 test("albumCount and trackCount read a single count and default to zero", async () => {
