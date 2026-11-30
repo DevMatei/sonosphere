@@ -73,7 +73,8 @@ const db = drizzle(async (sql, params) => {
   if (query.includes("unnest(")) return { rows: state.executeRows };
   if (query.includes('from "user_equipped"')) return { rows: state.equipped };
   if (query.includes('"dm_group_messages"."sender_id", count(*)')) return { rows: state.unreadSince };
-  if (query.includes("lateral")) return { rows: state.audience };
+  if (query.includes('left join "dm_group_messages"') && query.includes('from "dm_group_members"'))
+    return { rows: state.audience };
   if (query.includes('select "group_id", count(*)')) return { rows: state.counts };
   if (query.includes("count(*)")) return { rows: state.counts };
   if (query.includes("max(")) return { rows: [[state.top]] };
@@ -323,7 +324,9 @@ test("messageAudience reports unread counts only for members who can see the lin
   ]);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain("lateral");
+  expect(query!.sql).toContain('left join "dm_group_messages"');
+  expect(query!.sql).toContain('group by "dm_group_members"."user_id"');
+  expect(query!.sql).not.toContain("lateral");
   expect(query!.sql).toContain('"dm_group_members"."cleared_id" <');
   expect(query!.params).toEqual([3, 3, 9]);
 });

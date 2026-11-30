@@ -194,16 +194,22 @@ export async function unreadByGroup(groupIds: number[], userId: number): Promise
 }
 
 export async function messageAudience(groupId: number, messageId: number) {
-  const unread = db
-    .select({ total: count().as("total") })
-    .from(dmGroupMessages)
-    .where(and(eq(dmGroupMessages.groupId, groupId), unreadMessage(dmGroupMembers.userId)))
-    .as("unread");
   return db
-    .select({ id: dmGroupMembers.userId, unread: unread.total })
+    .select({ id: dmGroupMembers.userId, unread: count(dmGroupMessages.id) })
     .from(dmGroupMembers)
-    .crossJoinLateral(unread)
-    .where(and(eq(dmGroupMembers.groupId, groupId), lt(dmGroupMembers.clearedId, messageId)));
+    .leftJoin(
+      dmGroupMessages,
+      and(
+        eq(dmGroupMessages.groupId, groupId),
+        eq(dmGroupMessages.groupId, dmGroupMembers.groupId),
+        gt(dmGroupMessages.id, sql`greatest(${dmGroupMembers.readId}, ${dmGroupMembers.clearedId})`),
+        ne(dmGroupMessages.senderId, dmGroupMembers.userId),
+        isNull(dmGroupMessages.deletedAt),
+        isNull(dmGroupMessages.event)
+      )
+    )
+    .where(and(eq(dmGroupMembers.groupId, groupId), lt(dmGroupMembers.clearedId, messageId)))
+    .groupBy(dmGroupMembers.userId);
 }
 
 export async function unreadGroups(userId: number): Promise<number> {
