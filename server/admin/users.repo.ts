@@ -60,8 +60,6 @@ const loginOf = (id: SQL) =>
   sql<number | null>`(SELECT MAX(${sessions.createdAt}) FROM ${sessions} WHERE ${sessions.userId} = ${id})`.mapWith(
     Number
   );
-const openReportsOf = (id: SQL, name: SQL) =>
-  sql<number>`(SELECT COUNT(*) FROM ${reports} WHERE ${reports.status} = 'open' AND ${against(id, name)})`;
 
 const SUMMARY_TTL = 15_000;
 const MAX_SUMMARIES = 1_000;
@@ -187,19 +185,46 @@ export async function listUsers(q: UserQuery) {
     CASE WHEN EXISTS (SELECT 1 FROM ${oauthAccounts} WHERE ${oauthAccounts.userId} = ${pageId} AND ${oauthAccounts.provider} = 'discord') THEN 'discord' END,
     CASE WHEN EXISTS (SELECT 1 FROM ${importJobs} WHERE ${importJobs.userId} = ${pageId} AND ${importJobs.kind} = 'lastfm' AND ${importJobs.status} = 'done') THEN 'lastfm' END
   ], NULL)`;
-  const expiresAt = Date.now() + SUMMARY_TTL;
   const rows = await db
     .select({
       ...columns,
-      scrobbles: q.sort === "scrobbles" ? sortedNumber : playsOf(pageId),
-      openReports: q.sort === "reports" ? sortedNumber : openReportsOf(pageId, sql`page.username`),
-      lastLogin: q.sort === "login" ? sql<number | null>`${pageSort}`.mapWith(Number) : loginOf(pageId),
+      sortValue: sortedNumber,
       probation: probationFor(sql`${page.isAdmin}`, pageId),
       links,
     })
     .from(page)
     .orderBy(order(pageSort), desc(page.id));
-  for (const { id, scrobbles, lastLogin } of rows) {
+  const ids = rows.map((r) => r.id);
+  const [pagePlays, pageLogins, pageReportCounts] = ids.length
+    ? await Promise.all([
+        db
+          .select({ userId: userTracks.userId, n: sum(userTracks.plays).mapWith(Number) })
+          .from(userTracks)
+          .where(inArray(userTracks.userId, ids))
+          .groupBy(userTracks.userId),
+        db
+          .select({ userId: sessions.userId, last: max(sessions.createdAt) })
+          .from(sessions)
+          .where(inArray(sessions.userId, ids))
+          .groupBy(sessions.userId),
+        db
+          .select({ userId: reportPairs.userId, n: count() })
+          .from(reportPairs)
+          .where(inArray(reportPairs.userId, ids))
+          .groupBy(reportPairs.userId),
+      ])
+    : [[], [], []];
+  const playsOfId = new Map(pagePlays.map((r) => [r.userId, r.n]));
+  const loginOfId = new Map(pageLogins.map((r) => [r.userId, r.last]));
+  const reportsOfId = new Map(pageReportCounts.map((r) => [r.userId, Number(r.n)]));
+  const items = rows.map(({ sortValue, ...row }) => ({
+    ...row,
+    scrobbles: q.sort === "scrobbles" ? Number(sortValue) : (playsOfId.get(row.id) ?? 0),
+    openReports: q.sort === "reports" ? Number(sortValue) : (reportsOfId.get(row.id) ?? 0),
+    lastLogin: q.sort === "login" ? (sortValue === null ? null : Number(sortValue)) : (loginOfId.get(row.id) ?? null),
+  }));
+  const expiresAt = Date.now() + SUMMARY_TTL;
+  for (const { id, scrobbles, lastLogin } of items) {
     const previous = listSummaries.get(id);
     if (previous && previous.expiresAt > expiresAt) continue;
     listSummaries.delete(id);
@@ -211,7 +236,7 @@ export async function listUsers(q: UserQuery) {
     listSummaries.delete(oldest.value);
   }
   return {
-    rows,
+    rows: items,
     total: await db.$count(users, where),
   };
 }

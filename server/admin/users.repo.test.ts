@@ -10,6 +10,9 @@ const DAY = 86400;
 
 const state = {
   rows: [] as unknown[][],
+  plays: [] as unknown[][],
+  logins: [] as unknown[][],
+  reportCounts: [] as unknown[][],
   reportRows: [] as unknown[][],
   dmReportRows: [] as unknown[][],
   sessionRows: [] as unknown[][],
@@ -30,6 +33,15 @@ const state = {
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: state.counts.shift() ?? 0 }] };
+  if (query.includes('from "user_tracks"') && query.includes('group by "user_tracks"."user_id"')) {
+    return { rows: state.plays };
+  }
+  if (query.includes('from "sessions"') && query.includes('group by "sessions"."user_id"')) {
+    return { rows: state.logins };
+  }
+  if (query.includes('"report_pairs"')) {
+    return { rows: state.reportCounts };
+  }
   if (query.includes('from "reports"') && query.includes('inner join "dm_messages"')) {
     return { rows: state.dmReportRows };
   }
@@ -131,6 +143,9 @@ const actor = { id: 1, username: "admin" };
 
 beforeEach(() => {
   state.rows = [];
+  state.plays = [];
+  state.logins = [];
+  state.reportCounts = [];
   state.reportRows = [];
   state.dmReportRows = [];
   state.sessionRows = [];
@@ -166,14 +181,15 @@ test("listUsers maps rows, applies the filter and caches summary values", async 
       "sans",
       "rose",
       null,
-      4,
-      2,
-      42,
+      "alice",
       false,
       ["spotify"],
     ],
   ];
   state.counts = [1];
+  state.plays = [[9, 4]];
+  state.logins = [[9, 42]];
+  state.reportCounts = [[9, 2]];
 
   const result = await repo.listUsers({
     filter: "staff",
@@ -263,6 +279,9 @@ test("userSummary reads every count and uses the list cache when it is fresh", a
     ],
   ];
   state.counts = [1];
+  state.plays = [[9, 4]];
+  state.logins = [[9, 42]];
+  state.reportCounts = [[9, 0]];
   await repo.listUsers({
     filter: "all",
     sort: "registered",
