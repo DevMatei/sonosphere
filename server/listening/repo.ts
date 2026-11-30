@@ -1162,10 +1162,9 @@ export async function deleteAllScrobbles(
   onDeleted?: (tx: Conn, deleted: number) => Promise<void>
 ): Promise<number> {
   return transact(async (tx) => {
-    const n = await total(tx.select({ c: count() }).from(scrobbles).where(eq(scrobbles.userId, userId)));
-    await tx.delete(scrobbles).where(eq(scrobbles.userId, userId));
-    await onDeleted?.(tx, n);
-    return n;
+    const result = await tx.delete(scrobbles).where(eq(scrobbles.userId, userId));
+    await onDeleted?.(tx, result.count);
+    return result.count;
   });
 }
 
