@@ -10,7 +10,7 @@ import { commonText, requestLocale } from "./i18n";
 import { localizeGuestHome, SHELL_LABELS } from "./home-shell";
 import { crawlerRoutes } from "./sitemap";
 import { ICONS } from "./icons";
-import { LOCALES } from "../shared/i18n/core";
+import { LOCALES, type Locale } from "../shared/i18n/core";
 import { findByName } from "./users/repo";
 import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
@@ -18,11 +18,16 @@ import { IMPORT_WORKER_PATH } from "../shared/import-worker";
 import { logger } from "../shared/log";
 
 type Asset = { file: ReturnType<typeof Bun.file>; staff: boolean };
+type Dist = { assets: Map<string, Asset>; html: string; guestHome: string };
+type Seo = Awaited<ReturnType<typeof pageSeo>>;
+const g = globalThis as { __spinDist?: Promise<Dist> };
 const log = logger("app");
 const DIST = "dist";
 const FOREVER = "max-age=31536000, immutable";
+const GUEST_HOME_TTL = 10_000;
+const GUEST_NONCE = "__spin_guest_nonce__";
 
-async function load() {
+async function readDist(): Promise<Dist> {
   const names = await readdir(`${DIST}/assets`).catch(() => null);
   const page = Bun.file(`${DIST}/index.html`);
   if (!names || !(await page.exists())) throw new Error("dist/ is missing. Run `bun run build` first.");
@@ -34,15 +39,29 @@ async function load() {
     const file = Bun.file(`${DIST}/${path}`);
     assets.set(`/${path}`, { file, staff: staffOnly.has(path) });
   }
-  return { assets, html: await page.text(), guestHome: await Bun.file(`${DIST}/home.html`).text() };
+  const [html, guestHome] = await Promise.all([page.text(), Bun.file(`${DIST}/home.html`).text()]);
+  return { assets, html, guestHome };
+}
+
+function load() {
+  return (g.__spinDist ??= readDist().catch((error) => {
+    g.__spinDist = undefined;
+    throw error;
+  }));
 }
 
 const SCRIPTS = "'self' https://plausible.sonosphere.fm https://challenges.cloudflare.com";
 const policy = (nonce: string) =>
   `script-src ${SCRIPTS} 'nonce-${nonce}'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`;
 
-const escapeScript = (json: string) =>
-  json.replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
+const SCRIPT_UNSAFE = /[<\u2028\u2029]/g;
+const SCRIPT_ESCAPES: Record<string, string> = {
+  "<": "\\u003c",
+  "\u2028": "\\u2028",
+  "\u2029": "\\u2029",
+};
+const escapeScript = (json: string) => json.replace(SCRIPT_UNSAFE, (c) => SCRIPT_ESCAPES[c]!);
+const GUEST_DATA = escapeScript(JSON.stringify({ user: null }));
 
 function compileShell(html: string, lang: string) {
   const parts = html.split(
@@ -82,6 +101,15 @@ export async function appRoutes() {
     )
   );
   const missing = () => new Response("Not found", { status: 404 });
+  // Guest home has no viewer data, so cache it per locale and swap in a fresh nonce per response.
+  const guestPages = new Map<string, { at: number; html: string }>();
+  const guestPage = (locale: Locale, seo: Seo) => {
+    const cached = guestPages.get(locale);
+    if (cached && Date.now() - cached.at < GUEST_HOME_TTL) return cached.html;
+    const html = guestShells.get(locale)!("", seoHead(seo, GUEST_NONCE), "", GUEST_DATA, GUEST_NONCE);
+    guestPages.set(locale, { at: Date.now(), html });
+    return html;
+  };
 
   // The authenticated shell embeds the viewer and must stay private.
   const shell = async (req: Request) => {
@@ -111,8 +139,9 @@ export async function appRoutes() {
     const publicHome = home && !viewer;
     const seo = home && viewer ? { ...found, title: TITLES.home } : found;
     const nonce = crypto.randomUUID().replaceAll("-", "");
-    const render = publicHome ? guestShells.get(requestLocale(req))! : renderShell;
-    const page = render(scheme, seoHead(seo, nonce), publicHome ? "" : seoContent(seo), data, nonce);
+    const page = publicHome
+      ? guestPage(requestLocale(req), found).replaceAll(GUEST_NONCE, nonce)
+      : renderShell(scheme, seoHead(seo, nonce), seoContent(seo), data, nonce);
     const headers = new Headers({
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": policy(nonce),

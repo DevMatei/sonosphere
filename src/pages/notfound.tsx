@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { memo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { TITLES, useTitle } from "../lib";
 import { Button, SearchField } from "../kit";
 import { t } from "../i18n";
 
-export function NotFound() {
+export const NotFound = memo(function NotFound() {
   useTitle(TITLES.notFound);
   const navigate = useNavigate();
   const [q, setQ] = useState("");
@@ -38,4 +38,4 @@ export function NotFound() {
       </div>
     </div>
   );
-}
+});

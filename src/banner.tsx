@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Ico } from "./icons";
 import { Button } from "./kit";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -22,7 +22,7 @@ function readDismissed() {
   }
 }
 
-export function SiteBanner() {
+export const SiteBanner = memo(function SiteBanner() {
   const [site, setSite] = useState<SiteInfo | null>(null);
   const [hidden, setHidden] = useState<number>(readDismissed);
   useEffect(() => {
@@ -72,11 +72,11 @@ export function SiteBanner() {
       </div>
     </div>
   );
-}
+});
 
 const NAGGED = "spin.verify.dismissed";
 
-export function ImpersonationBanner() {
+export const ImpersonationBanner = memo(function ImpersonationBanner() {
   const { me, setMe } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -116,7 +116,7 @@ export function ImpersonationBanner() {
       </div>
     </div>
   );
-}
+});
 
 function readNagged() {
   try {
@@ -127,7 +127,7 @@ function readNagged() {
   }
 }
 
-export function VerifyBanner() {
+export const VerifyBanner = memo(function VerifyBanner() {
   const { me } = useAuth();
   const { pathname } = useLocation();
   const [hidden, setHidden] = useState(readNagged);
@@ -171,5 +171,5 @@ export function VerifyBanner() {
       </div>
     </div>
   );
-}
+});
 import { Username } from "./ui/username";
