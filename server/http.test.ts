@@ -213,6 +213,37 @@ test("rejects invalid JSON and non-object JSON", async () => {
   }
 });
 
+test("rejects JSON bodies over the route limit before calling the handler", async () => {
+  const router = new Router();
+  let called = false;
+  router.post(
+    "/api/small",
+    (c) => {
+      called = true;
+      return c.body;
+    },
+    { bodyLimit: 10 }
+  );
+
+  const response = await handle(router, "/api/small", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ long: "body" }),
+  });
+  expect(response.status).toBe(413);
+  expect((await json(response)).error).toBe(tr("en", "errors.payloadTooLarge"));
+  expect(called).toBe(false);
+
+  const allowed = await handle(router, "/api/small", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: '{"a":1}',
+  });
+  expect(allowed.status).toBe(200);
+  expect(await json(allowed)).toEqual({ a: 1 });
+  expect(called).toBe(true);
+});
+
 test("jsonOnly routers refuse non-JSON POST bodies but not PATCH bodies", async () => {
   const router = new Router({ jsonOnly: true });
   router.post("/api/write", () => ({ saved: true }));

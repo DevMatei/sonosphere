@@ -193,6 +193,7 @@ export default {
   kindArtistsAlbumsTracksTags: "kind must be artists, albums, tracks or tags",
   sendJson: "Send JSON",
   invalidJsonBody: "Invalid JSON body",
+  payloadTooLarge: "Request body is too large",
   uploadPngJpegWebpGif: "Upload a PNG, JPEG, WebP or GIF image",
   imagesMustUnder8Mb: "Images must be under 8 MB",
   tooManyUploadsWaitWhile: "Too many uploads. Wait a while and try again.",

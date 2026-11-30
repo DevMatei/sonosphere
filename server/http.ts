@@ -48,33 +48,51 @@ type Options = {
   /** Refuse writes whose body is not JSON. */
   jsonOnly?: boolean;
 };
+type RouteOptions = { edgeMaxAge?: number; bodyLimit?: number };
+type Route = {
+  method: Method;
+  re: RegExp;
+  key: string;
+  fn: Handler;
+  jsonOnly: boolean;
+  bodyLimit: number;
+  edgeMaxAge?: number;
+};
 
-type Route = { method: Method; re: RegExp; key: string; fn: Handler; jsonOnly: boolean; edgeMaxAge?: number };
+const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
 export class Router {
   private index = new RouteIndex<Route>();
   constructor(private opts: Options = {}) {}
 
   /** `:name` segments in the path arrive in order as c.params. */
-  on<R>(method: Method, path: string, fn: Handler<R>, options?: { edgeMaxAge?: number }) {
+  on<R>(method: Method, path: string, fn: Handler<R>, options: RouteOptions = {}) {
     const { re, key } = compilePath(path, this.opts.prefix);
-    this.index.add({ method, re, key, fn, jsonOnly: !!this.opts.jsonOnly, ...options });
+    this.index.add({
+      method,
+      re,
+      key,
+      fn,
+      jsonOnly: !!this.opts.jsonOnly,
+      bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
+      edgeMaxAge: options.edgeMaxAge,
+    });
   }
   include(...others: Router[]) {
     for (const o of others) this.index.include(o.index);
     return this;
   }
-  get<R>(path: string, fn: Handler<R>, options?: { edgeMaxAge?: number }) {
+  get<R>(path: string, fn: Handler<R>, options?: RouteOptions) {
     this.on("GET", path, fn, options);
   }
-  post<R>(path: string, fn: Handler<R>) {
-    this.on("POST", path, fn);
+  post<R>(path: string, fn: Handler<R>, options?: RouteOptions) {
+    this.on("POST", path, fn, options);
   }
-  patch<R>(path: string, fn: Handler<R>) {
-    this.on("PATCH", path, fn);
+  patch<R>(path: string, fn: Handler<R>, options?: RouteOptions) {
+    this.on("PATCH", path, fn, options);
   }
-  delete<R>(path: string, fn: Handler<R>) {
-    this.on("DELETE", path, fn);
+  delete<R>(path: string, fn: Handler<R>, options?: RouteOptions) {
+    this.on("DELETE", path, fn, options);
   }
 
   handle = async (req: Request): Promise<Response> => {
@@ -98,7 +116,7 @@ export class Router {
             note: `${req.method} ${url.pathname}`,
           });
         }
-        const body = await readBody(req, r.jsonOnly);
+        const body = await readBody(req, r.jsonOnly, r.bodyLimit);
         const c: Ctx = {
           req,
           url,
@@ -265,16 +283,18 @@ export async function readCapped(req: Request, max: number): Promise<Uint8Array<
   return n === out.length ? out : new Uint8Array(out.buffer, 0, n);
 }
 
-async function readBody(req: Request, jsonOnly: boolean): Promise<Body> {
+async function readBody(req: Request, jsonOnly: boolean, limit: number): Promise<Body> {
   if (req.method === "GET") return {};
   const isJson = (req.headers.get("content-type") || "").includes("application/json");
   if (!isJson) {
     if (jsonOnly && req.method === "POST") fail(415, "sendJson");
     return {};
   }
+  const raw = await readCapped(req, limit);
+  if (!raw) return fail(413, "payloadTooLarge");
   let body: unknown;
   try {
-    body = (await req.json()) ?? {};
+    body = JSON.parse(new TextDecoder().decode(raw)) ?? {};
   } catch {
     return bad("invalidJsonBody");
   }

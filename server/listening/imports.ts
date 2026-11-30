@@ -22,6 +22,7 @@ import { logger } from "../../shared/log";
 const log = logger("imports");
 
 const ACTIVE = ["uploading", "queued", "running"];
+const CHUNK_BODY_LIMIT = 8 * 1024 * 1024;
 const ROUND_MS = 10_000;
 const SLICE_MS = 2_000;
 const ROUND_CONCURRENCY = 3;
@@ -424,42 +425,46 @@ router.post<ImportState>("/api/import", async (c) => {
   return { job: shown(await startJob(u.id, { kind, status: "uploading", total: total!, lastfmUser, thenLoved })) };
 });
 
-router.post<{ ok: true }>("/api/import/:id/chunk", async (c) => {
-  const j = await ownJob(need(c).id, c.params[0]);
-  const n = int(c.body.n);
-  const list: unknown[] = Array.isArray(c.body.rows) ? c.body.rows : [];
-  if (j.status !== "uploading") bad("importIsntTakingUploads");
-  const chunks = Math.ceil(j.total / IMPORT_CHUNK);
-  if (n === null || n < 0 || n >= chunks) bad("unexpectedChunk");
-  // every chunk is full but the last, so a row's place in the file says which chunk it is in
-  const want = n === chunks - 1 ? j.total - n! * IMPORT_CHUNK : IMPORT_CHUNK;
-  if (list.length !== want) bad("chunkWrongSize", { n: String(n), want });
-  // unreadable rows stay as gaps so the counts still line up; they are skipped when filed
-  const rows = list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" });
-  await transact(async (tx) => {
-    // Lock the job before touching chunks, in the same order as cancellation.
-    const [uploading] = await tx
-      .update(importJobs)
-      .set({ updatedAt: now() })
-      .where(and(eq(importJobs.id, j.id), eq(importJobs.status, "uploading")))
-      .returning({ id: importJobs.id });
-    if (!uploading) bad("importIsntTakingUploads");
+router.post<{ ok: true }>(
+  "/api/import/:id/chunk",
+  async (c) => {
+    const j = await ownJob(need(c).id, c.params[0]);
+    const n = int(c.body.n);
+    const list: unknown[] = Array.isArray(c.body.rows) ? c.body.rows : [];
+    if (j.status !== "uploading") bad("importIsntTakingUploads");
+    const chunks = Math.ceil(j.total / IMPORT_CHUNK);
+    if (n === null || n < 0 || n >= chunks) bad("unexpectedChunk");
+    // every chunk is full but the last, so a row's place in the file says which chunk it is in
+    const want = n === chunks - 1 ? j.total - n! * IMPORT_CHUNK : IMPORT_CHUNK;
+    if (list.length !== want) bad("chunkWrongSize", { n: String(n), want });
+    // unreadable rows stay as gaps so the counts still line up; they are skipped when filed
+    const rows = list.map((r) => readRow(r) ?? { artist: "", track: "", album: "" });
+    await transact(async (tx) => {
+      // Lock the job before touching chunks, in the same order as cancellation.
+      const [uploading] = await tx
+        .update(importJobs)
+        .set({ updatedAt: now() })
+        .where(and(eq(importJobs.id, j.id), eq(importJobs.status, "uploading")))
+        .returning({ id: importJobs.id });
+      if (!uploading) bad("importIsntTakingUploads");
 
-    const [inserted] = await tx
-      .insert(importChunks)
-      .values({ jobId: j.id, n: n!, rows })
-      .onConflictDoNothing()
-      .returning({ n: importChunks.n });
-    if (inserted) return;
+      const [inserted] = await tx
+        .insert(importChunks)
+        .values({ jobId: j.id, n: n!, rows })
+        .onConflictDoNothing()
+        .returning({ n: importChunks.n });
+      if (inserted) return;
 
-    const [existing] = await tx
-      .select({ same: sql<boolean>`${importChunks.rows} = ${JSON.stringify(rows)}::jsonb` })
-      .from(importChunks)
-      .where(and(eq(importChunks.jobId, j.id), eq(importChunks.n, n!)));
-    if (!existing?.same) fail(409, "importChunkConflict", { n: String(n) });
-  });
-  return { ok: true };
-});
+      const [existing] = await tx
+        .select({ same: sql<boolean>`${importChunks.rows} = ${JSON.stringify(rows)}::jsonb` })
+        .from(importChunks)
+        .where(and(eq(importChunks.jobId, j.id), eq(importChunks.n, n!)));
+      if (!existing?.same) fail(409, "importChunkConflict", { n: String(n) });
+    });
+    return { ok: true };
+  },
+  { bodyLimit: CHUNK_BODY_LIMIT }
+);
 
 router.post<ImportState>("/api/import/:id/start", async (c) => {
   const j = await ownJob(need(c).id, c.params[0]);
