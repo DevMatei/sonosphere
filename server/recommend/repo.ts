@@ -34,6 +34,8 @@ const WATERMARK = "taste_watermark";
 const FAN_DEPTH = 500;
 // shared artists sit high in both libraries
 const SHARED_DEPTH = 500;
+// a claimed queue item is hidden from other workers until this lease runs out
+const QUEUE_LEASE = 5 * 60;
 const rowsOf = async <T>(query: SQL): Promise<T[]> => [...(await db.execute(query))] as T[];
 const maxScrobbleId = sql<number>`COALESCE(MAX(${scrobbles.id}), 0)`;
 const idList = (ids: number[]) =>
@@ -85,11 +87,13 @@ export async function queue(kind: Kind, id: number) {
 }
 
 export async function due(limit: number): Promise<{ kind: Kind; id: number }[]> {
-  const rows = await db
-    .select({ kind: tasteQueue.kind, id: tasteQueue.id })
-    .from(tasteQueue)
-    .orderBy(asc(tasteQueue.queuedAt))
-    .limit(limit);
+  const rows = await rowsOf<{ kind: string; id: number }>(sql`
+    UPDATE ${tasteQueue} SET queued_at = EXTRACT(EPOCH FROM now())::integer + ${QUEUE_LEASE}
+    WHERE (kind, id) IN (
+      SELECT kind, id FROM ${tasteQueue}
+      WHERE queued_at <= EXTRACT(EPOCH FROM now())::integer
+      ORDER BY queued_at LIMIT ${limit} FOR UPDATE SKIP LOCKED
+    ) RETURNING kind, id`);
   return rows.map((r) => ({ kind: r.kind === "user" ? "user" : "artist", id: r.id }));
 }
 

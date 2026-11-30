@@ -58,6 +58,26 @@ test("artistOverlap reports no fans when there is no overlap", async () => {
   expect(await repo.artistOverlap(1, 200, 400)).toEqual({ own: 0, fans: 0, others: [] });
 });
 
+test("due claims each queue item for one worker", async () => {
+  state.rows = [
+    [
+      { kind: "artist", id: 2 },
+      { kind: "user", id: 7 },
+    ],
+  ];
+
+  expect(await repo.due(50)).toEqual([
+    { kind: "artist", id: 2 },
+    { kind: "user", id: 7 },
+  ]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("FOR UPDATE SKIP LOCKED");
+  expect(query!.sql).toContain("RETURNING");
+  expect(query!.params).toEqual([300, 50]);
+});
+
 test("queueChanged fills the first queue in one scan", async () => {
   state.rows = [[], [], [[0]]];
 
