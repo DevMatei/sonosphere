@@ -21,7 +21,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { playImage, trackImage } from "../catalog/art";
-import { unionAll } from "drizzle-orm/pg-core";
+import { union, unionAll } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import { flag, localTimestamp, timeBucket, type Bucket } from "../db/dialect";
 import { getJson, setJson } from "../kv";
@@ -409,7 +409,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
       ids &&
       inArray(
         tracks.id,
-        unionAll(
+        union(
           db.select({ id: tracks.id }).from(tracks).where(inArray(tracks.artistId, ids)),
           creditedOn(ids),
           ...(s.alsoTagged ? [taggedAs(s.alsoTagged, "track")] : [])
