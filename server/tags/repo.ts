@@ -1,5 +1,4 @@
 import { and, count, countDistinct, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { db, transactRetry, type Tx } from "../db/client";
 import { artists, taggings, tags, userArtists } from "../db/schema";
 import { norm, now } from "../util";
@@ -150,15 +149,27 @@ export const taggerCount = (tagId: number): Promise<number> =>
 
 // Tags most often found on the same items as this one.
 export async function relatedTags(tagId: number, limit: number): Promise<TagCount[]> {
-  const x = alias(taggings, "x");
-  const y = alias(taggings, "y");
-  const shared = count().as("count");
+  const items = db
+    .select({ itemType: taggings.itemType, itemId: taggings.itemId, uses: count().as("source_uses") })
+    .from(taggings)
+    .where(eq(taggings.tagId, tagId))
+    .groupBy(taggings.itemType, taggings.itemId)
+    .as("items");
+
+  const neighbors = db
+    .select({ tagId: taggings.tagId, uses: count().as("neighbor_uses") })
+    .from(taggings)
+    .where(and(eq(taggings.itemType, items.itemType), eq(taggings.itemId, items.itemId), ne(taggings.tagId, tagId)))
+    .groupBy(taggings.tagId)
+    .as("neighbors");
+
+  // Preserve the count of tagging pairs without materializing the pairs.
+  const shared = sql<number>`SUM(${items.uses} * ${neighbors.uses})`.mapWith(Number).as("count");
   return db
     .select({ name: tags.name, count: shared })
-    .from(x)
-    .innerJoin(y, and(eq(y.itemType, x.itemType), eq(y.itemId, x.itemId), ne(y.tagId, x.tagId)))
-    .innerJoin(tags, eq(tags.id, y.tagId))
-    .where(eq(x.tagId, tagId))
+    .from(items)
+    .innerJoinLateral(neighbors, sql`true`)
+    .innerJoin(tags, eq(tags.id, neighbors.tagId))
     .groupBy(tags.id)
     .orderBy(desc(shared))
     .limit(limit);
