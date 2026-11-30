@@ -1,11 +1,10 @@
 import { bad, missing, oneOf, Router } from "../http";
 import { staff } from "../guards";
 import { configAdminIds, isAdmin, isStaff } from "../site/roles";
-import { findById } from "../users/repo";
+import { findByIds } from "../users/repo";
 import { idList, note, paging } from "./common";
 import { reportTarget, snapshotOf } from "../moderation/repo";
 import * as repo from "./reports.repo";
-import { removed as groupMessageRemoved } from "../dm/groups.repo";
 import type { ReportResolved, ReportsClosed, StaffReport, StaffReportList } from "../../shared/admin";
 import type { ListeningEvidence, ListeningInvestigation } from "../../shared/listening-evidence";
 import { listeningPairs } from "../listening/evidence";
@@ -24,24 +23,33 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
   const pg = paging(c.q);
   const filter = { status, type: oneOf(c.q.get("type"), TYPES), reason: oneOf(c.q.get("reason"), REASONS) };
   const { rows, total } = await repo.listReports(filter, pg.limit, pg.offset);
-  const items: StaffReport[] = [];
-  for (const r of rows) {
-    const live = await reportTarget(r.targetType, r.targetId);
+  const liveTargets = await Promise.all(rows.map((r) => reportTarget(r.targetType, r.targetId)));
+  const authorIds = [...new Set(liveTargets.flatMap((live) => (live?.authorId ? [live.authorId] : [])))];
+  const authors = new Map((await findByIds(authorIds)).map((u) => [u.id, u]));
+  const dmIds = rows.flatMap((r) => (r.targetType === "dm" ? [r.targetId] : []));
+  const groupIds = rows.flatMap((r) => (r.targetType === "group" ? [r.targetId] : []));
+  const [removedDm, removedGroup, otherCounts] = await Promise.all([
+    repo.removedMessages(dmIds),
+    repo.removedGroupMessages(groupIds),
+    repo.otherOpenCounts(rows),
+  ]);
+  const items = rows.map((r, i): StaffReport => {
+    const live = liveTargets[i]!;
     const snap = snapshotOf(r.snapshot);
-    const author = live?.authorId ? await findById(live.authorId) : null;
+    const author = live?.authorId ? (authors.get(live.authorId) ?? null) : null;
     const isDm = r.targetType === "dm" || r.targetType === "group";
     // transcript links are for admins only (the server checks too)
     let link = live?.link ?? null;
     if (isDm) link = live && isAdmin(me) ? live.link : null;
+    const others = otherCounts.get(`${r.targetType}:${r.targetId}`) ?? 0;
     const dmExtra = isDm
       ? {
           threadId: live?.threadId ?? null,
           authorMuted: !!author?.dmMuted,
-          removed:
-            r.targetType === "dm" ? await repo.messageRemoved(r.targetId) : await groupMessageRemoved(r.targetId),
+          removed: r.targetType === "dm" ? removedDm.has(r.targetId) : removedGroup.has(r.targetId),
         }
       : {};
-    items.push({
+    return {
       id: r.id,
       type: r.targetType,
       targetId: r.targetId,
@@ -65,10 +73,10 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
         !!live && snap.text !== undefined && (snap.whole ? live.text : live.text.slice(0, 2000)) !== snap.text,
       where: live?.where ?? snap.where ?? "",
       link,
-      others: await repo.otherOpen(r),
+      others: r.status === "open" ? Math.max(0, others - 1) : others,
       ...dmExtra,
-    });
-  }
+    };
+  });
   return {
     items,
     total,

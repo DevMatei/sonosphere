@@ -13,6 +13,8 @@ const state = {
   userRows: [] as unknown[][],
   updatedRows: [] as unknown[][],
   messageRows: [] as unknown[][],
+  groupMessageRows: [] as unknown[][],
+  otherRows: [] as unknown[][],
   counts: [] as number[],
   queries: [] as Query[],
   events: [] as string[],
@@ -54,6 +56,10 @@ const tx = drizzle(async (query, params) => {
   if (query.includes("for update")) return { rows: state.lockedRows };
   if (query.includes('"reports"."id" in')) return { rows: state.selectedRows };
   if (query.includes('from "dm_messages"')) return { rows: state.messageRows };
+  if (query.includes('from "dm_group_messages"')) return { rows: state.groupMessageRows };
+  if (query.includes('group by "reports"."target_type", "reports"."target_id"')) {
+    return { rows: state.otherRows };
+  }
   if (query.includes('from "reports"')) return { rows: state.reportRows };
   return { rows: state.rows };
 });
@@ -142,6 +148,8 @@ beforeEach(() => {
   state.userRows = [];
   state.updatedRows = [];
   state.messageRows = [];
+  state.groupMessageRows = [];
+  state.otherRows = [];
   state.counts = [];
   state.queries = [];
   state.events = [];
@@ -210,22 +218,35 @@ test("openCount counts open reports", async () => {
   expect(state.queries[0]!.sql).toContain('"reports"."status" =');
 });
 
-test("otherOpen excludes the report itself", async () => {
-  state.counts = [2];
+test("otherOpenCounts groups open reports by target", async () => {
+  state.otherRows = [
+    ["shout", 12, 3],
+    ["dm", 30, 1],
+  ];
 
-  expect(await repo.otherOpen({ id: 20, targetType: "shout", targetId: 12 } as never)).toBe(2);
-  expect(state.queries[0]!.params).toEqual(["open", "shout", 12, 20]);
+  expect(
+    await repo.otherOpenCounts([
+      { targetType: "shout", targetId: 12 },
+      { targetType: "dm", targetId: 30 },
+    ])
+  ).toEqual(
+    new Map([
+      ["shout:12", 3],
+      ["dm:30", 1],
+    ])
+  );
+  expect(state.queries[0]!.sql).toContain("group by");
+  expect(await repo.otherOpenCounts([])).toEqual(new Map());
 });
 
-test("messageRemoved reports a soft-deleted direct message", async () => {
-  state.messageRows = [[150]];
-  expect(await repo.messageRemoved(30)).toBe(true);
+test("removedMessages finds soft-deleted direct messages in one query", async () => {
+  state.messageRows = [[30]];
+  expect(await repo.removedMessages([30, 99])).toEqual(new Set([30]));
+  expect(state.queries[0]!.params).toEqual([30, 99]);
 
-  state.messageRows = [[null]];
-  expect(await repo.messageRemoved(30)).toBe(false);
-
-  state.messageRows = [];
-  expect(await repo.messageRemoved(99)).toBe(false);
+  state.groupMessageRows = [[40]];
+  expect(await repo.removedGroupMessages([40, 41])).toEqual(new Set([40]));
+  expect(await repo.removedMessages([])).toEqual(new Set());
 });
 
 test("findReport returns the row or null", async () => {

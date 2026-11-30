@@ -1,7 +1,7 @@
-import { and, count, desc, eq, inArray, ne, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Tx } from "../db/client";
-import { dmMessages, reports, users } from "../db/schema";
+import { dmGroupMessages, dmMessages, reports, users } from "../db/schema";
 import { bad } from "../http";
 import { first, now } from "../util";
 import type { User } from "../users/repo";
@@ -54,23 +54,34 @@ export async function facet(status: ReportStatus, by: "type" | "reason"): Promis
 
 export const openCount = (): Promise<number> => db.$count(reports, eq(reports.status, "open"));
 
-export const otherOpen = (r: ReportRow): Promise<number> =>
-  db.$count(
-    reports,
-    and(
-      eq(reports.status, "open"),
-      eq(reports.targetType, r.targetType),
-      eq(reports.targetId, r.targetId),
-      ne(reports.id, r.id)
-    )
-  );
+export async function otherOpenCounts(rows: { targetType: string; targetId: number }[]): Promise<Map<string, number>> {
+  if (!rows.length) return new Map();
+  const pairs = rows.map((r) => and(eq(reports.targetType, r.targetType), eq(reports.targetId, r.targetId)));
+  const counts = await db
+    .select({ targetType: reports.targetType, targetId: reports.targetId, n: count() })
+    .from(reports)
+    .where(and(eq(reports.status, "open"), or(...pairs)))
+    .groupBy(reports.targetType, reports.targetId);
+  return new Map(counts.map((r) => [`${r.targetType}:${r.targetId}`, Number(r.n)]));
+}
 
 // A removed direct message still exists for staff.
-export async function messageRemoved(id: number): Promise<boolean> {
-  const row = await first(
-    db.select({ deletedAt: dmMessages.deletedAt }).from(dmMessages).where(eq(dmMessages.id, id)).limit(1)
-  );
-  return !!row?.deletedAt;
+export async function removedMessages(ids: number[]): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  const rows = await db
+    .select({ id: dmMessages.id })
+    .from(dmMessages)
+    .where(and(inArray(dmMessages.id, ids), isNotNull(dmMessages.deletedAt)));
+  return new Set(rows.map((r) => r.id));
+}
+
+export async function removedGroupMessages(ids: number[]): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  const rows = await db
+    .select({ id: dmGroupMessages.id })
+    .from(dmGroupMessages)
+    .where(and(inArray(dmGroupMessages.id, ids), isNotNull(dmGroupMessages.deletedAt)));
+  return new Set(rows.map((r) => r.id));
 }
 
 export const findReport = (id: number): Promise<ReportRow | null> =>

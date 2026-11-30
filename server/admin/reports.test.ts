@@ -78,9 +78,9 @@ mock.module("../kv", () => ({
   rateWindows: async () => [],
 }));
 mock.module("../users/repo", () => ({
-  findById: async (...args: unknown[]) => {
+  findByIds: async (...args: unknown[]) => {
     state.calls.push(["findUser", ...args]);
-    return state.author;
+    return state.author ? [state.author] : [];
   },
 }));
 mock.module("../moderation/repo", () => ({
@@ -107,13 +107,18 @@ mock.module("./reports.repo", () => ({
     state.calls.push(["list", ...args]);
     return { rows: state.rows, total: state.total };
   },
-  messageRemoved: async (...args: unknown[]) => {
+  removedMessages: async (...args: unknown[]) => {
     state.calls.push(["dmRemoved", ...args]);
-    return state.dmRemoved;
+    return state.dmRemoved ? new Set(args[0] as number[]) : new Set<number>();
   },
-  otherOpen: async (...args: unknown[]) => {
+  removedGroupMessages: async (...args: unknown[]) => {
+    state.calls.push(["groupRemoved", ...args]);
+    return state.groupRemoved ? new Set(args[0] as number[]) : new Set<number>();
+  },
+  otherOpenCounts: async (...args: unknown[]) => {
     state.calls.push(["others", ...args]);
-    return state.others;
+    const rows = args[0] as { targetType: string; targetId: number; status: string }[];
+    return new Map(rows.map((r) => [`${r.targetType}:${r.targetId}`, state.others + (r.status === "open" ? 1 : 0)]));
   },
   openCount: async () => state.open,
   facet: async (status: string, by: string) => {
@@ -214,7 +219,7 @@ test("a moderator sees a direct message report without its transcript link or dm
 
   expect(body.items[0]!.link).toBeNull();
   expect(body.items[0]).toMatchObject({ threadId: 4, authorMuted: false, removed: true });
-  expect(state.calls).toContainEqual(["dmRemoved", 12]);
+  expect(state.calls).toContainEqual(["dmRemoved", [12]]);
 });
 
 test("an admin sees the transcript link and a group report asks the group repo", async () => {
@@ -227,7 +232,7 @@ test("an admin sees the transcript link and a group report asks the group repo",
 
   expect(body.items[0]!.link).toBe("/groups/4");
   expect(body.items[0]).toMatchObject({ threadId: 4, removed: true });
-  expect(state.calls).toContainEqual(["groupRemoved", 12]);
+  expect(state.calls).toContainEqual(["groupRemoved", [12]]);
 });
 
 test("a report whose content is gone falls back to the snapshot and null link", async () => {
