@@ -531,7 +531,7 @@ export function UserList<U extends PublicUser & { playcount?: number }>({
         <li key={u.username}>
           <Avatar user={u} size={avatar} />
           <div className="grow">
-            <span>
+            <span className="userlist-name">
               <Link className="strong" to={userUrl(u.username)}>
                 <Username user={u} />
               </Link>

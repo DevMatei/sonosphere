@@ -6662,6 +6662,26 @@
       width: 34px;
     }
   }
+  .userlist .grow > .userlist-name {
+    display: flex;
+    align-items: center;
+    overflow: visible;
+  }
+  .userlist-name > a {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .userlist-name .user-labels {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+  /* room for name glows inside the boxes that clip for the ellipsis */
+  :is(.dm-thread-top b, .userlist-name > a):has([data-name-fx]) {
+    padding: 10px;
+    margin: -10px;
+  }
   .user-labels {
     display: inline-flex;
     flex-wrap: wrap;
