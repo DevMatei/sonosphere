@@ -35,7 +35,7 @@ const tx = drizzle(async (query, params) => {
   if (query.startsWith('insert into "catalogue_images"')) return { rows: state.insertRows.shift() ?? [] };
   if (query.startsWith('insert into "catalogue_image_votes"')) return { rows: [] };
   if (query.startsWith('delete from "catalogue_image_votes"')) return { rows: [] };
-  if (query.includes("for update") && (query.includes('from "artists"') || query.includes('from "albums"')))
+  if (query.includes("for no key update") && (query.includes('from "artists"') || query.includes('from "albums"')))
     return { rows: state.lockRows.shift() ?? [] };
   if (query.startsWith('select "name" from "artists"') || query.startsWith('select "title" from "albums"'))
     return { rows: state.nameRows.shift() ?? [] };

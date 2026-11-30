@@ -34,14 +34,14 @@ async function lockItem(tx: Tx, kind: GalleryKind, id: number): Promise<LockedIt
       .select({ imageId: artists.imageId, name: artists.name })
       .from(artists)
       .where(eq(artists.id, id))
-      .for("update");
+      .for("no key update");
     return row;
   }
   const [row] = await tx
     .select({ imageId: albums.imageId, name: albums.title })
     .from(albums)
     .where(eq(albums.id, id))
-    .for("update");
+    .for("no key update");
   return row;
 }
 
