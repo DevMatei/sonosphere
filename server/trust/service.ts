@@ -84,10 +84,26 @@ export async function setProbation(u: User, on: boolean, by: User): Promise<void
   else await repo.saveTrust(u.id, { clearedAt: now(), clearedBy: by.id, held: false });
 }
 
+const REVIEW_LIMIT = 50;
+const REVIEW_CHUNK = 25;
+const REVIEW_CONCURRENCY = 2;
+
+async function reviewBatch(batch: User[]): Promise<{ userId: number; score: number }[]> {
+  const byUser = new Map((await repo.signalsFor(batch)).map((signals) => [signals.userId, signals]));
+  return batch.map((u) => ({ userId: u.id, score: total(score(u, byUser.get(u.id)!)) }));
+}
+
 export async function reviewProbation(): Promise<void> {
   const t = now();
-  const batch = await repo.probationDue(t - PROBATION.MIN_AGE, 50);
-  const byUser = new Map((await repo.signalsFor(batch)).map((signals) => [signals.userId, signals]));
-  const reviews = batch.map((u) => ({ userId: u.id, score: total(score(u, byUser.get(u.id)!)) }));
+  const due = await repo.probationDue(t - PROBATION.MIN_AGE, REVIEW_LIMIT);
+  const chunks: User[][] = [];
+  for (let start = 0; start < due.length; start += REVIEW_CHUNK) {
+    chunks.push(due.slice(start, start + REVIEW_CHUNK));
+  }
+  const reviews: { userId: number; score: number }[] = [];
+  for (let start = 0; start < chunks.length; start += REVIEW_CONCURRENCY) {
+    const part = await Promise.all(chunks.slice(start, start + REVIEW_CONCURRENCY).map(reviewBatch));
+    for (const rows of part) reviews.push(...rows);
+  }
   await repo.reviewTrust(reviews, t, PROBATION.NEEDED);
 }

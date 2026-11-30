@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { asObject, clean, now, rid } from "../util";
+import { asObject, clean, digest, now, rid } from "../util";
 import { bad, fail, HttpError, limit } from "../http";
 import { seal, unseal } from "../seal";
 import * as repo from "./repo";
@@ -13,6 +13,31 @@ import type { SubsonicAuth, SubsonicConnectBody, SubsonicSource } from "../../sh
 const VERSION = "1.16.1";
 const CLIENT = "Sonosphere";
 const SEARCHES_PER_HOUR = 240;
+const TOKEN_MODES_MAX = 500;
+const TOKEN_MODE_TTL = 10 * 60_000;
+
+type TokenMode = { token: boolean; until: number };
+const tokenModes = new Map<string, TokenMode>();
+
+const tokenModeKey = (link: repo.Link) => `${link.userId}:${link.url}:${link.username}:${digest(link.password)}`;
+
+function rememberedToken(key: string): boolean | null {
+  const mode = tokenModes.get(key);
+  if (!mode) return null;
+  if (mode.until <= Date.now()) {
+    tokenModes.delete(key);
+    return null;
+  }
+  return mode.token;
+}
+
+function rememberToken(key: string, token: boolean): void {
+  if (!tokenModes.has(key) && tokenModes.size >= TOKEN_MODES_MAX) {
+    const oldest = tokenModes.keys().next().value;
+    if (oldest !== undefined) tokenModes.delete(oldest);
+  }
+  tokenModes.set(key, { token, until: Date.now() + TOKEN_MODE_TTL });
+}
 
 type Credentials = { url: string; username: string; password: string };
 type Attempt = { kind: "ok"; body: Record<string, unknown> } | { kind: "auth" } | { kind: "missing" };
@@ -227,10 +252,24 @@ async function errorCode(response: Response): Promise<number> {
   return Number(/<error[^>]*\bcode="(\d+)"/.exec(text)?.[1]) || 0;
 }
 
+function streamResponse(upstream: Response): Response {
+  const headers = new Headers({
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+    "Content-Disposition": "inline",
+  });
+  for (const name of ["content-type", "content-length", "content-range", "etag", "last-modified"]) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(upstream.body, { status: upstream.status, headers });
+}
+
 export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
   const credentials = credentialsOf(link);
+  const modeKey = tokenModeKey(link);
   const deadline = Date.now() + 20_000;
-  let token = link.tokenAuth;
+  let token = rememberedToken(modeKey) ?? link.tokenAuth;
   let result = await streamRequest(credentials, id, token, range, 15_000);
   if (result.kind === "auth") {
     const remaining = deadline - Date.now();
@@ -242,17 +281,9 @@ export async function streamById(link: repo.Link, id: string, range: string | nu
   if (result.kind === "missing") return fail(404, "musicServerNoMatch");
   if (result.kind !== "audio") return fail(502, "musicServerRequestFailed");
 
+  rememberToken(modeKey, token);
   if (token !== link.tokenAuth && result.response.ok) {
-    await repo.setTokenAuth(link, token).catch(() => {});
+    void repo.setTokenAuth(link, token).catch(() => {});
   }
-  const headers = new Headers({
-    "Accept-Ranges": "bytes",
-    "Cache-Control": "private, no-store",
-    "Content-Disposition": "inline",
-  });
-  for (const name of ["content-type", "content-length", "content-range", "etag", "last-modified"]) {
-    const value = result.response.headers.get(name);
-    if (value) headers.set(name, value);
-  }
-  return new Response(result.response.body, { status: result.response.status, headers });
+  return streamResponse(result.response);
 }

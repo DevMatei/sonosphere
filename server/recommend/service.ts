@@ -184,13 +184,14 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
   if (!mine.length) return { recommendations: [], seeds: [] };
   const seeds = seedsFor(mine, recent);
   const seedById = new Map(seeds.map((s) => [s.id, s]));
-  const [similar, nbRows, nbCount, learned, nearDisliked] = await Promise.all([
-    repo.similarFor(seeds.map((s) => s.id)),
+  const [similarity, nbRows, nbCount, learned] = await Promise.all([
+    repo.similarFor([...new Set([...seedById.keys(), ...fb.weight.keys()])]),
     repo.neighbourArtists(userId, 30, 100),
     repo.neighbourCount(userId),
     scoresFor(userId),
-    repo.similarFor([...fb.weight.keys()]),
   ]);
+  const similar = similarity.filter((row) => seedById.has(row.from));
+  const nearDisliked = similarity.filter((row) => fb.weight.has(row.from));
   const candidates = new Set(learned?.model.ids);
   for (const row of similar) candidates.add(row.id);
   for (const row of nbRows) candidates.add(row.id);
@@ -256,7 +257,9 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
     blend.set(id, { score, via: strongest[0] });
   }
   const pool = [...blend.entries()].sort((a, b) => b[1].score - a[1].score || a[0] - b[0]).slice(0, POOL);
-  const cards = new Map((await repo.artistCards(pool.map(([id]) => id))).map((c) => [c.id, c]));
+  const poolIds = pool.map(([id]) => id);
+  const [cardRows, poolSimilar] = await Promise.all([repo.artistCards(poolIds), repo.similarFor(poolIds)]);
+  const cards = new Map(cardRows.map((c) => [c.id, c]));
   const rel = new Map(
     pool
       .filter(([id]) => cards.has(id))
@@ -267,24 +270,32 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
   // variety: pick greedily, holding back candidates close to ones already picked
   const ids = [...relScaled.keys()];
   const inPool = new Set(ids);
-  const close = new Map<string, number>();
-  for (const s of await repo.similarFor(ids)) {
-    if (inPool.has(s.id)) close.set(`${s.from}:${s.id}`, s.score);
+  const neighbours = new Map<number, Map<number, number>>();
+  const link = (a: number, b: number, score: number) => {
+    let to = neighbours.get(a);
+    if (!to) {
+      to = new Map();
+      neighbours.set(a, to);
+    }
+    if (score > (to.get(b) ?? 0)) to.set(b, score);
+  };
+  for (const s of poolSimilar) {
+    if (!inPool.has(s.from) || !inPool.has(s.id)) continue;
+    link(s.from, s.id, s.score);
+    link(s.id, s.from, s.score);
   }
-  const sim = (a: number, b: number) => Math.max(close.get(`${a}:${b}`) ?? 0, close.get(`${b}:${a}`) ?? 0);
   const topSeeds = (id: number) => {
     const reasons = [...(because.get(id) ?? new Map<string, number>()).entries()];
     return reasons.sort((x, y) => y[1] - x[1]).map((x) => x[0]);
   };
   const picked: number[] = [];
   const left = new Set(ids);
+  const nearest = new Map<number, number>();
   while (picked.length < limit && left.size) {
     let best = -1;
     let bestScore = -Infinity;
     for (const id of left) {
-      let nearest = 0;
-      for (const p of picked) nearest = Math.max(nearest, sim(id, p));
-      const s = relScaled.get(id)! - VARIETY * nearest;
+      const s = relScaled.get(id)! - VARIETY * (nearest.get(id) ?? 0);
       if (s > bestScore || (s === bestScore && id < best)) {
         best = id;
         bestScore = s;
@@ -292,6 +303,12 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
     }
     left.delete(best);
     picked.push(best);
+    const close = neighbours.get(best);
+    if (close) {
+      for (const [id, score] of close) {
+        if (left.has(id) && score > (nearest.get(id) ?? 0)) nearest.set(id, score);
+      }
+    }
   }
 
   const tagsByArtist = await topTagNamesByItem("artist", picked, 3);
