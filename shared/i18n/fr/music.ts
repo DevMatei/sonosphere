@@ -356,4 +356,5 @@ export default {
     "Le catalogue de Sonosphere s'enrichit au fur et à mesure que les utilisateurs écoutent de la musique. Il suffit de « scrobbler » un morceau pour que les pages consacrées à l'artiste et au titre s'affichent immédiatement.",
   searchPlaylists: "Rechercher des listes de lecture",
   noMatchingPlaylists: "Aucune playlist correspondante.",
+  loadMoreTracks: "Charger d'autres morceaux",
 } satisfies Translation<typeof en>;

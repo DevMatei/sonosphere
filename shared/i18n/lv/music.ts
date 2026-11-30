@@ -363,4 +363,5 @@ export default {
     "„Sonosphere“ katalogs paplašinās, jo cilvēki to klausās. Reģistrējiet dziesmu, un tās izpildītāja un dziesmas lapas parādīsies uzreiz.",
   searchPlaylists: "Meklēt atskaņošanas sarakstus",
   noMatchingPlaylists: "Nav atbilstošu atskaņošanas sarakstu.",
+  loadMoreTracks: "Ielādēt vairāk dziesmu",
 } satisfies Translation<typeof en>;

@@ -352,4 +352,5 @@ export default {
   catalogueGrowsTracks: "הקטלוג של Sonosphere הולך וגדל ככל שיותר אנשים מאזינים. סרקו שיר, ודפי האמן והשיר יופיעו מיד.",
   searchPlaylists: "חיפוש ברשימות השמעה",
   noMatchingPlaylists: "אין רשימות השמעה תואמות.",
+  loadMoreTracks: "טען עוד שירים",
 } satisfies Translation<typeof en>;

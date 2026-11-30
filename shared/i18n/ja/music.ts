@@ -343,4 +343,5 @@ export default {
     "Sonosphereのカタログは、ユーザーが音楽を聴くにつれて充実していきます。曲をスクロブルすると、そのアーティストや曲のページがすぐに表示されます。",
   searchPlaylists: "プレイリストを検索",
   noMatchingPlaylists: "一致するプレイリストはありません。",
+  loadMoreTracks: "さらに曲を読み込む",
 } satisfies Translation<typeof en>;

@@ -381,4 +381,5 @@ export default {
     "Каталог Sonosphere поповнюється у міру того, як люди слухають музику. Додайте трек до списку прослуховувань — і сторінки виконавця та самого треку з’являться одразу.",
   searchPlaylists: "Пошук плейлистів",
   noMatchingPlaylists: "Відповідних плейлистів немає.",
+  loadMoreTracks: "Завантажити ще треки",
 } satisfies Translation<typeof en>;

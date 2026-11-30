@@ -385,4 +385,5 @@ export default {
     "Каталог Sonosphere пополняется по мере прослушивания пользователями. Добавьте трек в скроббл — и страницы исполнителя и трека сразу же появятся на сайте.",
   searchPlaylists: "Поиск плейлистов",
   noMatchingPlaylists: "Соответствующих плейлистов нет.",
+  loadMoreTracks: "Загрузить ещё треки",
 } satisfies Translation<typeof en>;

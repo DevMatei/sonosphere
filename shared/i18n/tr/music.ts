@@ -348,4 +348,5 @@ export default {
     "Sonosphere'in kataloğu, kullanıcılar müzik dinledikçe büyüyor. Bir parçayı scrobble ettiğinizde, sanatçının ve parçanın sayfaları anında görüntülenir.",
   searchPlaylists: "Çalma listelerini ara",
   noMatchingPlaylists: "Eşleşen çalma listesi bulunamadı.",
+  loadMoreTracks: "Daha fazla parça yükle",
 } satisfies Translation<typeof en>;

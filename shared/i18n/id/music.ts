@@ -349,4 +349,5 @@ export default {
     "Katalog Sonosphere terus bertambah seiring dengan semakin banyaknya orang yang mendengarkan. Cukup lakukan scrobble pada sebuah lagu, dan halaman artis serta lagu tersebut akan langsung muncul.",
   searchPlaylists: "Cari daftar putar",
   noMatchingPlaylists: "Tidak ada daftar putar yang cocok.",
+  loadMoreTracks: "Muat lebih banyak lagu",
 } satisfies Translation<typeof en>;

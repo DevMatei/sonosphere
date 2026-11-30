@@ -353,4 +353,5 @@ export default {
     "O catálogo do Sonosphere cresce à medida que as pessoas ouvem música. Basta fazer o scrobble de uma faixa para que as páginas do artista e da faixa apareçam imediatamente.",
   searchPlaylists: "Pesquisar listas de reprodução",
   noMatchingPlaylists: "Não há playlists correspondentes.",
+  loadMoreTracks: "Carregar mais faixas",
 } satisfies Translation<typeof en>;

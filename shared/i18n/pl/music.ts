@@ -382,4 +382,5 @@ export default {
     "Katalog Sonosphere powiększa się wraz z liczbą odsłuchań. Wystarczy scrobblować utwór, a strony poświęcone wykonawcy i utworowi pojawiają się natychmiast.",
   searchPlaylists: "Wyszukaj listy odtwarzania",
   noMatchingPlaylists: "Brak pasujących list odtwarzania.",
+  loadMoreTracks: "Pobierz więcej utworów",
 } satisfies Translation<typeof en>;

@@ -353,4 +353,5 @@ export default {
     "Der Sonosphere-Katalog wächst, je mehr Leute Musik hören. Wenn du einen Titel scrobbelst, werden die Seiten des Interpreten und des Titels sofort angezeigt.",
   searchPlaylists: "Playlists suchen",
   noMatchingPlaylists: "Es wurden keine passenden Wiedergabelisten gefunden.",
+  loadMoreTracks: "Weitere Titel laden",
 } satisfies Translation<typeof en>;

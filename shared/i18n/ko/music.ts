@@ -341,4 +341,5 @@ export default {
     "사람들이 음악을 들을수록 Sonosphere의 카탈로그는 점점 더 풍부해집니다. 곡을 스크로블하면 해당 아티스트와 곡 페이지가 즉시 표시됩니다.",
   searchPlaylists: "재생 목록 검색",
   noMatchingPlaylists: "일치하는 재생 목록이 없습니다.",
+  loadMoreTracks: "더 많은 곡 불러오기",
 } satisfies Translation<typeof en>;

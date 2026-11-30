@@ -367,4 +367,5 @@ export default {
     "Catalogul Sonosphere se extinde pe măsură ce utilizatorii ascultă muzică. Dacă scrobblezi o melodie, paginile dedicate artistului și melodiei respective apar imediat.",
   searchPlaylists: "Căutare liste de redare",
   noMatchingPlaylists: "Nu există liste de redare corespunzătoare.",
+  loadMoreTracks: "Încărcați mai multe melodii",
 } satisfies Translation<typeof en>;

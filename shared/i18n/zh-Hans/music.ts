@@ -340,4 +340,5 @@ export default {
     "随着用户收听，Sonosphere 的曲库也在不断扩充。将一首歌曲进行“Scrobble”操作后，该歌曲的艺人和歌曲页面会立即显示出来。",
   searchPlaylists: "搜索播放列表",
   noMatchingPlaylists: "没有匹配的播放列表。",
+  loadMoreTracks: "加载更多曲目",
 } satisfies Translation<typeof en>;

@@ -349,4 +349,5 @@ export default {
     "Sonospheres katalog växer i takt med att användarna lyssnar. Om du scrobblar en låt visas artisten och låtsidan direkt.",
   searchPlaylists: "Sök i spellistor",
   noMatchingPlaylists: "Inga matchande spellistor.",
+  loadMoreTracks: "Ladda fler låtar",
 } satisfies Translation<typeof en>;

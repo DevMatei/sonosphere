@@ -354,4 +354,5 @@ export default {
     "Il catalogo di Sonosphere si arricchisce man mano che gli utenti ascoltano la musica. Basta scrobblare un brano perché le pagine dedicate all'artista e al brano stesso compaiano immediatamente.",
   searchPlaylists: "Cerca playlist",
   noMatchingPlaylists: "Nessuna playlist corrispondente.",
+  loadMoreTracks: "Carica altri brani",
 } satisfies Translation<typeof en>;

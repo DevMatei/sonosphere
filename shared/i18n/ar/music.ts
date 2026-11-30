@@ -424,4 +424,5 @@ export default {
     "يتوسع كتالوج Sonosphere كلما زاد عدد المستمعين. ما عليك سوى تسجيل أغنية ما، وستظهر صفحات الفنان والأغنية على الفور.",
   searchPlaylists: "البحث في قوائم التشغيل",
   noMatchingPlaylists: "لا توجد قوائم تشغيل مطابقة.",
+  loadMoreTracks: "تحميل المزيد من الأغاني",
 } satisfies Translation<typeof en>;
