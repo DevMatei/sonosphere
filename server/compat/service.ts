@@ -408,21 +408,22 @@ const methods: Record<string, Method> = {
     const inputs = scrobbleInputs(c.p);
     if (!inputs.length) fail(6, "Invalid parameters - Your request is missing a required parameter");
     const results = await scrobbleMany(uid, inputs, "api:" + appOf(c).name.slice(0, 16));
-    const out = inputs.map((input, n) => {
-      const r = results[n];
-      let refused: string | null = null;
-      if (!r) refused = "Artist and track are required";
-      else if (!r.accepted) refused = r.reason;
+    let accepted = 0;
+    const out = results.map((r, n) => {
+      const input = inputs[n]!;
+      if (r?.accepted) accepted++;
       return {
-        artist: echoed(input.artist),
-        track: echoed(input.track),
-        album: echoed(input.album),
-        albumArtist: echoed(""),
+        artist: { "#text": input.artist || "", corrected: "0" },
+        track: { "#text": input.track || "", corrected: "0" },
+        album: { "#text": input.album || "", corrected: "0" },
+        albumArtist: { "#text": "", corrected: "0" },
         timestamp: String(input.timestamp || ""),
-        ignoredMessage: { "#text": refused ?? "", code: refused === null ? "0" : "1" },
+        ignoredMessage: {
+          "#text": !r ? "Artist and track are required" : r.accepted ? "" : r.reason,
+          code: r?.accepted ? "0" : "1",
+        },
       };
     });
-    const accepted = out.filter((o) => o.ignoredMessage.code === "0").length;
     return {
       scrobbles: {
         scrobble: out.length === 1 ? out[0] : out,
