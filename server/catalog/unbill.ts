@@ -4,6 +4,7 @@ import { artists, trackArtists, tracks } from "../db/schema";
 import { mergeArtistTx } from "../admin/catalogue.repo";
 import { billing } from "./billing";
 import { getOrCreateArtistTx } from "./repo";
+import { inParallel } from "../util";
 import { logger } from "../../shared/log";
 
 const log = logger("catalog-unbill");
@@ -61,18 +62,28 @@ export function apply(p: Plan) {
   });
 }
 
+const CONCURRENCY = 2;
+
+export async function applyAll(found: Plan[], run: (p: Plan) => Promise<unknown> = apply): Promise<void> {
+  await inParallel(
+    CONCURRENCY,
+    found.map((p) => async () => {
+      try {
+        log.info("Joint artist folded", { ...p, done: await run(p) });
+      } catch (e) {
+        log.error("Joint artist fold failed", { ...p, error: String(e) });
+      }
+    })
+  );
+}
+
 if (import.meta.main) {
   const go = process.argv.includes("--apply");
-  for (const p of await plans()) {
-    if (!go) {
-      log.info("Joint artist plan", { ...p });
-      continue;
-    }
-    try {
-      log.info("Joint artist folded", { ...p, done: await apply(p) });
-    } catch (e) {
-      log.error("Joint artist fold failed", { ...p, error: String(e) });
-    }
+  const found = await plans();
+  if (!go) {
+    for (const p of found) log.info("Joint artist plan", { ...p });
+  } else {
+    await applyAll(found);
   }
   process.exit(0);
 }

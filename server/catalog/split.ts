@@ -2,7 +2,7 @@ import { and, count, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
 import { albums, albumTracks, artists, recordingMbids, scrobbles, tracks } from "../db/schema";
 import { firstCredits } from "../metadata/mbdb";
-import { norm } from "../util";
+import { inParallel, norm } from "../util";
 import { getOrCreateAlbumTx, getOrCreateArtistTx, withArtistEvidence } from "./repo";
 import { updateArtistMbid } from "./artist-mbid";
 import { logger } from "../../shared/log";
@@ -177,19 +177,43 @@ export async function apply(p: Plan) {
   );
 }
 
+const CONCURRENCY = 2;
+
+export async function applyAll(found: Plan[], run: (p: Plan) => Promise<unknown> = apply): Promise<void> {
+  await inParallel(
+    CONCURRENCY,
+    found.map((p) => async () => {
+      const record = {
+        artistId: p.artistId,
+        name: p.name,
+        mbid: p.mbid,
+        keep: p.keep,
+        move: Object.fromEntries(p.move),
+      };
+      try {
+        log.info("Artist split applied", { ...record, done: await run(p) });
+      } catch (e) {
+        log.error("Artist split failed", { ...record, error: String(e) });
+      }
+    })
+  );
+}
+
 if (import.meta.main) {
   const go = process.argv.includes("--apply");
-  for (const p of await plans()) {
-    const record = { artistId: p.artistId, name: p.name, mbid: p.mbid, keep: p.keep, move: Object.fromEntries(p.move) };
-    if (!go) {
-      log.info("Artist split plan", { ...record });
-      continue;
+  const found = await plans();
+  if (!go) {
+    for (const p of found) {
+      log.info("Artist split plan", {
+        artistId: p.artistId,
+        name: p.name,
+        mbid: p.mbid,
+        keep: p.keep,
+        move: Object.fromEntries(p.move),
+      });
     }
-    try {
-      log.info("Artist split applied", { ...record, done: await apply(p) });
-    } catch (e) {
-      log.error("Artist split failed", { ...record, error: String(e) });
-    }
+  } else {
+    await applyAll(found);
   }
   process.exit(0);
 }

@@ -58,7 +58,11 @@ mock.module("./repo", () => ({
   },
 }));
 
-const { apply, plans } = await import("./unbill");
+mock.module("../../shared/log", () => ({
+  logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),
+}));
+
+const { apply, applyAll, plans } = await import("./unbill");
 
 const plan = (
   overrides: Partial<{ id: number; name: string; artist: string; guests: string[]; tracks: number }> = {}
@@ -176,4 +180,23 @@ test("apply with no guests just folds the artist", async () => {
   expect(await apply(plan({ guests: [] }))).toEqual({ lead: 20, merged: 3, moved: 4, credited: 1 });
   expect(state.queries).toHaveLength(2);
   expect(state.artists).toEqual(["Lead"]);
+});
+
+test("applyAll runs plans with bounded concurrency and continues after a failure", async () => {
+  let active = 0;
+  let peak = 0;
+  const done: number[] = [];
+
+  await applyAll([plan(), plan({ id: 11 }), plan({ id: 12 })], async (p) => {
+    active++;
+    peak = Math.max(peak, active);
+    await Bun.sleep(5);
+    active--;
+    if (p.id === 11) throw new Error("boom");
+    done.push(p.id);
+    return p.id;
+  });
+
+  expect(peak).toBe(2);
+  expect(done.sort()).toEqual([10, 12]);
 });

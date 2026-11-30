@@ -64,7 +64,11 @@ mock.module("./repo", () => ({
   },
 }));
 
-const { apply, plans } = await import("./split");
+mock.module("../../shared/log", () => ({
+  logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),
+}));
+
+const { apply, applyAll, plans } = await import("./split");
 
 const albumRow = (id: number, artistId: number, titleNorm: string) => [
   id,
@@ -315,4 +319,23 @@ test("apply skips the claim when the artist already has the kept id", async () =
   expect(state.claimCalls).toEqual([]);
   expect(state.artists).toEqual([]);
   expect(state.queries).toEqual([]);
+});
+
+test("applyAll runs plans with bounded concurrency and continues after a failure", async () => {
+  let active = 0;
+  let peak = 0;
+  const done: number[] = [];
+
+  await applyAll([plan(), { ...plan(), artistId: 11 }, { ...plan(), artistId: 12 }], async (p) => {
+    active++;
+    peak = Math.max(peak, active);
+    await Bun.sleep(5);
+    active--;
+    if (p.artistId === 11) throw new Error("boom");
+    done.push(p.artistId);
+    return p.artistId;
+  });
+
+  expect(peak).toBe(2);
+  expect(done.sort()).toEqual([10, 12]);
 });
