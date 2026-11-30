@@ -451,7 +451,7 @@ test("eventsWithArtist adds the lineup and the viewer's answer", async () => {
     },
   ]);
   expect(state.queries[0]!.sql.toLowerCase()).toContain("filter (where");
-  expect(state.queries[0]!.sql).toContain('left join "answers"');
+  expect(state.queries[0]!.sql).toContain('"answers" on');
   expect(state.queries[0]!.params).toEqual(expect.arrayContaining([500, 3, 7, 4]));
   expect(state.events).toContain("lineups:8");
 });
