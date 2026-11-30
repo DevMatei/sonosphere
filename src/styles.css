@@ -7959,6 +7959,24 @@ html[data-profile-shell="custom"] :focus-visible {
 .profile-theme .hero:has(.cos-avatar) {
   overflow: visible;
 }
+.profile-theme .hero-art:has(> .cos-avatar) {
+  container-type: inline-size;
+}
+.profile-theme .hero-art:has(.cos-acc-ears-cat) {
+  --cos-rise: 20cqw;
+}
+.profile-theme .hero-art:has(.cos-acc-acc-horns, .cos-acc-acc-crown, .cos-acc-ears-wolf) {
+  --cos-rise: 27cqw;
+}
+.profile-theme .hero-art:has(.cos-acc-ears-fox) {
+  --cos-rise: 40cqw;
+}
+.profile-theme .hero-art:has(.cos-acc-ears-bunny) {
+  --cos-rise: 47cqw;
+}
+.profile-theme .hero-art > .cos-avatar {
+  margin-top: max(0px, var(--cos-rise, 0px) - 12px);
+}
 .cos-decoration {
   position: absolute;
   inset: 0;
