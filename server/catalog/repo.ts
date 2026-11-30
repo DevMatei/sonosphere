@@ -349,8 +349,6 @@ export async function getOrCreateAlbumTx(
   releaseDate: string | null = null
 ): Promise<number> {
   const n = norm(title);
-  const found = await findAlbumTx(tx, artistId, title);
-  if (found !== null) return found;
   const [created] = await tx
     .insert(albums)
     .values({ artistId, title: clean(title), titleNorm: n, releaseDate, createdAt: now() })
@@ -358,13 +356,10 @@ export async function getOrCreateAlbumTx(
     .returning({ id: albums.id });
   if (created) return created.id;
 
-  // A concurrent creator may have committed after our lookup; read it in a fresh statement snapshot.
-  const [existing] = await tx
-    .select({ id: albums.id })
-    .from(albums)
-    .where(and(eq(albums.artistId, artistId), eq(albums.titleNorm, n)));
-  if (!existing) throw new Error("Album disappeared after concurrent creation");
-  return existing.id;
+  // A concurrent creator may have committed after our insert; read it in a fresh statement snapshot.
+  const found = await findAlbumTx(tx, artistId, title);
+  if (found !== null) return found;
+  throw new Error("Album disappeared after concurrent creation");
 }
 
 const trackSeconds = (duration: number) =>

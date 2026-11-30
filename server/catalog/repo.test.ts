@@ -533,26 +533,28 @@ test("getOrCreateArtistIdsTx creates only the missing names", async () => {
 test("getOrCreateAlbumTx reuses a known album or a folded title", async () => {
   state.rows = [[[5]]];
   expect(await repo.getOrCreateAlbumTx(conn as unknown as Tx, 3, "Album")).toBe(5);
+  expect(state.queries[0]!.sql).toContain('insert into "albums"');
 
-  state.rows = [[], [[7]]];
+  state.rows = [[], [], [[7]]];
   expect(await repo.getOrCreateAlbumTx(conn as unknown as Tx, 3, "Old Title")).toBe(7);
-  expect(state.queries[2]!.sql).toContain('from "album_folds"');
+  expect(state.queries[2]!.sql).toContain('from "albums"');
+  expect(state.queries[3]!.sql).toContain('from "album_folds"');
 });
 
 test("getOrCreateAlbumTx creates an album and recovers from a conflict", async () => {
-  state.rows = [[], [], [[9]]];
+  state.rows = [[[9]]];
   expect(await repo.getOrCreateAlbumTx(conn as unknown as Tx, 3, "Album", "2020-01-01")).toBe(9);
-  const insert = state.queries[2]!;
+  const insert = state.queries[0]!;
   expect(insert.sql).toContain('insert into "albums"');
   expect(insert.params.slice(0, 4)).toEqual([3, "Album", "album", "2020-01-01"]);
 
-  state.rows = [[], [], [], [[9]]];
+  state.rows = [[], [[9]]];
   expect(await repo.getOrCreateAlbumTx(conn as unknown as Tx, 3, "Album")).toBe(9);
-  expect(state.queries[3]!.sql).toContain('from "albums"');
+  expect(state.queries[2]!.sql).toContain('from "albums"');
 });
 
 test("getOrCreateAlbumTx reports an album that vanished after a conflict", async () => {
-  state.rows = [[], [], [], []];
+  state.rows = [[], [], []];
 
   await expect(repo.getOrCreateAlbumTx(conn as unknown as Tx, 3, "Album")).rejects.toThrow(
     "Album disappeared after concurrent creation"
