@@ -14,6 +14,7 @@ const absolute = (path: string) => new URL(path, SITE_URL).href;
 const FEED_TTL_MS = 2 * 60_000;
 const VISIBILITY_TTL_MS = 60_000;
 const MAX_CACHED_FEEDS = 512;
+const EXCERPT_LENGTH = 320;
 type FeedAccess = { recent: boolean; charts: boolean };
 type CachedFeed = { feed: Feed; expiresAt: number; revalidatedAt: number; access: FeedAccess };
 const feedCache = new Map<string, CachedFeed>();
@@ -22,6 +23,9 @@ type Kind = "journal" | "recent" | "artists" | "albums" | "tracks";
 
 const canRead = (access: FeedAccess, kind: Kind) =>
   (kind !== "recent" || access.recent) && (kind === "journal" || kind === "recent" || access.charts);
+
+const excerpt = (body: string) =>
+  body.length > EXCERPT_LENGTH ? body.slice(0, EXCERPT_LENGTH).replace(/\s+\S*$/, "") + "…" : body;
 
 function feedResponse(req: Request, feed: Feed, self: string) {
   const body = rss(feed, self);
@@ -72,7 +76,7 @@ router.get("/api/feeds/:name/:kind", async (c) => {
     link += "/journal";
     for (const post of await journalsOf(u.id, 30, 0)) {
       const url = absolute(`${base}/journal/${post.id}`);
-      items.push({ id: url, title: post.title, link: url, description: post.body, published: post.createdAt });
+      items.push({ id: url, title: post.title, link: url, description: excerpt(post.body), published: post.createdAt });
     }
   } else if (kind === "recent") {
     link += "/library";

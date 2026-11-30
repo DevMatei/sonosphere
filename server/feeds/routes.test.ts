@@ -90,6 +90,17 @@ test("journal posts become RSS items", async () => {
   expect(state.calls).toEqual(["user:alice", "journals:7:30:0"]);
 });
 
+test("journal feed descriptions are truncated to an excerpt", async () => {
+  const long = "word ".repeat(100).trim();
+  state.journals = [{ id: 6, title: "Long post", body: long, createdAt: 1_700_000_000 }];
+
+  const body = await (await request("/api/feeds/alice/journal")).text();
+  expect(body).not.toContain(long);
+  expect(body).toContain("<description>word ");
+  expect(body).toContain("…</description>");
+  expect(body.match(/…<\/description>/g)).toHaveLength(1);
+});
+
 test("recent plays are linked back to their scrobble anchors", async () => {
   state.plays = [{ id: 42, artist: "Glass Harbor", title: "Echoes", album: "Tides", playedAt: 1_700_000_000 }];
 
