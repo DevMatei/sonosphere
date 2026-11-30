@@ -25,6 +25,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CHROME_FOR_TESTING_VERSION: "138.0.7204.183"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,12 +59,29 @@ jobs:
         timeout-minutes: 2
       - run: bun run build
         timeout-minutes: 4
+      - name: Cache Chrome for Testing and ChromeDriver
+        id: chrome-for-testing
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/chrome-for-testing
+          key: ${{ runner.os }}-${{ runner.arch }}-chrome-for-testing-${{ env.CHROME_FOR_TESTING_VERSION }}
+      - name: Install pinned Chrome for Testing and ChromeDriver
+        if: steps.chrome-for-testing.outputs.cache-hit != 'true'
+        timeout-minutes: 2
+        working-directory: ${{ runner.temp }}
+        run: |
+          base_url="https://storage.googleapis.com/chrome-for-testing-public/${CHROME_FOR_TESTING_VERSION}/linux64"
+          for archive in chrome-linux64 chromedriver-linux64; do
+            curl --fail --silent --show-error --location --retry 2 "$base_url/$archive.zip" --output "$archive.zip"
+            unzip -q "$archive.zip" -d chrome-for-testing
+          done
       - name: Frontend regressions
         timeout-minutes: 4
         env:
-          CHROME_BIN: /usr/bin/google-chrome
+          CHROME_BIN: ${{ runner.temp }}/chrome-for-testing/chrome-linux64/chrome
+          CHROMEDRIVER: ${{ runner.temp }}/chrome-for-testing/chromedriver-linux64/chromedriver
           FRONTEND_REGRESSION_ARTIFACTS: frontend-regression-results
-        run: CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" bun scripts/frontend-regressions.ts
+        run: bun scripts/frontend-regressions.ts
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
