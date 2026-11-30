@@ -49,12 +49,12 @@ import { reportStart, reportType } from "../shared/listening";
 import { applyDmEvent } from "./dm";
 import { PlayerProvider } from "./player";
 import { Art, Empty, Logo } from "./ui/base";
-import { Home } from "./pages/music/home";
 import { NotFound } from "./pages/notfound";
 import { Private } from "./pages/private";
 import { ImpersonationBanner, SiteBanner, VerifyBanner } from "./banner";
 
 const modules = {
+  home: () => import("./pages/music/home"),
   artist: () => import("./pages/music/artist"),
   album: () => import("./pages/music/album"),
   track: () => import("./pages/music/track"),
@@ -86,6 +86,7 @@ const modules = {
   admin: () => import("./admin/index"),
 };
 
+const Home = lazy(() => modules.home().then((m) => ({ default: m.Home })));
 const ArtistPage = lazy(() => modules.artist().then((m) => ({ default: m.ArtistPage })));
 const AlbumPage = lazy(() => modules.album().then((m) => ({ default: m.AlbumPage })));
 const TrackPage = lazy(() => modules.track().then((m) => ({ default: m.TrackPage })));
@@ -494,7 +495,7 @@ const chunkSections: Record<string, () => Promise<unknown>> = {
 
 function chunkFor(pathname: string): (() => Promise<unknown>) | null {
   const p = pathname.split("/").filter(Boolean);
-  if (!p.length) return null;
+  if (!p.length) return modules.home;
   if (p[0] === "charts" && p[1] === "maker") return modules.chartMaker;
   if (p[0] === "events" && p[1] === "add") return modules.eventAdd;
   if (p[0] === "event" && p[1] && p[2] === "edit") return modules.eventEdit;

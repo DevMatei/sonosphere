@@ -1,10 +1,28 @@
-import { type ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import { Link } from "react-router-dom";
+import type { Home as HomeData } from "../../../shared/home";
 import type { TopTrack } from "../../../shared/listening";
 import { trackUrl } from "../../../shared/paths";
 import { t } from "../../i18n";
 import { Button } from "../../kit";
-import { num } from "../../lib";
+import { num, useApi } from "../../lib";
+
+export default function GuestHero() {
+  return (
+    <HomeHero
+      stats={
+        <Suspense fallback={null}>
+          <GuestStats />
+        </Suspense>
+      }
+      chart={
+        <Suspense fallback={<HomeHeroChart />}>
+          <GuestChart />
+        </Suspense>
+      }
+    />
+  );
+}
 
 export function HomeHero({ stats, chart = <HomeHeroChart /> }: { stats?: ReactNode; chart?: ReactNode }) {
   return (
@@ -30,7 +48,12 @@ export function HomeHero({ stats, chart = <HomeHeroChart /> }: { stats?: ReactNo
   );
 }
 
-export function HomeHeroChart({ tracks }: { tracks?: TopTrack[] }) {
+function GuestChart() {
+  const { data } = useApi<HomeData>("/home");
+  return <HomeHeroChart tracks={data?.trendingTracks} />;
+}
+
+function HomeHeroChart({ tracks }: { tracks?: TopTrack[] }) {
   return (
     <section className="banner-chart" aria-labelledby="home-chart-title">
       <h2 className="banner-chart-head" id="home-chart-title">
@@ -57,7 +80,9 @@ export function HomeHeroChart({ tracks }: { tracks?: TopTrack[] }) {
   );
 }
 
-export function HomeHeroStats({ users = 0 }: { users?: number }) {
+function GuestStats() {
+  const { data } = useApi<HomeData>("/home");
+  const users = data?.stats.users ?? 0;
   if (users < 10) return null;
   const place = Math.max(10, 10 ** (String(Math.floor(users)).length - 2));
   const rounded = Math.floor(users / place) * place;

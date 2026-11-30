@@ -1,5 +1,5 @@
 import { Ico, Spinner } from "../../icons";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { SiteBanner } from "../../banner";
 import { t, tx } from "../../i18n";
 import { Button } from "../../kit";
@@ -24,12 +24,13 @@ import { RecCard, Grid, RankList, TrackList } from "../../ui/lists";
 import { EventList } from "../../ui/events";
 import { TagChips } from "../../ui/tags";
 import { StationRow } from "../../player";
-import { HomeHero, HomeHeroChart, HomeHeroStats } from "./home-hero";
 import { HomeTabs, ImportPrompt, mixRecs } from "./shared";
-import { Leaderboard } from "./leaderboard";
 import type { FriendActivity, FriendLove, Friends, Home as HomeData, Recommended } from "../../../shared/home";
 import type { Blasts } from "../../../shared/listening";
 import type { UserRecent } from "../../../shared/users";
+
+const GuestHero = lazy(() => import("./home-hero"));
+const Leaderboard = lazy(() => import("./leaderboard").then((m) => ({ default: m.Leaderboard })));
 
 const WELCOME_KEY = "spin:welcome";
 
@@ -242,18 +243,9 @@ export function Home() {
       {me ? (
         <HomeTabs at="home" />
       ) : (
-        <HomeHero
-          stats={
-            <Suspense fallback={null}>
-              <GuestStats />
-            </Suspense>
-          }
-          chart={
-            <Suspense fallback={<HomeHeroChart />}>
-              <GuestChart />
-            </Suspense>
-          }
-        />
+        <Suspense fallback={null}>
+          <GuestHero />
+        </Suspense>
       )}
       {!me && <SiteBanner />}
       <Suspense fallback={me ? <Spinner page /> : <div role="status" aria-label={t("music.loadingCharts")} />}>
@@ -261,16 +253,6 @@ export function Home() {
       </Suspense>
     </>
   );
-}
-
-function GuestStats() {
-  const { data } = useApi<HomeData>("/home");
-  return <HomeHeroStats users={data?.stats.users} />;
-}
-
-function GuestChart() {
-  const { data } = useApi<HomeData>("/home");
-  return <HomeHeroChart tracks={data?.trendingTracks ?? []} />;
 }
 
 function HomeContent({ name }: { name?: string }) {
