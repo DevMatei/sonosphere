@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
 import { blocks, notifications, users } from "../db/schema";
@@ -12,9 +12,13 @@ import type { UserAppearance } from "../../shared/username-fonts";
 
 // Replies name the wall's or journal's owner by id, so links follow renames instead of an alias that can lapse.
 const owners = alias(users, "owners");
-const ownerJoin = (data: SQL | typeof notifications.data | string) => sql`(${data}::jsonb->>'ownerId')::int`;
 
-export async function notify(userId: number, type: string, actorId: number, data: object = {}): Promise<void> {
+export async function notify(
+  userId: number,
+  type: string,
+  actorId: number,
+  { ownerId = null, ...data }: Record<string, unknown> & { ownerId?: number | null } = {}
+): Promise<void> {
   if (userId === actorId) return;
   const blocked = await first(
     db
@@ -26,7 +30,7 @@ export async function notify(userId: number, type: string, actorId: number, data
   if (blocked) return;
   const [added] = await db
     .insert(notifications)
-    .values({ userId, type, actorId, data: JSON.stringify(data), createdAt: now() })
+    .values({ userId, type, actorId, ownerId, data: JSON.stringify(data), createdAt: now() })
     .returning({
       id: notifications.id,
       type: notifications.type,
@@ -43,7 +47,7 @@ export async function notify(userId: number, type: string, actorId: number, data
       owner: owners.username,
     })
     .from(users)
-    .leftJoin(owners, eq(owners.id, ownerJoin(added!.data)))
+    .leftJoin(owners, ownerId === null ? sql`false` : eq(owners.id, ownerId))
     .where(eq(users.id, actorId));
   const equipped = await cosmeticsFor([actorId]);
   const event: NotificationEvent = {
@@ -52,7 +56,7 @@ export async function notify(userId: number, type: string, actorId: number, data
     unread: await unreadCount(userId),
   };
   push(userId, event);
-  await mailNotice(userId, type, actor!.username, actor!.owner, data as Record<string, unknown>);
+  await mailNotice(userId, type, actor!.username, actor!.owner, data);
 }
 
 export const notifiedSince = async (userId: number, type: string, actorId: number, since: number): Promise<boolean> =>
@@ -99,7 +103,7 @@ const rows = () =>
     })
     .from(notifications)
     .leftJoin(users, eq(users.id, notifications.actorId))
-    .leftJoin(owners, eq(owners.id, ownerJoin(notifications.data)))
+    .leftJoin(owners, eq(owners.id, notifications.ownerId))
     .$dynamic();
 
 export async function latestFor(userId: number, limit: number, offset: number): Promise<NotificationRow[]> {

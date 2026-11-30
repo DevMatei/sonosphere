@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, notInArray, notLike, or } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { notifications, users } from "../db/schema";
 import { unreadSince } from "../dm/repo";
@@ -18,10 +19,7 @@ const muted = (u: User) => new Set(u.emailMuted.split(",").filter(Boolean));
 const reachable = (u: User) => !!u.emailVerifiedAt && !u.banned && !u.email.endsWith(".invalid");
 const wantsNow = (u: User, kind: EmailKind) => reachable(u) && u.emailNotify === "instant" && !muted(u).has(kind);
 
-function ownerIdOf(data: Record<string, unknown>): number | null {
-  const id = Number(data.ownerId);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
-}
+const owners = alias(users, "owners");
 
 function describe(
   to: User,
@@ -199,33 +197,19 @@ async function buildDigest(u: User, since: number, until: number) {
     off.length ? notInArray(notifications.type, off) : undefined
   );
   const rows = await db
-    .select({ type: notifications.type, data: notifications.data, actor: users.username })
+    .select({ type: notifications.type, data: notifications.data, actor: users.username, owner: owners.username })
     .from(notifications)
     .leftJoin(users, eq(users.id, notifications.actorId))
+    .leftJoin(owners, eq(owners.id, notifications.ownerId))
     .where(unread)
     .orderBy(desc(notifications.createdAt))
     .limit(200);
   // only the newest rows are read, but the rest still count towards "more"
   const [all] = await db.select({ n: count() }).from(notifications).where(unread);
   const unlisted = Math.max(0, (all?.n ?? 0) - rows.length);
-  const ownerIds = new Set<number>();
-  const entries = rows.map(({ type, actor, data: raw }) => {
-    const data = JSON.parse(raw) as Record<string, unknown>;
-    const ownerId = ownerIdOf(data);
-    if (ownerId !== null) ownerIds.add(ownerId);
-    return { type, actor, data, ownerId };
-  });
-  const owners = ownerIds.size
-    ? await db
-        .select({ id: users.id, username: users.username })
-        .from(users)
-        .where(inArray(users.id, [...ownerIds]))
-    : [];
-  const ownerNames = new Map(owners.map(({ id, username }) => [id, username]));
-  const described = entries.map(({ type, actor, data, ownerId }) => {
-    const owner = ownerId === null ? null : (ownerNames.get(ownerId) ?? null);
-    return describe(u, type, actor, data, owner);
-  });
+  const described = rows.map(({ type, actor, data, owner }) =>
+    describe(u, type, actor, JSON.parse(data) as Record<string, unknown>, owner)
+  );
   const lines = described.filter((x) => x !== null);
   if (!off.includes("message")) {
     const direct = await unreadSince(u.id, since);

@@ -931,12 +931,14 @@ export const notifications = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     type: text().notNull(),
     actorId: integer("actor_id").references(() => users.id, { onDelete: "cascade" }),
+    ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
     data: text().default("{}").notNull(),
     read: boolean().default(false).notNull(),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [
     index("notifications_user").on(table.userId, table.createdAt),
+    index("notifications_owner").on(table.ownerId).where(sql`${table.ownerId} is not null`),
     index("notifications_unread_user").on(table.userId).where(sql`${table.read} = false`),
   ]
 );
