@@ -428,21 +428,22 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
     );
     const x = db
       .select({
+        trackId: userTracks.trackId,
         pc: sql<number>`SUM(${userTracks.plays})`.as("pc"),
         ls: count().as("ls"),
       })
       .from(userTracks)
-      .where(eq(userTracks.trackId, candidates.id))
+      .groupBy(userTracks.trackId)
       .as("track_totals");
     const playcount = sql<number>`${candidates.basePlaycount} + COALESCE(${x.pc}, 0)`.as("playcount");
-    const listeners = sql<number>`${candidates.baseListeners} + ${x.ls}`.as("listeners");
+    const listeners = sql<number>`${candidates.baseListeners} + COALESCE(${x.ls}, 0)`.as("listeners");
     const hasBase = or(gt(candidates.baseListeners, 0), gt(candidates.basePlaycount, 0));
     const hasLocal = exists(db.select({ one: sql`1` }).from(userTracks).where(eq(userTracks.trackId, candidates.id)));
     const page = db.$with("ranked_track_page").as(
       db
         .select({ id: candidates.id, playcount, listeners })
         .from(candidates)
-        .innerJoinLateral(x, sql`true`)
+        .leftJoin(x, eq(x.trackId, candidates.id))
         .where(or(hasBase, isNotNull(x.pc)))
         .orderBy(desc(listeners), desc(playcount), candidates.title, candidates.id)
         .limit(limit)
