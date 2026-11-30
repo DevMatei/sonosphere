@@ -1,4 +1,4 @@
-import { and, asc, count, countDistinct, desc, eq, exists, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, exists, gt, gte, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
@@ -59,28 +59,34 @@ export async function weekTotals(userId: number, since: number, previous: number
   return totals;
 }
 
-const applied = count().as("count");
-
-export const tagChart = (limit: number, offset: number): Promise<ChartTag[]> =>
-  db
-    .select({ name: tags.name, count: applied, taggers: countDistinct(taggings.userId).as("taggers") })
-    .from(taggings)
-    .innerJoin(tags, eq(tags.id, taggings.tagId))
-    .groupBy(tags.id)
-    .orderBy(desc(applied))
+export function tagChart(limit: number, offset: number): Promise<ChartTag[]> {
+  const page = db
+    .select({ id: tags.id, name: tags.name, count: tags.useCount })
+    .from(tags)
+    .where(gt(tags.useCount, 0))
+    .orderBy(desc(tags.useCount), tags.id)
     .limit(limit)
-    .offset(offset);
+    .offset(offset)
+    .as("tag_page");
+  const taggers = db
+    .select({ count: countDistinct(taggings.userId) })
+    .from(taggings)
+    .where(eq(taggings.tagId, page.id));
+  return db
+    .select({ name: page.name, count: page.count, taggers: sql`(${taggers})`.mapWith(Number) })
+    .from(page)
+    .orderBy(desc(page.count), page.id);
+}
 
 export const usedTagCount = (): Promise<number> =>
-  total(db.select({ c: countDistinct(taggings.tagId) }).from(taggings));
+  total(db.select({ c: count() }).from(tags).where(gt(tags.useCount, 0)));
 
 export const popularTags = (limit: number): Promise<TagCount[]> =>
   db
-    .select({ name: tags.name, count: applied })
-    .from(taggings)
-    .innerJoin(tags, eq(tags.id, taggings.tagId))
-    .groupBy(tags.id)
-    .orderBy(desc(applied))
+    .select({ name: tags.name, count: tags.useCount })
+    .from(tags)
+    .where(gt(tags.useCount, 0))
+    .orderBy(desc(tags.useCount), tags.id)
     .limit(limit);
 
 const headCount = (status: string) => {
