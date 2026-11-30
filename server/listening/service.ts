@@ -1,5 +1,5 @@
 import { findItem, resolveTrack, type TrackNames, type TrackRef } from "../catalog/repo";
-import type { Tx } from "../db/client";
+import { transactRetry, type Tx } from "../db/client";
 import { clockOf, localDay, midnight, type Zone } from "../time";
 import { billing } from "../catalog/billing";
 import { correct } from "../corrections/service";
@@ -172,7 +172,8 @@ export async function scrobbleMany(
   inputs: ScrobbleInput[],
   source = "web",
   locale: Locale = "en",
-  checkpoint?: Parameters<typeof repo.recordScrobbles>[3]
+  checkpoint?: Parameters<typeof repo.recordScrobbles>[3],
+  run: typeof transactRetry = transactRetry
 ): Promise<ScrobbleResult[]> {
   const refused = (key: ErrorKey, trackId?: number) => ({
     accepted: false as const,
@@ -194,7 +195,7 @@ export async function scrobbleMany(
     checked[p.index] = n ? { ...n, playedAt: p.playedAt } : refused("artistTrackRequired");
   });
   const plays = checked.filter((c): c is TrackNames & { playedAt: number } => "playedAt" in c);
-  const filed = await repo.recordScrobbles(userId, plays, source, checkpoint);
+  const filed = await repo.recordScrobbles(userId, plays, source, checkpoint, run);
   if (filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
   if (source !== "import") {
     await weigh(
@@ -441,13 +442,14 @@ export async function importLoved(userId: number, list: unknown[], tx?: Tx): Pro
 
 export async function importListenBrainz(
   userId: number,
-  rows: ImportRow[]
+  rows: ImportRow[],
+  run: typeof transactRetry = transactRetry
 ): Promise<{ accepted: number; latest: number }> {
   const plays = rows.filter((r) => !r.score);
   let accepted = 0;
   let latest = 0;
   if (plays.length) {
-    const results = await scrobbleMany(userId, plays, "import");
+    const results = await scrobbleMany(userId, plays, "import", "en", undefined, run);
     const pairs: { mbid: string; trackId: number }[] = [];
     for (const [i, r] of results.entries()) {
       const play = plays[i]!;

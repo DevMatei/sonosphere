@@ -1380,11 +1380,12 @@ export async function recordScrobbles(
   userId: number,
   plays: NewScrobble[],
   source: string,
-  checkpoint?: (tx: Tx, accepted: number) => Promise<void>
+  checkpoint?: (tx: Tx, accepted: number) => Promise<void>,
+  run: typeof transactRetry = transactRetry
 ): Promise<Filed[]> {
   if (!plays.length && !checkpoint) return [];
   return withArtistEvidence((evidence) =>
-    transactRetry(async (tx) => {
+    run(async (tx) => {
       if (!plays.length) {
         await checkpoint?.(tx, 0);
         return [];

@@ -13,6 +13,7 @@ const song = { artist: `Étude ${runId}`, album: 'Live, "Encore"', track: 'Part 
 
 let db: typeof import("../db/client").db;
 let pg: typeof import("../db/client").pg;
+let importPg: typeof import("../db/client").importPg;
 let repo: typeof import("./repo");
 let service: typeof import("./service");
 let runImportRound: typeof import("./imports").runImportRound;
@@ -87,7 +88,7 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     process.env.VALKEY_URL = "";
     const client = await import("../db/client");
     expect(client.databaseUrl).toBe(url.href);
-    ({ db, pg } = client);
+    ({ db, pg, importPg } = client);
     const { Router } = await import("../http");
     const imports = await import("./imports");
     const listening = await import("./routes");
@@ -100,7 +101,7 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
   }, 30_000);
 
   afterAll(async () => {
-    await pg?.end();
+    await Promise.all([pg?.end(), importPg?.end()]);
   });
 
   test("validates and deduplicates ingested plays per user, track and second", async () => {

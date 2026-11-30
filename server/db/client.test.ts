@@ -56,10 +56,12 @@ const load = async (tag: string) => (await import(`./client?${tag}`)) as typeof 
 const cleanEnv = () => {
   delete process.env.DATABASE_URL;
   delete process.env.DB_POOL;
+  delete process.env.DB_IMPORT_POOL;
   delete process.env.DB_PARALLEL_WORKERS;
   delete process.env.MIGRATIONS;
   delete process.env.PREFLIGHT;
   delete (globalThis as { __spinPg?: unknown }).__spinPg;
+  delete (globalThis as { __spinImportPg?: unknown }).__spinImportPg;
 };
 
 beforeEach(() => {
@@ -81,9 +83,14 @@ test("the pool, numeric parsing and startup migrations follow the environment", 
 
   expect(client.databaseUrl).toBe("postgres://db.example/sonosphere");
   expect(client.preflight).toBe(false);
-  expect(state.urls).toEqual(["postgres://db.example/sonosphere"]);
+  expect(state.urls).toEqual(["postgres://db.example/sonosphere", "postgres://db.example/sonosphere"]);
   expect(state.options[0]).toMatchObject({
     max: 3,
+    idle_timeout: 60,
+    connection: { max_parallel_workers_per_gather: "2" },
+  });
+  expect(state.options[1]).toMatchObject({
+    max: 2,
     idle_timeout: 60,
     connection: { max_parallel_workers_per_gather: "2" },
   });
@@ -94,6 +101,7 @@ test("the pool, numeric parsing and startup migrations follow the environment", 
   expect(state.applied).toEqual(["postgres://db.example/sonosphere"]);
   expect(state.checked).toEqual([]);
   expect(state.drizzleArgs[0]![0]).toBe(fakePg);
+  expect(state.drizzleArgs[1]![0]).toBe(fakePg);
 });
 
 test("missing tuning variables use the documented defaults", async () => {
@@ -101,7 +109,9 @@ test("missing tuning variables use the documented defaults", async () => {
 
   expect(client.databaseUrl).toBe("postgres://localhost/sonosphere");
   expect(state.options[0]!.max).toBe(10);
+  expect(state.options[1]!.max).toBe(2);
   expect(state.options[0]!.connection).toEqual({});
+  expect(state.options[1]!.connection).toEqual({});
   expect(state.applied).toEqual(["postgres://localhost/sonosphere"]);
 });
 

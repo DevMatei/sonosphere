@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
-import { db, transact, type Conn } from "../db/client";
+import { db, importDb, importTransact, importTransactRetry, transact, type Conn } from "../db/client";
 import { importChunks, importJobs } from "../db/schema";
 import { need } from "../guards";
 import { bad, fail, int, missing, Router, throttle } from "../http";
@@ -25,7 +25,9 @@ const ACTIVE = ["uploading", "queued", "running"];
 const CHUNK_BODY_LIMIT = 8 * 1024 * 1024;
 const ROUND_MS = 10_000;
 const SLICE_MS = 2_000;
-const ROUND_CONCURRENCY = 3;
+const ROUND_CONCURRENCY = 2;
+const IMPORT_SLICE = 250;
+const IMPORT_BATCH = 100;
 const LASTFM_BATCH_PAGES = 5;
 const LASTFM_WINDOW = 4;
 const LASTFM_RATE = 4;
@@ -49,7 +51,7 @@ const shown = (j: Job): ImportJob => ({
 });
 
 /** Saves progress, unless the import was cancelled meanwhile. */
-const advance = (id: number, set: Partial<Job>, conn: Conn = db) =>
+const advance = (id: number, set: Partial<Job>, conn: Conn = importDb) =>
   conn
     .update(importJobs)
     .set({ ...set, updatedAt: now() })
@@ -252,11 +254,16 @@ async function lastfmStep(j: Job) {
       cursor: last ? 0 : cursor,
       phase: last ? "loved" : "scrobbles",
     };
-    await scrobbleMany(j.userId, rows, "import", "en", (tx, accepted) =>
-      checkpointLastfm(j, { ...next, accepted: j.accepted + accepted }, tx)
+    await scrobbleMany(
+      j.userId,
+      rows,
+      "import",
+      "en",
+      (tx, accepted) => checkpointLastfm(j, { ...next, accepted: j.accepted + accepted }, tx),
+      importTransactRetry
     );
   } else {
-    await transact(async (tx) => {
+    await importTransact(async (tx) => {
       await checkpointLastfm(j, last ? { status: "done" } : { cursor, pages }, tx);
       if (rows.length) await importLoved(j.userId, rows, tx);
     });
@@ -267,7 +274,7 @@ async function fileStep(j: Job, size: number) {
   const n = Math.floor(j.cursor / IMPORT_CHUNK);
   const offset = j.cursor % IMPORT_CHUNK;
   const thisChunk = and(eq(importChunks.jobId, j.id), eq(importChunks.n, n));
-  const [chunk] = await db
+  const [chunk] = await importDb
     .select({
       length: sql<number>`jsonb_array_length(${importChunks.rows})`,
       rows: sql<Row[]>`jsonb_path_query_array(
@@ -284,14 +291,25 @@ async function fileStep(j: Job, size: number) {
   const slice = chunk.rows;
   let accepted = 0;
   let latest = 0;
-  if (j.kind === "loved") accepted = await importLoved(j.userId, slice);
-  else {
-    const dated = slice.filter((r) => {
+  for (let start = 0; start < slice.length; start += IMPORT_BATCH) {
+    const part = slice.slice(start, start + IMPORT_BATCH);
+    if (j.kind === "loved") {
+      accepted += await importTransact((tx) => importLoved(j.userId, part, tx));
+      continue;
+    }
+    const dated = part.filter((r) => {
       if (j.kind === "listenbrainz" && r.score) return true;
       return r.timestamp !== undefined && Number.isSafeInteger(r.timestamp) && r.timestamp > 0;
     });
-    if (j.kind === "listenbrainz") ({ accepted, latest } = await importListenBrainz(j.userId, dated));
-    else accepted = (await scrobbleMany(j.userId, dated, "import")).filter((r) => r.accepted).length;
+    if (j.kind === "listenbrainz") {
+      const result = await importListenBrainz(j.userId, dated, importTransactRetry);
+      accepted += result.accepted;
+      latest = Math.max(latest, result.latest);
+    } else {
+      accepted += (await scrobbleMany(j.userId, dated, "import", "en", undefined, importTransactRetry)).filter(
+        (r) => r.accepted
+      ).length;
+    }
   }
   // Only accepted plays may move the cursor, and never backwards.
   if (latest) await advanceLatestImport(j.userId, "listenbrainz", latest);
@@ -304,7 +322,7 @@ async function fileStep(j: Job, size: number) {
     failures: 0,
   };
   if (end)
-    await transact(async (tx) => {
+    await importTransact(async (tx) => {
       await advance(j.id, next, tx);
       await tx.delete(importChunks).where(thisChunk);
     });
@@ -341,7 +359,7 @@ async function step(j: Job, size: number) {
 
 export async function runImportRound() {
   const abandoned = and(eq(importJobs.status, "uploading"), lt(importJobs.updatedAt, now() - 86_400));
-  await transact(async (tx) => {
+  await importTransact(async (tx) => {
     const stale = await tx
       .update(importJobs)
       .set({ status: "cancelled", error: "The upload didn't finish." })
@@ -356,7 +374,7 @@ export async function runImportRound() {
   const deferred: number[] = [];
   const msPerRow = new Map<number, number>();
   do {
-    const jobs = await db
+    const jobs = await importDb
       .select()
       .from(importJobs)
       .where(
@@ -376,7 +394,7 @@ export async function runImportRound() {
     const results = await Promise.allSettled(
       jobs.map(async (j) => {
         const rate = msPerRow.get(j.id) ?? SLICE_MS / 250;
-        const size = Math.max(1, Math.min(IMPORT_CHUNK, Math.floor(budget / rate)));
+        const size = Math.max(1, Math.min(IMPORT_SLICE, Math.floor(budget / rate)));
         const rows = await step(j, size);
         return { rows, elapsed: performance.now() - started };
       })
