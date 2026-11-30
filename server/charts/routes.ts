@@ -31,6 +31,8 @@ const TIME_LIMIT_MS = 45_000;
 const WAIT_LIMIT_MS = 15_000;
 const RETRY_MIN_MS = 50;
 const RETRY_MAX_MS = 1000;
+// renewed while the render runs, so this only bounds a crashed render's lock
+const SLOT_LEASE_MS = 10_000;
 const MAX_RUNNING = 2;
 const MAX_WAITING = 8;
 const MAX_TEXT = 200;
@@ -70,7 +72,7 @@ async function slot<T>(job: () => Promise<T>): Promise<T> {
     try {
       while (Date.now() < until) {
         for (let i = 0; i < MAX_RUNNING; i++) {
-          const done = await exclusive(`chart-slot:${i}`, 60_000, async () => {
+          const done = await exclusive(`chart-slot:${i}`, SLOT_LEASE_MS, async () => {
             waiting--;
             nextPoller();
             handed = true;

@@ -25,6 +25,7 @@ const state = {
   topArtists: { items: [] as unknown[] },
   topTracks: { items: [] as unknown[] },
   calls: [] as string[],
+  leases: [] as { key: string; ttl: number }[],
 };
 
 mock.module("../auth/session", () => ({
@@ -39,8 +40,9 @@ mock.module("../site/roles", () => ({
 }));
 mock.module("../site/audit", () => ({ audit: async () => {} }));
 mock.module("../kv", () => ({
-  exclusive: async (key: string, _ttl: number, job: () => Promise<unknown>) => {
+  exclusive: async (key: string, ttl: number, job: () => Promise<unknown>) => {
     state.calls.push(key);
+    state.leases.push({ key, ttl });
     if (key.startsWith("chart-user:") && state.userLockBusy) return null;
     if (key.startsWith("chart-slot:") && state.slotBusy > 0) {
       state.slotBusy--;
@@ -167,6 +169,7 @@ beforeEach(() => {
   state.topArtists = { items: [] };
   state.topTracks = { items: [] };
   state.calls = [];
+  state.leases = [];
 });
 
 test("chart requests need a session and a sensible size", async () => {
@@ -364,6 +367,15 @@ test("a busy render slot is retried on a backoff instead of blocking the request
   expect(response.status).toBe(200);
   expect(state.spawns).toHaveLength(1);
   expect(state.calls.filter((call) => call.startsWith("chart-slot:"))).toHaveLength(3);
+});
+
+test("chart render slots take short renewable leases", async () => {
+  state.gatherResult = { status: "Ok", items: [item()] };
+
+  await request("/api/charts", "POST", chart());
+
+  const slot = state.leases.find((lease) => lease.key.startsWith("chart-slot:"));
+  expect(slot?.ttl).toBe(10_000);
 });
 
 test("a year card is a downloadable PNG built from the year's listening", async () => {
