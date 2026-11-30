@@ -124,39 +124,24 @@ const pagesSitemap = xml("urlset", "url", Object.keys(landing));
 const robots = `User-agent: *\nAllow: /\nSitemap: ${absolute("/sitemap.xml")}\n`;
 
 async function indexPaths() {
-  const buckets = kinds.map((kind, index) => {
-    const { table } = sources[kind];
-    const cte = sql.raw(`buckets_${index}`);
-    // Seek to the first ID past each bucket, skipping gaps without scanning the bucket's rows.
-    return {
-      cte,
-      definition: sql`
-        ${cte}(page) AS (
-          (SELECT (${table.id} - 1) / ${size}::int FROM ${table}
-           WHERE ${table.id} > 0 ORDER BY ${table.id} LIMIT 1)
-          UNION ALL
-          SELECT next.page FROM ${cte}
-          CROSS JOIN LATERAL (
-            SELECT (${table.id} - 1) / ${size}::int AS page FROM ${table}
-            WHERE ${table.id} > (${cte}.page + 1)::bigint * ${size}::int
-            ORDER BY ${table.id} LIMIT 1
-          ) AS next
-        )
-      `,
-    };
-  });
-  const rows = await db.execute<{ kind: number; page: number }>(sql`
-    WITH RECURSIVE ${sql.join(
-      buckets.map(({ definition }) => definition),
-      sql`, `
-    )}
+  const rows = await db.execute<{ kind: number; first: number | null; last: number | null }>(sql`
     ${sql.join(
-      buckets.map(({ cte }, index) => sql`SELECT ${index}::int AS kind, page FROM ${cte}`),
+      kinds.map((kind, index) => {
+        const { table } = sources[kind];
+        return sql`SELECT ${index}::int AS kind, (min(${table.id}) - 1) / ${size}::int AS first, (max(${table.id}) - 1) / ${size}::int AS last FROM ${table}`;
+      }),
       sql` UNION ALL `
     )}
-    ORDER BY kind, page
+    ORDER BY kind
   `);
-  return ["/sitemaps/pages.xml", ...rows.map(({ kind, page }) => filename(kinds[kind]!, page))];
+  return [
+    "/sitemaps/pages.xml",
+    ...rows.flatMap(({ kind, first, last }) =>
+      first === null || last === null
+        ? []
+        : Array.from({ length: last - first + 1 }, (_, offset) => filename(kinds[kind]!, first + offset))
+    ),
+  ];
 }
 
 let index: Promise<string> | undefined;

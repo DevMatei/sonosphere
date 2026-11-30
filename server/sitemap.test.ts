@@ -3,7 +3,7 @@ import { albums, artists, events, journals, playlists, tags, tracks, users } fro
 
 const state = {
   rows: new Map<unknown, unknown[]>(),
-  executeRows: [] as { kind: number; page: number }[],
+  executeRows: [] as { kind: number; first: number | null; last: number | null }[],
   executeError: null as Error | null,
   executes: 0,
   selects: 0,
@@ -111,9 +111,9 @@ test("indexes pages, caches them and recovers after a database failure", async (
 
   state.executeError = null;
   state.executeRows = [
-    { kind: 0, page: 0 },
-    { kind: 2, page: 5 },
-    { kind: 7, page: 2 },
+    { kind: 0, first: 0, last: 0 },
+    { kind: 2, first: 0, last: 5 },
+    { kind: 7, first: 2, last: 2 },
   ];
   const response = await get("/sitemap.xml");
   expect(response.status).toBe(200);
@@ -130,11 +130,21 @@ test("indexes pages, caches them and recovers after a database failure", async (
   expect(await cached.text()).toBe(body);
   expect(state.executes).toBe(2);
 
+  state.executeRows = [
+    { kind: 0, first: 2, last: 4 },
+    { kind: 1, first: null, last: null },
+    { kind: 7, first: 2, last: 2 },
+  ];
   const realNow = Date.now;
   Date.now = () => realNow() + 3 * 60 * 60 * 1000 + 1;
   try {
     const expired = await get("/sitemap.xml");
-    expect(await expired.text()).toBe(body);
+    const rebuilt = await expired.text();
+    expect(rebuilt).toContain("<loc>https://sonosphere.test/sitemaps/artists-2.xml</loc>");
+    expect(rebuilt).toContain("<loc>https://sonosphere.test/sitemaps/artists-4.xml</loc>");
+    expect(rebuilt).toContain("<loc>https://sonosphere.test/sitemaps/journals-2.xml</loc>");
+    expect(rebuilt).not.toContain("artists-0.xml");
+    expect(rebuilt).not.toContain("albums-");
     expect(state.executes).toBe(3);
   } finally {
     Date.now = realNow;
