@@ -190,48 +190,51 @@ type Listener = Omit<ListenerEntry, "value">;
 // Totals cover every listener; only open listeners are ranked.
 async function listenerStandings(from: number) {
   const t = perListener(from);
-  const r = db
-    .select({
-      userId: t.userId,
-      seconds: t.seconds,
-      plays: t.plays,
-      artists: t.artists,
-      open: sql<boolean>`${ranked}`.as("open"),
-      allSeconds: sql<number>`SUM(${t.seconds}) OVER ()`.mapWith(Number).as("all_seconds"),
-      allPlays: sql<number>`SUM(${t.plays}) OVER ()`.mapWith(Number).as("all_plays"),
-      listeners: sql<number>`COUNT(*) OVER ()`.mapWith(Number).as("listeners"),
-    })
-    .from(t)
-    .innerJoin(users, eq(users.id, t.userId))
-    .as("r");
-  const rankedRows = (metric: Metric) =>
+  // PostgreSQL materializes this multiply referenced CTE, sharing the tally scan across all three rankings.
+  const stats = db.$with("listener_stats").as(
     db
       .select({
-        ...publicCols,
-        seconds: r.seconds,
-        plays: r.plays,
-        artists: r.artists,
-        allSeconds: r.allSeconds,
-        allPlays: r.allPlays,
-        listeners: r.listeners,
+        userId: t.userId,
+        seconds: t.seconds,
+        plays: t.plays,
+        artists: t.artists,
+        open: sql<boolean>`${ranked}`.as("open"),
       })
-      .from(r)
-      .innerJoin(users, eq(users.id, r.userId))
-      .where(sql`${r.open}`)
-      .orderBy(desc(r[metric]), r.userId)
+      .from(t)
+      .innerJoin(users, eq(users.id, t.userId))
+  );
+  const rankedRows = (metric: Metric) =>
+    db
+      .select({ userId: stats.userId, seconds: stats.seconds, plays: stats.plays, artists: stats.artists })
+      .from(stats)
+      .where(sql`${stats.open}`)
+      .orderBy(desc(stats[metric]), stats.userId)
       .limit(LEADER_ROWS);
-  const rows = [
-    ...new Map(
-      (await Promise.all((["seconds", "plays", "artists"] as Metric[]).map(rankedRows)))
-        .flat()
-        .map((row) => [row.id, row])
-    ).values(),
-  ];
-  const top = rows[0];
+  const leaders = rankedRows("seconds").union(rankedRows("plays")).union(rankedRows("artists")).as("leaders");
+  const totals = db
+    .select({
+      seconds: sql<number>`COALESCE(SUM(${stats.seconds}), 0)`.mapWith(Number).as("all_seconds"),
+      plays: sql<number>`COALESCE(SUM(${stats.plays}), 0)`.mapWith(Number).as("all_plays"),
+      listeners: count().as("listeners"),
+    })
+    .from(stats)
+    .as("totals");
+  const rows = await db
+    .with(stats)
+    .select({
+      totals: { seconds: totals.seconds, plays: totals.plays, listeners: totals.listeners },
+      user: publicCols,
+      seconds: leaders.seconds,
+      plays: leaders.plays,
+      artists: leaders.artists,
+    })
+    .from(totals)
+    .leftJoin(leaders, sql`true`)
+    .leftJoin(users, eq(users.id, leaders.userId));
   return {
-    totals: { seconds: top?.allSeconds ?? 0, plays: top?.allPlays ?? 0, listeners: top?.listeners ?? 0 },
-    listeners: rows.map(
-      (row): Listener => ({ ...publicUser(row), seconds: row.seconds, plays: row.plays, artists: row.artists })
+    totals: rows[0].totals,
+    listeners: rows.flatMap(({ user, seconds, plays, artists }): Listener[] =>
+      user ? [{ ...publicUser(user), seconds, plays, artists }] : []
     ),
   };
 }
