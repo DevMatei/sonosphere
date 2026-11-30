@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
 
 const baseUser = {
   id: 7,
@@ -50,7 +50,11 @@ function request(path: string, headers?: Record<string, string>) {
   return router.handle(new Request(`https://sonosphere.test${path}`, { headers }));
 }
 
+let clock = Date.UTC(2026, 0, 1);
+
 beforeEach(() => {
+  clock += 10 * 60_000;
+  setSystemTime(new Date(clock));
   state.user = baseUser;
   state.journals = [];
   state.plays = [];
@@ -58,10 +62,12 @@ beforeEach(() => {
   state.calls = [];
 });
 
+afterEach(() => setSystemTime());
+
 test("an unknown feed kind is not found", async () => {
   const response = await request("/api/feeds/alice/shouts");
   expect(response.status).toBe(404);
-  expect(state.calls).toEqual(["user:alice"]);
+  expect(state.calls).toEqual([]);
 });
 
 test("journal posts become RSS items", async () => {
@@ -150,13 +156,13 @@ test("artist, album and track charts are ranked and linked", async () => {
 });
 
 test("hidden feeds follow the listening visibility rules", async () => {
-  state.user = { ...baseUser, hideRecent: true };
-  expect((await request("/api/feeds/alice/artists")).status).toBe(200);
-  expect((await request("/api/feeds/alice/recent")).status).toBe(403);
+  state.user = { ...baseUser, username: "hidden", hideRecent: true };
+  expect((await request("/api/feeds/hidden/artists")).status).toBe(200);
+  expect((await request("/api/feeds/hidden/recent")).status).toBe(403);
 
-  state.user = { ...baseUser, privateListening: true };
-  expect((await request("/api/feeds/alice/artists")).status).toBe(403);
-  expect((await request("/api/feeds/alice/recent")).status).toBe(403);
+  state.user = { ...baseUser, username: "private", privateListening: true };
+  expect((await request("/api/feeds/private/artists")).status).toBe(403);
+  expect((await request("/api/feeds/private/recent")).status).toBe(403);
 });
 
 test("a repeated chart request is served from memory with a matching ETag", async () => {
@@ -173,8 +179,49 @@ test("a repeated chart request is served from memory with a matching ETag", asyn
   expect(second.status).toBe(304);
   expect(await second.text()).toBe("");
   expect(state.calls.filter((call) => call.startsWith("top:"))).toHaveLength(1);
+  expect(state.calls.filter((call) => call.startsWith("user:"))).toHaveLength(1);
 
   const changed = await request("/api/feeds/cached/tracks", { "if-none-match": '"other"' });
   expect(changed.status).toBe(200);
   expect(state.calls.filter((call) => call.startsWith("top:"))).toHaveLength(1);
+});
+
+test("a fresh feed is served without loading the user", async () => {
+  state.user = { ...baseUser, id: 98, username: "warm" };
+  state.charts = { tracks: { items: [{ artist: "A", title: "B", playcount: 1 }], total: 1 } };
+
+  expect((await request("/api/feeds/warm/tracks")).status).toBe(200);
+  state.calls = [];
+
+  const response = await request("/api/feeds/warm/tracks");
+  expect(response.status).toBe(200);
+  expect(state.calls).toEqual([]);
+  expect(await response.text()).toContain("<title>1. A - B</title>");
+});
+
+test("feed cache keys use the normalised username", async () => {
+  state.user = { ...baseUser, id: 97, username: "Mixed" };
+  state.charts = { tracks: { items: [{ artist: "A", title: "B", playcount: 1 }], total: 1 } };
+
+  expect((await request("/api/feeds/Mixed/tracks")).status).toBe(200);
+  state.calls = [];
+
+  const response = await request("/api/feeds/MIXED/tracks");
+  expect(response.status).toBe(200);
+  expect(state.calls).toEqual([]);
+  expect(await response.text()).toContain("<title>Sonosphere / Mixed / Top tracks</title>");
+});
+
+test("cached feeds revalidate visibility on a slower schedule", async () => {
+  const user = { ...baseUser, id: 96, username: "later" };
+  state.user = user;
+  state.charts = { tracks: { items: [{ artist: "A", title: "B", playcount: 1 }], total: 1 } };
+
+  expect((await request("/api/feeds/later/tracks")).status).toBe(200);
+  state.user = { ...user, privateListening: true };
+  setSystemTime(new Date(Date.now() + 90_000));
+  state.calls = [];
+
+  expect((await request("/api/feeds/later/tracks")).status).toBe(403);
+  expect(state.calls).toEqual(["user:later"]);
 });
