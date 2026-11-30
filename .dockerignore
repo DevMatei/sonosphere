@@ -5,3 +5,4 @@ data
 .DS_Store
 deploy
 .git
+server/db/migrations/meta/*_snapshot.json

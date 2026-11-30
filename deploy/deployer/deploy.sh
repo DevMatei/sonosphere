@@ -148,7 +148,8 @@ apply_migrations() {
   $COMPOSE run --rm --no-deps -T app bun -e 'await import("/app/server/db/client.ts"); process.exit(0)'
 }
 
-# New replicas start beside the old ones (the app binds with reusePort), so the old ones only stop once the new are healthy.
+# New replicas start beside the old ones (the app binds with reusePort). The old ones keep serving until retire stops
+# them after the release is announced.
 replace_services() {
   $COMPOSE up -d --wait postgres valkey caddy backup || return 1
   old=$($COMPOSE ps -q app)
@@ -156,10 +157,15 @@ replace_services() {
     $COMPOSE ps -aq app | grep -vxF "$old" | xargs -r docker rm -f > /dev/null
     return 1
   fi
-  if [ -n "$old" ]; then
-    docker stop $old > /dev/null
-    docker rm -f $old > /dev/null
-  fi
+  echo $old > /tmp/retiring
+}
+
+retire() {
+  retiring=$(cat /tmp/retiring 2>/dev/null)
+  rm -f /tmp/retiring
+  [ -n "$retiring" ] || return 0
+  docker stop $retiring > /dev/null
+  docker rm -f $retiring > /dev/null
 }
 
 ship() {
@@ -217,6 +223,7 @@ deploy() {
   started=$(date +%s)
   if ! (ship "$head") > $LOG 2>&1; then
     cat $LOG
+    retire
     notify 15548997 "Deploy failed: $what (the live site was left as it was)" $LOG
     mark_failed deploy "$head"
     return
@@ -227,6 +234,7 @@ deploy() {
     exit 1
   fi
   notify 5763719 "Deployed $what in $(( $(date +%s) - started ))s"
+  retire
   # A container can't replace itself, so a throwaway one does it.
   $COMPOSE build -q deployer && docker run -d --rm -v /run/user/1001/docker.sock:/var/run/docker.sock -v $A:$A \
     sonosphere-deployer $COMPOSE up -d deployer > /dev/null
