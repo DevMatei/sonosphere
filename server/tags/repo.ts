@@ -110,23 +110,31 @@ export async function removeTag(userId: number, type: string, id: number, name: 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
 export async function taggedArtists(tagId: number, limit: number): Promise<TaggedArtist[]> {
-  const tagCount = sql<number>`SUM(${taggings.weight})`.as("tagCount");
-  const listeners =
-    sql<number>`((SELECT COUNT(*) FROM ${userArtists} WHERE ${userArtists.artistId} = ${artists.id}) + ${artists.baseListeners})`.as(
-      "listeners"
-    );
-  const playcount =
-    sql<number>`((SELECT COALESCE(SUM(${userArtists.plays}), 0) FROM ${userArtists} WHERE ${userArtists.artistId} = ${artists.id}) + ${artists.basePlaycount})`.as(
-      "playcount"
-    );
-  return db
-    .select({ id: artists.id, name: artists.name, image: artists.imageId, tagCount, listeners, playcount })
-    .from(taggings)
-    .innerJoin(artists, eq(artists.id, taggings.itemId))
-    .where(and(eq(taggings.tagId, tagId), eq(taggings.itemType, "artist")))
-    .groupBy(artists.id)
-    .orderBy(desc(tagCount), desc(listeners))
-    .limit(limit);
+  // Keep weight ties at the cutoff so listener totals can still break them.
+  return db.execute<TaggedArtist>(sql`
+    WITH candidates AS (
+      SELECT ${artists.id} AS id, SUM(${taggings.weight}) AS weight
+      FROM ${taggings}
+      JOIN ${artists} ON ${artists.id} = ${taggings.itemId}
+      WHERE ${taggings.tagId} = ${tagId} AND ${taggings.itemType} = 'artist'
+      GROUP BY ${artists.id}
+      ORDER BY weight DESC
+      FETCH FIRST (${limit}) ROWS WITH TIES
+    )
+    SELECT ${artists.id}, ${artists.name}, ${artists.imageId} AS image,
+      candidates.weight AS "tagCount",
+      ${artists.baseListeners} + totals.listeners AS listeners,
+      ${artists.basePlaycount} + totals.plays AS playcount
+    FROM candidates
+    JOIN ${artists} ON ${artists.id} = candidates.id
+    CROSS JOIN LATERAL (
+      SELECT COUNT(*) AS listeners, COALESCE(SUM(${userArtists.plays}), 0) AS plays
+      FROM ${userArtists}
+      WHERE ${userArtists.artistId} = candidates.id
+    ) AS totals
+    ORDER BY candidates.weight DESC, listeners DESC, ${artists.id}
+    LIMIT ${limit}
+  `);
 }
 
 export const taggingCount = (tagId: number): Promise<number> =>
