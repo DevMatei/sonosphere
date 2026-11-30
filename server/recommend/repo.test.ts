@@ -88,6 +88,22 @@ test("artistCards skips the query for an empty list", async () => {
   expect(state.queries).toEqual([]);
 });
 
+test("artistVectors decodes the model once and reuses it", async () => {
+  state.rows = [
+    [
+      [11, Buffer.from(new Float32Array([1, 2, 3, 4]).buffer)],
+      [12, Buffer.from(new Float32Array([5, 6, 7, 8]).buffer)],
+    ],
+  ];
+
+  const first = await repo.artistVectors(1_000, 4);
+  expect(first.ids).toEqual([11, 12]);
+  expect([...first.vecs]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+
+  expect(await repo.artistVectors(1_000, 4)).toBe(first);
+  expect(state.queries).toHaveLength(1);
+});
+
 test("neighbourArtists materialises each neighbour's top artists once", async () => {
   state.rows = [[{ id: 2, w: 12 }]];
 

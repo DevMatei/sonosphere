@@ -550,12 +550,22 @@ export async function modelInfo(): Promise<ModelInfo | null> {
 
 const floats = (b: Uint8Array) => new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 
-export async function artistVectors(): Promise<{ id: number; vec: Float32Array }[]> {
+type ArtistVectors = { at: number; ids: number[]; vecs: Float32Array };
+let decodedVectors: ArtistVectors | null = null;
+
+/** Decoded artist factors, kept until the model changes. */
+export async function artistVectors(at: number, k: number): Promise<ArtistVectors> {
+  if (decodedVectors?.at === at) return decodedVectors;
   const rows = await db
     .select({ id: tasteFactors.id, vec: tasteFactors.vec })
     .from(tasteFactors)
-    .where(eq(tasteFactors.kind, "artist"));
-  return rows.map((r) => ({ id: r.id, vec: floats(r.vec) }));
+    .where(eq(tasteFactors.kind, "artist"))
+    .orderBy(asc(tasteFactors.id));
+  const ids = rows.map((r) => r.id);
+  const vecs = new Float32Array(rows.length * k);
+  rows.forEach((r, i) => vecs.set(floats(r.vec).subarray(0, k), i * k));
+  decodedVectors = { at, ids, vecs };
+  return decodedVectors;
 }
 
 export async function userVector(userId: number): Promise<Float32Array | null> {
