@@ -59,14 +59,22 @@ function loose(s: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
+const ARTIST_SCAN_PAGE = 5_000;
+
 async function duplicateGroupIds() {
   const groups = new Map<string, number[]>();
-  for (const a of await repo.artistNames()) {
-    const k = loose(a.name);
-    if (!k) continue;
-    const group = groups.get(k);
-    if (group) group.push(a.id);
-    else groups.set(k, [a.id]);
+  let after = 0;
+  while (true) {
+    const page = await repo.artistNames(after, ARTIST_SCAN_PAGE);
+    for (const a of page) {
+      const k = loose(a.name);
+      if (!k) continue;
+      const group = groups.get(k);
+      if (group) group.push(a.id);
+      else groups.set(k, [a.id]);
+    }
+    if (page.length < ARTIST_SCAN_PAGE) break;
+    after = page[page.length - 1]!.id;
   }
   return [...groups.values()].filter((g) => g.length > 1).sort((a, b) => b.length - a.length);
 }

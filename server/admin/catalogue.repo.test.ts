@@ -180,11 +180,12 @@ test("artistNames and artistsWithCounts use the artist table", async () => {
     [3, "Artist"],
     [4, "Other"],
   ];
-  expect(await repo.artistNames()).toEqual([
+  expect(await repo.artistNames(2, 10)).toEqual([
     { id: 3, name: "Artist" },
     { id: 4, name: "Other" },
   ]);
   expect(state.queries[0]!.sql).toContain('order by "artists"."id"');
+  expect(state.queries[0]!.params).toEqual([2, 10]);
 
   state.rows = [[3, "Artist", 50, 2, 1]];
   expect(await repo.artistsWithCounts([3])).toEqual([{ id: 3, name: "Artist", scrobbles: 50, tracks: 2, albums: 1 }]);

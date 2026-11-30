@@ -87,9 +87,10 @@ mock.module("./catalogue.repo", () => ({
     state.calls.push(["searchCount", ...args]);
     return state.searchTotal;
   },
-  artistNames: async () => {
+  artistNames: async (...args: unknown[]) => {
     state.calls.push(["artistNames"]);
-    return state.artistNames;
+    const after = Number(args[0]);
+    return state.artistNames.filter((a) => a.id > after).slice(0, Number(args[1]));
   },
   artistsWithCounts: async (...args: unknown[]) => {
     state.calls.push(["counts", ...args]);

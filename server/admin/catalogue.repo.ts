@@ -8,6 +8,7 @@ import {
   countDistinct,
   desc,
   eq,
+  gt,
   inArray,
   isNull,
   ne,
@@ -231,7 +232,13 @@ export function searchCount(kind: Kind, pattern: string): Promise<number> {
   return total(db.select({ c: count() }).from(ids));
 }
 
-export const artistNames = () => db.select({ id: artists.id, name: artists.name }).from(artists).orderBy(artists.id);
+export const artistNames = (after: number, limit: number) =>
+  db
+    .select({ id: artists.id, name: artists.name })
+    .from(artists)
+    .where(gt(artists.id, after))
+    .orderBy(asc(artists.id))
+    .limit(limit);
 
 export const artistsWithCounts = (ids: number[]): Promise<DuplicateArtist[]> =>
   db
