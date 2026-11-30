@@ -5,9 +5,11 @@ import * as Sentry from "@sentry/bun";
 import docs from "../../shared/i18n/en/openapi";
 import { integer, object, query, text, type ApiEndpoint } from "../openapi";
 import { requiresApp } from "./access";
+import { logger } from "../../shared/log";
 import { failed, ok, paramsOf } from "./wire";
 
 const compatPath = "/2.0/";
+const log = logger("compat");
 const tags = ["Last.fm"];
 const commonFields = {
   format: { ...text, enum: ["json", "xml"], default: "xml", description: docs.lastfmFormat },
@@ -143,7 +145,7 @@ async function handleCompat(req: Request): Promise<Response> {
       if (e.retryAfter) r.headers.set("Retry-After", String(e.retryAfter));
       return r;
     }
-    console.error(e);
+    log.error("compat request failed", { error: e });
     Sentry.captureException(e);
     return failed(json, 16, "There was a temporary error processing your request. Please try again", 500);
   }
