@@ -344,10 +344,16 @@ suite("catalog, image and search integration", () => {
 
   test("search falls back per index and during outages, but honors an empty successful index", async () => {
     const { router } = await import("../search/routes");
-    const name = `Search ${rid()}`;
-    const id = await metadata.addArtist(name);
-    // Results are cached per term and page size, so each case asks for a different size.
-    const lookup = async (limit: number) => {
+    const artist = async (label: string) => {
+      const name = `Search ${label} ${rid()}`;
+      return { name, id: await metadata.addArtist(name) };
+    };
+    const first = await artist("fallback");
+    const second = await artist("indexed");
+    const third = await artist("empty");
+    const fourth = await artist("outage");
+    // Results are cached per term, so every case uses its own artist name.
+    const lookup = async (name: string, limit: number) => {
       const query = new URLSearchParams({ q: name, type: "artists", limit: String(limit) });
       const response = await router.handle(new Request(`http://localhost/api/search?${query}`));
       expect(response.status).toBe(200);
@@ -355,13 +361,13 @@ suite("catalog, image and search integration", () => {
     };
 
     searchResponses = [{ status: 404 }, { status: 200 }];
-    expect(await lookup(10)).toEqual([id]);
-    searchResponses = [{ status: 200, hits: { hits: [{ _id: String(id), _source: {} }] } }, { status: 404 }];
-    expect(await lookup(11)).toEqual([id]);
+    expect(await lookup(first.name, 10)).toEqual([first.id]);
+    searchResponses = [{ status: 200, hits: { hits: [{ _id: String(second.id), _source: {} }] } }, { status: 404 }];
+    expect(await lookup(second.name, 11)).toEqual([second.id]);
     searchResponses = [{ status: 200, hits: { hits: [] } }, { status: 404 }];
-    expect(await lookup(12)).toEqual([]);
+    expect(await lookup(third.name, 12)).toEqual([]);
     searchStatus = 503;
-    expect(await lookup(13)).toEqual([id]);
+    expect(await lookup(fourth.name, 13)).toEqual([fourth.id]);
   });
 
   test("notifications index inserts, renames and deletes and failed bulk items are retried", async () => {

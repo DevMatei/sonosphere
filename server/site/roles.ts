@@ -2,7 +2,7 @@ import type { Role } from "../../shared/site";
 import type { Conn } from "../db/client";
 import { logger } from "../../shared/log";
 import { claimAdmins, metaValue, promote } from "./repo";
-export { adminCount, setRole } from "./repo";
+export { adminCount, clearAdminClaims, setRole } from "./repo";
 
 const log = logger("site");
 

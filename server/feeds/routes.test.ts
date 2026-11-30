@@ -21,7 +21,7 @@ mock.module("../mail", () => ({ SITE_URL: "https://sonosphere.test" }));
 mock.module("../users/service", () => ({
   requireVisibleUser: async (name: string | null) => {
     state.calls.push(`user:${name}`);
-    if (!state.user || name !== state.user.username) throw new Error("missing user");
+    if (!state.user || name?.toLowerCase() !== state.user.username.toLowerCase()) throw new Error("missing user");
     return state.user;
   },
   canSee: (u: typeof baseUser) => !u.hideRecent && !u.privateListening,
@@ -190,14 +190,14 @@ test("a repeated chart request is served from memory with a matching ETag", asyn
   expect(second.status).toBe(304);
   expect(await second.text()).toBe("");
   expect(state.calls.filter((call) => call.startsWith("top:"))).toHaveLength(1);
-  expect(state.calls.filter((call) => call.startsWith("user:"))).toHaveLength(1);
+  expect(state.calls.filter((call) => call.startsWith("user:"))).toHaveLength(2);
 
   const changed = await request("/api/feeds/cached/tracks", { "if-none-match": '"other"' });
   expect(changed.status).toBe(200);
   expect(state.calls.filter((call) => call.startsWith("top:"))).toHaveLength(1);
 });
 
-test("a fresh feed is served without loading the user", async () => {
+test("a fresh feed body is served while its visibility is rechecked", async () => {
   state.user = { ...baseUser, id: 98, username: "warm" };
   state.charts = { tracks: { items: [{ artist: "A", title: "B", playcount: 1 }], total: 1 } };
 
@@ -206,7 +206,7 @@ test("a fresh feed is served without loading the user", async () => {
 
   const response = await request("/api/feeds/warm/tracks");
   expect(response.status).toBe(200);
-  expect(state.calls).toEqual([]);
+  expect(state.calls).toEqual(["user:warm"]);
   expect(await response.text()).toContain("<title>1. A - B</title>");
 });
 
@@ -219,7 +219,7 @@ test("feed cache keys use the normalised username", async () => {
 
   const response = await request("/api/feeds/MIXED/tracks");
   expect(response.status).toBe(200);
-  expect(state.calls).toEqual([]);
+  expect(state.calls).toEqual(["user:MIXED"]);
   expect(await response.text()).toContain("<title>Sonosphere / Mixed / Top tracks</title>");
 });
 
@@ -234,20 +234,19 @@ test("feed cache is shared across hosts and tracking queries", async () => {
   const second = await request("/api/feeds/shared/tracks?utm_source=rss", undefined, "https://mirror.test");
   expect(second.status).toBe(200);
   expect(second.headers.get("ETag")).not.toBe(etag);
-  expect(state.calls).toEqual([]);
+  expect(state.calls).toEqual(["user:shared"]);
   expect(await second.text()).toContain(
     '<atom:link href="https://sonosphere.test/api/feeds/shared/tracks?utm_source=rss" rel="self" type="application/rss+xml"/>'
   );
 });
 
-test("cached feeds revalidate visibility on a slower schedule", async () => {
+test("cached feeds revalidate visibility on every request", async () => {
   const user = { ...baseUser, id: 96, username: "later" };
   state.user = user;
   state.charts = { tracks: { items: [{ artist: "A", title: "B", playcount: 1 }], total: 1 } };
 
   expect((await request("/api/feeds/later/tracks")).status).toBe(200);
   state.user = { ...user, privateListening: true };
-  setSystemTime(new Date(Date.now() + 90_000));
   state.calls = [];
 
   expect((await request("/api/feeds/later/tracks")).status).toBe(403);

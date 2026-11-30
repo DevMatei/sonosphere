@@ -100,7 +100,7 @@ async function explain(query: Query) {
   return nodes(row!["QUERY PLAN"][0]!.Plan);
 }
 
-const timelineQuery = (q: Query) => q.text.includes('from "scrobbles"') && q.text.includes('order by "scrobbles"');
+const timelineQuery = (q: Query) => q.text.toLowerCase().includes('from "scrobbles"') && /order by/i.test(q.text);
 const coversQuery = (q: Query) => q.text.includes('and "albums"."image_id" is null');
 
 describe.skipIf(!database && !valkey)("database load", () => {
@@ -237,7 +237,7 @@ describe.skipIf(!database && !valkey)("database load", () => {
 
     await mirrors.runRelayDrain();
 
-    const inserts = statements.filter((q) => q.text.startsWith('insert into "scrobbles"'));
+    const inserts = statements.filter((q) => q.text.toLowerCase().includes('insert into "scrobbles"'));
     expect(inserts).toHaveLength(1);
     expect(
       await pg`SELECT id FROM scrobbles WHERE user_id = 4 AND played_at IN (${playedAt}, ${playedAt + 1})`

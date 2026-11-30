@@ -12,17 +12,10 @@ import { rss, type Feed, type FeedItem } from "./xml";
 export const router = new Router();
 const absolute = (path: string) => new URL(path, SITE_URL).href;
 const FEED_TTL_MS = 2 * 60_000;
-const VISIBILITY_TTL_MS = 60_000;
 const MAX_CACHED_FEEDS = 512;
 const EXCERPT_LENGTH = 320;
-type FeedAccess = { recent: boolean; charts: boolean };
-type CachedFeed = { feed: Feed; expiresAt: number; revalidatedAt: number; access: FeedAccess };
+type CachedFeed = { feed: Feed; expiresAt: number };
 const feedCache = new Map<string, CachedFeed>();
-
-type Kind = "journal" | "recent" | "artists" | "albums" | "tracks";
-
-const canRead = (access: FeedAccess, kind: Kind) =>
-  (kind !== "recent" || access.recent) && (kind === "journal" || kind === "recent" || access.charts);
 
 const excerpt = (body: string) =>
   body.length > EXCERPT_LENGTH ? body.slice(0, EXCERPT_LENGTH).replace(/\s+\S*$/, "") + "…" : body;
@@ -50,15 +43,9 @@ router.get("/api/feeds/:name/:kind", async (c) => {
   if (key !== null) {
     const cached = feedCache.get(key);
     if (cached && cached.expiresAt > now) {
-      if (cached.revalidatedAt > now) {
-        if (!canRead(cached.access, kind)) fail(403, "userKeepsTheirListeningPrivate");
-        return feedResponse(c.req, cached.feed, self);
-      }
       const u = await requireVisibleUser(name, null);
-      const access = { recent: canSee(u, null), charts: canSeeCharts(u, null) };
-      if (!canRead(access, kind)) fail(403, "userKeepsTheirListeningPrivate");
-      cached.access = access;
-      cached.revalidatedAt = now + VISIBILITY_TTL_MS;
+      if (kind === "recent" && !canSee(u, null)) fail(403, "userKeepsTheirListeningPrivate");
+      if (isChart && !canSeeCharts(u, null)) fail(403, "userKeepsTheirListeningPrivate");
       return feedResponse(c.req, cached.feed, self);
     }
     feedCache.delete(key);
@@ -117,12 +104,7 @@ router.get("/api/feeds/:name/:kind", async (c) => {
     description: title,
     items,
   };
-  const cached = {
-    feed,
-    expiresAt: now + FEED_TTL_MS,
-    revalidatedAt: now + VISIBILITY_TTL_MS,
-    access: { recent: canSee(u, null), charts: canSeeCharts(u, null) },
-  };
+  const cached = { feed, expiresAt: now + FEED_TTL_MS };
   if (key !== null && (feedCache.get(key)?.expiresAt ?? 0) < cached.expiresAt) {
     if (feedCache.size >= MAX_CACHED_FEEDS && !feedCache.has(key)) feedCache.delete(feedCache.keys().next().value!);
     feedCache.set(key, cached);

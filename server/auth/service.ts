@@ -1,7 +1,7 @@
 import { dmCounts } from "../dm/service";
 import { loginBanned, refuseBannedSignup } from "./ips";
 import { bad, fail } from "../http";
-import { configAdminClaims, roleOf, syncAdmins } from "../site/roles";
+import { clearAdminClaims, configAdminClaims, roleOf, syncAdmins } from "../site/roles";
 import { setting } from "../site/settings";
 import { type User } from "../users/repo";
 import { norm, now, rid } from "../util";
@@ -125,6 +125,7 @@ export async function createAccount(
 ): Promise<User> {
   const user = await repo.createUser(username, email, passwordHash, locale, emailVerified, link);
   // an account named in ADMIN_USERS becomes staff the moment it exists
+  clearAdminClaims();
   await syncAdmins();
   return user;
 }

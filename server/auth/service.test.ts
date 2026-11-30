@@ -115,6 +115,7 @@ mock.module("../http", () => ({
   ipOf: (req: Request) => req.headers.get("x-forwarded-for") || "local",
 }));
 mock.module("../site/roles", () => ({
+  clearAdminClaims: () => {},
   roleOf: (u: typeof base | null) => (u?.isAdmin ? (u.role === "moderator" ? "moderator" : "admin") : "user"),
   configAdminClaims: async () => new Map([...state.admins].map((name, index) => [name, index + 1])),
   syncAdmins: async () => {
