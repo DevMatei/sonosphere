@@ -211,7 +211,10 @@ export const websocket = {
 };
 
 // a user's tabs may be connected to different processes, so events fan out through Valkey
-type Fanout = { u: number; e?: object; bye?: true } | { listening: number; change: ListeningEvent["change"] };
+type Fanout =
+  | { u: number; e?: object; bye?: true }
+  | { us: number[]; e: object }
+  | { listening: number; change: ListeningEvent["change"] };
 const listeningSubscribers = new Set<(userId: number) => void>();
 export function onListeningChange(fn: (userId: number) => void) {
   listeningSubscribers.add(fn);
@@ -234,20 +237,18 @@ subscribe("live", (raw) => {
     });
     return;
   }
+  if ("us" in m) {
+    const text = JSON.stringify(m.e);
+    for (const userId of m.us) deliver(userId, text);
+    return;
+  }
   const set = sockets.get(m.u);
   if (!set) return;
   if (m.bye) {
     for (const ws of set) closeQuietly(ws, "Signed out");
     return;
   }
-  const text = JSON.stringify(m.e);
-  for (const ws of set) {
-    try {
-      ws.send(text);
-    } catch (e) {
-      log.debug("could not send live update", { userId: m.u, error: e });
-    }
-  }
+  deliver(m.u, JSON.stringify(m.e));
 });
 const send = (m: Fanout) => {
   publish("live", JSON.stringify(m)).catch((e) => {
@@ -256,8 +257,26 @@ const send = (m: Fanout) => {
   });
 };
 
+function deliver(userId: number, text: string) {
+  const set = sockets.get(userId);
+  if (!set) return;
+  for (const ws of set) {
+    try {
+      ws.send(text);
+    } catch (e) {
+      log.debug("could not send live update", { userId, error: e });
+    }
+  }
+}
+
 export function push(userId: number, event: object) {
   send({ u: userId, e: event });
+}
+
+export function pushMany(userIds: Iterable<number>, event: object) {
+  const us = [...new Set(userIds)];
+  if (us.length === 1) return push(us[0]!, event);
+  if (us.length > 1) send({ us, e: event });
 }
 
 function listeningText(target: User, change: ListeningEvent["change"]) {

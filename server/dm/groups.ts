@@ -1,9 +1,9 @@
 import { fail, HttpError } from "../http";
 import { tr } from "../i18n";
 import type { Locale } from "../../shared/i18n/core";
-import { push } from "../realtime";
+import { push, pushMany } from "../realtime";
 import { blockedAmong, blockedEither, findById, findByIds, type User } from "../users/repo";
-import { now } from "../util";
+import { inParallel, now } from "../util";
 import { mailMessage } from "../notifications/email";
 import {
   announceRemoved,
@@ -11,6 +11,7 @@ import {
   checkUnsend,
   DM,
   dmCounts,
+  dmCountsFor,
   dmLimits,
   gate,
   messageShape as directShape,
@@ -42,6 +43,8 @@ const GROUP = {
   TITLE_LENGTH: 80,
   NEW_PER_DAY: 10,
 };
+
+const MAIL_CONCURRENCY = 4;
 
 const notFound = (): never => fail(404, "conversationNotFound");
 
@@ -133,15 +136,9 @@ async function announce(groupId: number, messageId: number, gone: number[] = [])
     repo.membersOf([groupId]),
     repo.findGroup(groupId),
   ]);
-  const goneCounts = Promise.all(
-    gone.map(async (uid) => {
-      const counts = await dmCounts(uid);
-      push(uid, { t: "dm-group-gone", groupId, counts });
-      return counts;
-    })
-  );
   if (!row || !group) {
-    await goneCounts;
+    const counts = await dmCountsFor(gone);
+    for (const uid of gone) push(uid, { t: "dm-group-gone", groupId, counts: counts.get(uid)! });
     return notFound();
   }
   const message = messageShape(row);
@@ -154,24 +151,23 @@ async function announce(groupId: number, messageId: number, gone: number[] = [])
       );
   const to = recipients.filter(({ id }) => !blocked.has(id));
   const from = members.find((person) => person.id === message.from);
-  await Promise.all([
-    goneCounts,
-    ...to.map(async ({ id, unread }) => {
-      const event: DmEvent = { t: "dm-group", groupId, message, unread, counts: await dmCounts(id) };
-      if (message.event) event.group = { id: groupId, title: group.title, owner: group.ownerId, members };
-      else if (from && id !== from.id) {
-        const name =
-          group.title ||
-          members
-            .filter((m) => m.id !== id)
-            .map((m) => m.username)
-            .join(", ");
-        event.toast = { from, name };
-      }
-      push(id, event);
-    }),
-  ]);
-  return { message, to, goneCounts: await goneCounts };
+  const counts = await dmCountsFor([...gone, ...to.map((r) => r.id)]);
+  for (const uid of gone) push(uid, { t: "dm-group-gone", groupId, counts: counts.get(uid)! });
+  for (const { id, unread } of to) {
+    const event: DmEvent = { t: "dm-group", groupId, message, unread, counts: counts.get(id)! };
+    if (message.event) event.group = { id: groupId, title: group.title, owner: group.ownerId, members };
+    else if (from && id !== from.id) {
+      const name =
+        group.title ||
+        members
+          .filter((m) => m.id !== id)
+          .map((m) => m.username)
+          .join(", ");
+      event.toast = { from, name };
+    }
+    push(id, event);
+  }
+  return { message, to, goneCounts: gone.map((uid) => counts.get(uid)!) };
 }
 
 async function announced(me: User, groupId: number, messageId: number, gone: number[] = []): Promise<DmGroupSent> {
@@ -288,9 +284,11 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
     return repo.addMessageTx(tx, group.id, me.id, body, null, t);
   });
   const [{ message, to }, summary] = await Promise.all([announce(group.id, id), shapeFor(group.id, me.id)]);
-  for (const person of await findByIds(to.filter((r) => r.id !== me.id).map((r) => r.id))) {
-    await mailMessage(person, me.username, `g${group.id}`, false, body);
-  }
+  const people = await findByIds(to.filter((r) => r.id !== me.id).map((r) => r.id));
+  await inParallel(
+    MAIL_CONCURRENCY,
+    people.map((person) => () => mailMessage(person, me.username, `g${group.id}`, false, body))
+  );
   return { group: summary, message };
 }
 
@@ -400,9 +398,7 @@ export async function react(me: User, messageId: unknown, emoji: unknown): Promi
   canPost(me);
   if (m.deletedAt) fail(403, "cantReactMessage");
   const reactions = await toggle("group", m.id, me.id, await checkReaction(me.id, emoji));
-  for (const uid of await audience(m.groupId, me.id)) {
-    push(uid, { t: "dm-group-react", groupId: m.groupId, id: m.id, reactions });
-  }
+  pushMany(await audience(m.groupId, me.id), { t: "dm-group-react", groupId: m.groupId, id: m.id, reactions });
   return { reactions };
 }
 
@@ -410,7 +406,9 @@ export async function relayGroupTyping(userId: number, groupId: number): Promise
   const found = await repo.groupFor(groupId, userId);
   const me = await findById(userId);
   if (!found || !me) return;
-  for (const uid of await audience(groupId, userId)) {
-    if (uid !== userId) push(uid, { t: "dm-group-typing", groupId, name: me.username });
-  }
+  const ids = await audience(groupId, userId);
+  pushMany(
+    ids.filter((uid) => uid !== userId),
+    { t: "dm-group-typing", groupId, name: me.username }
+  );
 }

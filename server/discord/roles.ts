@@ -4,6 +4,7 @@ import { inviteCounts } from "../invites/repo";
 import * as repo from "./repo";
 import { API, GUILD_ID, TOKEN } from "./service";
 import { INVITE_TIERS, LINKED_ROLE, tierFor } from "../../shared/invites";
+import { inParallel } from "../util";
 
 type Member = { user: { id: string; bot?: boolean }; roles: string[] };
 
@@ -62,22 +63,6 @@ async function members(): Promise<Member[]> {
 }
 
 const CONCURRENCY = 4;
-
-async function inParallel(n: number, jobs: (() => Promise<unknown>)[]) {
-  let next = 0;
-  let failure: unknown;
-  const worker = async () => {
-    while (next < jobs.length) {
-      try {
-        await jobs[next++]!();
-      } catch (e) {
-        failure ??= e;
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
-  if (failure) throw failure;
-}
 
 export async function syncRoles() {
   if (!TOKEN) return;

@@ -10,7 +10,13 @@ import { mailMessage } from "../notifications/email";
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./repo";
 import { checkReaction, reactionsOf, toggle } from "./reactions";
-import { unreadGroups, memberIds, sentSinceTx as groupSentSinceTx, type GroupRemoved } from "./groups.repo";
+import {
+  unreadGroups,
+  unreadGroupsFor,
+  memberIds,
+  sentSinceTx as groupSentSinceTx,
+  type GroupRemoved,
+} from "./groups.repo";
 import type { Flag, Message, Thread, Tx } from "./repo";
 import type {
   DmAccepted,
@@ -244,6 +250,18 @@ export async function dmCounts(userId: number): Promise<DmCounts> {
   return { ...counts, unread: counts.unread + groups };
 }
 
+export async function dmCountsFor(userIds: number[]): Promise<Map<number, DmCounts>> {
+  const ids = [...new Set(userIds)];
+  const out = new Map<number, DmCounts>(ids.map((id) => [id, { unread: 0, requests: 0 }]));
+  if (!ids.length) return out;
+  const [direct, groups] = await Promise.all([repo.unreadCountsFor(ids), unreadGroupsFor(ids)]);
+  for (const id of ids) {
+    const counts = direct.get(id) ?? { unread: 0, requests: 0 };
+    out.set(id, { unread: counts.unread + (groups.get(id) ?? 0), requests: counts.requests });
+  }
+  return out;
+}
+
 export async function send(from: User, to: User, rawBody: unknown): Promise<DmSent> {
   const body = tidy(rawBody);
   if (!body) fail(400, "writeMessageFirst");
@@ -331,19 +349,27 @@ async function removeMessage(messageId: number, byUserId: number): Promise<void>
 export const removeMessageTx = (tx: Tx, messageId: number, byUserId: number): Promise<repo.Removed | null> =>
   repo.softDeleteTx(tx, messageId, byUserId, now());
 
+type RemovedEvent =
+  | { t: "dm-group-deleted"; groupId: number; id: number }
+  | { t: "dm-deleted"; threadId: number; id: number };
+
 export async function announceRemoved(removed: readonly (repo.Removed | GroupRemoved | null)[]): Promise<void> {
+  const events: { uid: number; event: RemovedEvent }[] = [];
   for (const m of removed) {
     if (!m) continue;
     if ("groupId" in m) {
       for (const uid of await memberIds(m.groupId)) {
-        emit(uid, { t: "dm-group-deleted", groupId: m.groupId, id: m.id, counts: await dmCounts(uid) });
+        events.push({ uid, event: { t: "dm-group-deleted", groupId: m.groupId, id: m.id } });
       }
-      continue;
-    }
-    for (const uid of [m.userLo, m.userHi]) {
-      emit(uid, { t: "dm-deleted", threadId: m.threadId, id: m.id, counts: await dmCounts(uid) });
+    } else {
+      for (const uid of [m.userLo, m.userHi]) {
+        events.push({ uid, event: { t: "dm-deleted", threadId: m.threadId, id: m.id } });
+      }
     }
   }
+  if (!events.length) return;
+  const counts = await dmCountsFor(events.map(({ uid }) => uid));
+  for (const { uid, event } of events) emit(uid, { ...event, counts: counts.get(uid)! });
 }
 
 export async function list(

@@ -204,6 +204,29 @@ export async function unreadGroups(userId: number): Promise<number> {
   )[0].c;
 }
 
+/** The same count as unreadGroups, for a whole set of viewers in one grouped query. */
+export async function unreadGroupsFor(userIds: number[]): Promise<Map<number, number>> {
+  if (!userIds.length) return new Map();
+  const rows = [
+    ...(await db.execute<{ id: number; c: number }>(sql`
+      SELECT g.user_id AS id, count(*) AS c
+      FROM ${dmGroupMembers} AS g
+      JOIN unnest(${sql.param(userIds)}::int[]) AS v(id) ON v.id = g.user_id
+      WHERE EXISTS (
+        SELECT 1 FROM ${dmGroupMessages} AS m
+        WHERE m.group_id = g.group_id
+          AND m.id > g.read_id
+          AND m.id > g.cleared_id
+          AND m.sender_id <> g.user_id
+          AND m.deleted_at IS NULL
+          AND m.event IS NULL
+      )
+      GROUP BY g.user_id
+    `)),
+  ];
+  return new Map(rows.map((row) => [row.id, Number(row.c)]));
+}
+
 export async function unreadSince(userId: number, since: number): Promise<{ messages: number; people: number }> {
   const rows = await db
     .select({ sender: dmGroupMessages.senderId, c: count() })

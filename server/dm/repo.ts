@@ -186,6 +186,31 @@ export async function unreadCounts(userId: number): Promise<DmCounts> {
   return { unread: row?.unread ?? 0, requests: row?.requests ?? 0 };
 }
 
+/** The same counts as unreadCounts, for a whole set of viewers in one grouped query. */
+export async function unreadCountsFor(userIds: number[]): Promise<Map<number, DmCounts>> {
+  const out = new Map<number, DmCounts>();
+  if (!userIds.length) return out;
+  const rows = [
+    ...(await db.execute<{ id: number; unread: number; requests: number }>(sql`
+      SELECT v.id AS id,
+        count(DISTINCT t.id) FILTER (WHERE t.status = 'active') AS unread,
+        count(DISTINCT t.id) FILTER (WHERE t.status = 'request' AND t.requester_id <> v.id) AS requests
+      FROM unnest(${sql.param(userIds)}::int[]) AS v(id)
+      JOIN ${dmThreads} AS t ON t.user_lo = v.id OR t.user_hi = v.id
+      JOIN ${dmMessages} AS m ON m.thread_id = t.id
+      WHERE m.sender_id <> v.id
+        AND m.deleted_at IS NULL
+        AND m.id > CASE
+          WHEN t.user_lo = v.id THEN greatest(t.lo_read, t.lo_cleared)
+          ELSE greatest(t.hi_read, t.hi_cleared)
+        END
+      GROUP BY v.id
+    `)),
+  ];
+  for (const row of rows) out.set(row.id, { unread: Number(row.unread), requests: Number(row.requests) });
+  return out;
+}
+
 export async function unreadSince(userId: number, since: number): Promise<{ messages: number; people: number }> {
   const t = alias(dmThreads, "t");
   const m = alias(dmMessages, "m");

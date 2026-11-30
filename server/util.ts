@@ -16,6 +16,23 @@ export const asObject = (v: unknown): Record<string, unknown> | null => (isObjec
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const first = async <T>(rows: PromiseLike<T[]>): Promise<T | null> => (await rows)[0] ?? null;
 
+/** Runs the jobs with at most `n` in flight, then rethrows the first failure. */
+export async function inParallel(n: number, jobs: readonly (() => Promise<unknown>)[]): Promise<void> {
+  let next = 0;
+  let failure: unknown;
+  const worker = async () => {
+    while (next < jobs.length) {
+      try {
+        await jobs[next++]!();
+      } catch (e) {
+        failure ??= e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+  if (failure) throw failure;
+}
+
 const NETWORK_ERRORS = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE", "EAI_AGAIN", "ConnectionClosed"]);
 
 export function isNetworkError(e: unknown): boolean {
