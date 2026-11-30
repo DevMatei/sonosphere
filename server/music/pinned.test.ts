@@ -64,3 +64,24 @@ test("formats IPv6 targets and falls through an unreachable address", async () =
 
   expect(urls).toEqual(["http://[2001:db8::1]/rest/ping", "http://203.0.113.8/rest/ping"]);
 });
+
+test("uses the addresses already checked instead of resolving again", async () => {
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    calls.push(String(input));
+    return new Response("ok");
+  }) as typeof fetch;
+  let resolved = false;
+
+  await pinnedFetch(
+    "https://music.example/rest/ping",
+    { resolved: { state: "ok", addresses: [{ address: "203.0.113.9", family: 4 }] } },
+    async () => {
+      resolved = true;
+      return { state: "ok", addresses: [] };
+    }
+  );
+
+  expect(resolved).toBe(false);
+  expect(calls).toEqual(["https://203.0.113.9/rest/ping"]);
+});

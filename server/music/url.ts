@@ -23,8 +23,12 @@ export function parseServerUrl(raw: unknown): ParsedServer {
   return { ok: true, base: url.origin + path, host: url.hostname };
 }
 
-export async function resolveHost(host: string): Promise<ResolvedHost> {
-  const bare = host.replace(/^\[|\]$/g, "");
+const RESOLVED_FOR = 60_000;
+const UNRESOLVED_FOR = 10_000;
+const RESOLVED_MAX = 500;
+const resolvedHosts = new Map<string, { until: number; host: ResolvedHost }>();
+
+async function lookupHost(bare: string): Promise<ResolvedHost> {
   let addresses: HostAddress[];
   const literal = isIP(bare);
   if (literal) {
@@ -47,6 +51,23 @@ export async function resolveHost(host: string): Promise<ResolvedHost> {
   if (process.env.MUSIC_SERVER_ALLOW_PRIVATE === "1" || process.env.SUBSONIC_ALLOW_PRIVATE === "1")
     return { state: "ok", addresses };
   return { state: addresses.some((a) => isPrivateAddress(a.address)) ? "private" : "ok", addresses };
+}
+
+export async function resolveHost(host: string): Promise<ResolvedHost> {
+  const bare = host.replace(/^\[|\]$/g, "").toLowerCase();
+  const hit = resolvedHosts.get(bare);
+  if (hit && hit.until > Date.now()) return hit.host;
+  const resolved = await lookupHost(bare);
+  if (!resolvedHosts.has(bare) && resolvedHosts.size >= RESOLVED_MAX) {
+    const oldest = resolvedHosts.keys().next().value;
+    if (oldest !== undefined) resolvedHosts.delete(oldest);
+  }
+  resolvedHosts.delete(bare);
+  resolvedHosts.set(bare, {
+    until: Date.now() + (resolved.state === "ok" ? RESOLVED_FOR : UNRESOLVED_FOR),
+    host: resolved,
+  });
+  return resolved;
 }
 
 export async function checkHost(host: string): Promise<HostCheck> {

@@ -1,6 +1,6 @@
-import { resolveHost } from "./url";
+import { resolveHost, type ResolvedHost } from "./url";
 
-type PinnedInit = RequestInit & { tls?: { serverName?: string }; proxy?: false };
+type PinnedInit = RequestInit & { tls?: { serverName?: string }; proxy?: false; resolved?: ResolvedHost };
 
 export class PinnedAddressError extends Error {
   constructor(public state: "private" | "unreachable") {
@@ -14,7 +14,7 @@ export async function pinnedFetch(
   resolve: typeof resolveHost = resolveHost
 ): Promise<Response> {
   const url = new URL(String(input));
-  const { state, addresses } = await resolve(url.hostname);
+  const { state, addresses } = init.resolved ?? (await resolve(url.hostname));
   if (state === "private") throw new PinnedAddressError("private");
   if (state === "unreachable" || !addresses.length) throw new PinnedAddressError("unreachable");
 
