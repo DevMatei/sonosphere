@@ -63,11 +63,9 @@ export async function appRoutes() {
       if (location)
         return new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
     }
-    const [{ user: viewer, actor }, found] = await Promise.all([
-      viewerOf(req).catch(() => ({ user: null, actor: null })),
-      pageSeo(url),
-    ]);
-    const data = escapeScript(JSON.stringify({ user: viewer ? await me(viewer, actor) : null }));
+    const { user: viewer, actor } = await viewerOf(req).catch(() => ({ user: null, actor: null }));
+    const [found, user] = await Promise.all([pageSeo(url, !!viewer), viewer ? me(viewer, actor) : null]);
+    const data = escapeScript(JSON.stringify({ user }));
     const scheme = viewer?.theme === "dark" || viewer?.theme === "light" ? ` data-scheme="${viewer.theme}"` : "";
     const home = /^\/+$/u.test(url.pathname);
     const publicHome = home && !viewer;

@@ -339,15 +339,32 @@ async function lookup(url: URL): Promise<Page> {
   return unknownRoute;
 }
 
-export async function pageSeo(url: URL): Promise<Page> {
+const catalogSeo = new Map<string, { page: Page; expires: number }>();
+const CATALOG_SEO_TTL = 2 * 60 * 1000;
+const CATALOG_SEO_LIMIT = 1024;
+const defaultPage: Page = { title: "Sonosphere", description: landing["/"][1] };
+
+export async function pageSeo(url: URL, signedIn: boolean): Promise<Page> {
+  const path = url.pathname.replace(/\/+$/, "");
+  const catalog = /^\/(?:music|tag)\/[^/]+/i.test(path);
+  if (catalog && signedIn) return defaultPage;
+  if (catalog) {
+    const cached = catalogSeo.get(path);
+    if (cached && cached.expires > Date.now()) return cached.page;
+  }
   try {
     const page = await lookup(url);
     if (!page.index && page.path && /\/\+wiki\/*$/i.test(url.pathname)) page.sharePath = `${page.path}/+wiki`;
+    if (catalog && page.path) {
+      catalogSeo.delete(path);
+      catalogSeo.set(path, { page, expires: Date.now() + CATALOG_SEO_TTL });
+      if (catalogSeo.size > CATALOG_SEO_LIMIT) catalogSeo.delete(catalogSeo.keys().next().value!);
+    }
     return page;
   } catch (error) {
     if (error instanceof URIError || (error instanceof HttpError && error.status === 404)) return missing;
     console.error("Could not resolve page metadata", error);
-    return { title: "Sonosphere", description: landing["/"][1] };
+    return defaultPage;
   }
 }
 
