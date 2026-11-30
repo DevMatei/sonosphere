@@ -399,6 +399,18 @@ test("trackPage gathers guests, loves, albums and similar tracks", async () => {
   expect(state.calls).toContain("want:album:5");
 });
 
+test("trackPage reuses cached audience counts", async () => {
+  await trackPage(track, 7);
+  state.calls = [];
+
+  const page = (await trackPage(track, 7)) as unknown as Record<string, unknown>;
+
+  expect(page.listeners).toBe(12);
+  expect(page.playcount).toBe(34);
+  expect(state.calls).not.toContain("counts:all");
+  expect(state.calls).toContain("plays-by:9:7");
+});
+
 test("trackPage with no viewer asks only for public totals", async () => {
   const page = (await trackPage(track, 0)) as unknown as Record<string, unknown>;
 

@@ -8,6 +8,7 @@ import { myTags, topTagNamesByItem, topTags } from "../tags/repo";
 import { now } from "../util";
 import { latestWiki } from "../wiki/repo";
 import type { AlbumPage, ArtistPage, ArtistSimilar, TrackPage, TrendPoint } from "../../shared/catalog";
+import type { Counts } from "../../shared/listening";
 import * as repo from "./repo";
 import { wantBare } from "../metadata/wanted";
 
@@ -15,6 +16,7 @@ const WEEK = 604800;
 // weeks start on Monday; the epoch fell on a Thursday
 const SHIFT = 259200;
 const EXTRAS_TTL = 5 * 60_000;
+const COUNTS_TTL = 60_000;
 
 type PageExtras = {
   wiki: Awaited<ReturnType<typeof latestWiki>>;
@@ -43,6 +45,17 @@ async function trend(scope: Scope, weeks = 26): Promise<TrendPoint[]> {
     start: (first + i) * WEEK - SHIFT,
     count: plays.get(first + i) || 0,
   }));
+}
+
+/** Page totals move slowly enough that a minute of reuse keeps bursts off the pool. */
+async function cachedCounts(scope: Scope): Promise<Counts> {
+  const key = `catalog-counts:${JSON.stringify(scope)}`;
+  const cached = await getJson<Counts>(key);
+  if (cached) return cached;
+
+  const value = await counts(scope);
+  await setJson(key, value, COUNTS_TTL);
+  return value;
 }
 
 export async function artistPage(a: repo.Artist, viewerId: number | undefined): Promise<ArtistPage> {
@@ -185,7 +198,7 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
 export async function trackPage(t: repo.TrackWithArtist, viewerId: number): Promise<TrackPage> {
   const [stats, guests, userPlaycount, loved, loves, tags, mine, wiki, albums, similar, weekly, topListeners, shouts] =
     await Promise.all([
-      counts({ trackId: t.id }),
+      cachedCounts({ trackId: t.id }),
       repo.guestsOn(t.id),
       viewerId ? repo.trackPlaysBy(t.id, viewerId) : 0,
       repo.hasLoved(viewerId, t.id),
