@@ -7,7 +7,6 @@ import {
   countDistinct,
   desc,
   eq,
-  exists,
   gt,
   gte,
   inArray,
@@ -478,13 +477,8 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
     const count_ = db
       .select({ c: count() })
       .from(tracks)
-      .where(
-        or(
-          gt(tracks.baseListeners, 0),
-          gt(tracks.basePlaycount, 0),
-          exists(db.select({ one: sql`1` }).from(userTracks).where(eq(userTracks.trackId, tracks.id)))
-        )
-      );
+      .leftJoin(all, eq(all.k, tracks.id))
+      .where(or(gt(tracks.baseListeners, 0), gt(tracks.basePlaycount, 0), isNotNull(all.pc)));
     const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
     return { items: await rows, total: total_ };
   }
