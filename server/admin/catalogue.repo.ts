@@ -18,7 +18,7 @@ import {
   type AnyColumn,
   type SQL,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import {
   albumFolds,
@@ -111,12 +111,34 @@ const artistPlays = () =>
       .where(eq(userArtists.artistId, artists.id))
   ).as("scrobbles");
 
-const albumOrArtist = (pattern: string) => or(matches(albums.titleNorm, pattern), matches(artists.nameNorm, pattern));
-const trackOrArtist = (pattern: string) => or(matches(tracks.titleNorm, pattern), matches(artists.nameNorm, pattern));
+function matchingReleaseIds(table: typeof albums | typeof tracks, pattern: string) {
+  return db
+    .select({ id: table.id })
+    .from(table)
+    .where(matches(table.titleNorm, pattern))
+    .union(
+      db
+        .select({ id: table.id })
+        .from(artists)
+        .innerJoin(table, eq(table.artistId, artists.id))
+        .where(matches(artists.nameNorm, pattern))
+    );
+}
+
+function searchPage(table: ReturnType<typeof tableOf>, label: AnyPgColumn, filter: SQL, pg: Page) {
+  return db
+    .select({ id: table.id })
+    .from(table)
+    .where(filter)
+    .orderBy(label, table.id)
+    .limit(pg.limit)
+    .offset(pg.offset)
+    .as("search_page");
+}
 
 export async function search(kind: Kind, pattern: string, pg: Page): Promise<CatalogueItem[]> {
   if (kind === "artist") {
-    const plays = artistPlays();
+    const page = searchPage(artists, artists.nameNorm, matches(artists.nameNorm, pattern), pg);
     return db
       .select({
         id: artists.id,
@@ -125,15 +147,14 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
         createdAt: artists.createdAt,
         tracks: artistTracks(),
         albums: artistAlbums(),
-        scrobbles: plays,
+        scrobbles: artistPlays(),
       })
       .from(artists)
-      .where(matches(artists.nameNorm, pattern))
-      .orderBy(desc(plays), artists.nameNorm)
-      .limit(pg.limit)
-      .offset(pg.offset);
+      .innerJoin(page, eq(page.id, artists.id))
+      .orderBy(artists.nameNorm, artists.id);
   }
   if (kind === "album") {
+    const page = searchPage(albums, albums.titleNorm, inArray(albums.id, matchingReleaseIds(albums, pattern)), pg);
     const plays = number(
       db
         .select({ c: tally(userAlbums.plays) })
@@ -153,11 +174,10 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
       })
       .from(albums)
       .innerJoin(artists, eq(artists.id, albums.artistId))
-      .where(albumOrArtist(pattern))
-      .orderBy(desc(plays), albums.titleNorm)
-      .limit(pg.limit)
-      .offset(pg.offset);
+      .innerJoin(page, eq(page.id, albums.id))
+      .orderBy(albums.titleNorm, albums.id);
   }
+  const page = searchPage(tracks, tracks.titleNorm, inArray(tracks.id, matchingReleaseIds(tracks, pattern)), pg);
   const plays = number(
     db
       .select({ c: tally(userTracks.plays) })
@@ -176,32 +196,16 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .where(trackOrArtist(pattern))
-    .orderBy(desc(plays), tracks.titleNorm)
-    .limit(pg.limit)
-    .offset(pg.offset);
+    .innerJoin(page, eq(page.id, tracks.id))
+    .orderBy(tracks.titleNorm, tracks.id);
 }
 
 export function searchCount(kind: Kind, pattern: string): Promise<number> {
   if (kind === "artist") {
     return total(db.select({ c: count() }).from(artists).where(matches(artists.nameNorm, pattern)));
   }
-  if (kind === "album") {
-    return total(
-      db
-        .select({ c: count() })
-        .from(albums)
-        .innerJoin(artists, eq(artists.id, albums.artistId))
-        .where(albumOrArtist(pattern))
-    );
-  }
-  return total(
-    db
-      .select({ c: count() })
-      .from(tracks)
-      .innerJoin(artists, eq(artists.id, tracks.artistId))
-      .where(trackOrArtist(pattern))
-  );
+  const ids = matchingReleaseIds(kind === "album" ? albums : tracks, pattern).as("matching_ids");
+  return total(db.select({ c: count() }).from(ids));
 }
 
 export const artistNames = () => db.select({ id: artists.id, name: artists.name }).from(artists).orderBy(artists.id);
