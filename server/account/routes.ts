@@ -30,7 +30,7 @@ import type { MeResponse, Ok } from "../../shared/auth";
 
 export const router = new Router();
 
-router.get<UsernameStatus>("/api/me/username", (c) => usernameStatus(need(c).id));
+router.get<UsernameStatus>("/api/me/username", (c) => usernameStatus(need(c)));
 
 router.post<MeResponse>("/api/me/username", async (c) => {
   const user = confirmed(poster(c));

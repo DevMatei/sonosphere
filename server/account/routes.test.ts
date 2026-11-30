@@ -152,8 +152,8 @@ mock.module("./usernames", () => ({
     state.calls.push(`change:${userId}:${actor.id}:${String(requested)}:${undo}`);
     return state.updatedUser;
   },
-  usernameStatus: async (userId: number) => {
-    state.calls.push(`status:${userId}`);
+  usernameStatus: async (user: Viewer) => {
+    state.calls.push(`status:${user.id}`);
     return state.status;
   },
 }));

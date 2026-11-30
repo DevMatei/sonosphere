@@ -36,7 +36,7 @@ export const router = new Router({ jsonOnly: true });
 router.get<AdminUsernameStatus>("/api/admin/users/:name/username", async (c) => {
   adminOnly(c);
   const target = await requireUser(c.params[0]!);
-  return { ...(await usernameStatus(target.id)), held: await heldUsernames(target.id) };
+  return { ...(await usernameStatus(target)), held: await heldUsernames(target.id) };
 });
 
 router.post<{ username: string }>("/api/admin/users/:name/username", async (c) => {

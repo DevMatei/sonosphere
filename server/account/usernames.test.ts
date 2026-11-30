@@ -8,7 +8,7 @@ type Query = { sql: string; params: unknown[] };
 const baseUser = {
   id: 7,
   username: "member",
-  usernameFont: "default",
+  usernameFont: "default" as const,
   profileAccent: null,
   profileAccentEnd: null,
   usernameNorm: "member",
@@ -48,6 +48,7 @@ const baseUser = {
   locale: "en",
   playbackOrder: "youtube",
   digestAt: null,
+  unreadNotifications: 0,
 };
 const userOrder = Object.keys(getTableColumns(users)) as (keyof typeof baseUser)[];
 const userRow = (u: typeof baseUser) => userOrder.map((key) => u[key]);
@@ -184,19 +185,17 @@ test("an alias resolves to the user holding the reservation", async () => {
 test("username status includes the shortest allowed name and an undo when available", async () => {
   state.invites = 30;
   state.latest = { ...baseHistory, reservedUntil: now() + 1000 };
-  const status = await usernames.usernameStatus(7);
+  const status = await usernames.usernameStatus(state.user!);
   expect(status).toEqual({
     username: "member",
     changeAfter: 0,
     shortest: 2,
     undo: { username: "oldname", expiresAt: state.latest.reservedUntil },
   });
+  expect(state.queries).toHaveLength(1);
 
   state.latest = { ...baseHistory, reservedUntil: now() - 1 };
-  expect((await usernames.usernameStatus(7)).undo).toBeNull();
-
-  state.user = null;
-  await expect(usernames.usernameStatus(7)).rejects.toMatchObject({ status: 404, key: "userNotFound" });
+  expect((await usernames.usernameStatus(state.user!)).undo).toBeNull();
 });
 
 test("changing a username records the old reservation and the new name", async () => {

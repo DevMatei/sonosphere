@@ -8,6 +8,7 @@ import { configAdminClaims, configAdmins } from "../site/roles";
 import { first, norm, now } from "../util";
 import { shortestUsername } from "../../shared/invites";
 import { inviteCount } from "../invites/repo";
+import type { User } from "../users/repo";
 import { canUndoUsername, checkUsername, USERNAME_COOLDOWN, USERNAME_RESERVATION } from "./username-policy";
 
 // Registration and renames share a lock: current names and unexpired aliases form one namespace.
@@ -65,13 +66,12 @@ const latestChange = (conn: Conn, id: number) =>
     conn.select().from(usernameHistory).where(eq(usernameHistory.userId, id)).orderBy(desc(usernameHistory.id)).limit(1)
   );
 
-export async function usernameStatus(userId: number): Promise<UsernameStatus> {
-  const user = (await first(db.select().from(users).where(eq(users.id, userId)).limit(1))) ?? missing("userNotFound");
-  const latest = await latestChange(db, userId);
+export async function usernameStatus(user: User): Promise<UsernameStatus> {
+  const [latest, invites] = await Promise.all([latestChange(db, user.id), inviteCount(user.id)]);
   return {
     username: user.username,
     changeAfter: user.usernameChangeAfter,
-    shortest: shortestUsername(await inviteCount(userId)),
+    shortest: shortestUsername(invites),
     undo:
       canUndoUsername(latest, now()) && latest ? { username: latest.previous, expiresAt: latest.reservedUntil } : null,
   };
