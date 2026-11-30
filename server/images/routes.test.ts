@@ -305,6 +305,18 @@ test("an unknown picture is not found", async () => {
   expect(await response.json()).toEqual({ error: "Image not found" });
 });
 
+test("large stored pictures are cached instead of read from the object store again", async () => {
+  state.foundImage = { key: "img/large" };
+  state.storeData.set("img/large.webp", new Uint8Array(200_000).fill(1));
+
+  const first = await request(`/api/image/${id(9)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.209" });
+  const second = await request(`/api/image/${id(9)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.210" });
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  expect(state.findImageCalls).toEqual([id(9)]);
+});
+
 test("stored pictures use their large or small object key", async () => {
   state.foundImage = { key: "img/key" };
   state.storeData.set("img/key.webp", bytes("large"));
