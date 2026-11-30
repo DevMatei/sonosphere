@@ -33,6 +33,7 @@ const state = {
   firstScrobble: null as number | null,
   feedback: { stamp: "a", tracks: new Set(), albums: new Set(), gone: new Set(), weight: new Map() } as Feedback,
   recommendations: { artists: [] as unknown[], tracks: [] as unknown[] },
+  recommendationsGate: null as Promise<void> | null,
   topAlbums: new Map<number, unknown[]>(),
   events: [] as unknown[],
   item: null as { row: Record<string, unknown> } | null,
@@ -114,8 +115,13 @@ mock.module("../recommend/service", () => ({
     state.calls.push(`feedback:${userId}`);
     return state.feedback;
   },
+  recommendedArtists: async (userId: number, limit: number) => {
+    state.calls.push(`recommendedArtists:${userId}:${limit}`);
+    return state.recommendations.artists;
+  },
   recommendations: async (userId: number, viewerId: number, artistLimit: number, trackLimit: number, fb: Feedback) => {
     state.calls.push(`recommendations:${userId}:${viewerId}:${artistLimit}:${trackLimit}:${fb.stamp}`);
+    if (state.recommendationsGate) await state.recommendationsGate;
     return state.recommendations;
   },
 }));
@@ -208,6 +214,7 @@ beforeEach(() => {
   state.firstScrobble = null;
   state.feedback = { stamp: "a", tracks: new Set(), albums: new Set(), gone: new Set(), weight: new Map() };
   state.recommendations = { artists: [], tracks: [] };
+  state.recommendationsGate = null;
   state.topAlbums = new Map();
   state.events = [];
   state.item = null;
@@ -489,6 +496,7 @@ test("recommendations pick one undismissed album per shown artist and cache the 
   });
   expect(state.calls).toContain("feedback:7");
   expect(state.calls).toContain("first:7");
+  expect(state.calls).toContain("recommendedArtists:7:30");
   expect(state.calls).toContain("recommendations:7:7:30:30:feedback-a");
   expect(state.calls).toContain("albumsByArtist:1,2:4");
   expect(state.calls).toContain(`events:${JSON.stringify({ from: NOW, fanOf: 7, alsoFanOf: [1, 2] })}:7:asc:20`);
@@ -501,6 +509,29 @@ test("recommendations pick one undismissed album per shown artist and cache the 
   await request("/api/recommended");
   expect(state.calls).toContain("recommendations:7:7:30:30:feedback-b");
   expect(state.calls.filter((call) => call.startsWith("recommendations:7:7:30:30:"))).toHaveLength(2);
+});
+
+test("recommended events and albums load while tracks are still being picked", async () => {
+  state.feedback = { ...state.feedback, stamp: "parallel" };
+  state.recommendations = { artists: [{ id: 1, name: "One" }], tracks: [] };
+  state.topAlbums = new Map([[1, [{ id: 21 }]]]);
+  state.events = [{ id: 9 }];
+  let open!: () => void;
+  state.recommendationsGate = new Promise((resolve) => {
+    open = resolve;
+  });
+
+  const pending = request("/api/recommended");
+  await Bun.sleep(1);
+
+  expect(state.calls).toContain("recommendedArtists:7:30");
+  expect(state.calls).toContain("albumsByArtist:1:4");
+  expect(state.calls).toContain(`events:${JSON.stringify({ from: NOW, fanOf: 7, alsoFanOf: [1] })}:7:asc:20`);
+  expect(state.calls.some((call) => call.startsWith("recommendations:7:7:30:30:"))).toBe(true);
+
+  open();
+  const response = await pending;
+  expect(response.status).toBe(200);
 });
 
 test("new listeners are told they have not listened yet", async () => {

@@ -6,7 +6,7 @@ import { counts, firstScrobble, friendPlays, siteTop, topAlbumsByArtist } from "
 import { requireItem } from "../catalog/service";
 import { isDislikeKind } from "../recommend/dislikes";
 import { setDislike } from "../recommend/repo";
-import { feedback, recommendations, type Feedback } from "../recommend/service";
+import { feedback, recommendations, recommendedArtists, type Feedback } from "../recommend/service";
 import { listEvents } from "../events/repo";
 import { getJson, setJson } from "../kv";
 import { now } from "../util";
@@ -220,10 +220,11 @@ type RecommendedPayload = Omit<Recommended, "listened">;
 const payloads = new Map<number, { stamp: string; at: number; v: Promise<RecommendedPayload> }>();
 
 async function loadRecommended(userId: number, fb: Feedback): Promise<RecommendedPayload> {
-  const { artists, tracks } = await recommendations(userId, userId, 30, 30, fb);
+  const artists = await recommendedArtists(userId, 30);
   const shown = artists.slice(0, 18);
   // what they play most, or what is being recommended to them, is on the bill
-  const [events, tops] = await Promise.all([
+  const [{ artists: picked, tracks }, events, tops] = await Promise.all([
+    recommendations(userId, userId, 30, 30, fb),
     listEvents({ from: now(), fanOf: userId, alsoFanOf: artists.map((a) => a.id) }, userId, "asc", 20),
     topAlbumsByArtist(
       shown.map((a) => a.id),
@@ -235,7 +236,7 @@ async function loadRecommended(userId: number, fb: Feedback): Promise<Recommende
     const album = tops.get(a.id)?.find((x) => !fb.albums.has(x.id));
     return album ? [album] : [];
   });
-  return { artists, tracks, albums, events };
+  return { artists: picked, tracks, albums, events };
 }
 
 function recommendedPayload(userId: number, fb: Feedback): Promise<RecommendedPayload> {
