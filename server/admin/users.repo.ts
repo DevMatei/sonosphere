@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, max, ne, notLike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, max, ne, notLike, or, sql, sum, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { markBan, unmarkBan } from "../auth/ips";
@@ -110,16 +110,44 @@ export async function listUsers(q: UserQuery) {
           q.searchEmail ? matches(users.email, p) : undefined
         );
   const where = and(FILTERS[q.filter], search);
-  const sortKeys = {
-    username: users.usernameNorm,
-    registered: users.registeredAt,
-    scrobbles: playsOf(userId),
-    reports: openReportsOf(userId, username),
-    login: loginOf(userId),
-  };
   const order = q.ascending ? asc : desc;
+  const plays = db
+    .select({ userId: userTracks.userId, n: sum(userTracks.plays).mapWith(Number).as("n") })
+    .from(userTracks)
+    .groupBy(userTracks.userId)
+    .as("user_plays");
+  const logins = db
+    .select({ userId: sessions.userId, last: max(sessions.createdAt).as("last") })
+    .from(sessions)
+    .groupBy(sessions.userId)
+    .as("user_logins");
+  // A report is against a profile when it targets the account or names it in its snapshot, once per report.
+  const reportPairs = db
+    .select({ userId: reports.targetId, reportId: reports.id })
+    .from(reports)
+    .where(and(eq(reports.status, "open"), eq(reports.targetType, "user")))
+    .union(
+      db
+        .select({ userId: users.id, reportId: reports.id })
+        .from(reports)
+        .innerJoin(users, eq(users.username, jsonField(reports.snapshot, "author")))
+        .where(eq(reports.status, "open"))
+    )
+    .as("report_pairs");
+  const reportCounts = db
+    .select({ userId: reportPairs.userId, n: count().as("n") })
+    .from(reportPairs)
+    .groupBy(reportPairs.userId)
+    .as("user_reports");
+  const sortKeys = {
+    username: sql`${users.usernameNorm}`,
+    registered: sql`${users.registeredAt}`,
+    scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number),
+    reports: sql<number>`coalesce(${reportCounts.n}, 0)`.mapWith(Number),
+    login: sql`${logins.last}`,
+  };
   const sortValue = sql`${sortKeys[q.sort]}`.as("sort_value");
-  const page = db
+  let pageQuery = db
     .select({
       id: users.id,
       username: users.username,
@@ -141,6 +169,11 @@ export async function listUsers(q: UserQuery) {
       sortValue,
     })
     .from(users)
+    .$dynamic();
+  if (q.sort === "scrobbles") pageQuery = pageQuery.leftJoin(plays, eq(plays.userId, users.id));
+  else if (q.sort === "reports") pageQuery = pageQuery.leftJoin(reportCounts, eq(reportCounts.userId, users.id));
+  else if (q.sort === "login") pageQuery = pageQuery.leftJoin(logins, eq(logins.userId, users.id));
+  const page = pageQuery
     .where(where)
     .orderBy(order(sortValue), desc(users.id))
     .limit(q.limit)
