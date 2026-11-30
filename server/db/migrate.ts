@@ -23,9 +23,9 @@ for (const table of TABLES) {
   for (const f of config.foreignKeys) if (f.getName()) CONSTRAINTS.add(f.getName()!);
   for (const p of config.primaryKeys) if (p.getName()) CONSTRAINTS.add(p.getName()!);
 }
-const MIGRATION_SQL = readMigrationFiles({ migrationsFolder })
-  .flatMap((m) => m.sql)
-  .join("\n");
+const migrations = readMigrationFiles({ migrationsFolder });
+const latestMigration = Math.max(0, ...migrations.map((m) => m.folderMillis));
+const MIGRATION_SQL = migrations.flatMap((m) => m.sql).join("\n");
 const named = (pattern: RegExp) => [...MIGRATION_SQL.matchAll(pattern)].map((m) => m[1]!.replaceAll('"', ""));
 const TRIGGERS = named(/CREATE\s+(?:OR\s+REPLACE\s+)?TRIGGER\s+"?([\w]+)"?/gi);
 const FUNCTIONS = named(/CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+"?([\w]+)"?\s*\(/gi);
@@ -68,11 +68,28 @@ async function assertSchema(one: postgres.Sql | postgres.TransactionSql) {
     );
 }
 
+async function lastAppliedMigration(tx: postgres.TransactionSql) {
+  const [table] = await tx`SELECT to_regclass('drizzle.__drizzle_migrations') AS t`;
+  if (!table?.t) return 0;
+  const [last] = await tx`SELECT max(created_at) AS at FROM drizzle.__drizzle_migrations`;
+  return Number(last?.at ?? 0);
+}
+
+const migrationLock = 727001;
+
 export async function applyMigrations(url: string) {
   const one = postgres(url, { max: 1, onnotice: () => {} });
   try {
-    // two processes starting together must not both migrate
-    await one`SELECT pg_advisory_lock(727001)`;
+    const ready = await one.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock_shared(${migrationLock})`;
+      if ((await lastAppliedMigration(tx)) < latestMigration) return false;
+      await assertSchema(tx);
+      return true;
+    });
+    if (ready) return;
+
+    // End the shared transaction before acquiring the exclusive lock to avoid lock upgrades.
+    await one`SELECT pg_advisory_lock(${migrationLock})`;
     await migrate(drizzle(one), { migrationsFolder });
     await assertSchema(one);
   } finally {
@@ -85,10 +102,10 @@ export async function checkMigrations(url: string) {
   const one = postgres(url, { max: 1, onnotice: () => {} });
   try {
     await one.begin(async (tx) => {
-      const [table] = await tx`SELECT to_regclass('drizzle.__drizzle_migrations') AS t`;
-      const [last] = table?.t ? await tx`SELECT max(created_at) AS at FROM drizzle.__drizzle_migrations` : [];
-      for (const m of readMigrationFiles({ migrationsFolder })) {
-        if (Number(last?.at ?? 0) >= m.folderMillis) continue;
+      await tx`SELECT pg_advisory_xact_lock(${migrationLock})`;
+      const last = await lastAppliedMigration(tx);
+      for (const m of migrations) {
+        if (last >= m.folderMillis) continue;
         for (const statement of m.sql) await tx.unsafe(statement);
       }
       await assertSchema(tx);

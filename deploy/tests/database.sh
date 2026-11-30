@@ -52,6 +52,24 @@ test "$(psql -At -d trial_db -c 'SELECT username FROM users')" = fixture
 snapshot > "$fixture/restored.sql"
 diff -u "$fixture/after.sql" "$fixture/restored.sql"
 
+echo 'Concurrent boots can migrate a fresh database and validate it again'
+psql -c 'CREATE DATABASE concurrent_db'
+boot concurrent_db '' 1 &
+first_boot=$!
+boot concurrent_db '' 1
+wait "$first_boot"
+boot concurrent_db '' 1
+test "$(psql -At -d concurrent_db -c 'SELECT count(*) FROM drizzle.__drizzle_migrations')" = \
+  "$(psql -At -d trial_db -c 'SELECT count(*) FROM drizzle.__drizzle_migrations')"
+
+echo 'A current migration journal does not hide schema drift'
+psql -d concurrent_db -c 'ALTER TABLE users RENAME COLUMN username TO broken_username' > /dev/null
+if boot concurrent_db '' 1 > "$fixture/error" 2>&1; then
+  echo 'Expected boot to fail with a missing column' >&2
+  exit 1
+fi
+grep -F 'column users.username' "$fixture/error"
+
 echo 'Failed legacy and restored preflights leave source data and schema unchanged'
 # A relation colliding with migration 0002 forces a failure after 0001 starts applying.
 psql -d source_db -c 'ALTER TABLE images ADD COLUMN key text' > /dev/null
