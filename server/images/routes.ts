@@ -5,7 +5,7 @@ import { bad, fail, ipOf, limit, limitWindows, missing, Router, type Ctx } from 
 
 import { exclusive, getJson, hits, setJson } from "../kv";
 import { store } from "../storage";
-import { caps, refundRead, spendRead } from "../storage/budget";
+import { caps, spendRead } from "../storage/budget";
 import { convert, sniff } from "./process";
 import { stripGifMetadata } from "./metadata";
 import { fetchRemote, sized, type Picture } from "./remote";
@@ -95,12 +95,13 @@ function recall(key: string): CachedPicture | null {
 }
 
 async function stored(key: string): Promise<Picture | null> {
-  if (!(await spendRead())) fail(503, "picturesUnavailableRestToday");
+  const refundRead = await spendRead();
+  if (!refundRead) return fail(503, "picturesUnavailableRestToday");
   try {
     const data = await store.get(key);
     return data && { mime: "image/webp", data };
   } catch (e) {
-    await refundRead();
+    refundRead();
     throw e;
   }
 }
