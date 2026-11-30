@@ -58,6 +58,49 @@ test("artistOverlap reports no fans when there is no overlap", async () => {
   expect(await repo.artistOverlap(1, 200, 400)).toEqual({ own: 0, fans: 0, others: [] });
 });
 
+test("saveSimilar stores each computed match once in canonical order", async () => {
+  await repo.saveSimilar(5, [
+    { id: 2, score: 0.4 },
+    { id: 9, score: 0.7 },
+  ]);
+
+  expect(state.queries).toHaveLength(2);
+  const [del, ins] = state.queries;
+  expect(del!.sql).toContain("delete");
+  expect(del!.sql).toContain('"similar_id"');
+  expect(ins!.sql).toContain("insert");
+  expect(ins!.params).toEqual([2, 5, 0.4, 5, 9, 0.7, "computed"]);
+});
+
+test("saveSimilar only clears computed matches", async () => {
+  await repo.saveSimilar(5, []);
+
+  expect(state.queries).toHaveLength(1);
+  expect(state.queries[0]!.params).toContain("computed");
+});
+
+test("similarIds reads matches stored in either direction", async () => {
+  state.rows = [[{ id: 9, score: 0.7 }]];
+
+  expect(await repo.similarIds(5, 6)).toEqual([{ id: 9, score: 0.7 }]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("UNION ALL");
+  expect(query!.params).toEqual([5, 5, 6]);
+});
+
+test("similarFor reads both directions without repeating a pair", async () => {
+  state.rows = [[{ from: 1, id: 2, score: 0.5 }]];
+
+  expect(await repo.similarFor([1, 2])).toEqual([{ from: 1, id: 2, score: 0.5 }]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("UNION");
+  expect(query!.params).toEqual([1, 2, 1, 2]);
+});
+
 test("similarArtistRows counts listeners for the limited matches in one query", async () => {
   state.rows = [[{ id: 2, name: "Two", image: null, match: 0.5, listeners: 9 }]];
 
@@ -66,9 +109,10 @@ test("similarArtistRows counts listeners for the limited matches in one query", 
   expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
   expect(query!.sql).toContain("WITH matched AS");
+  expect(query!.sql).toContain("UNION ALL");
   expect(query!.sql).toContain("GROUP BY");
   expect(query!.sql).not.toContain("SELECT COUNT(*) FROM");
-  expect(query!.params).toEqual([1, 12]);
+  expect(query!.params).toEqual([1, 1, 12]);
 });
 
 test("artistCards counts listeners for every card in one query", async () => {

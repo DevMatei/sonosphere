@@ -1,5 +1,5 @@
 import { lovedBy } from "../listening/loved";
-import { and, asc, count, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, or, sql, type SQL } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, transact } from "../db/client";
 export { databaseUrl } from "../db/client";
@@ -179,22 +179,29 @@ export async function artistTagSets(ids: number[]): Promise<Map<number, Set<numb
 }
 
 /**
- * Each match is also written the other way round, so the other artist's list picks it up without waiting for its
- * own refresh. Matches that came with imported data are left alone.
+ * Each computed match is stored once, with the smaller id first, so both artists see it without a second row.
+ * Matches that came with imported data are left alone.
  */
 export async function saveSimilar(artistId: number, matches: { id: number; score: number }[]) {
   await transact(async (tx) => {
     await tx
       .delete(similarArtists)
-      .where(and(eq(similarArtists.artistId, artistId), eq(similarArtists.source, "computed")));
+      .where(
+        and(
+          or(eq(similarArtists.artistId, artistId), eq(similarArtists.similarId, artistId)),
+          eq(similarArtists.source, "computed")
+        )
+      );
     if (!matches.length) return;
     await tx
       .insert(similarArtists)
-      .values(matches.map((m) => ({ artistId, similarId: m.id, score: m.score })))
-      .onConflictDoNothing();
-    await tx
-      .insert(similarArtists)
-      .values(matches.map((m) => ({ artistId: m.id, similarId: artistId, score: m.score })))
+      .values(
+        matches.map((m) => ({
+          artistId: Math.min(artistId, m.id),
+          similarId: Math.max(artistId, m.id),
+          score: m.score,
+        }))
+      )
       .onConflictDoUpdate({
         target: [similarArtists.artistId, similarArtists.similarId],
         set: { score: sql`excluded.score` },
@@ -204,20 +211,26 @@ export async function saveSimilar(artistId: number, matches: { id: number; score
 }
 
 export async function similarIds(artistId: number, limit: number) {
-  return db
-    .select({ id: similarArtists.similarId, score: similarArtists.score })
-    .from(similarArtists)
-    .where(eq(similarArtists.artistId, artistId))
-    .orderBy(desc(similarArtists.score), asc(similarArtists.similarId))
-    .limit(limit);
+  return rowsOf<{ id: number; score: number }>(sql`
+    SELECT id, MAX(score) AS score FROM (
+      SELECT ${similarArtists.similarId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
+      WHERE ${similarArtists.artistId} = ${artistId}
+      UNION ALL
+      SELECT ${similarArtists.artistId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
+      WHERE ${similarArtists.similarId} = ${artistId}
+    ) both GROUP BY id ORDER BY score DESC, id LIMIT ${limit}`);
 }
 
 export async function similarArtistRows(artistId: number, limit: number) {
   return rowsOf<{ id: number; name: string; image: string | null; match: number; listeners: number }>(sql`
     WITH matched AS (
-      SELECT ${similarArtists.similarId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
-      WHERE ${similarArtists.artistId} = ${artistId}
-      ORDER BY ${similarArtists.score} DESC, ${similarArtists.similarId} LIMIT ${limit}
+      SELECT id, MAX(score) AS score FROM (
+        SELECT ${similarArtists.similarId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
+        WHERE ${similarArtists.artistId} = ${artistId}
+        UNION ALL
+        SELECT ${similarArtists.artistId} AS id, ${similarArtists.score} AS score FROM ${similarArtists}
+        WHERE ${similarArtists.similarId} = ${artistId}
+      ) both GROUP BY id ORDER BY score DESC, id LIMIT ${limit}
     ),
     counts AS (
       SELECT ${userArtists.artistId} AS id, COUNT(*) AS c FROM ${userArtists}
@@ -386,10 +399,12 @@ export async function setDislike(userId: number, kind: string, itemId: number, a
 
 export async function similarFor(artistIds: number[]) {
   if (!artistIds.length) return [];
-  return db
-    .select({ from: similarArtists.artistId, id: similarArtists.similarId, score: similarArtists.score })
-    .from(similarArtists)
-    .where(inArray(similarArtists.artistId, artistIds));
+  return rowsOf<{ from: number; id: number; score: number }>(sql`
+    SELECT ${similarArtists.artistId} AS "from", ${similarArtists.similarId} AS id, ${similarArtists.score} AS score
+    FROM ${similarArtists} WHERE ${similarArtists.artistId} IN (${idList(artistIds)})
+    UNION
+    SELECT ${similarArtists.similarId} AS "from", ${similarArtists.artistId} AS id, ${similarArtists.score} AS score
+    FROM ${similarArtists} WHERE ${similarArtists.similarId} IN (${idList(artistIds)})`);
 }
 
 export async function artistCards(ids: number[]) {
