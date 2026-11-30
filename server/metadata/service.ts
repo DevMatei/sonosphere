@@ -1,13 +1,13 @@
 import { correct, mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { HttpError, type Viewer } from "../http";
 import { hasRoom, offer } from "../images/gallery";
-import { saveImage, saveRemoteImage } from "../images/repo";
+import { saveImage, saveRemoteArt, saveRemoteImage } from "../images/repo";
 import { convert } from "../images/process";
 import { attempt, exclusive, getJson, setAdd, setJson, setTake } from "../kv";
 import { listeningChanged } from "../realtime";
 import { isStaff } from "../site/roles";
 import { isTransientS3 } from "../storage/retry";
-import { isNetworkError, norm, now } from "../util";
+import { digest, isNetworkError, norm, now } from "../util";
 import * as Sentry from "@sentry/bun";
 import {
   findAlbum,
@@ -81,6 +81,12 @@ async function saveCover(albumId: number, bytes: Uint8Array): Promise<boolean> {
   }
 }
 const showPicture = (p: src.Picture) => saveRemoteImage(p.url, p.width, p.height);
+
+async function offerWikidataPhoto(artistId: number, url: string) {
+  const imageId = digest(url).slice(0, 32);
+  await saveRemoteArt(imageId, url);
+  await offer("artist", artistId, imageId);
+}
 
 /** Undefined when Spotify couldn't be asked now: the entry stays unasked and is asked again later. */
 async function askSpotify<T>(
@@ -217,7 +223,7 @@ async function artistPhoto(
       }
     );
     if (found !== undefined) {
-      if (found) await offer("artist", a.id, await showPicture(found));
+      if (found) await offerWikidataPhoto(a.id, found.url);
       await repo.setArtist(a.id, { wdAt: now() });
     }
     if (found) return;
@@ -781,6 +787,7 @@ const noSpotify = async () => null;
 // fifty to a query every 20 seconds clears the backlog in an hour or two, so Spotify is only asked about the artists
 // Wikidata has nothing for
 let wdFilling = false;
+const WIKIDATA_WRITES = 5;
 async function wikidataBackfill() {
   if (wdFilling) return;
   wdFilling = true;
@@ -789,11 +796,22 @@ async function wikidataBackfill() {
       const rows = await repo.wikidataDueArtists(50, now() - MONTH);
       if (!rows.length) return;
       const photos = await src.wikiPhotos(rows.map((r) => r.mbid!));
-      for (const r of rows) {
-        const p = photos.get(r.mbid!);
-        if (p) await offer("artist", r.id, await showPicture(p));
+      const answered: number[] = [];
+      for (let start = 0; start < rows.length; start += WIKIDATA_WRITES) {
+        const batch = rows.slice(start, start + WIKIDATA_WRITES);
+        const results = await Promise.allSettled(
+          batch.map(async ({ id, mbid }) => {
+            const photo = photos.get(mbid!);
+            if (photo) await offerWikidataPhoto(id, photo.url);
+            return id;
+          })
+        );
+        for (const result of results) {
+          if (result.status === "fulfilled") answered.push(result.value);
+          else quiet("wikidata photo")(result.reason);
+        }
       }
-      await repo.wikidataAnswered(rows.map((r) => r.id));
+      await repo.wikidataAnswered(answered);
     });
   } catch (e) {
     quiet("wikidata backfill")(e);
