@@ -14,6 +14,24 @@ import { wantBare } from "../metadata/wanted";
 const WEEK = 604800;
 // weeks start on Monday; the epoch fell on a Thursday
 const SHIFT = 259200;
+const EXTRAS_TTL = 5 * 60_000;
+
+type PageExtras = {
+  wiki: Awaited<ReturnType<typeof latestWiki>>;
+  images: number;
+};
+
+/** Wiki text and gallery size change rarely, so repeated views share one lookup. */
+async function pageExtras(kind: "artist" | "album", id: number): Promise<PageExtras> {
+  const key = `catalog-extras:${kind}:${id}`;
+  const cached = await getJson<PageExtras>(key);
+  if (cached) return cached;
+
+  const [wiki, images] = await Promise.all([latestWiki(kind, id), imageCount(kind, id)]);
+  const extras = { wiki, images };
+  await setJson(key, extras, EXTRAS_TTL);
+  return extras;
+}
 
 /** Plays per week, oldest first, with empty weeks included. */
 async function trend(scope: Scope, weeks = 26): Promise<TrendPoint[]> {
@@ -113,20 +131,20 @@ export async function similarWithTags(artistId: number): Promise<ArtistSimilar["
 }
 
 export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Promise<AlbumPage> {
-  const [stats, viewerStats, trackRows, images, tags, userTags, wiki, otherAlbums, trendPoints, listeners, shouts] =
+  const extras = pageExtras("album", al.id);
+  const [stats, viewerStats, trackRows, tags, userTags, otherAlbums, trendPoints, listeners, shouts] =
     await Promise.all([
       counts({ albumId: al.id }),
       viewerId ? counts({ albumId: al.id, userId: viewerId }) : null,
       repo.trackList(al.id, viewerId),
-      imageCount("album", al.id),
       topTags("album", al.id, 8),
       myTags(viewerId, "album", al.id),
-      latestWiki("album", al.id),
       repo.otherAlbums(al.artistId, al.id, 6),
       trend({ albumId: al.id }),
       repo.topListeners("album", al.id, 8),
       catalogShoutCount("album", al.id),
     ]);
+  const { wiki, images } = await extras;
   const { artistImage } = al;
   const tracks = trackRows.map((t) => ({
     position: t.position,

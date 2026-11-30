@@ -344,6 +344,18 @@ test("albumPage maps the track list and totals its duration", async () => {
   expect(state.calls).toContain("want:album:4");
 });
 
+test("albumPage reuses cached wiki text and gallery counts", async () => {
+  await albumPage(album, 7);
+  state.calls = [];
+
+  const page = (await albumPage(album, 7)) as unknown as Record<string, unknown>;
+
+  expect(page.wiki).toBe(state.wiki);
+  expect(page.imageCount).toBe(4);
+  expect(state.calls).not.toContain("wiki:album:5");
+  expect(state.calls).not.toContain("images:album:5");
+});
+
 test("albumPage uses the corrected MusicBrainz id before the stored one", async () => {
   state.albumMbid = "corrected-album";
 
