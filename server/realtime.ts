@@ -229,9 +229,11 @@ type Fanout =
   | { u: number; e?: object; bye?: true }
   | { us: number[]; e: object }
   | { listening: number; change: ListeningEvent["change"] }
+  | { ls: { u: number; change: ListeningEvent["change"] }[] }
   | { profile: number };
 type ListeningTarget = Pick<User, "id" | "username" | "hideRecent" | "privateListening" | "banned">;
 const LISTENING_CACHE_MS = 60_000;
+const LISTENING_FLUSH_MS = 100;
 const listeningTargets = new Map<number, { user: ListeningTarget; expires: number }>();
 const listeningSubscribers = new Set<(userId: number) => void>();
 export function onListeningChange(fn: (userId: number) => void) {
@@ -249,6 +251,16 @@ subscribe("live", (raw) => {
   }
   if ("profile" in m) {
     listeningTargets.delete(m.profile);
+    return;
+  }
+  if ("ls" in m) {
+    for (const { u, change } of m.ls) {
+      for (const fn of listeningSubscribers) fn(u);
+      fanoutListening(u, change).catch((e) => {
+        log.error("live listening fanout failed", { userId: u, error: e });
+        Sentry.captureException(e);
+      });
+    }
     return;
   }
   if ("listening" in m) {
@@ -343,8 +355,24 @@ async function fanoutListening(userId: number, change: ListeningEvent["change"])
   }
 }
 
+const listeningFlush = globalThis as {
+  __spinListeningPending?: Map<number, ListeningEvent["change"]>;
+  __spinListeningTimer?: ReturnType<typeof setTimeout>;
+};
+const pendingListeningChanges = (listeningFlush.__spinListeningPending ??= new Map());
+
+function flushListeningChanges() {
+  listeningFlush.__spinListeningTimer = undefined;
+  if (!pendingListeningChanges.size) return;
+  const ls = [...pendingListeningChanges].map(([u, change]) => ({ u, change }));
+  pendingListeningChanges.clear();
+  send({ ls });
+}
+
 export function listeningChanged(userId: number, change: ListeningEvent["change"]) {
-  send({ listening: userId, change });
+  if (pendingListeningChanges.get(userId) !== "scrobbles") pendingListeningChanges.set(userId, change);
+  if (listeningFlush.__spinListeningTimer) return;
+  listeningFlush.__spinListeningTimer = setTimeout(flushListeningChanges, LISTENING_FLUSH_MS);
 }
 
 export function listeningProfileChanged(userId: number) {

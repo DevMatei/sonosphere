@@ -136,6 +136,7 @@ const request = (headers: Record<string, string> = {}) =>
 const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve();
 };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 const user = (id: number, username: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -175,6 +176,7 @@ afterEach(() => {
 
 afterAll(() => {
   clearInterval((globalThis as { __spinSocketSweep?: ReturnType<typeof setInterval> }).__spinSocketSweep);
+  clearTimeout((globalThis as { __spinListeningTimer?: ReturnType<typeof setTimeout> }).__spinListeningTimer);
 });
 
 test("rejects WebSocket upgrades without a same-site origin", async () => {
@@ -407,6 +409,21 @@ test("fans out listening changes to subscribers with visibility rules", async ()
   expect(own.sent).toEqual([]);
 });
 
+test("fans out batched listening events", async () => {
+  const alice = user(206, "alice");
+  state.byName.set("alice", alice);
+  state.byId.set(206, alice);
+  const sock = socket({ userId: 601 });
+  websocket.open(sock as never);
+  websocket.message(sock as never, JSON.stringify({ t: "listen", names: ["alice"] }));
+  await flush();
+  sock.sent = [];
+
+  state.subscriber!(JSON.stringify({ ls: [{ u: 206, change: "nowplaying" }] }));
+  await flush();
+  expect(sock.sent).toEqual([JSON.stringify({ t: "listening", userId: 206, name: "alice", change: "nowplaying" })]);
+});
+
 test("notifies listening change hooks and supports unsubscribing", () => {
   const seen: number[] = [];
   const stop = onListeningChange((id) => seen.push(id));
@@ -449,14 +466,35 @@ test("publishes push, multi-push, listening and disconnect events", async () => 
   listeningProfileChanged(405);
   disconnect(404);
   await flush();
+  await settle();
 
   expect(published()).toEqual([
     { u: 400, e: { t: "one" } },
     { u: 401, e: { t: "two" } },
     { us: [401, 402], e: { t: "three" } },
-    { listening: 403, change: "nowplaying" },
     { profile: 405 },
     { u: 404, bye: true },
+    { ls: [{ u: 403, change: "nowplaying" }] },
+  ]);
+});
+
+test("coalesces listening changes per user into one publish", async () => {
+  listeningChanged(410, "nowplaying");
+  listeningChanged(411, "nowplaying");
+  listeningChanged(410, "scrobbles");
+  listeningChanged(411, "nowplaying");
+  listeningChanged(412, "scrobbles");
+  expect(state.published).toEqual([]);
+
+  await settle();
+  expect(published()).toEqual([
+    {
+      ls: [
+        { u: 410, change: "scrobbles" },
+        { u: 411, change: "nowplaying" },
+        { u: 412, change: "scrobbles" },
+      ],
+    },
   ]);
 });
 
