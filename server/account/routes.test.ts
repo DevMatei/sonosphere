@@ -66,6 +66,7 @@ const state = {
   ended: [] as string[],
   woken: 0,
   listened: [] as string[],
+  profiles: [] as number[],
   clears: [] as unknown[],
   exportBatches: [] as Record<string, unknown>[][],
   exported: [] as string[],
@@ -158,6 +159,7 @@ mock.module("./usernames", () => ({
 }));
 mock.module("../realtime", () => ({
   listeningChanged: (userId: number, change: string) => state.listened.push(`${userId}:${change}`),
+  listeningProfileChanged: (userId: number) => state.profiles.push(userId),
 }));
 mock.module("../listening/repo", () => ({
   deleteAllScrobbles: async (userId: number, audit?: (tx: unknown, deleted: number) => Promise<void>) => {
@@ -240,6 +242,7 @@ beforeEach(() => {
   state.ended = [];
   state.woken = 0;
   state.listened = [];
+  state.profiles = [];
   state.clears = [];
   state.exportBatches = [];
   state.exported = [];
@@ -252,6 +255,7 @@ test("username status and changes require a signed-in account", async () => {
   const changed = await request("/api/me/username", "POST", { username: "newname" });
   expect(await changed.json()).toEqual({ user: state.meUser });
   expect(state.calls).toEqual(["status:7", "change:7:7:newname:false", "me:7:7"]);
+  expect(state.profiles).toEqual([7]);
 
   state.user = null;
   state.actor = null;
@@ -278,6 +282,7 @@ test("undoing a username change marks it as an undo", async () => {
   const response = await request("/api/me/username/undo", "POST", {});
   expect(await response.json()).toEqual({ user: state.meUser });
   expect(state.calls).toContain("change:7:7:undefined:true");
+  expect(state.profiles).toEqual([7]);
 });
 
 test("username changes are throttled", async () => {
@@ -323,6 +328,7 @@ test("privacy-only changes are stored directly without confirmation", async () =
   const update = state.updates[0]!;
   expect(update.fields).toMatchObject({ hideRecent: true, theme: "dark", emailMuted: "follow" });
   expect(state.emailChanges).toEqual([]);
+  expect(state.profiles).toEqual([7]);
 });
 
 test("public changes need a confirmed address", async () => {

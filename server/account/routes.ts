@@ -14,7 +14,7 @@ import { profileLinks } from "../../shared/profile-links";
 import { PLAYBACK_SOURCES } from "../../shared/playback";
 import { isUsernameFont } from "../../shared/username-fonts";
 import { profileColors } from "./profile-accent";
-import { listeningChanged } from "../realtime";
+import { listeningChanged, listeningProfileChanged } from "../realtime";
 import { bad, bool, fail, limitWindows, oneOf, Router, throttle, tokenOf, type Viewer } from "../http";
 import { clearActAsCookie } from "../auth/session";
 import { isAdmin } from "../site/roles";
@@ -36,6 +36,7 @@ router.post<MeResponse>("/api/me/username", async (c) => {
   const user = confirmed(poster(c));
   await throttle(`username-change:${user.id}`, 20, 3600);
   const updated = await changeUsername(user.id, c.actor ?? user, c.body.username);
+  listeningProfileChanged(user.id);
   return { user: await me(updated, c.actor?.id === user.id ? updated : c.actor) };
 });
 
@@ -43,6 +44,7 @@ router.post<MeResponse>("/api/me/username/undo", async (c) => {
   const user = confirmed(poster(c));
   await throttle(`username-change:${user.id}`, 20, 3600);
   const updated = await changeUsername(user.id, c.actor ?? user, undefined, true);
+  listeningProfileChanged(user.id);
   return { user: await me(updated, c.actor?.id === user.id ? updated : c.actor) };
 });
 
@@ -134,8 +136,12 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
     await refuseBannedEmail(nextEmail);
   }
 
+  const listeningFieldsChanged = fields.hideRecent !== undefined || fields.privateListening !== undefined;
+
   if (!hasPublicFields && nextEmail === undefined && emailNotify === undefined) {
-    return { user: await me(await repo.updateProfile(db, u, fields), c.actor) };
+    const updated = await repo.updateProfile(db, u, fields);
+    if (listeningFieldsChanged) listeningProfileChanged(u.id);
+    return { user: await me(updated, c.actor) };
   }
 
   const updated = await transact(async (tx) => {
@@ -153,6 +159,7 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
     await recordChange(u.id, "realname", current.realname, updated.realname, tx);
     return updated;
   });
+  if (listeningFieldsChanged) listeningProfileChanged(u.id);
   if (nextEmail !== undefined) wakeDelivery();
   return { user: await me(updated, c.actor) };
 });

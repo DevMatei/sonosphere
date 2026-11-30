@@ -5,7 +5,7 @@ import { configAdminIds, isAdmin, isStaff, roleOf } from "../site/roles";
 import { audit, auditTx } from "../site/audit";
 import { changeRole } from "../site/repo";
 import { like, norm, now } from "../util";
-import { disconnect } from "../realtime";
+import { disconnect, listeningProfileChanged } from "../realtime";
 import { canAct, note, paging } from "./common";
 import { requireUser } from "../users/service";
 import type { User } from "../users/repo";
@@ -46,6 +46,7 @@ router.post<{ username: string }>("/api/admin/users/:name/username", async (c) =
     bad("configuredAdmin", { username: target.username });
   }
   const updated = await changeUsername(target.id, actor, c.body.username, false, true, note(c));
+  listeningProfileChanged(target.id);
   return { username: updated.username };
 });
 
@@ -211,6 +212,7 @@ router.post<BanResult>("/api/admin/users/:name/ban", async (c) => {
   if (banned) await canAct(me, t, "ban");
   else if (t.id === me.id) bad("cantChangeOwnBan");
   await repo.setBanned(me, t.id, banned, note(c), userAction(banned ? "user.ban" : "user.unban", t, note(c)));
+  listeningProfileChanged(t.id);
   // live sockets close now, not at the next session sweep
   if (banned) disconnect(t.id);
   return { banned };

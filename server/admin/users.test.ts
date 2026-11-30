@@ -61,6 +61,7 @@ const state = {
   calls: [] as unknown[][],
   audits: [] as unknown[][],
   disconnects: [] as number[],
+  profiles: [] as number[],
   banEntry: null as Record<string, unknown> | null,
   deleteEntry: null as Record<string, unknown> | null,
 };
@@ -113,6 +114,9 @@ mock.module("../auth/service", () => ({
 mock.module("../realtime", () => ({
   disconnect: (id: number) => {
     state.disconnects.push(id);
+  },
+  listeningProfileChanged: (id: number) => {
+    state.profiles.push(id);
   },
 }));
 mock.module("../users/service", () => ({
@@ -288,6 +292,7 @@ beforeEach(() => {
   state.calls = [];
   state.audits = [];
   state.disconnects = [];
+  state.profiles = [];
   state.banEntry = null;
   state.deleteEntry = null;
 });
@@ -305,6 +310,7 @@ test("staff can inspect and manage a username", async () => {
   });
   expect(await changed.json()).toEqual({ username: "alice" });
   expect(state.calls).toContainEqual(["changeUsername", 9, admin, "  new-alice  ", false, true, "request"]);
+  expect(state.profiles).toEqual([9]);
 
   await request("/api/admin/users/alice/username/release", "POST", { note: "freed" });
   expect(state.calls).toContainEqual(["manageUsernames", 9, admin, "release", "freed"]);
@@ -470,6 +476,7 @@ test("banning disconnects the account and records the reason", async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ banned: true });
   expect(state.disconnects).toEqual([9]);
+  expect(state.profiles).toEqual([9]);
   expect(state.banEntry).toMatchObject({
     action: "user.ban",
     targetType: "user",

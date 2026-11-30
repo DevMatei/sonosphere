@@ -32,6 +32,7 @@ const state = {
   hitsCalls: [] as unknown[][],
   byName: new Map<string, unknown>(),
   byId: new Map<number, unknown>(),
+  idCalls: [] as number[],
   canSee: true,
   nameCalls: [] as string[],
   published: [] as { channel: string; message: string }[],
@@ -72,15 +73,27 @@ mock.module("./users/repo", () => ({
       })
     );
   },
-  findById: async (id: number) => state.byId.get(id) ?? null,
+  findById: async (id: number) => {
+    state.idCalls.push(id);
+    return state.byId.get(id) ?? null;
+  },
 }));
 mock.module("./users/service", () => ({
   canSee: () => state.canSee,
 }));
 
 const realtime = (await import(`./realtime.ts?test=${crypto.randomUUID()}`)) as typeof import("./realtime");
-const { disconnect, listeningChanged, onClientMessage, onListeningChange, push, pushMany, upgrade, websocket } =
-  realtime;
+const {
+  disconnect,
+  listeningChanged,
+  listeningProfileChanged,
+  onClientMessage,
+  onListeningChange,
+  push,
+  pushMany,
+  upgrade,
+  websocket,
+} = realtime;
 
 const sockets: FakeSocket[] = [];
 
@@ -143,6 +156,7 @@ beforeEach(() => {
   state.hitsCalls = [];
   state.byName = new Map();
   state.byId = new Map();
+  state.idCalls = [];
   state.canSee = true;
   state.nameCalls = [];
   state.published = [];
@@ -362,20 +376,31 @@ test("fans out listening changes to subscribers with visibility rules", async ()
   const text = JSON.stringify({ t: "listening", userId: 204, name: "alice", change: "start" });
   expect(own.sent).toEqual([text]);
   expect(other.sent).toEqual([text]);
+  expect(state.idCalls).toEqual([204]);
+
+  own.sent = [];
+  other.sent = [];
+  state.subscriber!(JSON.stringify({ listening: 204, change: "nowplaying" }));
+  await flush();
+  expect(state.idCalls).toEqual([204]);
 
   own.sent = [];
   other.sent = [];
   state.byId.set(204, { ...alice, hideRecent: true });
+  listeningProfileChanged(204);
   state.subscriber!(JSON.stringify({ listening: 204, change: "stop" }));
   await flush();
+  expect(state.idCalls).toEqual([204, 204]);
   expect(own.sent).toEqual([JSON.stringify({ t: "listening", userId: 204, name: "alice", change: "stop" })]);
   expect(other.sent).toEqual([]);
 
   own.sent = [];
   other.sent = [];
   state.byId.set(204, { ...alice, banned: true });
+  state.subscriber!(JSON.stringify({ profile: 204 }));
   state.subscriber!(JSON.stringify({ listening: 204, change: "stop" }));
   await flush();
+  expect(state.idCalls).toEqual([204, 204, 204]);
   expect(own.sent).toEqual([]);
 });
 
@@ -418,6 +443,7 @@ test("publishes push, multi-push, listening and disconnect events", async () => 
   pushMany([401, 402], { t: "three" });
   pushMany([], { t: "never" });
   listeningChanged(403, "nowplaying");
+  listeningProfileChanged(405);
   disconnect(404);
   await flush();
 
@@ -426,6 +452,7 @@ test("publishes push, multi-push, listening and disconnect events", async () => 
     { u: 401, e: { t: "two" } },
     { us: [401, 402], e: { t: "three" } },
     { listening: 403, change: "nowplaying" },
+    { profile: 405 },
     { u: 404, bye: true },
   ]);
 });

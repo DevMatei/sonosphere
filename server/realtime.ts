@@ -225,7 +225,11 @@ export const websocket = {
 type Fanout =
   | { u: number; e?: object; bye?: true }
   | { us: number[]; e: object }
-  | { listening: number; change: ListeningEvent["change"] };
+  | { listening: number; change: ListeningEvent["change"] }
+  | { profile: number };
+type ListeningTarget = Pick<User, "id" | "username" | "hideRecent" | "privateListening" | "banned">;
+const LISTENING_CACHE_MS = 60_000;
+const listeningTargets = new Map<number, { user: ListeningTarget; expires: number }>();
 const listeningSubscribers = new Set<(userId: number) => void>();
 export function onListeningChange(fn: (userId: number) => void) {
   listeningSubscribers.add(fn);
@@ -238,6 +242,10 @@ subscribe("live", (raw) => {
   try {
     m = JSON.parse(raw) as Fanout;
   } catch {
+    return;
+  }
+  if ("profile" in m) {
+    listeningTargets.delete(m.profile);
     return;
   }
   if ("listening" in m) {
@@ -290,14 +298,33 @@ export function pushMany(userIds: Iterable<number>, event: object) {
   if (us.length > 1) send({ us, e: event });
 }
 
-function listeningText(target: User, change: ListeningEvent["change"]) {
+function listeningText(target: ListeningTarget, change: ListeningEvent["change"]) {
   const event: ListeningEvent = { t: "listening", userId: target.id, name: target.username, change };
   return JSON.stringify(event);
 }
 
+async function listeningTarget(userId: number): Promise<ListeningTarget | null> {
+  const cached = listeningTargets.get(userId);
+  if (cached && cached.expires > Date.now()) return cached.user;
+  const user = await findById(userId);
+  if (!user) {
+    listeningTargets.delete(userId);
+    return null;
+  }
+  const target = {
+    id: user.id,
+    username: user.username,
+    hideRecent: user.hideRecent,
+    privateListening: user.privateListening,
+    banned: user.banned,
+  };
+  listeningTargets.set(userId, { user: target, expires: Date.now() + LISTENING_CACHE_MS });
+  return target;
+}
+
 async function fanoutListening(userId: number, change: ListeningEvent["change"]) {
   if (!listeningSockets.has(userId)) return;
-  const target = await findById(userId);
+  const target = await listeningTarget(userId);
   if (!target || target.banned) return;
   const set = listeningSockets.get(userId);
   if (!set) return;
@@ -315,6 +342,11 @@ async function fanoutListening(userId: number, change: ListeningEvent["change"])
 
 export function listeningChanged(userId: number, change: ListeningEvent["change"]) {
   send({ listening: userId, change });
+}
+
+export function listeningProfileChanged(userId: number) {
+  listeningTargets.delete(userId);
+  send({ profile: userId });
 }
 
 export function disconnect(userId: number) {
