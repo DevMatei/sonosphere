@@ -275,32 +275,47 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true
     return { items: rows, total: total_ };
   }
   const ids = s.artistId ? [s.artistId] : s.artistIds;
+  // Aggregate per track and listener before expanding credits so a play is read once, not once per credited artist.
+  const plays = db.$with("artist_plays").as(
+    db
+      .select({
+        trackId: scrobbles.trackId,
+        userId: scrobbles.userId,
+        artistId: scrobbles.artistId,
+        plays: count().as("plays"),
+      })
+      .from(scrobbles)
+      .where(within(s))
+      .groupBy(scrobbles.trackId, scrobbles.userId, scrobbles.artistId)
+  );
   const credits = sql`lateral (
-    select ${scrobbles.artistId}
+    select ${plays.artistId}
     union all
     select ${trackArtists.artistId}
     from ${trackArtists}
-    where ${trackArtists.trackId} = ${scrobbles.trackId}
+    where ${trackArtists.trackId} = ${plays.trackId}
   ) as credit(artist_id)`;
   const artistId = sql<number>`credit.artist_id`;
-  const w = and(within(s), ids && inArray(artistId, ids));
-  const plays = count().as("playcount");
-  const heard = countDistinct(scrobbles.userId).as("listeners");
+  const mentioned = ids && inArray(artistId, ids);
+  const playcount = sql<number>`SUM(${plays.plays})`.as("playcount");
+  const heard = countDistinct(plays.userId).as("listeners");
   const items = db
-    .select({ ...artistCols, playcount: plays, listeners: heard })
-    .from(scrobbles)
+    .with(plays)
+    .select({ ...artistCols, playcount, listeners: heard })
+    .from(plays)
     .innerJoin(credits, sql`true`)
     .innerJoin(artists, eq(artists.id, artistId))
-    .where(w)
+    .where(mentioned)
     .groupBy(artists.id)
-    .orderBy(...(s.global ? [desc(heard), desc(plays)] : [desc(plays), desc(heard)]), artists.name, artists.id)
+    .orderBy(...(s.global ? [desc(heard), desc(playcount)] : [desc(playcount), desc(heard)]), artists.name, artists.id)
     .limit(limit)
     .offset(offset);
   const count_ = db
+    .with(plays)
     .select({ c: countDistinct(artistId) })
-    .from(scrobbles)
+    .from(plays)
     .innerJoin(credits, sql`true`)
-    .where(w);
+    .where(mentioned);
   const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
   return { items: rows, total: total_ };
 }
