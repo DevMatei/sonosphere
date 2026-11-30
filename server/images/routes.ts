@@ -129,19 +129,22 @@ const artKey = (id: string) => `art:${id}`;
 // Pictures bypass the shared request budget, so this window stops loops without touching Valkey per file.
 const IMAGE_BUDGET = 1500;
 const WINDOW_MS = 60_000;
-type PictureWindow = { minute: number; used: number; allowed: Promise<boolean> };
-const windows = new Map<string, PictureWindow>();
+type PictureWindow = { used: number; allowed: Promise<boolean> };
+const windows = new Map<number, Map<string, PictureWindow>>();
 
 async function allowPicture(ip: string): Promise<boolean> {
   const minute = Math.floor(Date.now() / WINDOW_MS);
-  let w = windows.get(ip);
-  if (!w || w.minute !== minute) {
-    if (windows.size > 10_000) {
-      for (const [key, entry] of windows) if (entry.minute < minute) windows.delete(key);
-    }
+  let bucket = windows.get(minute);
+  if (!bucket) {
+    for (const key of windows.keys()) if (key < minute) windows.delete(key);
+    bucket = new Map();
+    windows.set(minute, bucket);
+  }
+  let w = bucket.get(ip);
+  if (!w) {
     // One shared check per address per minute; every other picture request reuses the decision.
-    w = { minute, used: 0, allowed: hits(`image-ip:${ip}`, IMAGE_BUDGET * 4, 60).then((wait) => wait === 0) };
-    windows.set(ip, w);
+    w = { used: 0, allowed: hits(`image-ip:${ip}`, IMAGE_BUDGET * 4, 60).then((wait) => wait === 0) };
+    bucket.set(ip, w);
   }
   if (!(await w.allowed)) return false;
   if (w.used >= IMAGE_BUDGET) return false;
