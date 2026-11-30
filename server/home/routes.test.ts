@@ -511,6 +511,35 @@ test("recommendations pick one undismissed album per shown artist and cache the 
   expect(state.calls.filter((call) => call.startsWith("recommendations:7:7:30:30:"))).toHaveLength(2);
 });
 
+test("the recommended payload cache evicts the least recently used viewer", async () => {
+  state.feedback = { ...state.feedback, stamp: "lru" };
+  const load = (id: number) => {
+    state.user = { ...member, id } as Viewer;
+    state.actor = state.user;
+    return request("/api/recommended");
+  };
+  const loads = () => state.calls.filter((call) => call.startsWith("recommendedArtists:")).length;
+
+  for (let id = 1000; id < 2000; id++) await load(id);
+  await load(1000);
+  expect(loads()).toBe(1000);
+
+  await load(2000);
+  expect(loads()).toBe(1001);
+  await load(1000);
+  expect(loads()).toBe(1001);
+  await load(1001);
+  expect(loads()).toBe(1002);
+
+  setSystemTime(new Date(Date.now() + 71_000));
+  try {
+    await load(1000);
+  } finally {
+    setSystemTime();
+  }
+  expect(loads()).toBe(1003);
+});
+
 test("recommended events and albums load while tracks are still being picked", async () => {
   state.feedback = { ...state.feedback, stamp: "parallel" };
   state.recommendations = { artists: [{ id: 1, name: "One" }], tracks: [] };

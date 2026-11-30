@@ -216,8 +216,10 @@ router.get<Home>(
 );
 
 const PAYLOAD_FOR = 60_000;
+const PAYLOAD_JITTER = 10_000;
+const PAYLOADS = 1_000;
 type RecommendedPayload = Omit<Recommended, "listened">;
-const payloads = new Map<number, { stamp: string; at: number; v: Promise<RecommendedPayload> }>();
+const payloads = new Map<number, { stamp: string; until: number; v: Promise<RecommendedPayload> }>();
 
 async function loadRecommended(userId: number, fb: Feedback): Promise<RecommendedPayload> {
   const artists = await recommendedArtists(userId, 30);
@@ -241,10 +243,20 @@ async function loadRecommended(userId: number, fb: Feedback): Promise<Recommende
 
 function recommendedPayload(userId: number, fb: Feedback): Promise<RecommendedPayload> {
   const cached = payloads.get(userId);
-  if (cached && cached.stamp === fb.stamp && Date.now() - cached.at < PAYLOAD_FOR) return cached.v;
-  if (payloads.size > 1000) payloads.clear();
-  const entry = { stamp: fb.stamp, at: Date.now(), v: loadRecommended(userId, fb) };
+  if (cached && cached.stamp === fb.stamp && Date.now() < cached.until) {
+    payloads.delete(userId);
+    payloads.set(userId, cached);
+    return cached.v;
+  }
+  payloads.delete(userId);
+  const until = Date.now() + PAYLOAD_FOR + Math.floor(Math.random() * PAYLOAD_JITTER);
+  const entry = { stamp: fb.stamp, until, v: loadRecommended(userId, fb) };
   payloads.set(userId, entry);
+  while (payloads.size > PAYLOADS) {
+    const oldest = payloads.keys().next().value;
+    if (oldest === undefined) break;
+    payloads.delete(oldest);
+  }
   entry.v.catch(() => {
     if (payloads.get(userId) === entry) payloads.delete(userId);
   });
