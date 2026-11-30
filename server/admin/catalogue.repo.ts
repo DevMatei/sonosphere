@@ -100,6 +100,28 @@ async function catRowTx(conn: Conn, kind: Kind, id: number): Promise<CatRow | nu
 }
 
 export const catRow = (kind: Kind, id: number): Promise<CatRow | null> => catRowTx(db, kind, id);
+
+export async function catRows(kind: Kind, ids: number[]): Promise<Map<number, CatRow>> {
+  if (!ids.length) return new Map();
+  if (kind === "artist") {
+    const rows = await db.select({ id: artists.id, label: artists.name }).from(artists).where(inArray(artists.id, ids));
+    return new Map(rows.map((r) => [r.id, { ...r, artist: null, artistId: null }]));
+  }
+  if (kind === "album") {
+    const rows = await db
+      .select({ id: albums.id, label: albums.title, artist: artists.name, artistId: albums.artistId })
+      .from(albums)
+      .innerJoin(artists, eq(artists.id, albums.artistId))
+      .where(inArray(albums.id, ids));
+    return new Map(rows.map((r) => [r.id, r]));
+  }
+  const rows = await db
+    .select({ id: tracks.id, label: tracks.title, artist: artists.name, artistId: tracks.artistId })
+    .from(tracks)
+    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .where(inArray(tracks.id, ids));
+  return new Map(rows.map((r) => [r.id, r]));
+}
 export const describe = (r: CatRow) => (r.artist === null ? r.label : `${r.label} by ${r.artist}`);
 
 const artistTracks = () => number(db.select({ c: count() }).from(tracks).where(eq(tracks.artistId, artists.id)));

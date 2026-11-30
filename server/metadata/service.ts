@@ -623,33 +623,38 @@ async function fillAllWanted(due: number) {
     await setAdd(WANTED, wanted, 20_000);
     throw e;
   });
-  for (const { key, kind, id } of entries) {
-    if (Date.now() > half) {
-      await setAdd(WANTED, [key], 20_000);
-      continue;
-    }
-    const onError = quiet(`wanted ${key}`);
-    if (kind === "artist") await fillWantedArtist(id, due).catch(onError);
-    if (kind === "album") {
-      const album = batch.albums.get(id);
-      if (album) await fillWantedAlbum(album, due, batch.names).catch(onError);
-    }
-    if (kind === "track") {
-      const track = batch.tracks.get(id);
-      if (track) await fillWantedTrack(track, due, batch.names).catch(onError);
-    }
-  }
+  await inParallel(
+    4,
+    entries.map(({ key, kind, id }) => async () => {
+      if (Date.now() > half) {
+        await setAdd(WANTED, [key], 20_000);
+        return;
+      }
+      const onError = quiet(`wanted ${key}`);
+      if (kind === "artist") await fillWantedArtist(id, due).catch(onError);
+      if (kind === "album") {
+        const album = batch.albums.get(id);
+        if (album) await fillWantedAlbum(album, due, batch.names).catch(onError);
+      }
+      if (kind === "track") {
+        const track = batch.tracks.get(id);
+        if (track) await fillWantedTrack(track, due, batch.names, batch.albums).catch(onError);
+      }
+    })
+  );
 }
 
 async function loadWantedRows(entries: { kind: string; id: number }[]) {
-  const [albums, tracks] = await Promise.all([
-    repo.albumRows(entries.filter((r) => r.kind === "album").map((r) => r.id)),
-    repo.trackRows(entries.filter((r) => r.kind === "track").map((r) => r.id)),
-  ]);
+  const albumIds = entries.filter((r) => r.kind === "album").map((r) => r.id);
+  const trackIds = entries.filter((r) => r.kind === "track").map((r) => r.id);
+  const [albums, tracks] = await Promise.all([repo.albumRows(albumIds), repo.trackRows(trackIds)]);
+  const extraIds = [...new Set(tracks.flatMap((t) => (t.albumId && !albumIds.includes(t.albumId) ? [t.albumId] : [])))];
+  const extra = extraIds.length ? await repo.albumRows(extraIds) : [];
+  const allAlbums = [...albums, ...extra];
   return {
-    albums: new Map(albums.map((r) => [r.id, r])),
+    albums: new Map(allAlbums.map((r) => [r.id, r])),
     tracks: new Map(tracks.map((r) => [r.id, r])),
-    names: await namesFor([...albums, ...tracks]),
+    names: await namesFor([...allAlbums, ...tracks]),
   };
 }
 
@@ -705,11 +710,11 @@ async function fillWantedAlbum(al: AlbumRow, due: number, names: Map<number, str
   );
 }
 
-async function fillWantedTrack(t: TrackRow, due: number, names: Map<number, string>) {
+async function fillWantedTrack(t: TrackRow, due: number, names: Map<number, string>, albums?: Map<number, AlbumRow>) {
   const artist = await wantedArtistName(t.artistId, names);
   if (await repo.claim("track", t.id, due)) return fillTrack(t.id, artist, t);
   if (t.albumId) {
-    const album = await repo.albumRow(t.albumId);
+    const album = albums?.get(t.albumId) ?? (await repo.albumRow(t.albumId));
     if (album) await fillWantedAlbum(album, due, names);
   } else if (!t.lfAt) await lastfmTrack(t, artist);
   else if (!t.spAt) await spotifyTrack(t, artist);
@@ -736,24 +741,31 @@ async function spotifyTrack(t: UnplacedTrack & { spAt: number | null }, artist: 
 /** Stops as soon as Spotify has no capacity to spare. */
 async function spotifyBackfill(until: number) {
   const going = async () => Date.now() < until && !(await src.spotifyResting());
-  for (const r of await repo.spotifyDueArtists(10)) {
-    if (!(await going())) return;
-    const a = await repo.artistRow(r.id);
-    if (a && !a.imageId && !a.spAt) await artistPhoto(a, a.mbid).catch(quiet(`artist ${r.id}`));
-  }
-  const albums = await repo.spotifyDueAlbums(10);
-  const tracks = await repo.spotifyDueTracks(10);
+  const artists = await repo.spotifyDueArtists(10);
+  await inParallel(
+    3,
+    artists.map((a) => async () => {
+      if (!(await going())) return;
+      await artistPhoto(a, a.mbid).catch(quiet(`artist ${a.id}`));
+    })
+  );
+  if (!(await going())) return;
+  const [albums, tracks] = await Promise.all([repo.spotifyDueAlbums(10), repo.spotifyDueTracks(10)]);
   const names = await namesFor([...albums, ...tracks]);
-  for (const r of albums) {
-    if (!(await going())) return;
-    const spotify = albumOnSpotify(r.id, null, names.get(r.artistId) ?? "", r.title);
-    await findCover(r.id, null, spotify, noLastfm).catch(quiet(`album ${r.id}`));
-  }
-  for (const r of tracks) {
-    if (!(await going())) return;
-    const t = await repo.trackRow(r.id);
-    if (t) await spotifyTrack(t, names.get(r.artistId) ?? "").catch(quiet(`track ${r.id}`));
-  }
+  const rows = await repo.trackRows(tracks.map((r) => r.id));
+  const byId = new Map(rows.map((t) => [t.id, t]));
+  await inParallel(3, [
+    ...albums.map((r) => async () => {
+      if (!(await going())) return;
+      const spotify = albumOnSpotify(r.id, null, names.get(r.artistId) ?? "", r.title);
+      await findCover(r.id, null, spotify, noLastfm).catch(quiet(`album ${r.id}`));
+    }),
+    ...tracks.map((r) => async () => {
+      if (!(await going())) return;
+      const t = byId.get(r.id);
+      if (t) await spotifyTrack(t, names.get(r.artistId) ?? "").catch(quiet(`track ${r.id}`));
+    }),
+  ]);
 }
 
 // about 40 calls every 20 seconds, well within Last.fm's limit
@@ -764,17 +776,20 @@ async function lastfmBackfill() {
   try {
     await exclusive("metadata-lastfm", 5 * 60_000, async () => {
       if (await getJson<number>("meta-pause:lastfm")) return;
-      const albums = await repo.lastfmDueAlbums(15);
-      const tracks = await repo.lastfmDueTracks(25);
+      const [albums, tracks] = await Promise.all([repo.lastfmDueAlbums(15), repo.lastfmDueTracks(25)]);
       const names = await namesFor([...albums, ...tracks]);
-      for (const r of albums) {
-        const lastfm = albumOnLastfm(r.id, null, names.get(r.artistId) ?? "", r.title);
-        await findCover(r.id, null, noSpotify, lastfm).catch(quiet(`lastfm album ${r.id}`));
-      }
-      for (const r of tracks) {
-        const t = await repo.trackRow(r.id);
-        if (t) await lastfmTrack(t, names.get(r.artistId) ?? "").catch(quiet(`lastfm track ${r.id}`));
-      }
+      const rows = await repo.trackRows(tracks.map((r) => r.id));
+      const byId = new Map(rows.map((t) => [t.id, t]));
+      await inParallel(4, [
+        ...albums.map((r) => async () => {
+          const lastfm = albumOnLastfm(r.id, null, names.get(r.artistId) ?? "", r.title);
+          await findCover(r.id, null, noSpotify, lastfm).catch(quiet(`lastfm album ${r.id}`));
+        }),
+        ...tracks.map((r) => async () => {
+          const t = byId.get(r.id);
+          if (t) await lastfmTrack(t, names.get(r.artistId) ?? "").catch(quiet(`lastfm track ${r.id}`));
+        }),
+      ]);
     });
   } catch (e) {
     quiet("lastfm backfill")(e);

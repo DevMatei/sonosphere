@@ -1,4 +1,4 @@
-import { catRow, describe, merge, type Actor } from "../admin/catalogue.repo";
+import { catRows, describe, merge, type Actor } from "../admin/catalogue.repo";
 import { exclusive, getJson, setJson } from "../kv";
 import * as repo from "./repo";
 import * as src from "./sources";
@@ -13,17 +13,19 @@ async function typeAlbums() {
   const rows = await repo.untypedAlbums(src.mbLocal() ? 500 : 5);
   if (!rows.length) return;
   const types = await src.mbReleaseTypes(rows.map((r) => r.mbid!));
-  for (const r of rows) await repo.setReleaseType(r.id, (types.get(r.mbid!) ?? "").toLowerCase());
+  await repo.setReleaseTypes(new Map(rows.map((r) => [r.id, (types.get(r.mbid!) ?? "").toLowerCase()])));
 }
 
 // a single that came out again on an album is that album's track, so its scrobbles and page go there
 async function foldSingles() {
   const after = (await getJson<number>(SINGLES_AFTER)) ?? 0;
   const rows = await repo.singlesOnAlbums(after, SINGLE_BATCH);
+  const ids = rows.flatMap(({ single, album }) => (album === null ? [single] : [single, album]));
+  const albums = await catRows("album", [...new Set(ids)]);
   for (const { single, album } of rows) {
     if (album === null) continue;
-    const s = await catRow("album", single);
-    const d = await catRow("album", album);
+    const s = albums.get(single);
+    const d = albums.get(album);
     if (!s || !d) continue;
     await merge("album", single, album, AUTOMATIC, () => ({
       action: "catalogue.merge",

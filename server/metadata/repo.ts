@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { db, transact, transactRetry } from "../db/client";
-import { albums, albumTracks, artists, scrobbles, spotifyArtistPics, tracks } from "../db/schema";
+import { albumFolds, albums, albumTracks, artists, scrobbles, spotifyArtistPics, tracks } from "../db/schema";
 import { getOrCreateAlbumTx, getOrCreateArtistTx, getOrCreateTrackTx, withArtistEvidence } from "../catalog/repo";
 import { updateArtistMbid } from "../catalog/artist-mbid";
 import { offer } from "../images/gallery";
-import { first, norm, now } from "../util";
+import { clean, first, norm, now } from "../util";
 
 type Kind = "artist" | "album" | "track";
 const table = { artist: artists, album: albums, track: tracks } as const;
@@ -116,6 +116,8 @@ export const albumByMbid = (artistId: number, mbid: string) =>
 const played = sql<boolean>`EXISTS (SELECT 1 FROM ${scrobbles} WHERE ${scrobbles.trackId} = ${tracks.id})`;
 
 const titleKey = (s: string) => norm(s).replace(/[^\p{L}\p{N}]+/gu, "") || norm(s);
+const secondsOf = (duration: number) =>
+  Number.isFinite(duration) && duration > 0 && duration <= 86_400 ? Math.round(duration) : 0;
 
 /** Tracks already on the album that the published list doesn't have (a bonus track someone scrobbled) go after it. */
 export async function setTrackList(
@@ -130,11 +132,6 @@ export async function setTrackList(
       .where(eq(albums.id, albumId))
       .for("update");
     if (!album || album.locked) return;
-    const place = (trackId: number, position: number) =>
-      tx
-        .update(albumTracks)
-        .set({ position })
-        .where(and(eq(albumTracks.albumId, albumId), eq(albumTracks.trackId, trackId)));
     const listed = await tx
       .select({
         id: tracks.id,
@@ -147,25 +144,121 @@ export async function setTrackList(
       .orderBy(desc(played), asc(albumTracks.position));
     const known = new Map<string, number>();
     for (const t of listed) if (!known.has(titleKey(t.title))) known.set(titleKey(t.title), t.id);
-    const ids: number[] = [];
-    for (const [i, t] of list.entries()) {
-      const id =
-        known.get(titleKey(t.title)) ?? (await getOrCreateTrackTx(tx, artistId, t.title, t.seconds, albumId, i + 1));
-      if (!ids.includes(id)) ids.push(id);
+
+    const pending = new Map<string, { title: string; seconds: number }>();
+    for (const t of list) {
+      if (known.has(titleKey(t.title))) continue;
+      const titleNorm = norm(t.title);
+      const entry = pending.get(titleNorm);
+      if (!entry) pending.set(titleNorm, { title: t.title, seconds: secondsOf(t.seconds) });
+      else if (!entry.seconds) entry.seconds = secondsOf(t.seconds);
     }
+
+    const existing = pending.size
+      ? await tx
+          .select({
+            id: tracks.id,
+            titleNorm: tracks.titleNorm,
+            duration: tracks.duration,
+            albumId: tracks.albumId,
+          })
+          .from(tracks)
+          .where(and(eq(tracks.artistId, artistId), inArray(tracks.titleNorm, [...pending.keys()])))
+      : [];
+    const byNorm = new Map(existing.map((t) => [t.titleNorm, t]));
+
+    const missing = [...pending]
+      .filter(([titleNorm]) => !byNorm.has(titleNorm))
+      .map(([titleNorm, t]) => ({
+        artistId,
+        title: clean(t.title),
+        titleNorm,
+        duration: t.seconds,
+        albumId,
+        createdAt: now(),
+      }));
+    if (missing.length) {
+      await tx
+        .insert(tracks)
+        .values(missing)
+        .onConflictDoNothing({ target: [tracks.artistId, tracks.titleNorm] });
+      const created = await tx
+        .select({
+          id: tracks.id,
+          titleNorm: tracks.titleNorm,
+          duration: tracks.duration,
+          albumId: tracks.albumId,
+        })
+        .from(tracks)
+        .where(
+          and(
+            eq(tracks.artistId, artistId),
+            inArray(
+              tracks.titleNorm,
+              missing.map((t) => t.titleNorm)
+            )
+          )
+        );
+      for (const t of created) byNorm.set(t.titleNorm, t);
+    }
+
+    const resolved = new Map<string, number>();
+    const durations: { id: number; seconds: number }[] = [];
+    const attach: number[] = [];
+    for (const [titleNorm, t] of pending) {
+      const row = byNorm.get(titleNorm);
+      if (!row) throw new Error("Track disappeared after concurrent creation");
+      resolved.set(titleNorm, row.id);
+      if (t.seconds > 0 && row.duration === 0) durations.push({ id: row.id, seconds: t.seconds });
+      if (row.albumId === null) attach.push(row.id);
+    }
+    if (durations.length)
+      await tx.execute(sql`
+        UPDATE ${tracks} SET duration = v.seconds
+        FROM unnest(
+          ${sql.param(durations.map((d) => d.id))}::int[],
+          ${sql.param(durations.map((d) => d.seconds))}::int[]
+        ) AS v(id, seconds)
+        WHERE ${tracks.id} = v.id AND ${tracks.duration} = 0
+      `);
+    if (attach.length)
+      await tx
+        .update(tracks)
+        .set({ albumId })
+        .where(and(inArray(tracks.id, attach), isNull(tracks.albumId)));
+
+    const ids: number[] = [];
+    const seen = new Set<number>();
+    for (const t of list) {
+      const id = known.get(titleKey(t.title)) ?? resolved.get(norm(t.title));
+      if (id === undefined) throw new Error("Track disappeared after concurrent creation");
+      if (!seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+
     const keys = new Set(list.map((t) => titleKey(t.title)));
-    const dupes = listed
-      .filter((t) => !t.played && !ids.includes(t.id) && keys.has(titleKey(t.title)))
-      .map((t) => t.id);
+    const dupes = listed.filter((t) => !t.played && !seen.has(t.id) && keys.has(titleKey(t.title))).map((t) => t.id);
     if (dupes.length)
       await tx.delete(albumTracks).where(and(eq(albumTracks.albumId, albumId), inArray(albumTracks.trackId, dupes)));
-    for (const [i, id] of ids.entries()) await place(id, i + 1);
     const rest = await tx
       .select({ id: albumTracks.trackId })
       .from(albumTracks)
       .where(and(eq(albumTracks.albumId, albumId), ids.length ? notInArray(albumTracks.trackId, ids) : undefined))
       .orderBy(asc(albumTracks.position));
-    for (const [i, r] of rest.entries()) await place(r.id, ids.length + i + 1);
+    const positions = [
+      ...ids.map((trackId, i) => ({ albumId, trackId, position: i + 1 })),
+      ...rest.map((r, i) => ({ albumId, trackId: r.id, position: ids.length + i + 1 })),
+    ];
+    if (positions.length)
+      await tx
+        .insert(albumTracks)
+        .values(positions)
+        .onConflictDoUpdate({
+          target: [albumTracks.albumId, albumTracks.trackId],
+          set: { position: sql`excluded.position` },
+        });
   });
 }
 
@@ -175,19 +268,82 @@ export async function addDiscography(
   list: { mbid: string; title: string; date: string | null }[]
 ): Promise<number> {
   const known = await db
-    .select({ mbid: albums.mbid })
+    .select({ id: albums.id, titleNorm: albums.titleNorm, mbid: albums.mbid, releaseDate: albums.releaseDate })
     .from(albums)
-    .where(and(eq(albums.artistId, artistId), isNotNull(albums.mbid)));
-  const have = new Set(known.map((k) => k.mbid));
+    .where(eq(albums.artistId, artistId));
+  const byId = new Map(known.map((a) => [a.id, a]));
+  const byNorm = new Map(known.map((a) => [a.titleNorm, a]));
+  const have = new Set(known.flatMap((a) => (a.mbid ? [a.mbid] : [])));
+  const folds = await db
+    .select({ titleNorm: albumFolds.titleNorm, albumId: albumFolds.albumId })
+    .from(albumFolds)
+    .where(eq(albumFolds.artistId, artistId));
+  const folded = new Map(folds.map((f) => [f.titleNorm, f.albumId]));
+
+  const entries = list.filter((a) => !have.has(a.mbid));
+  const missing = new Map<string, { title: string; date: string | null }>();
+  for (const a of entries) {
+    const titleNorm = norm(a.title);
+    if (byNorm.has(titleNorm) || folded.has(titleNorm) || missing.has(titleNorm)) continue;
+    missing.set(titleNorm, { title: a.title, date: a.date });
+  }
+  if (missing.size) {
+    await db
+      .insert(albums)
+      .values(
+        [...missing].map(([titleNorm, a]) => ({
+          artistId,
+          title: clean(a.title),
+          titleNorm,
+          releaseDate: a.date,
+          createdAt: now(),
+        }))
+      )
+      .onConflictDoNothing({ target: [albums.artistId, albums.titleNorm] });
+    const rows = await db
+      .select({ id: albums.id, titleNorm: albums.titleNorm, mbid: albums.mbid, releaseDate: albums.releaseDate })
+      .from(albums)
+      .where(and(eq(albums.artistId, artistId), inArray(albums.titleNorm, [...missing.keys()])));
+    for (const row of rows) {
+      byId.set(row.id, row);
+      byNorm.set(row.titleNorm, row);
+    }
+  }
+  const unknownFolds = [...new Set(folded.values())].filter((id) => !byId.has(id));
+  if (unknownFolds.length) {
+    const rows = await db
+      .select({ id: albums.id, titleNorm: albums.titleNorm, mbid: albums.mbid, releaseDate: albums.releaseDate })
+      .from(albums)
+      .where(inArray(albums.id, unknownFolds));
+    for (const row of rows) byId.set(row.id, row);
+  }
+
+  const updates = new Map<number, { mbid: string; releaseDate: string | null }>();
   let added = 0;
-  for (const a of list) {
-    if (have.has(a.mbid)) continue;
-    const id = await addAlbum(artistId, a.title, a.date);
-    const row = await albumRow(id);
+  for (const a of entries) {
+    const titleNorm = norm(a.title);
+    const foldId = folded.get(titleNorm);
+    const row = byNorm.get(titleNorm) ?? (foldId === undefined ? undefined : byId.get(foldId));
     if (!row || row.mbid) continue;
-    const date = row.releaseDate || !a.date ? {} : { releaseDate: a.date };
-    await setAlbum(id, { mbid: a.mbid, ...date });
+    row.mbid = a.mbid;
+    row.releaseDate ||= a.date;
+    updates.set(row.id, { mbid: a.mbid, releaseDate: row.releaseDate });
     added++;
+  }
+  if (updates.size) {
+    const ids = [...updates.keys()];
+    await db.execute(sql`
+      UPDATE ${albums}
+      SET mbid = v.mbid,
+        release_date = COALESCE(v.release_date, ${albums.releaseDate}),
+        release_type = null
+      FROM unnest(
+        ${sql.param(ids)}::int[],
+        ${sql.param(ids.map((id) => updates.get(id)!.mbid))}::text[],
+        ${sql.param(ids.map((id) => updates.get(id)!.releaseDate))}::text[]
+      ) AS v(id, mbid, release_date)
+      WHERE ${albums.id} = v.id
+    `);
   }
   return added;
 }
@@ -263,7 +419,14 @@ export const picturelessArtists = (after: number, limit: number) =>
 // Wikidata goes first for artists it can be asked about.
 export const spotifyDueArtists = (limit: number) =>
   db
-    .select({ id: artists.id })
+    .select({
+      id: artists.id,
+      name: artists.name,
+      disambig: artists.disambig,
+      spotifyId: artists.spotifyId,
+      mbid: artists.mbid,
+      spAt: artists.spAt,
+    })
     .from(artists)
     .where(
       and(
@@ -351,8 +514,19 @@ export const untypedAlbums = (limit: number) =>
     .where(and(isNotNull(albums.mbid), isNull(albums.releaseType)))
     .orderBy(asc(albums.id))
     .limit(limit);
-export const setReleaseType = (id: number, releaseType: string) =>
-  db.update(albums).set({ releaseType }).where(eq(albums.id, id));
+export async function setReleaseTypes(types: Map<number, string>): Promise<void> {
+  if (!types.size) return;
+  const ids = [...types.keys()];
+  await db.execute(sql`
+    UPDATE ${albums}
+    SET release_type = v.release_type
+    FROM unnest(
+      ${sql.param(ids)}::int[],
+      ${sql.param(ids.map((id) => types.get(id)!))}::text[]
+    ) AS v(id, release_type)
+    WHERE ${albums.id} = v.id
+  `);
+}
 
 export async function singlesOnAlbums(
   after: number,
