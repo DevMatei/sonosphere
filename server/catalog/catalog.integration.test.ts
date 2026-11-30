@@ -177,7 +177,8 @@ suite("catalog, image and search integration", () => {
 
   test("backfill skips known releases and complete tracks, and reclaims an interrupted stale claim", async () => {
     const { db } = client;
-    const artistId = await metadata.addArtist(`Backfill ${rid()}`);
+    const artist = `Backfill ${rid()}`;
+    const artistId = await metadata.addArtist(artist);
     const unknown = await metadata.addAlbum(artistId, "Unknown Release", null);
     const known = await metadata.addAlbum(artistId, "Known Release", null);
     await metadata.setAlbum(known, { mbid: crypto.randomUUID() });
@@ -186,12 +187,12 @@ suite("catalog, image and search integration", () => {
     await metadata.attachTrack(complete, known);
     await metadata.attachTrack(incomplete, known);
 
-    const albumIds = (await metadata.unlookedAlbums(10_000)).map(({ id }) => id);
-    const trackIds = (await metadata.unlookedTracks(10_000)).map(({ id }) => id);
-    expect(albumIds).toContain(unknown);
-    expect(albumIds).not.toContain(known);
-    expect(trackIds).toContain(incomplete);
-    expect(trackIds).not.toContain(complete);
+    const batch = await metadata.unlookedBatch(10_000, 10_000, 10_000);
+    expect(batch).toContainEqual({ kind: "artist", id: artistId, artist: null });
+    expect(batch).toContainEqual({ kind: "album", id: unknown, artist });
+    expect(batch).not.toContainEqual({ kind: "album", id: known, artist });
+    expect(batch).toContainEqual({ kind: "track", id: incomplete, artist });
+    expect(batch).not.toContainEqual({ kind: "track", id: complete, artist });
 
     const due = now() - 60;
     const claims = await Promise.all([
@@ -199,7 +200,8 @@ suite("catalog, image and search integration", () => {
       metadata.claim("track", incomplete, due),
     ]);
     expect(claims.sort()).toEqual([false, true]);
-    expect((await metadata.unlookedTracks(10_000)).map(({ id }) => id)).not.toContain(incomplete);
+    const remaining = await metadata.unlookedBatch(0, 0, 10_000);
+    expect(remaining.map(({ id }) => id)).not.toContain(incomplete);
     await db
       .update(tracks)
       .set({ metaAt: due - 1 })

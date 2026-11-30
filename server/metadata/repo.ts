@@ -324,23 +324,23 @@ export const lastfmDueTracks = (limit: number) =>
     .orderBy(asc(tracks.id))
     .limit(limit);
 
-// albums added from a discography already carry a MusicBrainz id, so only ones someone filed are looked up
-export const unlookedArtists = (limit: number) =>
-  db.select({ id: artists.id }).from(artists).where(isNull(artists.metaAt)).orderBy(asc(artists.id)).limit(limit);
-export const unlookedAlbums = (limit: number) =>
-  db
-    .select({ id: albums.id, artistId: albums.artistId })
-    .from(albums)
-    .where(and(isNull(albums.metaAt), isNull(albums.mbid)))
-    .orderBy(asc(albums.id))
-    .limit(limit);
-export const unlookedTracks = (limit: number) =>
-  db
-    .select({ id: tracks.id, artistId: tracks.artistId })
-    .from(tracks)
-    .where(and(isNull(tracks.metaAt), or(isNull(tracks.albumId), eq(tracks.duration, 0))))
-    .orderBy(asc(tracks.id))
-    .limit(limit);
+export const unlookedBatch = (artistLimit: number, albumLimit: number, trackLimit: number) =>
+  db.execute<{ kind: Kind; id: number; artist: string | null }>(sql`
+    with batch(kind, id, artist_id) as (
+      (select 'artist', ${artists.id}, null::integer from ${artists}
+       where ${artists.metaAt} is null order by ${artists.id} limit ${artistLimit})
+      union all
+      (select 'album', ${albums.id}, ${albums.artistId} from ${albums}
+       where ${albums.metaAt} is null and ${albums.mbid} is null order by ${albums.id} limit ${albumLimit})
+      union all
+      (select 'track', ${tracks.id}, ${tracks.artistId} from ${tracks}
+       where ${tracks.metaAt} is null and (${tracks.albumId} is null or ${tracks.duration} = 0)
+       order by ${tracks.id} limit ${trackLimit})
+    )
+    select batch.kind, batch.id, ${artists.name} as artist
+    from batch left join ${artists} on ${artists.id} = batch.artist_id
+    order by case batch.kind when 'artist' then 0 when 'album' then 1 else 2 end, batch.id
+  `);
 
 export const untypedAlbums = (limit: number) =>
   db

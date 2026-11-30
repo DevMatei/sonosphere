@@ -569,25 +569,14 @@ async function fillAllWanted(due: number) {
 
 // four at a time: most of each is waiting on a download
 async function fillUnlooked(until: number, due: number) {
+  const fill = { artist: fillArtist, album: fillAlbum, track: fillTrack };
   while (Date.now() < until) {
-    const artists = await repo.unlookedArtists(8);
-    const albums = await repo.unlookedAlbums(12);
-    const tracks = await repo.unlookedTracks(12);
-    if (!artists.length && !albums.length && !tracks.length) break;
-    const names = await namesFor([...albums, ...tracks]);
-    await inParallel(4, [
-      ...artists.map((r) => async () => {
-        if (await repo.claim("artist", r.id, due)) await fillArtist(r.id).catch(quiet(`artist ${r.id}`));
-      }),
-      ...albums.map((r) => async () => {
-        if (await repo.claim("album", r.id, due))
-          await fillAlbum(r.id, names.get(r.artistId) ?? "").catch(quiet(`album ${r.id}`));
-      }),
-      ...tracks.map((r) => async () => {
-        if (await repo.claim("track", r.id, due))
-          await fillTrack(r.id, names.get(r.artistId) ?? "").catch(quiet(`track ${r.id}`));
-      }),
-    ]);
+    const batch = await repo.unlookedBatch(8, 12, 12);
+    if (!batch.length) break;
+    const jobs = batch.map(({ kind, id, artist }) => async () => {
+      if (await repo.claim(kind, id, due)) await fill[kind](id, artist ?? "").catch(quiet(`${kind} ${id}`));
+    });
+    await inParallel(4, jobs);
   }
 }
 
