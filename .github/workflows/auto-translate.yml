@@ -52,7 +52,7 @@ jobs:
           TOKEN: ${{ secrets.DEEPL_TOKEN }}
 
       - if: steps.translation.outputs.skipped != 'true'
-        run: git diff --name-only -z -- shared/i18n | xargs -0 -r ./node_modules/.bin/biome format --write
+        run: ./node_modules/.bin/biome format --write shared/i18n
 
       # Guard: translated files must still satisfy Translation<typeof en>.
       - if: steps.translation.outputs.skipped != 'true'
