@@ -114,15 +114,21 @@ router.get<UserLoved>("/api/user/loved", async (c) => {
 router.get<People>("/api/user/following", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q);
-  const items = await repo.followingPage(u.id, pg.limit, pg.offset, c.user?.id);
-  return { items, total: await repo.followingCount(u.id), ...pg };
+  const [items, total] = await Promise.all([
+    repo.followingPage(u.id, pg.limit, pg.offset, c.user?.id),
+    repo.followingCount(u.id),
+  ]);
+  return { items, total, ...pg };
 });
 
 router.get<People>("/api/user/followers", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q);
-  const items = await repo.followerPage(u.id, pg.limit, pg.offset, c.user?.id);
-  return { items, total: await repo.followerCount(u.id), ...pg };
+  const [items, total] = await Promise.all([
+    repo.followerPage(u.id, pg.limit, pg.offset, c.user?.id),
+    repo.followerCount(u.id),
+  ]);
+  return { items, total, ...pg };
 });
 
 router.get<Neighbours>("/api/user/neighbours", async (c) => {
