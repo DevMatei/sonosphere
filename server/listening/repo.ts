@@ -893,6 +893,38 @@ export async function firstPlays(userId: number, viewerId = 0, limit = 10): Prom
 
 const activePlay = (userId: number) => and(eq(playing.userId, userId), gt(playing.expiresAt, now()));
 
+export type FriendPlay =
+  | { track: { title: string; artist: string; playedAt: number }; nowPlaying: false }
+  | { track: { title: string; artist: string }; nowPlaying: true };
+
+/** The same result as friendPlay, in two queries for the whole follow list. */
+export async function friendPlays(userIds: number[]): Promise<Map<number, FriendPlay>> {
+  const out = new Map<number, FriendPlay>();
+  if (!userIds.length) return out;
+  const [current, recent] = await Promise.all([
+    db
+      .select({ userId: playing.userId, ...playSummary })
+      .from(playing)
+      .innerJoin(tracks, eq(tracks.id, playing.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .where(and(inArray(playing.userId, userIds), gt(playing.expiresAt, now()))),
+    db
+      .selectDistinctOn([scrobbles.userId], {
+        userId: scrobbles.userId,
+        ...playSummary,
+        playedAt: scrobbles.playedAt,
+      })
+      .from(scrobbles)
+      .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .where(inArray(scrobbles.userId, userIds))
+      .orderBy(scrobbles.userId, ...recentOrder),
+  ]);
+  for (const { userId, ...track } of recent) out.set(userId, { track, nowPlaying: false });
+  for (const { userId, ...track } of current) out.set(userId, { track, nowPlaying: true });
+  return out;
+}
+
 export async function friendPlay(userId: number) {
   const current = await first(
     db

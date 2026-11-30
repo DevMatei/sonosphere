@@ -1,7 +1,7 @@
 import { need } from "../guards";
 import { bad, missing, oneOf, paging, Router, throttle } from "../http";
 import { range } from "../listening/period";
-import { counts, firstScrobble, friendPlay, siteTop, topAlbumsByArtist } from "../listening/repo";
+import { counts, firstScrobble, friendPlays, siteTop, topAlbumsByArtist } from "../listening/repo";
 import { requireItem } from "../catalog/service";
 import { isDislikeKind } from "../recommend/dislikes";
 import { setDislike } from "../recommend/repo";
@@ -41,28 +41,56 @@ router.get<Charts>("/api/charts", async (c) => {
   return { ...top, ...pg };
 });
 
+const OVERVIEW_TTL = 30_000;
+const overviews = new Map<string, { at: number; value: Promise<ChartsOverview> }>();
+
+function loadOverview(
+  from: number | undefined,
+  to: number | undefined,
+  pg: { limit: number; offset: number },
+  viewerId: number | undefined
+): Promise<ChartsOverview> {
+  return Promise.all([
+    siteTop("tracks", { from, to, viewerId }, pg.limit, pg.offset),
+    siteTop("artists", { from, to }, pg.limit, pg.offset),
+    siteTop("albums", { from, to }, pg.limit, pg.offset),
+    repo.tagChart(pg.limit, pg.offset),
+    repo.upcomingEvents(now(), viewerId, 4),
+    repo.popularTags(18),
+  ]).then(([tracks, artists, albums, tags, events, popularTags]) => ({
+    tracks: tracks.items,
+    artists: artists.items,
+    albums: albums.items,
+    tags,
+    events,
+    popularTags,
+  }));
+}
+
+function overview(
+  from: number | undefined,
+  to: number | undefined,
+  pg: { limit: number; offset: number },
+  viewerId: number | undefined
+): Promise<ChartsOverview> {
+  const key = `${from ?? ""}:${to ?? ""}:${pg.limit}:${pg.offset}:${viewerId ?? 0}`;
+  const hit = overviews.get(key);
+  if (hit && Date.now() - hit.at < OVERVIEW_TTL) return hit.value;
+  if (overviews.size > 500) overviews.clear();
+  const value = loadOverview(from, to, pg, viewerId);
+  const entry = { at: Date.now(), value };
+  overviews.set(key, entry);
+  value.catch(() => {
+    if (overviews.get(key) === entry) overviews.delete(key);
+  });
+  return value;
+}
+
 router.get<ChartsOverview>(
   "/api/charts/overview",
   async (c) => {
-    const viewerId = c.user?.id;
     const [from, to] = range(c.q);
-    const pg = paging(c.q, 10);
-    const [tracks, artists, albums, tags, events, popularTags] = await Promise.all([
-      siteTop("tracks", { from, to, viewerId }, pg.limit, pg.offset),
-      siteTop("artists", { from, to }, pg.limit, pg.offset),
-      siteTop("albums", { from, to }, pg.limit, pg.offset),
-      repo.tagChart(pg.limit, pg.offset),
-      repo.upcomingEvents(now(), viewerId, 4),
-      repo.popularTags(18),
-    ]);
-    return {
-      tracks: tracks.items,
-      artists: artists.items,
-      albums: albums.items,
-      tags,
-      events,
-      popularTags,
-    };
+    return overview(from, to, paging(c.q, 10), c.user?.id);
   },
   { edgeMaxAge: 30 }
 );
@@ -70,18 +98,11 @@ router.get<ChartsOverview>(
 // Those playing now first, then the most recent.
 async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
   const followees = await repo.openFollowees(viewerId);
-  const found: (FriendActivity | null)[] = [];
-  for (let i = 0; i < followees.length; i += 20) {
-    found.push(
-      ...(await Promise.all(
-        followees.slice(i, i + 20).map(async (user): Promise<FriendActivity | null> => {
-          const play = await friendPlay(user.id);
-          return play ? { user, ...play } : null;
-        })
-      ))
-    );
-  }
-  const out = found.filter((f) => f !== null);
+  const plays = await friendPlays(followees.map((user) => user.id));
+  const out = followees.flatMap((user): FriendActivity[] => {
+    const play = plays.get(user.id);
+    return play ? [{ user, ...play }] : [];
+  });
   return out.sort((a, b) => {
     return Number(b.nowPlaying) - Number(a.nowPlaying) || playedAt(b) - playedAt(a);
   });
