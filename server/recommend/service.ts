@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { TopTrack } from "../../shared/listening";
 import type { Neighbour, Recommendation, SimilarArtist, Taste, TasteLabel } from "../../shared/recommend";
 import { topTracks } from "../listening/repo";
-import { topTags } from "../tags/repo";
+import { topTagNamesByItem } from "../tags/repo";
 import { getJson, setJson } from "../kv";
 import { now } from "../util";
 import { dislikeWeight } from "./dislikes";
@@ -263,10 +263,13 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
     picked.push(best);
   }
 
-  const recommendations = await Promise.all(
-    picked.map(async (id): Promise<Recommendation> => {
-      const tags = (await topTags("artist", id, 3)).map((t) => t.name);
-      return { ...cards.get(id)!, because: topSeeds(id).slice(0, 2), tags, via: blend.get(id)!.via };
+  const tagsByArtist = await topTagNamesByItem("artist", picked, 3);
+  const recommendations = picked.map(
+    (id): Recommendation => ({
+      ...cards.get(id)!,
+      because: topSeeds(id).slice(0, 2),
+      tags: tagsByArtist.get(id) ?? [],
+      via: blend.get(id)!.via,
     })
   );
   return { recommendations, seeds };

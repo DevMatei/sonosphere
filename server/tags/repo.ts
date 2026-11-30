@@ -1,4 +1,4 @@
-import { and, count, countDistinct, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transactRetry, type Tx } from "../db/client";
 import { artists, taggings, tags, userArtists } from "../db/schema";
@@ -15,6 +15,34 @@ export async function topTags(type: string, id: number, limit = 10): Promise<Tag
     .groupBy(tags.id)
     .orderBy(desc(weight), tags.name)
     .limit(limit);
+}
+
+export async function topTagNamesByItem(type: string, ids: number[], limit: number): Promise<Map<number, string[]>> {
+  const byItem = new Map<number, string[]>();
+  if (!ids.length) return byItem;
+
+  const rank = sql<number>`row_number() OVER (
+    PARTITION BY ${taggings.itemId} ORDER BY SUM(${taggings.weight}) DESC, ${tags.name}
+  )`.as("rank");
+  const ranked = db
+    .select({ itemId: taggings.itemId, name: tags.name, rank })
+    .from(taggings)
+    .innerJoin(tags, eq(tags.id, taggings.tagId))
+    .where(and(eq(taggings.itemType, type), inArray(taggings.itemId, ids)))
+    .groupBy(taggings.itemId, tags.id)
+    .as("ranked_tags");
+  const rows = await db
+    .select({ itemId: ranked.itemId, name: ranked.name })
+    .from(ranked)
+    .where(lte(ranked.rank, limit))
+    .orderBy(ranked.itemId, ranked.rank);
+
+  for (const { itemId, name } of rows) {
+    const names = byItem.get(itemId);
+    if (names) names.push(name);
+    else byItem.set(itemId, [name]);
+  }
+  return byItem;
 }
 
 // Tags are stored in their normalised form.
