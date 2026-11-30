@@ -300,8 +300,7 @@ export async function stats(userId: number, offset: number, z: Zone, viewerId = 
 }
 
 export async function milestones(userId: number, viewerId = 0): Promise<Milestones> {
-  const scope = { userId, viewerId };
-  const [{ total }, firsts] = await Promise.all([repo.recent(scope, 1, 0, true), repo.firstPlays(userId, viewerId)]);
+  const [total, firsts] = await Promise.all([repo.recentTotal({ userId }), repo.firstPlays(userId, viewerId)]);
   const items = await repo.milestonePlays(
     userId,
     MILESTONES.filter((n) => n <= total),

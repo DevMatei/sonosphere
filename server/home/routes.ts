@@ -1,7 +1,7 @@
 import { need } from "../guards";
 import { bad, missing, oneOf, paging, Router, throttle } from "../http";
 import { range } from "../listening/period";
-import { counts, firstScrobble, nowPlaying, recent, siteTop, topAlbumsByArtist } from "../listening/repo";
+import { counts, firstScrobble, friendPlay, siteTop, topAlbumsByArtist } from "../listening/repo";
 import { requireItem } from "../catalog/service";
 import { isDislikeKind } from "../recommend/dislikes";
 import { setDislike } from "../recommend/repo";
@@ -75,9 +75,8 @@ async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
     found.push(
       ...(await Promise.all(
         followees.slice(i, i + 20).map(async (user): Promise<FriendActivity | null> => {
-          const playing = await nowPlaying(user.id, viewerId);
-          const track = playing ?? (await recent({ userId: user.id, viewerId }, 1)).items[0];
-          return track ? { user, track, nowPlaying: !!playing } : null;
+          const play = await friendPlay(user.id);
+          return play ? { user, ...play } : null;
         })
       ))
     );

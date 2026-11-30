@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { findAlbum, findArtist, findItem, findTag, findTrack, hasLoved } from "../catalog/repo";
 import { correct, mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { coarse, range } from "../listening/period";
-import { counts, nowPlaying, recent, setLoved, top } from "../listening/repo";
+import { counts, nowPlaying, recentWithArt, setLoved, top } from "../listening/repo";
 import { resolve, scrobbleMany, setNowPlaying, type ScrobbleInput } from "../listening/service";
 import { similarArtists, similarTracks } from "../recommend/service";
 import { confirmed } from "../guards";
@@ -457,7 +457,7 @@ const methods: Record<string, Method> = {
     if (u.id !== me && (u.hideRecent || u.privateListening)) {
       return { recenttracks: { track: [], "@attr": attr({ user: u.username }, c.pg, 0) } };
     }
-    const r = await recent({ userId: u.id, from, to }, c.pg.limit, c.pg.offset);
+    const r = await recentWithArt({ userId: u.id, from, to }, c.pg.limit, c.pg.offset);
     const np = c.pg.page === 1 ? await nowPlaying(u.id) : null;
     const plays = r.items.map((t) =>
       playShape(c, t, { date: { uts: String(t.playedAt), "#text": shortDate(t.playedAt) } })

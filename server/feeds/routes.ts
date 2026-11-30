@@ -1,6 +1,6 @@
 import { Router, fail, oneOf } from "../http";
 import { journalsOf } from "../journals/repo";
-import { recent, top } from "../listening/repo";
+import { recentForFeed, top } from "../listening/repo";
 import { coarse, range, FOREVER } from "../listening/period";
 import { featureCatalog } from "../../shared/i18n/features";
 import { SITE_URL } from "../mail";
@@ -54,8 +54,8 @@ router.get("/api/feeds/:name/:kind", async (c) => {
     }
   } else if (kind === "recent") {
     link += "/library";
-    const plays = await recent({ userId: u.id, from: 0, to: FOREVER }, 50);
-    for (const play of plays.items) {
+    const plays = await recentForFeed({ userId: u.id, from: 0, to: FOREVER }, 50);
+    for (const play of plays) {
       const url = absolute(`${link}#${scrobbleAnchor(play.id)}`);
       items.push({
         id: `sonosphere:scrobble:${play.id}`,
