@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Ico } from "../icons";
 import { t } from "../i18n";
@@ -51,16 +51,23 @@ export function MessagesPage({ view }: { view: View }) {
     );
   }
 
-  const live = new Set([
-    ...(list.data?.items ?? []).map((t) => `t${t.id}`),
-    ...(list.data?.groups ?? []).map((g) => `g${g.id}`),
-  ]);
-  const rows: Row[] = [
-    ...(list.data?.items ?? []).map((t): Row => ({ kind: "thread", at: t.at, t })),
-    ...(list.data?.groups ?? []).map((g): Row => ({ kind: "group", at: g.at, g })),
-    ...(extra?.items ?? []).filter((t) => !live.has(`t${t.id}`)).map((t): Row => ({ kind: "thread", at: t.at, t })),
-    ...(extra?.groups ?? []).filter((g) => !live.has(`g${g.id}`)).map((g): Row => ({ kind: "group", at: g.at, g })),
-  ].sort((a, b) => b.at - a.at);
+  const items = list.data?.items;
+  const groups = list.data?.groups;
+  const live = useMemo(
+    () => new Set([...(items ?? []).map((t) => `t${t.id}`), ...(groups ?? []).map((g) => `g${g.id}`)]),
+    [items, groups]
+  );
+  const rows = useMemo(() => {
+    const olderItems = (extra?.items ?? []).filter((t) => !live.has(`t${t.id}`));
+    const olderGroups = (extra?.groups ?? []).filter((g) => !live.has(`g${g.id}`));
+    const merged: Row[] = [
+      ...(items ?? []).map((t): Row => ({ kind: "thread", at: t.at, t })),
+      ...(groups ?? []).map((g): Row => ({ kind: "group", at: g.at, g })),
+      ...olderItems.map((t): Row => ({ kind: "thread", at: t.at, t })),
+      ...olderGroups.map((g): Row => ({ kind: "group", at: g.at, g })),
+    ];
+    return merged.sort((a, b) => b.at - a.at);
+  }, [items, groups, extra, live]);
   const hasMore = (extra ?? list.data)?.more ?? false;
   const showOlder = () =>
     more.run(async () => {
