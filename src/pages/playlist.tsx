@@ -9,7 +9,7 @@ import { TrackList } from "../ui/lists";
 import { ReportButton } from "../ui/shoutbox";
 import { PlayButton } from "../player";
 import { Hero } from "./music/shared";
-import type { PlaylistOk, PlaylistPage as PlaylistData } from "../../shared/playlists";
+import type { PlaylistOk, PlaylistPage as PlaylistData, PlaylistTrack } from "../../shared/playlists";
 
 export function PlaylistPage() {
   const id = useParams().id;
@@ -23,6 +23,8 @@ function PlaylistView({ id }: { id: string }) {
   const [add, setAdd] = useState({ artist: "", track: "" });
   const act = useAction();
   const reorder = useAction();
+  const more = useAction();
+  const [extra, setExtra] = useState<PlaylistTrack[]>([]);
   const c = useConfirm();
   useTitle(q.error?.status === 404 ? TITLES.notFound : q.data?.title);
 
@@ -54,27 +56,38 @@ function PlaylistView({ id }: { id: string }) {
     });
   };
 
-  const removeEntry = (entryId: number) =>
-    api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}`, { method: "DELETE" }).then(q.reload);
+  const removeEntry = (entryId: number) => {
+    setExtra([]);
+    return api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}`, { method: "DELETE" }).then(q.reload);
+  };
   // one move at a time, applied locally first so the next click starts from the new order
   const moveEntry = (entryId: number, to: number) =>
     reorder.run(async () => {
       await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } });
       const p = q.data!;
-      const tracks = [...p.tracks];
+      const tracks = [...p.tracks, ...extra];
       const [moved] = tracks.splice(
         tracks.findIndex((x) => x.entryId === entryId),
         1
       );
       tracks.splice(to - 1, 0, moved!);
+      setExtra([]);
       q.setData({ ...p, tracks });
       q.reload();
+    });
+
+  const loadMore = (p: PlaylistData) =>
+    more.run(async () => {
+      const page = Math.floor((p.tracks.length + extra.length) / p.limit) + 1;
+      const next = await api<PlaylistData>(`/playlist/${id}?page=${page}&limit=${p.limit}`);
+      setExtra((prev) => [...prev, ...next.tracks]);
     });
 
   return (
     <Async q={q}>
       {(p) => {
-        const length = dur(p.tracks.reduce((s, track) => s + track.duration, 0)) || "0:00";
+        const tracks = [...p.tracks, ...extra];
+        const length = dur(tracks.reduce((s, track) => s + track.duration, 0)) || "0:00";
         const sub = (
           <>
             {tx("music.playlistBy", {
@@ -84,12 +97,12 @@ function PlaylistView({ id }: { id: string }) {
                 </Link>
               ),
             })}{" "}
-            · {t("music.trackCount", { count: p.tracks.length })} · {length}
+            · {t("music.trackCount", { count: p.total })} · {length}
           </>
         );
         const actions = (
           <>
-            <PlayButton queue={p.tracks} label={t("music.playPlaylist")} />
+            <PlayButton queue={tracks} label={t("music.playPlaylist")} />
             {p.mine ? (
               <>
                 <Button kind="btn ghost" onClick={() => setEdit({ title: p.title, description: p.description })}>
@@ -108,7 +121,7 @@ function PlaylistView({ id }: { id: string }) {
           <>
             {c.dialog}
             <Hero
-              art={<Art image={p.tracks[0]?.image} />}
+              art={<Art image={tracks[0]?.image} />}
               kicker={t("music.playlist")}
               title={p.title}
               sub={sub}
@@ -149,9 +162,9 @@ function PlaylistView({ id }: { id: string }) {
                 </form>
               )}
               {reorder.note}
-              {p.tracks.length ? (
+              {tracks.length ? (
                 <TrackList
-                  items={p.tracks.map((track, i) => ({ ...track, position: i + 1 }))}
+                  items={tracks.map((track, i) => ({ ...track, position: i + 1 }))}
                   numbered
                   showDuration
                   actions={
@@ -170,7 +183,7 @@ function PlaylistView({ id }: { id: string }) {
                               <Button
                                 kind="link small"
                                 aria-label={t("music.moveDown", { track: r.title })}
-                                disabled={r.position === p.tracks.length}
+                                disabled={r.position === tracks.length}
                                 onClick={() => moveEntry(r.entryId, r.position + 1)}
                               >
                                 <Ico.MoveDown />
@@ -185,6 +198,16 @@ function PlaylistView({ id }: { id: string }) {
                 />
               ) : (
                 <Empty>{p.mine ? t("music.playlistEmptyMine") : t("music.playlistEmpty")}</Empty>
+              )}
+              {tracks.length < p.total && (
+                <>
+                  {more.note}
+                  <div className="row">
+                    <Button kind="btn ghost" loading={more.busy} onClick={() => loadMore(p)}>
+                      {t("music.loadMoreTracks")}
+                    </Button>
+                  </div>
+                </>
               )}
               {p.mine && (
                 <form className="inline-form" onSubmit={addTrack}>

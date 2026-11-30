@@ -275,6 +275,7 @@ export default {
   deletePlaylist: "Delete playlist",
   playlistBy: "by {owner}",
   playPlaylist: "Play playlist",
+  loadMoreTracks: "Load more tracks",
   editDetails: "Edit details",
   delete: "Delete",
   playlist: "Playlist",
