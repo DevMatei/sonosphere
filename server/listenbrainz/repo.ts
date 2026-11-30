@@ -15,11 +15,6 @@ export type Listen = {
   recordingMbid: string | null;
 };
 
-const recordingMbid = (trackId: SQL | typeof tracks.id) =>
-  sql<
-    string | null
-  >`(SELECT ${recordingMbids.mbid} FROM ${recordingMbids} WHERE ${recordingMbids.trackId} = ${trackId} LIMIT 1)`;
-
 const listenCols = {
   trackId: tracks.id,
   title: tracks.title,
@@ -28,7 +23,6 @@ const listenCols = {
   artistMbid: artists.mbid,
   album: albums.title,
   albumMbid: albums.mbid,
-  recordingMbid: recordingMbid(tracks.id),
 };
 
 /** Newest first. Only `min` given pages forward from it, as ListenBrainz does. */
@@ -40,11 +34,10 @@ export async function listens(userId: number, min_: number, max_: number, limit:
   const forward = !!min_ && !max_;
 
   // Timestamp-only cursors would skip any omitted listens at the page boundary, so ties come along in the same scan.
-  const rows = await db.execute<Listen & { id: number }>(sql`
+  const rows = await db.execute<Omit<Listen, "recordingMbid"> & { id: number }>(sql`
     SELECT ${scrobbles.id} AS id, ${scrobbles.playedAt} AS "playedAt", ${tracks.id} AS "trackId",
       ${tracks.title} AS title, ${tracks.duration} AS duration, ${artists.name} AS artist,
-      ${artists.mbid} AS "artistMbid", ${albums.title} AS album, ${albums.mbid} AS "albumMbid",
-      ${recordingMbid(tracks.id)} AS "recordingMbid"
+      ${artists.mbid} AS "artistMbid", ${albums.title} AS album, ${albums.mbid} AS "albumMbid"
     FROM ${scrobbles}
     JOIN ${tracks} ON ${tracks.id} = ${scrobbles.trackId}
     JOIN ${artists} ON ${artists.id} = ${tracks.artistId}
@@ -54,7 +47,8 @@ export async function listens(userId: number, min_: number, max_: number, limit:
     FETCH FIRST (${limit}) ROWS WITH TIES
   `);
   rows.sort((a, b) => (forward ? a.playedAt - b.playedAt || a.id - b.id : b.playedAt - a.playedAt || b.id - a.id));
-  return rows.map(({ id: _, ...listen }) => listen);
+  const known = await recordingsOf([...new Set(rows.map((row) => row.trackId))]);
+  return rows.map(({ id: _, ...listen }) => ({ ...listen, recordingMbid: known.get(listen.trackId) ?? null }));
 }
 
 export async function listenSpan(userId: number): Promise<{ oldest: number; latest: number }> {
@@ -72,12 +66,14 @@ export async function trackListen(trackId: number): Promise<Omit<Listen, "played
 
 export async function trackListens(trackIds: number[]): Promise<Omit<Listen, "playedAt">[]> {
   if (!trackIds.length) return [];
-  return db
+  const rows = await db
     .select(listenCols)
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
     .where(inArray(tracks.id, trackIds));
+  const known = await recordingsOf([...new Set(trackIds)]);
+  return rows.map((row) => ({ ...row, recordingMbid: known.get(row.trackId) ?? null }));
 }
 
 export async function scrobbleAt(userId: number, trackId: number, playedAt: number): Promise<number | null> {

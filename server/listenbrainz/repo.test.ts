@@ -36,17 +36,46 @@ test("listenSpan defaults a listener without plays to zero", async () => {
   expect(await listenSpan(7)).toEqual({ oldest: 0, latest: 0 });
 });
 
-test("listens reads each page once and keeps the boundary ties", async () => {
-  state.rows = [[]];
+test("listens reads each page once and fetches its mbids in one batch", async () => {
+  state.rows = [
+    [
+      {
+        id: 1,
+        playedAt: 100,
+        trackId: 11,
+        title: "Song",
+        duration: 200,
+        artist: "Artist",
+        artistMbid: null,
+        album: null,
+        albumMbid: null,
+      },
+    ],
+    [[11, "recording-mbid"]],
+  ];
 
-  expect(await listens(7, 0, 0, 25)).toEqual([]);
+  expect(await listens(7, 0, 0, 25)).toEqual([
+    {
+      playedAt: 100,
+      trackId: 11,
+      title: "Song",
+      duration: 200,
+      artist: "Artist",
+      artistMbid: null,
+      album: null,
+      albumMbid: null,
+      recordingMbid: "recording-mbid",
+    },
+  ]);
 
-  expect(state.queries).toHaveLength(1);
-  const [query] = state.queries;
+  expect(state.queries).toHaveLength(2);
+  const [query, mbids] = state.queries;
   expect(query!.sql.toLowerCase()).toContain("fetch first");
   expect(query!.sql.toLowerCase()).toContain("with ties");
   expect(query!.sql.toLowerCase()).not.toContain("offset");
+  expect(query!.sql.toLowerCase()).not.toContain("recording_mbids");
   expect(query!.params).toContain(25);
+  expect(mbids!.sql).toContain('from "recording_mbids"');
 });
 
 test("listens pages forward and backward from the timestamp bound", async () => {
