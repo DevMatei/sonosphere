@@ -5735,6 +5735,10 @@
     align-items: flex-start;
     margin-top: 10px;
   }
+  .dm-msgs > li {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 48px;
+  }
   .dm-msgs li.joined {
     margin-top: 3px;
   }
