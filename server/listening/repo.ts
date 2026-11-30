@@ -1879,7 +1879,7 @@ export async function deleteScrobblesBy(userId: number, scope: EditScope, itemId
   return r?.n ?? 0;
 }
 
-const CLEAR_BATCH = 2_000;
+const CLEAR_BATCH = 500;
 
 export async function deleteAllScrobbles(
   userId: number,
