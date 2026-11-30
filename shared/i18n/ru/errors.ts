@@ -386,4 +386,6 @@ export default {
   importChunkConflict: "Блок {n} уже был загружен с другими строками",
   leaderboardWarming: "Таблица лидеров обновляется. Попробуйте снова через некоторое время.",
   payloadTooLarge: "Тело запроса слишком велико",
+  musicServerReconnect:
+    "Этот музыкальный сервер отклонил сохраненные данные для входа. Подключите его заново в настройках.",
 } satisfies Translation<typeof en>;

@@ -400,4 +400,6 @@ export default {
   importChunkConflict: "Der Chunk {n} wurde bereits mit anderen Zeilen hochgeladen",
   leaderboardWarming: "Die Rangliste wird gerade aktualisiert. Bitte versuche es in Kürze erneut.",
   payloadTooLarge: "Der Request-Body ist zu groß",
+  musicServerReconnect:
+    "Dieser Musikserver hat die gespeicherte Anmeldung abgelehnt. Stellen Sie die Verbindung in den Einstellungen erneut her.",
 } satisfies Translation<typeof en>;

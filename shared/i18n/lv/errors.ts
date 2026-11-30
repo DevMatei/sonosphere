@@ -386,4 +386,5 @@ export default {
   importChunkConflict: "Bloks {n} jau bija augšupielādēts ar citām rindām",
   leaderboardWarming: "Rezultātu tabula tiek atjaunināta. Pēc brīža mēģiniet vēlreiz.",
   payloadTooLarge: "Pieprasījuma saturs ir pārāk liels",
+  musicServerReconnect: "Šis mūzikas serveris noraidīja saglabāto pieteikšanos. Atkārtoti savienojiet to iestatījumos.",
 } satisfies Translation<typeof en>;

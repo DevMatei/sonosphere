@@ -388,4 +388,6 @@ export default {
   importChunkConflict: "Chunk {n} sudah diunggah dengan baris yang berbeda",
   leaderboardWarming: "Papan peringkat sedang diperbarui. Silakan coba lagi sebentar lagi.",
   payloadTooLarge: "Isi permintaan terlalu besar",
+  musicServerReconnect:
+    "Server musik tersebut menolak data masuk yang telah disimpan. Silakan sambungkan kembali melalui pengaturan.",
 } satisfies Translation<typeof en>;

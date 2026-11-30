@@ -391,4 +391,6 @@ export default {
   importChunkConflict: "El fragmento {n} ya se había subido con filas diferentes",
   leaderboardWarming: "La tabla de clasificación se está actualizando. Inténtalo de nuevo dentro de un rato.",
   payloadTooLarge: "El cuerpo de la solicitud es demasiado grande",
+  musicServerReconnect:
+    "Ese servidor de música ha rechazado los datos de inicio de sesión guardados. Vuelve a conectarlo en la configuración.",
 } satisfies Translation<typeof en>;

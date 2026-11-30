@@ -387,4 +387,6 @@ export default {
   importChunkConflict: "Fragment {n} został już przesłany z innymi wierszami",
   leaderboardWarming: "Tabela wyników jest aktualizowana. Spróbuj ponownie za chwilę.",
   payloadTooLarge: "Treść żądania jest zbyt duża",
+  musicServerReconnect:
+    "Ten serwer muzyczny odrzucił zapisane dane logowania. Należy ponownie połączyć się z nim w ustawieniach.",
 } satisfies Translation<typeof en>;

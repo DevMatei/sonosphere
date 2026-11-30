@@ -385,4 +385,5 @@ export default {
   importChunkConflict: "הקטע {n} כבר הועלה עם שורות שונות",
   leaderboardWarming: "טבלת המובילים מתעדכנת. אנא נסה שוב בעוד זמן קצר.",
   payloadTooLarge: "גוף הבקשה גדול מדי",
+  musicServerReconnect: "שרת המוזיקה דחה את פרטי הכניסה השמורים. יש לחבר אותו מחדש בהגדרות.",
 } satisfies Translation<typeof en>;

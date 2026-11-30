@@ -385,4 +385,5 @@ export default {
   importChunkConflict: "{n} 청크는 이미 다른 행들과 함께 업로드되었습니다.",
   leaderboardWarming: "순위표가 업데이트 중입니다. 잠시 후 다시 시도해 주세요.",
   payloadTooLarge: "요청 본문의 크기가 너무 큽니다",
+  musicServerReconnect: "해당 음악 서버에서 저장된 로그인 정보를 거부했습니다. 설정에서 다시 연결해 주세요.",
 } satisfies Translation<typeof en>;

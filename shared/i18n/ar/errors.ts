@@ -385,4 +385,5 @@ export default {
   importChunkConflict: "تم تحميل المقطع {n} مسبقًا مع صفوف مختلفة",
   leaderboardWarming: "يتم تحديث قائمة المتصدرين. يرجى المحاولة مرة أخرى بعد قليل.",
   payloadTooLarge: "حجم نص الطلب كبير جدًّا",
+  musicServerReconnect: "رفض خادم الموسيقى هذا تسجيل الدخول المحفوظ. أعد توصيله من خلال الإعدادات.",
 } satisfies Translation<typeof en>;

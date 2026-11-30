@@ -390,4 +390,5 @@ export default {
   importChunkConflict: "Il blocco {n} era già stato caricato con righe diverse",
   leaderboardWarming: "La classifica si sta aggiornando. Riprova tra poco.",
   payloadTooLarge: "Il corpo della richiesta è troppo grande",
+  musicServerReconnect: "Quel server musicale ha rifiutato l'accesso salvato. Riconnettilo dalle impostazioni.",
 } satisfies Translation<typeof en>;

@@ -387,4 +387,5 @@ export default {
   importChunkConflict: "{n} parçası, farklı satırlarla birlikte zaten yüklenmişti",
   leaderboardWarming: "Sıralama listesi güncelleniyor. Bir süre sonra tekrar deneyin.",
   payloadTooLarge: "İstek gövdesi çok büyük",
+  musicServerReconnect: "Bu müzik sunucusu kaydedilmiş oturum açma bilgilerini reddetti. Ayarlardan yeniden bağlayın.",
 } satisfies Translation<typeof en>;

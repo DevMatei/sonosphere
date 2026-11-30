@@ -391,4 +391,5 @@ export default {
   importChunkConflict: "チャンク {n} は、異なる行を含む状態で既にアップロードされていました",
   leaderboardWarming: "ランキングが更新中です。しばらくしてからもう一度お試しください。",
   payloadTooLarge: "リクエスト本文のサイズが大きすぎます",
+  musicServerReconnect: "その音楽サーバーは、保存されていたログイン情報を拒否しました。設定から再接続してください。",
 } satisfies Translation<typeof en>;

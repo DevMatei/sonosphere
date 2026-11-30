@@ -388,4 +388,5 @@ export default {
   importChunkConflict: "Blocul {n} a fost deja încărcat cu rânduri diferite",
   leaderboardWarming: "Clasamentul se actualizează. Vă rugăm să încercați din nou în scurt timp.",
   payloadTooLarge: "Corpul cererii este prea mare",
+  musicServerReconnect: "Serverul de muzică a respins datele de autentificare salvate. Reconectează-l din setări.",
 } satisfies Translation<typeof en>;

@@ -382,4 +382,5 @@ export default {
   importChunkConflict: "数据块 {n} 已随其他行一起上传",
   leaderboardWarming: "排行榜正在更新。请稍后再试。",
   payloadTooLarge: "请求正文过大",
+  musicServerReconnect: "该音乐服务器拒绝了已保存的登录信息。请在设置中重新连接。",
 } satisfies Translation<typeof en>;
