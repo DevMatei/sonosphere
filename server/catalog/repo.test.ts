@@ -330,7 +330,8 @@ test("trackList adds per-track stats and the viewer's loved flags in position or
   const [query] = state.queries;
   expect(query!.sql).toContain('from "album_tracks"');
   expect(query!.sql).toContain('order by "album_tracks"."position"');
-  expect(query!.params).toEqual([5, 5]);
+  expect(query!.sql).toContain("limit");
+  expect(query!.params).toEqual([5, 5, 200]);
 });
 
 test("albumsWithTrack returns each album with the artist label", async () => {
@@ -346,6 +347,8 @@ test("albumsWithTrack returns each album with the artist label", async () => {
     { id: 6, title: "Single", image: null, artist: "Artist" },
   ]);
   expect(state.queries[0]!.sql).toContain('from "album_tracks"');
+  expect(state.queries[0]!.sql).toContain("limit");
+  expect(state.queries[0]!.params).toEqual([11, 24]);
 });
 
 test("trackEngagement reads plays, the viewer's love and the total loves in one query", async () => {

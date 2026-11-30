@@ -37,7 +37,7 @@ mock.module("../db/client", () => ({
   db: conn,
   transact: async <T>(job: (tx: Tx) => Promise<T>): Promise<T> => job(conn as unknown as Tx),
 }));
-mock.module("../listening/loved", () => ({ withLoved: async (rows: unknown[]) => rows }));
+mock.module("../listening/loved", () => ({ withLoved: async (rows: unknown[]) => rows, lovedBy: () => sql`false` }));
 mock.module("../users/repo", () => ({
   openListener: () => sql`true`,
   publicCols: { id: users.id, username: users.username },

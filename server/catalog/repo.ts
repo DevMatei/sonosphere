@@ -920,7 +920,7 @@ type TrackListRow = {
   loved: number;
 };
 
-export async function trackList(albumId: number, viewerId: number): Promise<TrackListRow[]> {
+export async function trackList(albumId: number, viewerId: number, limit = 200): Promise<TrackListRow[]> {
   const stats = db
     .select({
       trackId: userTracks.trackId,
@@ -946,16 +946,18 @@ export async function trackList(albumId: number, viewerId: number): Promise<Trac
     .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))
     .leftJoin(stats, eq(stats.trackId, tracks.id))
     .where(eq(albumTracks.albumId, albumId))
-    .orderBy(albumTracks.position);
+    .orderBy(albumTracks.position)
+    .limit(limit);
   return rows;
 }
 
-export async function albumsWithTrack(trackId: number, artist: string): Promise<TrackAlbum[]> {
+export async function albumsWithTrack(trackId: number, artist: string, limit = 24): Promise<TrackAlbum[]> {
   const rows = await db
     .select(albumCard)
     .from(albumTracks)
     .innerJoin(albums, eq(albums.id, albumTracks.albumId))
-    .where(eq(albumTracks.trackId, trackId));
+    .where(eq(albumTracks.trackId, trackId))
+    .limit(limit);
   return rows.map((r) => ({ ...r, artist }));
 }
 
