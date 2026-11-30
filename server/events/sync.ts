@@ -10,7 +10,10 @@ import { looseKey } from "../search/rank";
 import { clean, norm, now } from "../util";
 import { validZone, wallTime } from "../time";
 import { zoneAt } from "./time";
+import { logger } from "../../shared/log";
 import * as Sentry from "@sentry/bun";
+
+const log = logger("events");
 
 type Act = { name: string; mbid?: string };
 type Found = {
@@ -401,7 +404,7 @@ async function ticketmasterTick() {
   if ("failed" in found) {
     if (found.pause) {
       await setJson("tm-paused", t, found.pause * 1000);
-      if (found.pause >= 3600) console.error(`events: ticketmaster refused, pausing ${found.pause}s`);
+      if (found.pause >= 3600) log.warn("Ticketmaster refused requests; pausing", { seconds: found.pause });
       return;
     }
     const n = (failing[next.id]?.n ?? 0) + 1;
@@ -461,11 +464,11 @@ export function startEventSync() {
     await exclusive("events-mb", 30 * 60_000, async () => {
       const r = await syncMusicBrainz();
       await setJson("events-mb-at", now(), 23 * 3600_000);
-      console.log("events: musicbrainz", JSON.stringify(r));
+      log.info("synced MusicBrainz events", { ...r });
     });
   };
   const quiet = (e: unknown) => {
-    console.error("events:", e);
+    log.error("event sync failed", { error: e });
     const isNetwork =
       e instanceof TypeError || (e instanceof Error && /fetch|network|aborted|timeout/i.test(e.message));
     if (!isNetwork) Sentry.captureException(e);

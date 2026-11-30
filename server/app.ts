@@ -15,8 +15,10 @@ import { findByName } from "./users/repo";
 import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
 import { IMPORT_WORKER_PATH } from "../shared/import-worker";
+import { logger } from "../shared/log";
 
 type Asset = { file: ReturnType<typeof Bun.file>; staff: boolean };
+const log = logger("app");
 const DIST = "dist";
 const FOREVER = "max-age=31536000, immutable";
 
@@ -93,7 +95,9 @@ export async function appRoutes() {
       let name = "";
       try {
         name = decodeURIComponent(match[1]!);
-      } catch {}
+      } catch (e) {
+        log.debug("could not decode user path", { error: e });
+      }
       const user = name ? await findByName(name) : null;
       const location = user ? usernameRedirect(url, user.username) : null;
       if (location)

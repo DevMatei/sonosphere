@@ -6,6 +6,7 @@ import { findById, findByName, type User } from "../users/repo";
 import { canSee } from "../users/service";
 import { nowPlaying } from "./repo";
 import type { PublicNowPlaying } from "../../shared/live";
+import { logger } from "../../shared/log";
 import * as Sentry from "@sentry/bun";
 import docs from "../../shared/i18n/en/openapi";
 import { integer, json, nullable, object, query, text, type ApiEndpoint } from "../openapi";
@@ -16,6 +17,7 @@ const socketPath = `${snapshotPath}/ws`;
 const nameSchema = { ...text, minLength: 1, maxLength: 60 };
 const nameParameter = query("name", nameSchema, true);
 const eventStream = "text/event-stream";
+const log = logger("listening");
 
 const snapshotSchema = object({
   t: { ...text, const: "nowplaying" },
@@ -105,7 +107,7 @@ const socketConnections = new Map<ServerWebSocket<SocketData>, Connection>();
 
 function errorResponse(error: unknown) {
   if (!(error instanceof HttpError)) {
-    console.error("public now playing:", error);
+    log.error("public now playing request failed", { error });
     Sentry.captureException(error);
   }
   return Response.json(
@@ -210,7 +212,7 @@ async function refresh(c: Connection) {
       }
     }
     if (!(e instanceof HttpError)) {
-      console.error("public now playing stream:", e);
+      log.error("public now playing stream refresh failed", { userId: c.userId, error: e });
       Sentry.captureException(e);
     }
   } finally {
@@ -282,7 +284,9 @@ async function publicNowPlaying(req: Request, server?: Server<SocketData>): Prom
             req.signal.removeEventListener("abort", dispose);
             try {
               controller.close();
-            } catch {}
+            } catch (e) {
+              log.debug("could not close stream controller", { userId: connection?.userId, error: e });
+            }
           };
           connection = {
             userId: user.id,

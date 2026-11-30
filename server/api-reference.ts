@@ -15,7 +15,9 @@ const init = `const root = document.documentElement;
 try {
   const saved = localStorage.getItem("spin.theme");
   if (saved === "light" || saved === "dark") root.dataset.scheme = saved;
-} catch {}
+} catch (e) {
+  console.debug("api reference: could not read the saved theme", e);
+}
 document.addEventListener("DOMContentLoaded", () => {
   Scalar.createApiReference("#reference", {
     url: "${OPENAPI_PATH}",

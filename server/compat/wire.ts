@@ -1,4 +1,7 @@
 import type { Params, Reply } from "./service";
+import { logger } from "../../shared/log";
+
+const log = logger("compat");
 
 export function paramsOf(url: URL, body: string, type: string | null): Params {
   const p: Params = Object.fromEntries(url.searchParams);
@@ -6,7 +9,9 @@ export function paramsOf(url: URL, body: string, type: string | null): Params {
   try {
     if (type?.includes("json")) Object.assign(p, JSON.parse(body));
     else for (const [k, v] of new URLSearchParams(body)) p[k] = v;
-  } catch {}
+  } catch (e) {
+    log.debug("could not parse compat request body", { type, error: e });
+  }
   return p;
 }
 

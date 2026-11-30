@@ -4,11 +4,14 @@ import { SECURE } from "../auth/session";
 import { SITE_URL } from "../mail";
 import { findByName, publicUser } from "../users/repo";
 import { now } from "../util";
+import { logger } from "../../shared/log";
 import * as repo from "./repo";
 import { INVITE_KEEP, makeInviteToken, readInviteToken } from "./token";
 import type { InviteBoard, InviteFrom, InviteMine } from "../../shared/invites";
 
 export const router = new Router();
+
+const log = logger("invites");
 
 const COOKIE = "invite";
 const cookie = (value: string, maxAge: number) =>
@@ -46,7 +49,9 @@ export async function creditInvite(c: { req: Request; headers: Headers }, userId
   let value = raw;
   try {
     value = decodeURIComponent(raw);
-  } catch {}
+  } catch (e) {
+    log.debug("could not decode invite cookie", { error: e });
+  }
   const token = readInviteToken(value);
   if (token) await repo.consumeToken(token.hash, token.inviterId, userId, now());
 }

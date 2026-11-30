@@ -5,9 +5,11 @@ import { catalogueGet, NoCapacity } from "../spotify/service";
 import * as mbdb from "./mbdb";
 import { spotifyCatalogue } from "../spotify/catalogue";
 import { cachedLookup } from "./source-cache";
+import { logger } from "../../shared/log";
 import type { ArtistCredit, Credits } from "../../shared/credits";
 
 type Json = Record<string, unknown>;
+const log = logger("metadata");
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 // MusicBrainz spells with typographic hyphens and quotes ("Don’t", "Anti‐Hero"), scrobbles don't
 const tidy = (v: unknown) =>
@@ -63,7 +65,9 @@ export const agent = () => `Sonosphere/1.0${process.env.SITE_URL ? ` ( ${process
 async function discard(res: Response): Promise<void> {
   try {
     await res.body?.cancel();
-  } catch {}
+  } catch (e) {
+    log.debug("could not discard metadata response body", { status: res.status, error: e });
+  }
 }
 
 function mb(path: string, params: Record<string, string>): Promise<Json | null> {
@@ -608,7 +612,9 @@ export async function lastfmCall(
         headers: { "User-Agent": agent() },
         signal: AbortSignal.timeout(Math.min(left, 3_000)),
       });
-    } catch {}
+    } catch (e) {
+      log.debug("Last.fm request failed", { attempt: i, error: e });
+    }
     const body = res ? asObject(await res.json().catch(() => null)) : null;
     const rest = restSeconds(res, body);
     if (rest) {

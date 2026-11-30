@@ -1,6 +1,9 @@
 import { storedSettings, storeSettings } from "./repo";
+import { logger } from "../../shared/log";
 import type { Settings } from "../../shared/site";
 export type { Settings };
+
+const log = logger("site");
 
 const DEFAULTS: Settings = {
   registrationsOpen: true,
@@ -20,7 +23,9 @@ export async function settings(): Promise<Settings> {
   for (const r of await storedSettings()) {
     try {
       stored.set(r.key, JSON.parse(r.value));
-    } catch {}
+    } catch (e) {
+      log.debug("could not read stored setting; using default", { key: r.key, error: e });
+    }
   }
   // a stored value that is unreadable or of the wrong type falls back to the default
   const read = <K extends keyof Settings>(k: K, ok: (v: unknown) => v is Settings[K]): Settings[K] => {

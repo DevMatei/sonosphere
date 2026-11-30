@@ -1,7 +1,10 @@
 import type { Role } from "../../shared/site";
 import type { Conn } from "../db/client";
+import { logger } from "../../shared/log";
 import { claimAdmins, metaValue, promote } from "./repo";
 export { adminCount, setRole } from "./repo";
+
+const log = logger("site");
 
 type Account = { isAdmin: boolean; banned: boolean; role: string };
 
@@ -23,7 +26,9 @@ export async function configAdmins(): Promise<string[]> {
     const marker: unknown = JSON.parse((await metaValue("import")) || "{}");
     const owner = marker && typeof marker === "object" && "owner" in marker ? marker.owner : null;
     if (owner) names.push(String(owner).toLowerCase());
-  } catch {}
+  } catch (e) {
+    log.debug("could not read the import owner", { error: e });
+  }
   return names;
 }
 

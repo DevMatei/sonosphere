@@ -1,4 +1,7 @@
 import { RedisClient } from "bun";
+import { logger } from "../shared/log";
+
+const log = logger("kv");
 
 const PREFIX = "spin:";
 const url = process.env.VALKEY_URL || "";
@@ -530,7 +533,9 @@ async function listen(channel: string) {
   // never two handlers for one channel
   try {
     await subscriber.unsubscribe(PREFIX + channel);
-  } catch {}
+  } catch (e) {
+    log.debug("could not unsubscribe before resubscribing", { channel, error: e });
+  }
   await subscriber.subscribe(PREFIX + channel, (msg: string) => {
     for (const f of remoteListeners.get(channel) ?? []) f(msg);
   });

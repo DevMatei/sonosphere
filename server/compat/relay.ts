@@ -16,6 +16,9 @@ import { sessionUser } from "./repo";
 import { throttled } from "./routes";
 import { failed, paramsOf } from "./wire";
 import { scrobbleInputs, type Params } from "./service";
+import { logger } from "../../shared/log";
+
+const log = logger("compat");
 
 const LASTFM = "https://ws.audioscrobbler.com/2.0/";
 const MAX_BODY = 64 * 1024;
@@ -120,7 +123,7 @@ async function handleListenBrainzRelay(
     submissionStore,
     fetch,
     (e) => {
-      console.error(e);
+      log.error("ListenBrainz relay submission failed", { userId, error: e });
       Sentry.captureException(e);
     },
     relayMirrorStore
@@ -170,7 +173,7 @@ export async function handleRelay(req: Request): Promise<Response> {
 
   if (accepted(res, reply)) {
     mirror(userId, p).catch((e) => {
-      console.error(e);
+      log.error("could not mirror relayed scrobble", { userId, method: p.method, error: e });
       Sentry.captureException(e);
     });
   }

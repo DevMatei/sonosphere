@@ -1,4 +1,7 @@
+import { logger } from "../../shared/log";
+
 const names = new Intl.DisplayNames(["en"], { type: "region" });
+const log = logger("events");
 
 export type Place = { lat: number | null; lon: number | null; city: string; country: string };
 
@@ -9,7 +12,9 @@ export function whereFrom(h: Headers): Place | null {
   let country = code;
   try {
     country = names.of(code) ?? code;
-  } catch {}
+  } catch (e) {
+    log.debug("could not name country code", { code, error: e });
+  }
   const lat = Number(h.get("cf-iplatitude"));
   const lon = Number(h.get("cf-iplongitude"));
   const known = h.has("cf-iplatitude") && h.has("cf-iplongitude") && Number.isFinite(lat) && Number.isFinite(lon);
@@ -18,6 +23,8 @@ export function whereFrom(h: Headers): Place | null {
   let city = raw;
   try {
     city = new TextDecoder().decode(Uint8Array.from(raw, (ch) => ch.charCodeAt(0) & 255));
-  } catch {}
+  } catch (e) {
+    log.debug("could not decode city name", { error: e });
+  }
   return { lat: known ? lat : null, lon: known ? lon : null, city, country };
 }

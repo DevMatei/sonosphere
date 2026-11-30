@@ -5,7 +5,10 @@ import { hits, publish, subscribe } from "./kv";
 import { findById, findByName, type User } from "./users/repo";
 import { canSee } from "./users/service";
 import type { ListeningEvent } from "../shared/live";
+import { logger } from "../shared/log";
 import * as Sentry from "@sentry/bun";
+
+const log = logger("realtime");
 
 export type SocketData = {
   userId: number;
@@ -84,7 +87,9 @@ export async function upgrade(req: Request, server: Server<SocketData>): Promise
 const closeQuietly = (ws: Sock, reason: string) => {
   try {
     ws.close(1008, reason);
-  } catch {}
+  } catch (e) {
+    log.debug("could not close socket", { userId: ws.data.userId, reason, error: e });
+  }
 };
 
 function clearListening(ws: Sock) {
@@ -154,13 +159,13 @@ export const websocket = {
             }
             set.add(ws);
             deliverListening(ws, id, "scrobbles").catch((e) => {
-              console.error("live listening:", e);
+              log.error("could not deliver listening update", { userId: id, error: e });
               Sentry.captureException(e);
             });
           }
         })
         .catch((e) => {
-          console.error("live subscriptions:", e);
+          log.error("could not resolve live subscriptions", { userId: d.userId, error: e });
           Sentry.captureException(e);
         });
       return;
@@ -173,7 +178,7 @@ export const websocket = {
     try {
       onClient(d.userId, msg);
     } catch (e) {
-      console.error(e);
+      log.error("live client message handler failed", { userId: d.userId, type: msg.t, error: e });
       Sentry.captureException(e);
     }
   },
@@ -206,7 +211,7 @@ subscribe("live", (raw) => {
   if ("listening" in m) {
     for (const fn of listeningSubscribers) fn(m.listening);
     fanoutListening(m.listening, m.change).catch((e) => {
-      console.error("live listening:", e);
+      log.error("live listening fanout failed", { userId: m.listening, error: e });
       Sentry.captureException(e);
     });
     return;
@@ -221,12 +226,14 @@ subscribe("live", (raw) => {
   for (const ws of set) {
     try {
       ws.send(text);
-    } catch {}
+    } catch (e) {
+      log.debug("could not send live update", { userId: m.u, error: e });
+    }
   }
 });
 const send = (m: Fanout) => {
   publish("live", JSON.stringify(m)).catch((e) => {
-    console.error("live update:", e);
+    log.error("live update publish failed", { error: e });
     Sentry.captureException(e);
   });
 };
@@ -245,7 +252,9 @@ function sendListening(ws: Sock, target: User, change: ListeningEvent["change"])
   const event: ListeningEvent = { t: "listening", userId: target.id, name: target.username, change };
   try {
     ws.send(JSON.stringify(event));
-  } catch {}
+  } catch (e) {
+    log.debug("could not send listening event", { userId: ws.data.userId, targetId: target.id, error: e });
+  }
 }
 
 async function deliverListening(ws: Sock, userId: number, change: ListeningEvent["change"]) {

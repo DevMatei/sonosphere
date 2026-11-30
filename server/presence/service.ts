@@ -2,6 +2,7 @@
 // Ported from BrookenRecord/studio-activity (plugin/src/PresenceManager/createPresenceManager.luau).
 import * as Sentry from "@sentry/bun";
 import { SITE_URL } from "../mail";
+import { logger } from "../../shared/log";
 import { onListeningChange } from "../realtime";
 import { exclusive, publish, setJson, subscribe, takeJson, tryGetJson } from "../kv";
 import { digest, now, rid } from "../util";
@@ -17,6 +18,8 @@ import type {
   PresenceToggle,
 } from "../../shared/discord";
 import { artistUrl, trackUrl } from "../../shared/paths";
+
+const log = logger("presence");
 
 export const enabled = () => !!api.CLIENT_ID && !!process.env.DISCORD_CLIENT_SECRET;
 export const linkedDiscord = async (userId: number): Promise<boolean> => !!(await discordIdOf(userId));
@@ -47,7 +50,9 @@ const chains = new Map<number, Promise<void>>();
 let syncingDuringSweep: Set<number> | undefined;
 
 function notify(userId: number) {
-  publish("presence", JSON.stringify({ userId })).catch((e) => console.error("Discord presence notify:", e));
+  publish("presence", JSON.stringify({ userId })).catch((e) =>
+    log.warn("could not notify presence change", { userId, error: e })
+  );
 }
 
 subscribe("presence", (raw) => {
@@ -55,7 +60,9 @@ subscribe("presence", (raw) => {
   try {
     const m = JSON.parse(raw) as { userId?: unknown };
     if (typeof m.userId === "number") schedule(m.userId);
-  } catch {}
+  } catch (e) {
+    log.debug("ignored malformed presence message", { error: e });
+  }
 });
 onListeningChange((userId) => {
   if (active) schedule(userId);
@@ -135,7 +142,7 @@ async function accessToken(link: repo.Link): Promise<string> {
 async function markBroken(userId: number) {
   expiries.delete(userId);
   await repo.updateLink(userId, { broken: true });
-  console.warn(`Discord presence: user ${userId} needs to connect again`);
+  log.warn("Discord link needs to be connected again", { userId });
 }
 
 function logoImage(): Promise<string> {
@@ -205,7 +212,7 @@ async function dropSession(userId: number, link: repo.Link | null, session: Sess
     const access = await accessToken(link);
     await retry(() => api.deleteSession(access, session.token));
   } catch (e) {
-    if (!(e instanceof api.Revoked)) console.error("Discord presence:", e);
+    if (!(e instanceof api.Revoked)) log.warn("could not delete Discord presence session", { userId, error: e });
   }
 }
 
@@ -248,7 +255,7 @@ async function sync(userId: number, keepAlive = false, snapshot?: repo.PlayingLi
       expiries.delete(userId);
       await takeJson(sessionKey(userId));
       await markBroken(userId);
-    } else console.error("Discord presence:", e);
+    } else log.error("could not refresh Discord presence credentials", { userId, error: e });
     return;
   }
   if (session) {
@@ -310,7 +317,7 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
     notify(pending.userId);
     return "connected";
   } catch (e) {
-    console.error("Discord presence connect:", e);
+    log.error("Discord presence connect failed", { userId: pending.userId, error: e });
     Sentry.captureException(e);
     return "failed";
   }
@@ -356,8 +363,9 @@ export async function disconnect(userId: number): Promise<void> {
   if (session) await dropSession(userId, link, session);
   const access = unseal(link.accessToken);
   const refresh = unseal(link.refreshToken);
-  if (access) await api.revoke(access).catch(() => {});
-  if (refresh) await api.revoke(refresh).catch(() => {});
+  if (access) await api.revoke(access).catch((e) => log.warn("could not revoke Discord access", { userId, error: e }));
+  if (refresh)
+    await api.revoke(refresh).catch((e) => log.warn("could not revoke Discord refresh token", { userId, error: e }));
 }
 
 const g = globalThis as {
@@ -384,7 +392,7 @@ async function sweep(keepAlive: boolean, run: object | undefined) {
     }
     for (const userId of idle) enqueue(userId, () => sync(userId));
   } catch (e) {
-    console.error("Discord presence sweep:", e);
+    log.error("Discord presence sweep failed", { error: e });
   } finally {
     syncingDuringSweep = undefined;
   }
@@ -414,7 +422,7 @@ async function hold() {
       }
     });
   } catch (e) {
-    console.error("Discord presence:", e);
+    log.error("Discord presence loop failed", { error: e });
     Sentry.captureException(e);
   } finally {
     running = false;
