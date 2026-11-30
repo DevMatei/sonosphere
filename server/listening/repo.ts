@@ -1170,18 +1170,14 @@ export async function deleteAllScrobbles(
 
 /** How many of the listener's plays share this play's track, album and artist. */
 export async function scopeCounts(s: Scrobble): Promise<ScopeCounts> {
-  const n = (same: SQL) =>
-    total(
-      db
-        .select({ c: count() })
-        .from(scrobbles)
-        .where(and(eq(scrobbles.userId, s.userId), same))
-    );
-  return {
-    track: await n(eq(scrobbles.trackId, s.trackId)),
-    album: s.albumId ? await n(eq(scrobbles.albumId, s.albumId)) : 0,
-    artist: await n(eq(scrobbles.artistId, s.artistId)),
-  };
+  const matchingCount = (same: SQL) =>
+    sql`(SELECT count(*)::int FROM ${scrobbles} WHERE ${and(eq(scrobbles.userId, s.userId), same)})`;
+  const [counts] = await db.execute<ScopeCounts>(sql`
+    SELECT ${matchingCount(eq(scrobbles.trackId, s.trackId))} AS track,
+           ${s.albumId ? matchingCount(eq(scrobbles.albumId, s.albumId)) : sql`0`} AS album,
+           ${matchingCount(eq(scrobbles.artistId, s.artistId))} AS artist
+  `);
+  return counts;
 }
 
 /** False when the listener already has that track at the same second. */
