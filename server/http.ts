@@ -8,6 +8,7 @@ import { ifNoneMatch, weakEtag } from "./etag";
 import { isStaff } from "./site/roles";
 import { audit } from "./site/audit";
 import { requestLocale, tr, type ErrorKey } from "./i18n";
+import * as Sentry from "@sentry/bun";
 import type { Params } from "../shared/i18n/core";
 import { compilePath, RouteIndex } from "./route-index";
 
@@ -164,7 +165,10 @@ export class Router {
       if (pgCode === "22P02" || pgCode === "22003") e = new HttpError(400, "invalidNumber");
       if (pgCode === "22021" || e instanceof URIError) e = new HttpError(400, "invalidText");
       const status = e instanceof HttpError ? e.status : 500;
-      if (status === 500) console.error(e);
+      if (status === 500) {
+        console.error(e);
+        Sentry.captureException(e, { tags: { route: `${req.method} ${url.pathname}` } });
+      }
       if (e instanceof HttpError && e.retryAfter) headers.set("Retry-After", String(e.retryAfter));
       const locale = requestLocale(req);
       const error =

@@ -29,6 +29,7 @@ import {
   albumTracks,
   albums,
   artists,
+  importJobs,
   lovedTracks,
   nowPlaying as playing,
   scrobbles,
@@ -1879,12 +1880,16 @@ export async function deleteAllScrobbles(
   userId: number,
   onDeleted?: (tx: Conn, deleted: number) => Promise<void>
 ): Promise<number> {
-  return transact(async (tx) => {
+  return transactRetry(async (tx) => {
+    await tx
+      .update(importJobs)
+      .set({ status: "cancelled", updatedAt: now() })
+      .where(and(eq(importJobs.userId, userId), inArray(importJobs.status, ["queued", "running"])));
     await tx.execute(sql`SET LOCAL statement_timeout = 0`);
     const result = await tx.delete(scrobbles).where(eq(scrobbles.userId, userId));
     await onDeleted?.(tx, result.count);
     return result.count;
-  });
+  }, 5);
 }
 
 /** How many of the listener's plays share this play's track, album and artist. */
