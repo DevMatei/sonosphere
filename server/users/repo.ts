@@ -60,6 +60,25 @@ export const findByName = async (name: string): Promise<User | null> =>
       .where(eq(users.usernameNorm, norm(name)))
       .limit(1)
   )) ?? aliasUser(name);
+export async function findNames(names: string[]): Promise<Map<string, User>> {
+  const found = new Map<string, User>();
+  const keys = [...new Set(names.map(norm))];
+  if (!keys.length) return found;
+  const byNorm = new Map(
+    (await db.select().from(users).where(inArray(users.usernameNorm, keys))).map((row) => [row.usernameNorm, row])
+  );
+  const missing = keys.filter((key) => !byNorm.has(key));
+  const aliases = await Promise.all(missing.map((key) => aliasUser(key)));
+  for (let i = 0; i < missing.length; i++) {
+    const user = aliases[i];
+    if (user) byNorm.set(missing[i]!, user);
+  }
+  for (const name of names) {
+    const user = byNorm.get(norm(name));
+    if (user) found.set(name, user);
+  }
+  return found;
+}
 export const findById = (id: number): Promise<User | null> =>
   first(db.select().from(users).where(eq(users.id, id)).limit(1));
 

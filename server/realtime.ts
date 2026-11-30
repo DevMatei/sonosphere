@@ -2,7 +2,7 @@ import type { Server, ServerWebSocket } from "bun";
 import { sessionActorIds, viewerOf } from "./auth/session";
 import { crossSite, ipOf, tokenOf } from "./http";
 import { hits, publish, subscribe } from "./kv";
-import { findById, findByName, type User } from "./users/repo";
+import { findById, findNames, type User } from "./users/repo";
 import { canSee } from "./users/service";
 import type { ListeningEvent } from "../shared/live";
 import { logger } from "../shared/log";
@@ -17,6 +17,7 @@ export type SocketData = {
   ip: string;
   listening: Set<number>;
   listenVersion: number;
+  resolved: Map<string, User | null>;
   typedAt: number;
   msgs: number;
   windowAt: number;
@@ -89,6 +90,7 @@ export async function upgrade(req: Request, server: Server<SocketData>): Promise
     ip,
     listening: new Set(),
     listenVersion: 0,
+    resolved: new Map(),
     typedAt: 0,
     msgs: 0,
     windowAt: Date.now(),
@@ -154,11 +156,15 @@ export const websocket = {
         return;
       const version = ++d.listenVersion;
       clearListening(ws);
-      Promise.all([...new Set(names as string[])].map((name) => findByName(name)))
-        .then((users) => {
+      const unique = [...new Set(names as string[])];
+      const unresolved = unique.filter((name) => !d.resolved.has(name));
+      (unresolved.length ? findNames(unresolved) : Promise.resolve(new Map<string, User>()))
+        .then((found) => {
           if (version !== d.listenVersion) return;
+          for (const name of unresolved) d.resolved.set(name, found.get(name) ?? null);
           const targets = new Map<number, User>();
-          for (const user of users) {
+          for (const name of unique) {
+            const user = d.resolved.get(name);
             if (user && !user.banned) targets.set(user.id, user);
           }
           d.listening = new Set(targets.keys());

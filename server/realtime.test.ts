@@ -7,6 +7,7 @@ type FakeData = {
   ip: string;
   listening: Set<number>;
   listenVersion: number;
+  resolved: Map<string, unknown>;
   typedAt: number;
   msgs: number;
   windowAt: number;
@@ -62,9 +63,14 @@ mock.module("./kv", () => ({
   },
 }));
 mock.module("./users/repo", () => ({
-  findByName: async (name: string) => {
-    state.nameCalls.push(name);
-    return state.byName.get(name) ?? null;
+  findNames: async (names: string[]) => {
+    state.nameCalls.push(...names);
+    return new Map(
+      names.flatMap((name) => {
+        const user = state.byName.get(name);
+        return user ? [[name, user] as const] : [];
+      })
+    );
   },
   findById: async (id: number) => state.byId.get(id) ?? null,
 }));
@@ -87,6 +93,7 @@ const socket = (data: Partial<FakeData> = {}): FakeSocket => {
       ip: state.ip,
       listening: new Set(),
       listenVersion: 0,
+      resolved: new Map(),
       typedAt: 0,
       msgs: 0,
       windowAt: Date.now(),
@@ -289,6 +296,21 @@ test("subscribes listeners and sends their current state", async () => {
   websocket.message(sock as never, JSON.stringify({ t: "listen", names: ["alice"] }));
   await flush();
   expect(sock.sent).toHaveLength(2);
+  expect(state.nameCalls).toEqual(["alice"]);
+});
+
+test("caches unresolved listener names per socket", async () => {
+  state.byName.set("alice", user(205, "alice"));
+  const sock = socket({ userId: 501 });
+
+  websocket.message(sock as never, JSON.stringify({ t: "listen", names: ["alice", "ghost"] }));
+  await flush();
+  websocket.message(sock as never, JSON.stringify({ t: "listen", names: ["alice", "ghost"] }));
+  await flush();
+
+  expect(state.nameCalls).toEqual(["alice", "ghost"]);
+  expect(sock.data.resolved.get("alice")).toMatchObject({ id: 205 });
+  expect(sock.data.resolved.get("ghost")).toBeNull();
 });
 
 test("skips banned listeners and ignores invalid subscription lists", async () => {
