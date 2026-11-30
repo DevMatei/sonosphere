@@ -3,8 +3,10 @@ import { exclusive } from "../kv";
 import * as Sentry from "@sentry/bun";
 import { stale } from "./model";
 import * as repo from "./repo";
+import { logger } from "../../shared/log";
 
 const MODEL_MARK = "taste_model_mark";
+const log = logger("recommend");
 
 // these caps keep the work per artist or user constant however large the site grows
 const FANS = 200;
@@ -178,7 +180,7 @@ function trainModel(): Promise<TrainResult | null> {
         worker.postMessage({ url: repo.databaseUrl });
       });
       if (!reply.ok || !reply.result) {
-        console.error("taste model:", reply.error);
+        log.error("Taste model training failed", { error: reply.error });
         Sentry.captureException(new Error(reply.error || "taste model failed"));
         return null;
       }
@@ -186,7 +188,7 @@ function trainModel(): Promise<TrainResult | null> {
       stale();
       return reply.result;
     } catch (e) {
-      console.error("taste model:", e);
+      log.error("Taste model training failed", { error: e });
       Sentry.captureException(e);
       return null;
     } finally {
@@ -217,7 +219,7 @@ export function startTasteWorker() {
     try {
       more = (await exclusive("taste", 60_000, () => refreshTaste())) ?? false;
     } catch (e) {
-      console.error(e);
+      log.error("Taste refresh failed", { error: e });
       Sentry.captureException(e);
     }
     g.__spinTaste = setTimeout(tick, more ? 500 : 60_000);
@@ -230,7 +232,7 @@ export function startTasteWorker() {
         if (await modelDue()) await trainModel();
       });
     } catch (e) {
-      console.error(e);
+      log.error("Taste model refresh failed", { error: e });
       Sentry.captureException(e);
     }
   };

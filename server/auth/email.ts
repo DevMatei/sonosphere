@@ -13,6 +13,9 @@ import * as mail from "../mail/templates";
 import { findById, type User } from "../users/repo";
 import { digest, first, now, rid } from "../util";
 import { emailTaken } from "./repo";
+import { logger } from "../../shared/log";
+
+const log = logger("auth-email");
 
 type Kind = "verify" | "change-confirm" | "change-approve" | "reset";
 const LIFE: Record<Kind, number> = {
@@ -267,7 +270,7 @@ export async function purgeUnverified(): Promise<void> {
     .limit(PURGE_BATCH_SIZE);
   if (!due.length) return;
 
-  console.log(`purging up to ${due.length} unconfirmed account(s)`);
+  log.info("Purging unconfirmed accounts", { count: due.length });
   let purged = 0;
   let failed = 0;
   for (const u of due) {
@@ -275,9 +278,9 @@ export async function purgeUnverified(): Promise<void> {
       if (await deleteAccount(u.id, eligible, PURGE_TIMEOUT_MS)) purged++;
     } catch (e) {
       failed++;
-      console.error(`purge unconfirmed (user ${u.id}):`, e);
+      log.error("Could not purge unconfirmed account", { userId: u.id, error: e });
       Sentry.captureException(e);
     }
   }
-  console.log(`unconfirmed account purge: ${purged} purged, ${due.length - purged - failed} skipped, ${failed} failed`);
+  log.info("Unconfirmed account purge finished", { purged, skipped: due.length - purged - failed, failed });
 }

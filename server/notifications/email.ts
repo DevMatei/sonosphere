@@ -11,7 +11,10 @@ import { findById, type User } from "../users/repo";
 import { tr, userLocale, type ServerKey } from "../i18n";
 import { now } from "../util";
 import * as Sentry from "@sentry/bun";
+import { logger } from "../../shared/log";
 import type { EmailKind } from "../../shared/notifications";
+
+const log = logger("notifications-email");
 
 const userPage = (name: string) => `${SITE_URL}/user/${encodeURIComponent(name)}`;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -90,7 +93,7 @@ export async function mailNotice(
     if (n && (await attempt(slot, 10, 3600_000)))
       await send(noticeMail(userLocale(to), to.email, n)).catch(giveBack(slot));
   } catch (e) {
-    console.error("notification mail:", e);
+    log.error("Notification mail failed", { userId, type, error: e });
     Sentry.captureException(e);
   }
 }
@@ -123,7 +126,7 @@ export async function mailMessage(
         };
     await send(noticeMail(locale, to.email, notice)).catch(giveBack(slot));
   } catch (e) {
-    console.error("message mail:", e);
+    log.error("Message mail failed", { userId: to.id, threadId, error: e });
     Sentry.captureException(e);
   }
 }
@@ -181,7 +184,7 @@ async function queueDigest(u: User, until: number): Promise<void> {
       if (claimed && mail) await enqueue(tx, mail);
     });
   } catch (e) {
-    console.error(`digest (user ${u.id}):`, e);
+    log.error("Digest failed", { userId: u.id, error: e });
     Sentry.captureException(e);
   }
 }

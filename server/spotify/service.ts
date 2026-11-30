@@ -17,7 +17,10 @@ import {
   type Fetched,
 } from "./playback";
 import { spotifyFetch, type SpotifyMethod } from "./request";
+import { logger } from "../../shared/log";
 import type { SpotifyLink, SpotifyNow, SpotifyStatus } from "../../shared/spotify";
+
+const log = logger("spotify");
 
 const ACCOUNTS = "https://accounts.spotify.com";
 const API = "https://api.spotify.com/v1";
@@ -80,9 +83,15 @@ async function slowDown(clientId: string, group: Group, asked: number, reason: s
   const seconds = reason === "QUOTA_EXCEEDED" ? Math.max(asked, MAX_REST) : Math.min(MAX_REST, backoff);
   await setJson(strikeKey(clientId), strikes, MAX_REST * 1000);
   await setJson(pauseKey(clientId, group), now() + seconds, seconds * 1000);
-  console.warn(
-    `spotify: app ${clientId.slice(0, 6)} refused ${path.split("?")[0]} (${reason || "no reason"}, Retry-After ${asked}), resting ${group} ${seconds}s, strike ${strikes}`
-  );
+  log.warn("Spotify app refused a request", {
+    app: clientId.slice(0, 6),
+    path: path.split("?")[0],
+    reason: reason || "no reason",
+    retryAfter: asked,
+    group,
+    restingFor: seconds,
+    strike: strikes,
+  });
 }
 
 /** When the next poll is due: sooner while the listener is playing, later as the app's daily allowance runs low. */
@@ -226,12 +235,12 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
     );
     if (!link) return "failed";
     importRecent(link).catch((e) => {
-      console.error("Spotify import:", e);
+      log.error("Could not import recent Spotify plays", { userId: link.userId, error: e });
       Sentry.captureException(e);
     });
     return "connected";
   } catch (e) {
-    console.error("Spotify sign-in:", e);
+    log.error("Spotify sign-in failed", { userId: pending.userId, app: pending.clientId.slice(0, 6), error: e });
     Sentry.captureException(e);
     return "failed";
   }
@@ -442,7 +451,7 @@ async function failed(link: repo.Link, e: unknown): Promise<number> {
       const current = await verifiedLink(link);
       if (current) await repo.updateLink(link, { broken: e.message });
     } catch (err) {
-      console.error(err);
+      log.error("Could not mark Spotify link as broken", { userId: link.userId, error: err });
       Sentry.captureException(err);
     }
     return 0;
@@ -450,7 +459,7 @@ async function failed(link: repo.Link, e: unknown): Promise<number> {
   // a slow Spotify is retried on the next poll, like a 5xx
   const timedOut = e instanceof Error && e.name === "TimeoutError";
   if (!(e instanceof Slowed) && !timedOut) {
-    console.error(`Spotify (user ${link.userId}):`, e);
+    log.error("Spotify request failed", { userId: link.userId, error: e });
     Sentry.captureException(e);
   }
   return 0;
@@ -675,7 +684,7 @@ async function tick() {
       await repo.dropStalePending(now() - PENDING_FOR);
     });
   } catch (e) {
-    console.error("Spotify loop:", e);
+    log.error("Spotify polling loop failed", { error: e });
     Sentry.captureException(e);
   } finally {
     busy = false;

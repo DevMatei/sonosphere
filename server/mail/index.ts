@@ -7,7 +7,9 @@ import { mailLog, outbox } from "../db/schema";
 import { bump, exclusive, reserveCounters } from "../kv";
 import { now, rid } from "../util";
 import * as Sentry from "@sentry/bun";
+import { logger } from "../../shared/log";
 
+const log = logger("mail");
 const env = process.env;
 export const SITE_URL = (env.SITE_URL || `http://localhost:${env.PORT || 3000}`).replace(/\/+$/, "");
 const FROM = env.MAIL_FROM || "Sonosphere <no-reply@localhost>";
@@ -66,7 +68,7 @@ export async function send(mail: Mail): Promise<void> {
 export function wakeDelivery(): void {
   queueMicrotask(() => {
     deliver().catch((e) => {
-      console.error("mail:", e);
+      log.error("Mail delivery failed", { error: e });
       Sentry.captureException(e);
     });
   });
@@ -114,7 +116,7 @@ async function sendOne(transport: Transport, m: Message & { messageId: string })
   await mkdir(DEV_DIR, { recursive: true });
   const file = join(DEV_DIR, `${Date.now()}-${m.to.replace(/[^a-z0-9@.-]/gi, "_")}.eml`);
   await Bun.write(file, (info as unknown as { message: Buffer }).message);
-  console.log(`mail (not sent, no SMTP set): "${m.subject}" to ${m.to} -> ${file}`);
+  log.info("Mail not sent, no SMTP set", { subject: m.subject, to: m.to, file });
 }
 
 async function holdUntilTomorrow() {
@@ -124,7 +126,7 @@ async function holdUntilTomorrow() {
     .update(outbox)
     .set({ nextAt: Math.floor(t.getTime() / 1000) })
     .where(lte(outbox.nextAt, now()));
-  console.error("mail: daily limit reached, holding the rest until tomorrow");
+  log.warn("Mail daily limit reached, holding the rest until tomorrow");
 }
 
 async function deliverOne(transport: Transport, row: typeof outbox.$inferSelect, counter: string) {
@@ -136,10 +138,15 @@ async function deliverOne(transport: Transport, row: typeof outbox.$inferSelect,
     const gap = RETRY[row.attempts];
     Sentry.captureException(e);
     if (gap === undefined) {
-      console.error(`mail: giving up on "${row.subject}" after ${row.attempts + 1} tries: ${msg}`);
+      log.error("Giving up on mail after retries", { subject: row.subject, attempts: row.attempts + 1, error: msg });
       await db.delete(outbox).where(eq(outbox.id, row.id));
     } else {
-      console.error(`mail: "${row.subject}" failed (try ${row.attempts + 1}), retrying in ${gap}s: ${msg}`);
+      log.warn("Mail failed, will retry", {
+        subject: row.subject,
+        attempt: row.attempts + 1,
+        retryIn: gap,
+        error: msg,
+      });
       await db
         .update(outbox)
         .set({ attempts: row.attempts + 1, nextAt: now() + gap, error: msg })

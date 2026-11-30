@@ -20,8 +20,11 @@ import * as repo from "./repo";
 import { creditInvite } from "../../invites/routes";
 import { syncRoles } from "../../discord/roles";
 import { safeNext, type Logins, type OAuthCreated, type OAuthPending, type Ok } from "../../../shared/auth";
+import { logger } from "../../../shared/log";
 
 export const router = new Router();
+
+const log = logger("oauth");
 
 type State = { provider: string; intent: "login" | "link"; userId: number; next: string; verifier: string };
 type Pending = { provider: string; subject: string; name: string; email: string; next: string };
@@ -100,7 +103,7 @@ router.get("/api/auth/oauth/:provider/callback", async (c) => {
     const token = await oauthStep("oauth.exchange_token", () => exchange(p, c.q.get("code")!, st.verifier));
     who = await oauthStep("oauth.fetch_profile", () => p.profile(token));
   } catch (e) {
-    console.error(`oauth ${p.id}:`, e instanceof Error ? e.message : e);
+    log.error("OAuth exchange failed", { provider: p.id, error: e });
     Sentry.captureException(e);
     return failTo(c, st.intent, "failed");
   }
@@ -118,7 +121,7 @@ router.get("/api/auth/oauth/:provider/callback", async (c) => {
       await oauthStep("oauth.add_link", () =>
         repo.addLink({ provider: p.id, subject: who.subject, name: who.name }, userId)
       );
-      if (p.id === "discord") syncRoles().catch((e) => console.error("Discord roles:", e));
+      if (p.id === "discord") syncRoles().catch((e) => log.error("Discord role sync failed", { error: e }));
     }
     return go(c, `/settings/account?linked=${p.id}`);
   }
@@ -214,7 +217,7 @@ router.post<OAuthCreated>("/api/auth/oauth/complete", async (c) => {
     throw e;
   });
   await creditInvite(c, u.id);
-  if (pd.provider === "discord") syncRoles().catch((e) => console.error("Discord roles:", e));
+  if (pd.provider === "discord") syncRoles().catch((e) => log.error("Discord role sync failed", { error: e }));
   c.headers.append("Set-Cookie", cookie("oauth_ticket", "", 0));
   await startSession(c.headers, u.id, c.req);
   return { user: await me(u), next: pd.next };

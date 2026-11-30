@@ -42,11 +42,13 @@ import { docsRoutes } from "./developer-docs";
 import { edgeCachePublic } from "./edge-cache";
 import { apiReferenceRoutes } from "./api-reference";
 import { OPENAPI_PATH } from "../shared/docs";
+import { logger } from "../shared/log";
 import { openApiHandler } from "./openapi";
 import { HTTPS } from "./auth/session";
 import { pwaRoutes } from "./pwa";
 
 const production = process.env.NODE_ENV === "production";
+const log = logger("server");
 
 if (!production && !preflight && process.env.IMPORT !== "0") {
   const { importPages, IMPORT_DIR } = await import("./dev/import");
@@ -60,10 +62,10 @@ if (!production && !preflight && process.env.IMPORT !== "0") {
       );
     if (hasDir)
       await importPages().catch((e) => {
-        console.error("Import failed:", e);
+        log.error("Import failed", { error: e });
         Sentry.captureException(e);
       });
-    else console.log(`No import folder at ${IMPORT_DIR}; starting with an empty database.`);
+    else log.info("No import folder, starting with an empty database", { dir: IMPORT_DIR });
   }
 }
 
@@ -188,7 +190,7 @@ if (!preflight) {
     digests: () => exclusive("notification-digests", 60_000, sendDigests),
     deliver,
     report: (error) => {
-      console.error(error);
+      log.error("Background job failed", { error });
       Sentry.captureException(error);
     },
   });
@@ -204,8 +206,8 @@ process.once("SIGTERM", () => {
   );
 });
 
-console.log(`Sonosphere is running at ${server.url}`);
-console.log(
+log.info("Sonosphere is running", { url: server.url });
+log.info(
   edgeCachePublic()
     ? "Cloudflare anonymous edge caching is enabled"
     : "Cloudflare anonymous edge caching is disabled (CLOUDFLARE_CACHE_PUBLIC is not 1)"

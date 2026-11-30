@@ -4,6 +4,9 @@ import { artists, trackArtists, tracks } from "../db/schema";
 import { mergeArtistTx } from "../admin/catalogue.repo";
 import { billing } from "./billing";
 import { getOrCreateArtistTx } from "./repo";
+import { logger } from "../../shared/log";
+
+const log = logger("catalog-unbill");
 
 type Plan = { id: number; name: string; artist: string; guests: string[]; tracks: number };
 
@@ -62,13 +65,13 @@ if (import.meta.main) {
   const go = process.argv.includes("--apply");
   for (const p of await plans()) {
     if (!go) {
-      console.log(JSON.stringify(p));
+      log.info("Joint artist plan", { ...p });
       continue;
     }
     try {
-      console.log(JSON.stringify({ ...p, done: await apply(p) }));
+      log.info("Joint artist folded", { ...p, done: await apply(p) });
     } catch (e) {
-      console.log(JSON.stringify({ ...p, failed: String(e) }));
+      log.error("Joint artist fold failed", { ...p, error: String(e) });
     }
   }
   process.exit(0);

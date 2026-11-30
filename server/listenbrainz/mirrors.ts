@@ -5,10 +5,13 @@ import { db } from "../db/client";
 import { relayMirrors } from "../db/schema";
 import { exclusive } from "../kv";
 import { now } from "../util";
+import { logger } from "../../shared/log";
 import { submittedListens } from "./openapi";
 import { submissionStore } from "./store";
 import type { RelayMirrorStore, Submission } from "./submissions";
 import { writeSubmission } from "./submissions";
+
+const log = logger("listenbrainz-mirrors");
 
 export const relayMirrorStore: RelayMirrorStore = {
   async queue(userId, submission) {
@@ -39,7 +42,7 @@ async function writeMirrorBatch(userId: number, submission: Submission, rows: Mi
   } catch (e) {
     const attempts = Math.max(...rows.map((row) => row.attempts)) + 1;
     const wait = Math.min(MAX_ATTEMPTS_DELAY, 15 * 2 ** Math.min(attempts, 5));
-    console.error("relay mirror:", e);
+    log.error("Could not write relay mirror batch", { userId, attempts, retryIn: wait, error: e });
     Sentry.captureException(e);
     await db
       .update(relayMirrors)
@@ -100,7 +103,7 @@ export function startRelayDrain() {
   clearInterval(g.__spinRelayDrain);
   const tick = () => {
     runRelayDrain().catch((e) => {
-      console.error("relay mirror drain:", e);
+      log.error("Relay mirror drain failed", { error: e });
       Sentry.captureException(e);
     });
   };

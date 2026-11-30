@@ -3,8 +3,10 @@ import { clean, isObject, norm, now } from "../util";
 import * as Sentry from "@sentry/bun";
 import * as repo from "./repo";
 import * as store from "./store";
+import { logger } from "../../shared/log";
 
 const enabled = process.env.CORRECTIONS !== "0";
+const log = logger("corrections");
 
 type Moved = { artist: string; album: string };
 type Tables = {
@@ -159,7 +161,7 @@ export async function syncCorrections(): Promise<repo.SweepResult | null> {
     if (!raw || now() - raw.at > 86400) {
       try {
         const refreshed = await store.download(raw, (source, error) => {
-          console.error(`Corrections: ${source} download failed.`, String(error));
+          log.warn("Corrections source download failed", { source, error: String(error) });
           Sentry.captureException(error);
         });
         if (refreshed !== raw) {
@@ -168,15 +170,14 @@ export async function syncCorrections(): Promise<repo.SweepResult | null> {
           load(raw);
         }
       } catch (e) {
-        console.error("Corrections: refresh failed, keeping the saved copy.", String(e));
+        log.error("Corrections refresh failed, keeping the saved copy", { error: String(e) });
         Sentry.captureException(e);
       }
     }
     if (!raw) return null;
     const r = await sweep();
     if (r.fixed || r.renamed) {
-      const clashes = r.clashes ? `, ${r.clashes} left for a manual merge` : "";
-      console.log(`Corrections: ${r.fixed} capitalisations fixed, ${r.renamed} renamed${clashes}.`);
+      log.info("Corrections applied", { fixed: r.fixed, renamed: r.renamed, clashes: r.clashes });
     }
     return r;
   });

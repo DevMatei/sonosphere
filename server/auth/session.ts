@@ -7,6 +7,9 @@ import { findById, type User } from "../users/repo";
 import { SITE_URL } from "../mail";
 import { ipOf } from "../http";
 import { noteIp } from "./ips";
+import { logger } from "../../shared/log";
+
+const log = logger("auth-session");
 
 const cookieOf = (req: Request, name: string) =>
   new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(req.headers.get("cookie") || "")?.[1] ?? "";
@@ -28,7 +31,7 @@ function touchSession(hash: string, req: Request) {
       userAgent: req.headers.get("user-agent")?.slice(0, 512) ?? "",
     })
     .where(and(eq(sessions.token, hash), lt(sessions.lastSeenAt, t - TOUCH_EVERY)))
-    .catch((e) => console.error(e));
+    .catch((e) => log.error("Could not touch session", { error: e }));
 }
 
 function validSession(match: SQL) {
@@ -98,7 +101,7 @@ function noteWhere(u: User, req: Request) {
   db.update(users)
     .set({ seenCountry: country, seenRegion: region, seenAt: now() })
     .where(eq(users.id, u.id))
-    .catch((e) => console.error(e));
+    .catch((e) => log.error("Could not record visitor location", { userId: u.id, error: e }));
 }
 
 export async function viewerOf(req: Request, upgrade = false): Promise<{ user: User | null; actor: User | null }> {

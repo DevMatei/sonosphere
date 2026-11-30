@@ -17,6 +17,9 @@ import {
   type ImportRow,
   type ImportState,
 } from "../../shared/imports";
+import { logger } from "../../shared/log";
+
+const log = logger("imports");
 
 const ACTIVE = ["uploading", "queued", "running"];
 const ROUND_MS = 10_000;
@@ -283,7 +286,7 @@ async function step(j: Job, size: number) {
     // a lasting problem ends it; anything else (Last.fm busy, a name added by another process meanwhile) is tried again
     const lasting = e instanceof LastfmError && e.lasting;
     if (!lasting) {
-      console.error(`import ${j.id}:`, e);
+      log.error("Import step failed", { jobId: j.id, kind: j.kind, attempt: j.failures + 1, error: e });
       Sentry.captureException(e);
     }
     const failures = j.failures + 1;
@@ -357,7 +360,7 @@ export function startImports() {
   // a round can take a while; the lock keeps rounds from overlapping, across processes too
   g.__spinImports = setInterval(() => {
     exclusive("imports", 5 * 60_000, runImportRound).catch((e) => {
-      console.error("imports:", e);
+      log.error("Import round failed", { error: e });
       Sentry.captureException(e);
     });
   }, 2000);

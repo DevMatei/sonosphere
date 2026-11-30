@@ -3,6 +3,7 @@
 // a ceiling for a while without one raise it again.
 import { bump, exclusive, getJson, reserveCounters, setJson, tryBump, tryGetJson } from "../kv";
 import { now } from "../util";
+import { logger } from "../../shared/log";
 
 export type Group = "player" | "catalogue";
 type Window = "burst" | "day";
@@ -24,6 +25,8 @@ const RAISE = 1.25;
 const MAX_PACE = 15;
 const BATCH = 4;
 const CACHE_MS = 3_000;
+
+const log = logger("spotify-quota");
 
 export const groupOf = (path: string): Group => (path.startsWith("/me/player") ? "player" : "catalogue");
 
@@ -113,7 +116,7 @@ export async function spent(group: Group, { used, ceilings }: Reservation): Prom
       c.limit = Math.ceil(c.limit * RAISE);
       c.raisedAt = now();
       changed = true;
-      console.warn(`spotify: ${group} ${w} ceiling held, trying ${c.limit}`);
+      log.warn("Spotify quota ceiling raised", { group, window: w, limit: c.limit });
     }
     if (changed) await setJson(MODEL, m, KEEP);
   });
@@ -136,7 +139,7 @@ export async function refused(
     const below = Math.max(FLOOR[w], Math.floor(reached * BELOW));
     if (c.limit === null || below < c.limit) {
       c.limit = below;
-      console.warn(`spotify: ${group} ${w} ceiling now ${below} (refused at ${reached})`);
+      log.warn("Spotify quota ceiling lowered", { group, window: w, limit: below, refusedAt: reached });
     }
     c.strikeAt = now();
     await setJson(MODEL, m, KEEP);

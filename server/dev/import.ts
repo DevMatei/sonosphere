@@ -5,9 +5,12 @@ import { dirname, join, resolve, sep } from "node:path";
 import { queueChanged } from "../recommend/repo";
 import { refreshTaste } from "../recommend/worker";
 import { clean, norm, now, rid } from "../util";
+import { logger } from "../../shared/log";
 import { imported, load, type CatalogueTable, type EventText, type Pictured, type Writer } from "./import.repo";
 
 export const IMPORT_DIR = process.env.IMPORT_DIR || resolve(import.meta.dir, "../../data/import");
+
+const log = logger("dev-import");
 
 type Ref = { kind: "artist"; artist: string } | { kind: "album" | "track"; artist: string; title: string };
 type Ent = { kind: Ref["kind"]; table: CatalogueTable; id: number };
@@ -235,7 +238,7 @@ const RANK = { track: 3, album: 2, artist: 1 };
 const ALBUM_DATE =
   ".artist-top-albums-item-aux-text, .resource-list--release-list-item-aux-text, .music-releases-item-aux-text";
 
-export async function importPages(dir = IMPORT_DIR, log: (s: string) => void = console.log) {
+export async function importPages(dir = IMPORT_DIR, print: (s: string) => void = log.info) {
   const root = resolve(dir);
   if (!existsSync(root)) throw new Error(`Import folder not found: ${root}`);
   const files = readdirSync(root)
@@ -713,8 +716,8 @@ export async function importPages(dir = IMPORT_DIR, log: (s: string) => void = c
   await queueChanged();
   while (await refreshTaste()) {}
 
-  log(`Imported ${root}`);
-  log(
+  print(`Imported ${root}`);
+  print(
     "  " +
       Object.entries(stats)
         .map(([k, v]) => `${v} ${k}`)
@@ -724,7 +727,7 @@ export async function importPages(dir = IMPORT_DIR, log: (s: string) => void = c
     const note = `Sonosphere dev login (created by the one-time import)\nusername: ${owner}\npassword: ${password}\n`;
     mkdirSync("data", { recursive: true });
     writeFileSync("data/dev-login.txt", note, { mode: 0o600 });
-    log(
+    print(
       `  Log in as "${owner}" with password "${password}" (also saved to data/dev-login.txt; change it in Settings).`
     );
   }
@@ -733,7 +736,7 @@ export async function importPages(dir = IMPORT_DIR, log: (s: string) => void = c
 
 if (import.meta.main) {
   if ((await imported()) && !process.argv.includes("--force")) {
-    console.log("Already imported. Run `bun run reset` to empty the database and import again.");
+    log.info("Already imported. Run `bun run reset` to empty the database and import again.");
   } else {
     await importPages(process.argv.slice(2).find((a) => !a.startsWith("--")) || IMPORT_DIR);
   }

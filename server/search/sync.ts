@@ -2,7 +2,10 @@ import * as Sentry from "@sentry/bun";
 import { pg } from "../db/client";
 import { exclusive, getJson, setAdd, setJson, setTake } from "../kv";
 import { now } from "../util";
+import { logger } from "../../shared/log";
 import { es, esOn, EsUnavailable, putTemplate } from "./es";
+
+const log = logger("search");
 
 // Every insert, rename and delete of an artist, album or track is announced by a trigger (migration 0050) as
 // "tracks:123"; each process queues what it hears in one shared set and one of them writes the queue out every few
@@ -125,7 +128,7 @@ async function sweep() {
     }
   }
   await setJson(SWEPT, started, 3 * DAY * 1000);
-  console.log(`search index: swept in ${now() - started}s`);
+  log.info("Search index swept", { seconds: now() - started });
 }
 
 async function sweepIfDue() {
@@ -147,7 +150,7 @@ async function sync(lock: string, ttlMs: number, job: () => Promise<void>) {
 }
 
 const report = (e: unknown) => {
-  console.error("search index:", e);
+  log.error("Search index sync failed", { error: e });
   Sentry.captureException(e);
 };
 

@@ -6,7 +6,10 @@ import { scrobbleMany, setNowPlaying } from "../listening/service";
 import { exclusive, getJson, setJson } from "../kv";
 import * as repo from "./repo";
 import { watch, type Activity, type Presence } from "./gateway";
+import { logger } from "../../shared/log";
 import type { DiscordStatus } from "../../shared/discord";
+
+const log = logger("discord");
 
 export const GUILD_ID = "1573635846580736042";
 export const TOKEN = process.env.DISCORD_BOT_TOKEN || "";
@@ -90,7 +93,7 @@ function begin(userId: number, h: Heard, t: number) {
     .then((ref) => {
       if (ref) l.nowPlaying = ref.trackId;
     })
-    .catch((e) => console.error("Discord now playing:", e));
+    .catch((e) => log.error("Could not set now playing", { userId, error: e }));
 }
 
 // Last.fm's rule: half the track or four minutes, whichever comes first, and nothing under 30 seconds.
@@ -120,7 +123,10 @@ async function file(userId: number, l: Listen) {
 
 function drop(userId: number, l: Listen) {
   listening.delete(userId);
-  if (l.nowPlaying) clearNowPlaying(userId, l.nowPlaying).catch((e) => console.error("Discord now playing:", e));
+  if (l.nowPlaying)
+    clearNowPlaying(userId, l.nowPlaying).catch((e) =>
+      log.error("Could not clear now playing", { userId, trackId: l.nowPlaying, error: e })
+    );
 }
 
 function finish(userId: number, l: Listen) {
@@ -128,7 +134,7 @@ function finish(userId: number, l: Listen) {
   if (!enough(l)) return;
   setTimeout(() => {
     file(userId, l).catch((e) => {
-      console.error("Discord play:", e);
+      log.error("Could not file play", { userId, artist: l.artist, track: l.track, error: e });
       Sentry.captureException(e);
     });
   }, SETTLE_MS);
@@ -193,7 +199,7 @@ async function inServer(discordId: string): Promise<boolean> {
   if (!lookup) {
     lookup = lookupMembership(discordId, key).finally(() => membershipLookups.delete(discordId));
     membershipLookups.set(discordId, lookup);
-    if (cached) lookup.catch((e) => console.error("Discord member lookup:", e));
+    if (cached) lookup.catch((e) => log.error("Could not refresh Discord membership", { discordId, error: e }));
   }
   return cached ? cached.in : lookup;
 }
@@ -223,7 +229,10 @@ async function hold() {
     // only one process may hold the connection, or every play would be logged twice
     await exclusive("discord-presence", 60_000, async () => {
       await refresh();
-      const refreshing = setInterval(() => refresh().catch((e) => console.error("Discord members:", e)), REFRESH_EVERY);
+      const refreshing = setInterval(
+        () => refresh().catch((e) => log.error("Could not refresh Discord members", { error: e })),
+        REFRESH_EVERY
+      );
       try {
         await watch(TOKEN, GUILD_ID, { presence: seen, everyone });
       } finally {
@@ -231,7 +240,7 @@ async function hold() {
       }
     });
   } catch (e) {
-    console.error("Discord bot:", e);
+    log.error("Discord bot stopped", { error: e });
     Sentry.captureException(e);
   } finally {
     running = false;

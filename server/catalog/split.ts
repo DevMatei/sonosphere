@@ -5,6 +5,9 @@ import { firstCredits } from "../metadata/mbdb";
 import { norm } from "../util";
 import { getOrCreateAlbumTx, getOrCreateArtistTx, withArtistEvidence } from "./repo";
 import { updateArtistMbid } from "./artist-mbid";
+import { logger } from "../../shared/log";
+
+const log = logger("catalog-split");
 
 type Plan = { artistId: number; name: string; mbid: string | null; keep: string; move: Map<string, number[]> };
 
@@ -179,13 +182,13 @@ if (import.meta.main) {
   for (const p of await plans()) {
     const record = { artistId: p.artistId, name: p.name, mbid: p.mbid, keep: p.keep, move: Object.fromEntries(p.move) };
     if (!go) {
-      console.log(JSON.stringify(record));
+      log.info("Artist split plan", { ...record });
       continue;
     }
     try {
-      console.log(JSON.stringify({ ...record, done: await apply(p) }));
+      log.info("Artist split applied", { ...record, done: await apply(p) });
     } catch (e) {
-      console.log(JSON.stringify({ ...record, failed: String(e) }));
+      log.error("Artist split failed", { ...record, error: String(e) });
     }
   }
   process.exit(0);
