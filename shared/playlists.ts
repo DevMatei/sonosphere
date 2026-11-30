@@ -26,6 +26,8 @@ export type PlaylistPage = {
   createdAt: number;
   mine: boolean;
   tracks: PlaylistTrack[];
+  total: number;
+  limit: number;
 };
 
 export const TEMPLATE_IDS = ["repeat", "month", "favourites", "forgotten", "fresh", "yearAgo", "loved"] as const;

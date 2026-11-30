@@ -34,6 +34,8 @@ const playlist: PlaylistData = {
   owner: "alice",
   createdAt: 1700000000,
   mine: true,
+  total: 2,
+  limit: 100,
   tracks: [
     {
       entryId: 1,

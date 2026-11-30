@@ -86,7 +86,12 @@ export const findOwnPlaylist = (id: number, userId: number): Promise<Playlist | 
       .limit(1)
   );
 
-export async function tracksOn(playlistId: number, viewerId: number | undefined): Promise<PlaylistTrack[]> {
+export async function tracksOn(
+  playlistId: number,
+  viewerId: number | undefined,
+  limit: number,
+  offset: number
+): Promise<PlaylistTrack[]> {
   const page = await db
     .select({
       entryId: playlistTracks.id,
@@ -103,7 +108,8 @@ export async function tracksOn(playlistId: number, viewerId: number | undefined)
     .leftJoin(albums, eq(albums.id, tracks.albumId))
     .where(eq(playlistTracks.playlistId, playlistId))
     .orderBy(asc(playlistTracks.position), asc(playlistTracks.id))
-    .limit(PLAYLIST_MAX);
+    .limit(limit)
+    .offset(offset);
   return withLoved(page, viewerId, "id");
 }
 

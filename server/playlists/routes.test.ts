@@ -18,6 +18,7 @@ const playlist = {
   title: "Road Trip",
   description: "Songs for driving",
   createdAt: 1_700_000_000,
+  trackCount: 1,
   owner: "member",
   banned: false,
 };
@@ -84,8 +85,8 @@ mock.module("./repo", () => ({
     state.calls.push(`find:${id}`);
     return state.playlist;
   },
-  tracksOn: async (playlistId: number, viewerId: number | undefined) => {
-    state.calls.push(`tracks:${playlistId}:${String(viewerId)}`);
+  tracksOn: async (playlistId: number, viewerId: number | undefined, limit: number, offset: number) => {
+    state.calls.push(`tracks:${playlistId}:${String(viewerId)}:${limit}:${offset}`);
     return state.tracks;
   },
   createPlaylist: async (userId: number, title: string, description: string) => {
@@ -178,8 +179,30 @@ test("serves a playlist page and marks it as the viewer's own", async () => {
     createdAt: 1_700_000_000,
     mine: true,
     tracks: [track],
+    total: 1,
+    limit: 100,
   });
-  expect(state.calls).toEqual(["find:12", "hidden:false:7", "tracks:12:7"]);
+  expect(state.calls).toEqual(["find:12", "hidden:false:7", "tracks:12:7:100:0"]);
+});
+
+test("pages the playlist tracks while keeping the full count", async () => {
+  state.tracks = [track];
+
+  const response = await request("/api/playlist/12?page=3&limit=25");
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    id: 12,
+    title: "Road Trip",
+    description: "Songs for driving",
+    owner: "member",
+    createdAt: 1_700_000_000,
+    mine: true,
+    tracks: [track],
+    total: 1,
+    limit: 25,
+  });
+  expect(state.calls).toEqual(["find:12", "hidden:false:7", "tracks:12:7:25:50"]);
 });
 
 test("hides a banned owner's playlist from everyone else", async () => {

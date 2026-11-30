@@ -27,6 +27,7 @@ router.get<UserPlaylists>("/api/user/playlists", async (c) => {
 router.get<PlaylistPage>("/api/playlist/:id", async (c) => {
   const p = (await repo.findPlaylist(Number(c.params[0]))) ?? missing("playlistNotFound");
   if (hiddenFrom(p, c.user)) missing("playlistNotFound");
+  const pg = paging(c.q, 100, 500);
   return {
     id: p.id,
     title: p.title,
@@ -34,7 +35,9 @@ router.get<PlaylistPage>("/api/playlist/:id", async (c) => {
     owner: p.owner,
     createdAt: p.createdAt,
     mine: c.user?.id === p.userId,
-    tracks: wantCovers(await repo.tracksOn(p.id, c.user?.id), (r) => r.id),
+    tracks: wantCovers(await repo.tracksOn(p.id, c.user?.id, pg.limit, pg.offset), (r) => r.id),
+    total: p.trackCount,
+    limit: pg.limit,
   };
 });
 

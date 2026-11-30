@@ -104,6 +104,28 @@ test("playlistsOf skips the count when the first page is empty", async () => {
   expect(state.queries).toHaveLength(1);
 });
 
+test("tracksOn keeps playlist order and pages the joined rows", async () => {
+  state.responses = [[[1, 90, "Song", 200, "Artist", "Album", null]]];
+
+  expect(await repo.tracksOn(5, undefined, 25, 50)).toEqual([
+    {
+      entryId: 1,
+      id: 90,
+      title: "Song",
+      duration: 200,
+      artist: "Artist",
+      album: "Album",
+      image: null,
+      loved: 0,
+    },
+  ]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain('order by "playlist_tracks"."position" asc');
+  expect(query!.params).toEqual([5, 25, 50]);
+});
+
 test("createPlaylist inserts the owner, metadata and timestamp", async () => {
   state.responses = [[[41]]];
 
