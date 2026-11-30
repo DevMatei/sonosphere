@@ -436,8 +436,11 @@ export function Terms() {
         10.1 <i>License.</i> Subject to your compliance with these Terms, Sonosphere grants you a limited, revocable,
         non-exclusive, non-transferable, non-sublicensable license to access and use the API solely to develop and
         operate Applications that interoperate with the Service for non-commercial purposes, in accordance with the{" "}
-        <Link to="/developers">API documentation</Link> and any usage limits imposed by Sonosphere. Commercial use of
-        the API requires Sonosphere's prior written consent.
+        <Link reloadDocument to="/developers">
+          API documentation
+        </Link>{" "}
+        and any usage limits imposed by Sonosphere. Commercial use of the API requires Sonosphere's prior written
+        consent.
       </p>
       <p>
         10.2 <i>Credentials.</i> API keys and shared secrets are Sonosphere's confidential information, are personal to
@@ -1808,7 +1811,11 @@ export function Guidelines() {
           impersonate support.
         </li>
         <li>
-          No automated access, scraping or bulk collection outside the documented <Link to="/developers">API</Link>.
+          No automated access, scraping or bulk collection outside the documented{" "}
+          <Link reloadDocument to="/developers">
+            API
+          </Link>
+          .
         </li>
       </ol>
 

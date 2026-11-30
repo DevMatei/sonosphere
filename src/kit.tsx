@@ -20,11 +20,13 @@ import { Pagination } from "@astryxdesign/core/Pagination";
 import { Ico } from "./icons";
 import { t } from "./i18n";
 
-const SERVER_PATHS = /^(https?:|\/api\/|\/discord$)/;
+const SERVER_PATHS = /^(https?:|\/api\/|\/discord$|\/(?:help|developers)(?:[/?#]|$))/;
+
+export const isServerLink = (href: string) => SERVER_PATHS.test(href);
 
 /** Lets Astryx links navigate through the router instead of reloading. */
 export const RouteLink = ({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) => {
-  if (SERVER_PATHS.test(href || "")) return <a href={href} {...rest} />;
+  if (isServerLink(href || "")) return <a href={href} {...rest} />;
   return <RouterLink to={href || ""} {...rest} />;
 };
 

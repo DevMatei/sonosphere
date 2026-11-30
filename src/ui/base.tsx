@@ -1,7 +1,7 @@
 import { Lockup, Mark } from "./brand";
 import { Ico, Spinner } from "../icons";
 import { memo, Suspense, useRef, useState, type ReactNode, type Ref } from "react";
-import { Button, Pages, Select } from "../kit";
+import { Button, Pages, RouteLink, Select } from "../kit";
 import { Link, NavLink, useSearchParams } from "react-router-dom";
 import { DatePicker } from "../datepicker";
 import { imageUrl, periods, useParam, userUrl, type ApiError } from "../lib";
@@ -78,20 +78,20 @@ export function Section({
   return (
     <section ref={sectionRef} className={sub ? "section sub" : "section"}>
       <header className="section-head">
-        <Heading>{more ? <Link to={more}>{title}</Link> : title}</Heading>
+        <Heading>{more ? <RouteLink href={more}>{title}</RouteLink> : title}</Heading>
         {aside}
         {more && !foot && (
-          <Link className="more" to={more}>
+          <RouteLink className="more" href={more}>
             {moreLabel} <Ico.Right />
-          </Link>
+          </RouteLink>
         )}
       </header>
       {children}
       {more && foot && (
         <p className="more-link">
-          <Link className="more" to={more}>
+          <RouteLink className="more" href={more}>
             {moreLabel} <Ico.Right />
-          </Link>
+          </RouteLink>
         </p>
       )}
     </section>

@@ -1,5 +1,5 @@
 import en from "../shared/i18n/en";
-import { acceptLanguage, type Namespace } from "../shared/i18n/core";
+import { acceptLanguage, type Namespace, RTL } from "../shared/i18n/core";
 import {
   type Block,
   catalogText,
@@ -10,9 +10,13 @@ import {
   isNested,
   type Item,
   type Span,
+  METHODS,
 } from "../shared/docs";
 import { SITE_URL } from "./mail";
-import { absolute, landing } from "./seo";
+import { absolute, escape, landing, seoHead } from "./seo";
+import { revalidate, weakEtag } from "./etag";
+import siteTheme from "../shared/site-theme.css" with { type: "text" };
+import docTheme from "./developer-docs.css" with { type: "text" };
 
 type Text = (key: DocKey) => string;
 const english = catalogText("en", en);
@@ -52,30 +56,108 @@ function block(b: Block, text: Text): string {
 const markdown = (doc: DocPage, text: Text) =>
   [`# ${text(doc.title)}`, ...[...doc.body, ...doc.reference].map((b) => block(b, text))].join("\n\n") + "\n";
 
-export async function docMarkdown(req: Request, path: DocPage["path"]) {
+function inlineHtml(span: Span, text: Text): string {
+  if (typeof span === "string") return escape(span);
+  if (Array.isArray(span)) return span.map((part) => inlineHtml(part, text)).join("");
+  if ("t" in span) return inlineHtml(interpolate(text(span.t), span.with), text);
+  if ("code" in span) return `<code>${escape(span.code)}</code>`;
+  if ("b" in span) return `<b>${inlineHtml(span.b, text)}</b>`;
+  if ("to" in span) return `<a href="${escape(span.to)}">${inlineHtml(span.label, text)}</a>`;
+  if ("href" in span) return `<a href="${escape(span.href)}">${inlineHtml(span.label, text)}</a>`;
+  return " &gt; ";
+}
+
+function itemHtml(item: Item, text: Text): string {
+  if (!isNested(item)) return `<li>${inlineHtml(item, text)}</li>`;
+  return `<li>${inlineHtml(item.text, text)}<ul>${item.list.map((item) => itemHtml(item, text)).join("")}</ul></li>`;
+}
+
+function blockHtml(block: Block, text: Text): string {
+  if ("h2" in block) return `<h2${block.id ? ` id="${escape(block.id)}"` : ""}>${inlineHtml(block.h2, text)}</h2>`;
+  if ("p" in block) return `<p${block.note ? ' class="note"' : ""}>${inlineHtml(block.p, text)}</p>`;
+  if ("pre" in block) return `<pre><code>${escape(block.pre)}</code></pre>`;
+  if ("ul" in block) return `<ul>${block.ul.map((item) => itemHtml(item, text)).join("")}</ul>`;
+  return `<ol>${block.ol.map((item) => itemHtml(item, text)).join("")}</ol>`;
+}
+
+async function documentLocale(req: Request) {
   const locale = acceptLanguage(req.headers.get("accept-language"));
   const catalog: Record<string, Namespace> =
     locale === "en" ? en : (await import(`../shared/i18n/${locale}/index.ts`)).default;
-  const doc = docPages(SITE_URL).find((page) => page.path === path)!;
-  return new Response(markdown(doc, catalogText(locale, catalog, en)), {
-    headers: {
-      ...headers("text/markdown"),
-      "Content-Language": locale,
-      Link: `<${absolute(path)}>; rel="canonical"`,
-      Vary: "Accept-Language",
-    },
+  return { locale, text: catalogText(locale, catalog, en) };
+}
+
+const pages = docPages(SITE_URL);
+const docFor = (path: DocPage["path"]) => pages.find((doc) => doc.path === path)!;
+
+export async function docMarkdown(req: Request, path: DocPage["path"], negotiate = false) {
+  const { locale, text } = await documentLocale(req);
+  const body = markdown(docFor(path), text);
+  return revalidate(req, body, weakEtag(body), {
+    ...headers("text/markdown"),
+    "Content-Language": locale,
+    Link: `<${absolute(path)}>; rel="canonical"`,
+    Vary: negotiate ? "Accept, Accept-Language" : "Accept-Language",
+  });
+}
+
+function sidebar(doc: DocPage, text: Text) {
+  const label = (key: DocKey) => escape(text(key));
+  if (doc.path === "/help") {
+    const anchors = doc.body.flatMap((block) =>
+      "h2" in block && block.id ? [`<li><a href="#${escape(block.id)}">${inlineHtml(block.h2, text)}</a></li>`] : []
+    );
+    return `<h2>${label("dev.onThisPage")}</h2><ul>${anchors.join("")}</ul>
+      <h2>${label("dev.developers")}</h2><ul><li><a href="/developers">${label("dev.apiDocumentation")}</a></li></ul>`;
+  }
+  const methods = METHODS.map(([group, list]) => {
+    const items = list.map((method) => `<li><code>${escape(method)}</code></li>`).join("");
+    return `<h3>${label(group)}</h3><ul>${items}</ul>`;
+  });
+  return `<h2>${label("dev.otherApis")}</h2><ul>
+    <li><a href="#listenbrainz">${label("dev.otherApisLb")}</a></li>
+    <li><a href="#public-now-playing">${label("dev.otherApisNp")}</a></li></ul>
+    <h2>${label("dev.methods")}</h2>${methods.join("")}`;
+}
+
+export async function docResponse(req: Request, path: DocPage["path"]) {
+  if (req.headers.get("accept")?.includes("text/markdown")) return docMarkdown(req, path, true);
+  const { locale, text } = await documentLocale(req);
+  const doc = docFor(path);
+  const title = text(doc.title);
+  const head = seoHead({ title, description: landing[path][1], path, index: true }, "");
+  const blocks = doc.body.map((block) => blockHtml(block, text)).join("\n");
+  const body = `<!doctype html>
+<html lang="${locale}" dir="${RTL.has(locale) ? "rtl" : "ltr"}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  ${head}
+  <style>${siteTheme}${docTheme}</style>
+</head>
+<body>
+  <header><a href="/">Sonosphere</a></header>
+  <main>
+    <h1>${escape(title)}</h1>
+    <div class="docs-columns"><article>${blocks}</article><aside>${sidebar(doc, text)}</aside></div>
+  </main>
+</body>
+</html>`;
+  return revalidate(req, body, weakEtag(body), {
+    ...headers("text/html"),
+    "Content-Language": locale,
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+    Vary: "Accept, Accept-Language",
   });
 }
 
 export function llmsTxt() {
-  const pages = docPages(SITE_URL).map(
-    (doc) => `- [${english(doc.title)}](${absolute(`${doc.path}.md`)}): ${landing[doc.path][1]}`
-  );
+  const links = pages.map((doc) => `- [${english(doc.title)}](${absolute(`${doc.path}.md`)}): ${landing[doc.path][1]}`);
   const body = [
     "# Sonosphere",
     "> Sonosphere is a scrobbling service and music community. It exposes Last.fm-compatible and ListenBrainz-compatible APIs, plus public now-playing snapshots and streams.",
     "Every documentation page is available as Markdown by adding .md to its URL.",
-    ["## Docs", ...pages].join("\n"),
+    ["## Docs", ...links].join("\n"),
     [
       "## Optional",
       `- [Full documentation](${absolute("/llms-full.txt")}): Every documentation page in one file.`,
@@ -86,13 +168,13 @@ export function llmsTxt() {
 }
 
 function llmsFullTxt() {
-  const body = docPages(SITE_URL)
-    .map((doc) => markdown(doc, english))
-    .join("\n---\n\n");
+  const body = pages.map((doc) => markdown(doc, english)).join("\n---\n\n");
   return new Response(body, { headers: headers("text/plain") });
 }
 
 export const docsRoutes = {
+  "/help": (req: Request) => docResponse(req, "/help"),
+  "/developers": (req: Request) => docResponse(req, "/developers"),
   "/llms.txt": llmsTxt,
   "/llms-full.txt": llmsFullTxt,
   "/developers.md": (req: Request) => docMarkdown(req, "/developers"),

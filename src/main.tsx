@@ -22,7 +22,7 @@ import { ThemeToggle } from "./ui/theme-toggle";
 import { LanguageMenu } from "./ui/language-picker";
 import { Hud } from "./ui/hud";
 import { loadLocale, t } from "./i18n";
-import { Button, RouteLink } from "./kit";
+import { Button, isServerLink, RouteLink } from "./kit";
 import { createRoot } from "react-dom/client";
 import { PageMetadata } from "./page-metadata";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
@@ -79,9 +79,7 @@ const modules = {
   connect: () => import("./pages/connect"),
   onboarding: () => import("./pages/onboarding"),
   invites: () => import("./pages/invites"),
-  help: () => import("./pages/help"),
   changelog: () => import("./pages/changelog"),
-  developers: () => import("./pages/developers"),
   legal: () => import("./pages/legal"),
   admin: () => import("./admin/index"),
 };
@@ -116,9 +114,7 @@ const Connect = lazy(() => modules.connect().then((m) => ({ default: m.Connect }
 const Onboarding = lazy(() => modules.onboarding().then((m) => ({ default: m.Onboarding })));
 const Invites = lazy(() => modules.invites().then((m) => ({ default: m.Invites })));
 const InviteLanding = lazy(() => modules.invites().then((m) => ({ default: m.InviteLanding })));
-const Help = lazy(() => modules.help().then((m) => ({ default: m.Help })));
 const Changelog = lazy(() => modules.changelog().then((m) => ({ default: m.Changelog })));
-const Developers = lazy(() => modules.developers().then((m) => ({ default: m.Developers })));
 const Terms = lazy(() => modules.legal().then((m) => ({ default: m.Terms })));
 const PrivacyPolicy = lazy(() => modules.legal().then((m) => ({ default: m.Privacy })));
 const Guidelines = lazy(() => modules.legal().then((m) => ({ default: m.Guidelines })));
@@ -485,9 +481,7 @@ const chunkSections: Record<string, () => Promise<unknown>> = {
   welcome: modules.onboarding,
   invites: modules.invites,
   invite: modules.invites,
-  help: modules.help,
   changelog: modules.changelog,
-  developers: modules.developers,
   terms: modules.legal,
   privacy: modules.legal,
   guidelines: modules.legal,
@@ -782,9 +776,7 @@ function Pages() {
       />
       <Route path="/invites" element={<Invites />} />
       <Route path="/invite/:name" element={<InviteLanding />} />
-      <Route path="/help" element={<Help />} />
       <Route path="/changelog" element={<Changelog />} />
-      <Route path="/developers" element={<Developers />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/privacy" element={<PrivacyPolicy />} />
       <Route path="/guidelines" element={<Guidelines />} />
@@ -795,7 +787,7 @@ function Pages() {
 
 const inApp = (e: Event) => {
   const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-  if (!a || a.origin !== location.origin || a.target || a.hasAttribute("download") || a.pathname.startsWith("/api/"))
+  if (!a || a.origin !== location.origin || a.target || a.hasAttribute("download") || isServerLink(a.pathname))
     return null;
   return a;
 };
