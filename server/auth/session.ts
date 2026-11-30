@@ -21,9 +21,17 @@ export const tokenOf = (req: Request) => hexCookie(req, "sid");
 const actAsOf = (req: Request) => Number(cookieOf(req, "act_as")) || null;
 
 const TOUCH_EVERY = 60 * 60;
+const touched = new Map<string, number>();
+
+export function clearSessionTouchCache() {
+  touched.clear();
+}
 
 function touchSession(hash: string, req: Request) {
   const t = now();
+  if ((touched.get(hash) ?? 0) > t - TOUCH_EVERY) return;
+  if (touched.size >= 50_000) touched.clear();
+  touched.set(hash, t);
   db.update(sessions)
     .set({
       lastSeenAt: t,
@@ -31,7 +39,10 @@ function touchSession(hash: string, req: Request) {
       userAgent: req.headers.get("user-agent")?.slice(0, 512) ?? "",
     })
     .where(and(eq(sessions.token, hash), lt(sessions.lastSeenAt, t - TOUCH_EVERY)))
-    .catch((e) => log.error("Could not touch session", { error: e }));
+    .catch((e) => {
+      touched.delete(hash);
+      log.error("Could not touch session", { error: e });
+    });
 }
 
 function validSession(match: SQL) {

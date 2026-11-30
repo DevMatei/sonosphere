@@ -117,6 +117,7 @@ beforeEach(() => {
   state.noted = [];
   state.queries = [];
   session.clearActAsCache();
+  session.clearSessionTouchCache();
 });
 
 test("cookies are read only when they hold lowercase hex", () => {
@@ -167,6 +168,19 @@ test("an old session is touched with the request's address and browser", async (
   expect(state.touched[0]).toStartWith('update "sessions"');
   expect(state.queries.at(-1)!.params).toContain("Test browser");
   expect(state.queries.at(-1)!.params).toContain("203.0.113.5");
+});
+
+test("parallel requests touch an old session only once", async () => {
+  state.session = { ...baseUser, lastSeenAt: 0 };
+  const request = new Request("https://sonosphere.test/", { headers: { "user-agent": "Test browser" } });
+  await Promise.all([
+    session.sessionUser("secret-token", request),
+    session.sessionUser("secret-token", request),
+    session.sessionUser("secret-token", request),
+  ]);
+  await Bun.sleep(0);
+
+  expect(state.touched.filter((sql) => sql.startsWith('update "sessions"'))).toHaveLength(1);
 });
 
 test("a missing or expired session yields no user", async () => {
