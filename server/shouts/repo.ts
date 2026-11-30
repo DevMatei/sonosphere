@@ -1,35 +1,30 @@
-import { and, asc, count, desc, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db, transact, type Conn } from "../db/client";
 import { blocks, events, shouts, users } from "../db/schema";
 import { missing } from "../http";
 import { publicCols, publicUser } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { first, now } from "../util";
-import type { Shout } from "../../shared/shouts";
+import type { Shout, ShoutList } from "../../shared/shouts";
 import { deleteShoutTx } from "./delete";
 
 export type ShoutRow = typeof shouts.$inferSelect;
 
-function blockedBy(viewerId: number) {
-  return db.select({ id: blocks.blockedId }).from(blocks).where(eq(blocks.blockerId, viewerId));
-}
-
-function visible(type: string, id: number, viewerId: number, parentId: number | null) {
-  return and(
-    eq(shouts.targetType, type),
-    eq(shouts.targetId, id),
-    notInArray(shouts.authorId, blockedBy(viewerId)),
-    parentId === null ? isNull(shouts.parentId) : eq(shouts.parentId, parentId)
-  );
+async function excludeBlockedAuthors(viewerId: number): Promise<SQL | undefined> {
+  if (viewerId === 0) return;
+  const rows = await db.select({ id: blocks.blockedId }).from(blocks).where(eq(blocks.blockerId, viewerId));
+  if (rows.length === 0) return;
+  const blockedIds = rows.map((row) => row.id);
+  return sql`${shouts.authorId} <> ALL(${sql.param(blockedIds)}::int[])`;
 }
 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
-async function replyCounts(parentIds: number[], viewerId: number): Promise<Map<number, number>> {
+async function replyCounts(parentIds: number[], authorFilter: SQL | undefined): Promise<Map<number, number>> {
   const rows = await db
     .select({ id: shouts.parentId, c: count() })
     .from(shouts)
-    .where(and(inArray(shouts.parentId, parentIds), notInArray(shouts.authorId, blockedBy(viewerId))))
+    .where(and(inArray(shouts.parentId, parentIds), authorFilter))
     .groupBy(shouts.parentId);
   const counts = new Map<number, number>();
   for (const row of rows) if (row.id !== null) counts.set(row.id, row.c);
@@ -43,34 +38,26 @@ export async function listShouts(
   limit: number,
   offset: number,
   parentId: number | null = null
-): Promise<Shout[]> {
-  const rows = await withCosmetics(
-    await db
-      .select({
-        shoutId: shouts.id,
-        body: shouts.body,
-        createdAt: shouts.createdAt,
-        editedAt: shouts.editedAt,
-        parentId: shouts.parentId,
-        deleted: shouts.deleted,
-        ...publicCols,
-      })
-      .from(shouts)
-      .innerJoin(users, eq(users.id, shouts.authorId))
-      .where(visible(type, id, viewerId, parentId))
-      .orderBy(
-        parentId === null ? desc(shouts.createdAt) : asc(shouts.createdAt),
-        parentId === null ? desc(shouts.id) : asc(shouts.id)
-      )
-      .limit(limit)
-      .offset(offset)
+): Promise<Pick<ShoutList, "items" | "total">> {
+  const authorFilter = await excludeBlockedAuthors(viewerId);
+  const filter = and(
+    eq(shouts.targetType, type),
+    eq(shouts.targetId, id),
+    parentId === null ? isNull(shouts.parentId) : eq(shouts.parentId, parentId),
+    authorFilter
   );
-  if (rows.length === 0) return [];
+  const [page, total] = await Promise.all([
+    listShoutRows(filter, parentId, limit, offset),
+    single(db.select({ c: count() }).from(shouts).where(filter)),
+  ]);
+  if (page.length === 0) return { items: [], total };
+
+  const rows = await withCosmetics(page);
   const counts = await replyCounts(
     rows.map((r) => r.shoutId),
-    viewerId
+    authorFilter
   );
-  return rows.map((r) => ({
+  const items: Shout[] = rows.map((r) => ({
     id: r.shoutId,
     body: r.deleted ? "" : r.body,
     createdAt: r.createdAt,
@@ -80,20 +67,30 @@ export async function listShouts(
     deleted: r.deleted,
     replyCount: counts.get(r.shoutId) ?? 0,
   }));
+  return { items, total };
 }
 
-export const visibleCount = (
-  type: string,
-  id: number,
-  viewerId: number,
-  parentId: number | null = null
-): Promise<number> =>
-  single(
-    db
-      .select({ c: count() })
-      .from(shouts)
-      .where(visible(type, id, viewerId, parentId))
-  );
+function listShoutRows(filter: SQL | undefined, parentId: number | null, limit: number, offset: number) {
+  return db
+    .select({
+      shoutId: shouts.id,
+      body: shouts.body,
+      createdAt: shouts.createdAt,
+      editedAt: shouts.editedAt,
+      parentId: shouts.parentId,
+      deleted: shouts.deleted,
+      ...publicCols,
+    })
+    .from(shouts)
+    .innerJoin(users, eq(users.id, shouts.authorId))
+    .where(filter)
+    .orderBy(
+      parentId === null ? desc(shouts.createdAt) : asc(shouts.createdAt),
+      parentId === null ? desc(shouts.id) : asc(shouts.id)
+    )
+    .limit(limit)
+    .offset(offset);
+}
 
 export const shoutCount = (type: string, id: number): Promise<number> =>
   single(
