@@ -76,9 +76,7 @@ jobs:
         run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
       - name: Boot BuildKit while the app builds
-        run: |
-          docker buildx create --name ci --driver docker-container
-          (docker buildx inspect --bootstrap ci > "$RUNNER_TEMP/buildkit.log" 2>&1; touch "$RUNNER_TEMP/buildkit.ready") > /dev/null 2>&1 &
+        run: docker run -d --name buildkitd --privileged moby/buildkit:buildx-stable-1 > /dev/null 2>&1 &
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -97,10 +95,11 @@ jobs:
           bun install --frozen-lockfile
           CHANGELOG_GIT_LOG=server/changelog/history.gitlog SENTRY_RELEASE=$(git rev-parse HEAD) bun run build
 
+      # The docker-container driver polls with a growing backoff; this catches buildkitd as soon as it answers.
       - name: Wait for BuildKit
         run: |
-          timeout 120 sh -c 'until [ -e "$RUNNER_TEMP/buildkit.ready" ]; do sleep 0.2; done'
-          cat "$RUNNER_TEMP/buildkit.log"
+          timeout 120 sh -c 'until docker exec buildkitd buildctl debug workers > /dev/null 2>&1; do sleep 0.2; done'
+          docker buildx create --name ci --driver remote docker-container://buildkitd
 
       - name: Build and push by digest
         id: build
