@@ -247,23 +247,57 @@ export async function setAttendance(eventId: number, userId: number, status: Att
     .onConflictDoUpdate({ target: [eventAttendance.eventId, eventAttendance.userId], set: { status, createdAt } });
 }
 
-/** Suggestions for the add form, most used first. Countries come all at once (there are few). */
-export async function places(field: "venue" | "city" | "country", q: string): Promise<EventPlace[]> {
+type PlaceField = "venue" | "city" | "country";
+const placeCacheMs = 5 * 60_000;
+const placeCache = new Map<PlaceField, { rows: EventPlace[]; expiresAt: number }>();
+const placeRefreshes = new Map<PlaceField, Promise<EventPlace[]>>();
+
+async function loadPlaces(field: PlaceField): Promise<EventPlace[]> {
   const col = events[field];
   const n = sql<number>`count(*)::int`;
+  const nonempty = sql`${col} <> ''`;
   if (field === "country") {
-    const nonempty = sql`${col} <> ''`;
-    return db.select({ name: col, count: n }).from(events).where(nonempty).groupBy(col).orderBy(desc(n));
+    return db.select({ name: col, count: n }).from(events).where(nonempty).groupBy(col).orderBy(desc(n), asc(col));
   }
-  if (!canSuggestEventPlace(q)) return [];
-  // the most common city and country seen with each name
+  // The most common city and country seen with each name.
   const city = sql<string>`mode() within group (order by ${events.city})`;
   const country = sql<string>`mode() within group (order by ${events.country})`;
   return db
     .select({ name: col, count: n, ...(field === "venue" && { city }), country })
     .from(events)
-    .where(matches(col, like(q)))
+    .where(nonempty)
     .groupBy(col)
-    .orderBy(desc(n), asc(col))
-    .limit(8);
+    .orderBy(desc(n), asc(col));
+}
+
+function cachedPlaces(field: PlaceField): Promise<EventPlace[]> {
+  const cached = placeCache.get(field);
+  if (cached && Date.now() < cached.expiresAt) return Promise.resolve(cached.rows);
+  const pending = placeRefreshes.get(field);
+  if (pending) return pending;
+
+  const refresh = loadPlaces(field)
+    .then((rows) => {
+      placeCache.set(field, { rows, expiresAt: Date.now() + placeCacheMs });
+      return rows;
+    })
+    .finally(() => placeRefreshes.delete(field));
+  placeRefreshes.set(field, refresh);
+  return refresh;
+}
+
+/** Suggestions for the add form, most used first. Countries come all at once (there are few). */
+export async function places(field: PlaceField, q: string): Promise<EventPlace[]> {
+  if (field !== "country" && !canSuggestEventPlace(q)) return [];
+  const rows = await cachedPlaces(field);
+  if (field === "country") return rows;
+
+  const query = q.toLowerCase();
+  const items: EventPlace[] = [];
+  for (const row of rows) {
+    if (!row.name.toLowerCase().includes(query)) continue;
+    items.push(row);
+    if (items.length === 8) break;
+  }
+  return items;
 }
