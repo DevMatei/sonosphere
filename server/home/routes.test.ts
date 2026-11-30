@@ -66,6 +66,13 @@ mock.module("../kv", () => ({
 }));
 mock.module("../util", () => ({ now: () => NOW }));
 
+mock.module("../listening/loved", () => ({
+  withLoved: async (rows: { id: number }[], viewerId: number) => {
+    state.calls.push(`loved:${viewerId}:${rows.map((row) => row.id).join(",")}`);
+    return rows.map((row) => ({ ...row, loved: viewerId === 7 ? 1 : 0 }));
+  },
+}));
+
 mock.module("../listening/repo", () => ({
   counts: async (scope: unknown) => {
     state.calls.push(`counts:${JSON.stringify(scope)}`);
@@ -282,6 +289,38 @@ test("overview responses are cached per filters and support conditional requests
   );
   expect(conditional.status).toBe(304);
   expect(state.calls).toHaveLength(queries);
+});
+
+test("signed-in overviews share the anonymous charts and add their own loves", async () => {
+  state.user = null;
+  state.actor = null;
+  state.tops.tracks = { items: [{ id: 1 }], total: 1 };
+  state.tops.artists = { items: [{ id: 2 }], total: 1 };
+  state.tops.albums = { items: [{ id: 3 }], total: 1 };
+  state.upcomingEvents = [{ id: 4 }];
+
+  const anon = await request("/api/charts/overview?from=50000&limit=13");
+  const body = await anon.json();
+  expect(body.tracks).toEqual([{ id: 1 }]);
+  const charts = state.calls.filter((call) => call.startsWith("top:")).length;
+
+  state.user = member;
+  state.actor = member;
+  const signed = await request("/api/charts/overview?from=50000&limit=13");
+  expect(await signed.json()).toEqual({
+    ...body,
+    tracks: [{ id: 1, loved: 1 }],
+    events: state.upcomingEvents,
+  });
+  expect(state.calls.filter((call) => call.startsWith("top:"))).toHaveLength(charts);
+  expect(state.calls).toContain(`upcoming:${NOW}:7:4`);
+  expect(state.calls).toContain("loved:7:1");
+
+  state.user = { ...member, id: 8 } as Viewer;
+  state.actor = state.user;
+  const other = await request("/api/charts/overview?from=50000&limit=13");
+  expect((await other.json()).tracks).toEqual([{ id: 1, loved: 0 }]);
+  expect(state.calls.filter((call) => call.startsWith("top:"))).toHaveLength(charts);
 });
 
 test("a failed overview is not cached and is retried", async () => {

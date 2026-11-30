@@ -1,6 +1,7 @@
 import { need } from "../guards";
 import { bad, missing, oneOf, paging, Router, throttle } from "../http";
 import { range } from "../listening/period";
+import { withLoved } from "../listening/loved";
 import { counts, firstScrobble, friendPlays, siteTop, topAlbumsByArtist } from "../listening/repo";
 import { requireItem } from "../catalog/service";
 import { isDislikeKind } from "../recommend/dislikes";
@@ -68,15 +69,14 @@ const overviews = new Map<string, { at: number; value: Promise<ChartsOverview> }
 function loadOverview(
   from: number | undefined,
   to: number | undefined,
-  pg: { limit: number; offset: number },
-  viewerId: number | undefined
+  pg: { limit: number; offset: number }
 ): Promise<ChartsOverview> {
   return Promise.all([
-    siteTop("tracks", { from, to, viewerId }, pg.limit, pg.offset),
+    siteTop("tracks", { from, to }, pg.limit, pg.offset),
     siteTop("artists", { from, to }, pg.limit, pg.offset),
     siteTop("albums", { from, to }, pg.limit, pg.offset),
     repo.tagChart(pg.limit, pg.offset),
-    repo.upcomingEvents(now(), viewerId, 4),
+    repo.upcomingEvents(now(), undefined, 4),
     repo.popularTags(18),
   ]).then(([tracks, artists, albums, tags, events, popularTags]) => ({
     tracks: tracks.items,
@@ -88,14 +88,20 @@ function loadOverview(
   }));
 }
 
-function overview(
+async function overview(
   from: number | undefined,
   to: number | undefined,
   pg: { limit: number; offset: number },
   viewerId: number | undefined
 ): Promise<ChartsOverview> {
-  const key = `${from ?? ""}:${to ?? ""}:${pg.limit}:${pg.offset}:${viewerId ?? 0}`;
-  return cachedOverview(key, () => loadOverview(from, to, pg, viewerId));
+  const key = `${from ?? ""}:${to ?? ""}:${pg.limit}:${pg.offset}`;
+  const cached = await cachedOverview(key, () => loadOverview(from, to, pg));
+  if (!viewerId) return cached;
+  const [tracks, events] = await Promise.all([
+    withLoved(cached.tracks, viewerId, "id"),
+    repo.upcomingEvents(now(), viewerId, 4),
+  ]);
+  return { ...cached, tracks, events };
 }
 
 function cachedOverview(key: string, load: () => Promise<ChartsOverview>): Promise<ChartsOverview> {
