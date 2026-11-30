@@ -20,7 +20,6 @@ import {
 } from "../db/schema";
 import type { User } from "../users/repo";
 import { digest, first, now } from "../util";
-import { countryName } from "../../shared/countries";
 
 const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
 
@@ -371,72 +370,77 @@ export type GeoTrack = {
   listeners: number;
 };
 
-const GEO_DEPTH = 1000;
+const inCountry = (code: string) =>
+  and(eq(users.countryCode, code), eq(users.privateListening, false), eq(users.banned, false));
 
-async function listenersIn(country: string) {
-  const saved = await db.selectDistinct({ c: users.country }).from(users);
-  const spellings = saved.map((r) => r.c).filter((c) => c === country || countryName(c) === country);
-  return and(
-    inArray(users.country, spellings.length ? spellings : [country]),
-    eq(users.privateListening, false),
-    eq(users.banned, false)
-  );
-}
-
-export async function geoTopArtists(country: string): Promise<{ items: GeoArtist[]; total: number }> {
+export async function geoTopArtists(
+  code: string,
+  limit: number,
+  offset: number
+): Promise<{ items: GeoArtist[]; total: number }> {
   const listeners = countDistinct(userArtists.userId).as("listeners");
   const playcount = sql<number>`SUM(${userArtists.plays})`.as("playcount");
-  const w = await listenersIn(country);
-  const items = await db
-    .select({ id: artists.id, name: artists.name, image: artists.imageId, listeners, playcount })
-    .from(userArtists)
-    .innerJoin(artists, eq(artists.id, userArtists.artistId))
-    .innerJoin(users, eq(users.id, userArtists.userId))
-    .where(w)
-    .groupBy(artists.id)
-    .orderBy(desc(listeners), desc(playcount), artists.name)
-    .limit(GEO_DEPTH);
-  const all = await total(
+  const w = inCountry(code);
+  const [items, all] = await Promise.all([
     db
-      .select({ c: countDistinct(userArtists.artistId) })
+      .select({ id: artists.id, name: artists.name, image: artists.imageId, listeners, playcount })
       .from(userArtists)
+      .innerJoin(artists, eq(artists.id, userArtists.artistId))
       .innerJoin(users, eq(users.id, userArtists.userId))
       .where(w)
-  );
-  return { items, total: Math.min(all, GEO_DEPTH) };
+      .groupBy(artists.id)
+      .orderBy(desc(listeners), desc(playcount), artists.name)
+      .limit(limit)
+      .offset(offset),
+    total(
+      db
+        .select({ c: countDistinct(userArtists.artistId) })
+        .from(userArtists)
+        .innerJoin(users, eq(users.id, userArtists.userId))
+        .where(w)
+    ),
+  ]);
+  return { items, total: all };
 }
 
-export async function geoTopTracks(country: string): Promise<{ items: GeoTrack[]; total: number }> {
+export async function geoTopTracks(
+  code: string,
+  limit: number,
+  offset: number
+): Promise<{ items: GeoTrack[]; total: number }> {
   const listeners = countDistinct(userTracks.userId).as("listeners");
   const playcount = sql<number>`SUM(${userTracks.plays})`.as("playcount");
-  const w = await listenersIn(country);
-  const items = await db
-    .select({
-      id: tracks.id,
-      title: tracks.title,
-      duration: tracks.duration,
-      artist: artists.name,
-      image: trackImage(),
-      listeners,
-      playcount,
-    })
-    .from(userTracks)
-    .innerJoin(tracks, eq(tracks.id, userTracks.trackId))
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .innerJoin(users, eq(users.id, userTracks.userId))
-    .where(w)
-    .groupBy(tracks.id, artists.id, albums.id)
-    .orderBy(desc(listeners), desc(playcount), tracks.title)
-    .limit(GEO_DEPTH);
-  const all = await total(
+  const w = inCountry(code);
+  const [items, all] = await Promise.all([
     db
-      .select({ c: countDistinct(userTracks.trackId) })
+      .select({
+        id: tracks.id,
+        title: tracks.title,
+        duration: tracks.duration,
+        artist: artists.name,
+        image: trackImage(),
+        listeners,
+        playcount,
+      })
       .from(userTracks)
+      .innerJoin(tracks, eq(tracks.id, userTracks.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .leftJoin(albums, eq(albums.id, tracks.albumId))
       .innerJoin(users, eq(users.id, userTracks.userId))
       .where(w)
-  );
-  return { items, total: Math.min(all, GEO_DEPTH) };
+      .groupBy(tracks.id, artists.id, albums.id)
+      .orderBy(desc(listeners), desc(playcount), tracks.title)
+      .limit(limit)
+      .offset(offset),
+    total(
+      db
+        .select({ c: countDistinct(userTracks.trackId) })
+        .from(userTracks)
+        .innerJoin(users, eq(users.id, userTracks.userId))
+        .where(w)
+    ),
+  ]);
+  return { items, total: all };
 }
 
 // Desktop sign-in tokens are valid for an hour; app sessions expire after a year idle.

@@ -2,6 +2,7 @@ import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, journals, modNotes, sessions, shouts, users } from "../db/schema";
 import { digest } from "../util";
+import { countryCode } from "../../shared/countries";
 import { bad, missing, type Viewer } from "../http";
 import { handOffGroupsTx } from "../dm/groups.repo";
 
@@ -38,7 +39,8 @@ export async function lockProfile(tx: Tx, userId: number): Promise<Viewer> {
 
 export async function updateProfile(conn: Conn, current: Viewer, fields: ProfileFields): Promise<Viewer> {
   if (!Object.values(fields).some((value) => value !== undefined)) return current;
-  const [updated] = await conn.update(users).set(fields).where(eq(users.id, current.id)).returning();
+  const next = fields.country === undefined ? fields : { ...fields, countryCode: countryCode(fields.country) ?? "" };
+  const [updated] = await conn.update(users).set(next).where(eq(users.id, current.id)).returning();
   return updated ?? missing("userNotFound");
 }
 export async function setPasswordHash(

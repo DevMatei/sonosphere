@@ -75,6 +75,7 @@ export const users = pgTable(
     pronouns: text().default("").notNull(),
     about: text().default("").notNull(),
     country: text().default("").notNull(),
+    countryCode: text("country_code").default("").notNull(),
     profileLinks: text("profile_links").default("[]").notNull(),
     imageId: text("image_id").references(() => images.id, { onDelete: "set null" }),
     bannerId: text("banner_id").references(() => images.id, { onDelete: "set null" }),
@@ -114,6 +115,9 @@ export const users = pgTable(
     index("users_username_trgm").using("gin", table.usernameNorm.op("gin_trgm_ops")),
     index("users_realname_trgm").using("gin", sql`lower(${table.realname}) gin_trgm_ops`),
     index("users_about_trgm").using("gin", table.about.op("gin_trgm_ops")),
+    index("users_country_code")
+      .on(table.countryCode)
+      .where(sql`${table.privateListening} = false and ${table.banned} = false`),
     index("users_digest_due")
       .on(table.digestAt, table.id)
       .where(

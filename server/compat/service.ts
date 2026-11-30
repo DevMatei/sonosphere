@@ -18,7 +18,7 @@ import { loginKey, passwordMatches } from "../auth/service";
 import { loginBanned } from "../auth/ips";
 import { tr } from "../i18n";
 import { latestWiki } from "../wiki/repo";
-import { countryName } from "../../shared/countries";
+import { countryCode, countryName } from "../../shared/countries";
 import * as repo from "./repo";
 import { requiresApp } from "./access";
 
@@ -299,10 +299,12 @@ function weeks(): Reply[] {
   return chart;
 }
 
-function countryOf(p: Params): string {
+function countryOf(p: Params): { name: string; code: string } {
   const raw = text(p.country);
   if (!raw) fail(6, "country param required");
-  return countryName(raw) || fail(6, "country param invalid");
+  const code = countryCode(raw);
+  if (!code) fail(6, "country param invalid");
+  return { name: countryName(raw), code };
 }
 
 function artistInfo(artistId: number) {
@@ -932,21 +934,19 @@ const methods: Record<string, Method> = {
   },
   "geo.gettopartists": async (c) => {
     const country = countryOf(c.p);
-    const r = await cached(`geo-artists:${country}`, () => repo.geoTopArtists(country));
-    const artist = r.items
-      .slice(c.pg.offset, c.pg.offset + c.pg.limit)
-      .map((a) => ({ ...artistShape(c)(a), streamable: "0" }));
-    return { topartists: { artist, "@attr": attr({ country }, c.pg, r.total) } };
+    const r = await repo.geoTopArtists(country.code, c.pg.limit, c.pg.offset);
+    const artist = r.items.map((a) => ({ ...artistShape(c)(a), streamable: "0" }));
+    return { topartists: { artist, "@attr": attr({ country: country.name }, c.pg, r.total) } };
   },
   "geo.gettoptracks": async (c) => {
     const country = countryOf(c.p);
-    const r = await cached(`geo-tracks:${country}`, () => repo.geoTopTracks(country));
-    const track = r.items.slice(c.pg.offset, c.pg.offset + c.pg.limit).map((t, i) => ({
+    const r = await repo.geoTopTracks(country.code, c.pg.limit, c.pg.offset);
+    const track = r.items.map((t, i) => ({
       ...trackShape(c)(t),
       streamable: { "#text": "0", fulltrack: "0" },
       "@attr": { rank: String(c.pg.offset + i) },
     }));
-    return { tracks: { track, "@attr": attr({ country }, c.pg, r.total) } };
+    return { tracks: { track, "@attr": attr({ country: country.name }, c.pg, r.total) } };
   },
   "library.getartists": async (c) => {
     const me = c.p.sk ? await session(c) : undefined;

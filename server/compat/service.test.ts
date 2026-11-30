@@ -336,8 +336,14 @@ mock.module("./repo", () => ({
   personalTagArtists: async () => state.personal.artists,
   personalTagAlbums: async () => state.personal.albums,
   personalTagTracks: async () => state.personal.tracks,
-  geoTopArtists: async () => state.geoArtists,
-  geoTopTracks: async () => state.geoTracks,
+  geoTopArtists: async (code: string, limit: number, offset: number) => {
+    state.calls.push(`geoArtists:${code}:${limit}:${offset}`);
+    return state.geoArtists;
+  },
+  geoTopTracks: async (code: string, limit: number, offset: number) => {
+    state.calls.push(`geoTracks:${code}:${limit}:${offset}`);
+    return state.geoTracks;
+  },
 }));
 
 function signature(params: Record<string, unknown>) {
@@ -663,7 +669,7 @@ test("tag info, charts and similar tags are shaped", async () => {
   await expect(api({ method: "tag.getinfo", tag: "missing" })).rejects.toMatchObject({ code: 6 });
 });
 
-test("geo charts validate the country and cache their full result", async () => {
+test("geo charts validate the country and page in SQL", async () => {
   await expect(api({ method: "geo.gettopartists" })).rejects.toMatchObject({ code: 6 });
   await expect(api({ method: "geo.gettopartists", country: "Nowhere" })).rejects.toMatchObject({ code: 6 });
 
@@ -671,13 +677,13 @@ test("geo charts validate the country and cache their full result", async () => 
     items: [{ id: 11, name: "Glass Harbor", image: "pic", listeners: 4, playcount: 8 }],
     total: 1,
   };
-  const result = await api({ method: "geo.gettopartists", country: "Germany" });
-  expect(result.topartists).toMatchObject({ artist: [{ name: "Glass Harbor", playcount: "8", streamable: "0" }] });
-  expect(state.cacheWrites).toHaveLength(1);
-  expect(state.cacheWrites[0]!.key).toBe("geo-artists:Germany");
-
-  await api({ method: "geo.gettopartists", country: "Germany" });
-  expect(state.cacheWrites).toHaveLength(1);
+  const result = await api({ method: "geo.gettopartists", country: "Germany", limit: 10, page: 3 });
+  expect(result.topartists).toMatchObject({
+    artist: [{ name: "Glass Harbor", playcount: "8", streamable: "0" }],
+    "@attr": { country: "Germany", page: "3", perPage: "10", total: "1" },
+  });
+  expect(state.calls).toContain("geoArtists:DE:10:20");
+  expect(state.cacheWrites).toHaveLength(0);
 });
 
 test("library.getartists adds the viewer's own tag count", async () => {

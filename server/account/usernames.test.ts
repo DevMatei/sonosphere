@@ -19,6 +19,7 @@ const baseUser = {
   pronouns: "",
   about: "",
   country: "",
+  countryCode: "",
   profileLinks: "[]",
   imageId: null,
   bannerId: null,

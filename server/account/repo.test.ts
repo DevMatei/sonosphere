@@ -20,6 +20,7 @@ const baseUser = {
   pronouns: "",
   about: "",
   country: "",
+  countryCode: "",
   profileLinks: "[]",
   imageId: null,
   bannerId: null,
@@ -131,6 +132,15 @@ test("updating a profile returns the stored row", async () => {
   const query = state.queries[0]!;
   expect(query.sql).toStartWith('update "users" set "about" = $1');
   expect(query.params).toEqual(["new", 7]);
+});
+
+test("changing a country stores its canonical code", async () => {
+  state.updated = { ...baseUser, country: "United States", countryCode: "US" };
+  await repo.updateProfile(tx as never, { ...baseUser, id: 7 } as unknown as User, { country: "United States" });
+
+  const query = state.queries[0]!;
+  expect(query.sql).toContain('"country_code"');
+  expect(query.params).toEqual(["United States", "US", 7]);
 });
 
 test("a profile update that no longer matches a row reports it missing", async () => {

@@ -279,32 +279,26 @@ test("personal tag pages scope by user, tag and item type", async () => {
   expect(state.queries[3]!.params).toEqual([7, 5, "track", 10]);
 });
 
-test("geoTopArtists uses the saved spellings of a country and caps the total", async () => {
-  state.rows = [[["USA"], ["US"]], [[1, "Glass Harbor", "pic", 4, 20]], [[1500]]];
+test("geoTopArtists reads the country code and pages in SQL", async () => {
+  state.rows = [[[1500]], [[1, "Glass Harbor", "pic", 4, 20]]];
 
-  expect(await repo.geoTopArtists("United States")).toEqual({
+  expect(await repo.geoTopArtists("US", 50, 100)).toEqual({
     items: [{ id: 1, name: "Glass Harbor", image: "pic", listeners: 4, playcount: 20 }],
-    total: 1000,
+    total: 1500,
   });
 
-  expect(state.queries[0]!.sql).toContain("select distinct");
-  expect(state.queries[1]!.sql).toContain('"users"."private_listening" =');
-  expect(state.queries[1]!.params).toContain("USA");
-  expect(state.queries[1]!.params).toContain("US");
-  expect(state.queries[1]!.params).toContain(false);
-});
-
-test("geoTopArtists falls back to the requested country name", async () => {
-  state.rows = [[["US"]], [], [[0]]];
-
-  expect(await repo.geoTopArtists("Germany")).toEqual({ items: [], total: 0 });
-  expect(state.queries[1]!.params).toContain("Germany");
+  const [count, items] = state.queries;
+  expect(items!.sql).toContain('"users"."country_code" =');
+  expect(items!.sql).toContain("limit");
+  expect(items!.params.slice(0, 3)).toEqual(["US", false, false]);
+  expect(items!.params.slice(3)).toEqual([50, 100]);
+  expect(count!.sql).toContain("count(distinct");
 });
 
 test("geoTopTracks returns plays with their artist and picture", async () => {
-  state.rows = [[["DE"]], [[1, "Echoes", 245, "Glass Harbor", "pic", 3, 9]], [[1]]];
+  state.rows = [[[1]], [[1, "Echoes", 245, "Glass Harbor", "pic", 3, 9]]];
 
-  expect(await repo.geoTopTracks("Germany")).toEqual({
+  expect(await repo.geoTopTracks("DE", 25, 50)).toEqual({
     items: [
       { id: 1, title: "Echoes", duration: 245, artist: "Glass Harbor", image: "pic", listeners: 3, playcount: 9 },
     ],
@@ -312,7 +306,10 @@ test("geoTopTracks returns plays with their artist and picture", async () => {
   });
 
   expect(state.queries[1]!.sql).toContain('from "user_tracks"');
-  expect(state.queries[2]!.sql).toContain("count(distinct");
+  expect(state.queries[1]!.sql).toContain('"users"."country_code" =');
+  expect(state.queries[1]!.params.slice(0, 3)).toEqual(["DE", false, false]);
+  expect(state.queries[1]!.params.slice(3)).toEqual([25, 50]);
+  expect(state.queries[0]!.sql).toContain("count(distinct");
 });
 
 test("dropStaleTokens removes old requests and idle sessions", async () => {
