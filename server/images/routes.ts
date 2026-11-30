@@ -1,7 +1,7 @@
 import { requireItem } from "../catalog/service";
 import { contentEtag, revalidate } from "../etag";
 import { adminOnly, confirmed, need, poster } from "../guards";
-import { bad, fail, ipOf, limit, missing, Router, type Ctx } from "../http";
+import { bad, fail, ipOf, limit, limitWindows, missing, Router, type Ctx } from "../http";
 import { exclusive, getJson, setJson } from "../kv";
 import { store } from "../storage";
 import { caps, refundRead, spendRead } from "../storage/budget";
@@ -32,8 +32,10 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array> {
 
 // Keep the per-user lock across conversion and saving for the user's quota check.
 async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<string> {
-  await limit(`upload:${userId}`, 20, 3600, "tooManyUploadsWaitWhile");
-  await limit(`upload-ip:${ipOf(c.req)}`, 40, 3600, "tooManyUploadsWaitWhile");
+  await limitWindows(
+    { kind: "sliding", key: `upload:${userId}`, max: 20, seconds: 3600, message: "tooManyUploadsWaitWhile" },
+    { kind: "sliding", key: `upload-ip:${ipOf(c.req)}`, max: 40, seconds: 3600, message: "tooManyUploadsWaitWhile" }
+  );
   const stored = await exclusive(`upload-lock:${userId}`, 60_000, () => convertAndSave(c, userId, preserveGif));
   return stored ?? fail(429, "tooManyUploadsWaitWhile");
 }

@@ -1,4 +1,4 @@
-import { bad, ipOf, limit, Router, throttle, tokenOf } from "../http";
+import { bad, ipOf, limit, limitWindows, Router, throttle, tokenOf } from "../http";
 import { requestLocale } from "../i18n";
 import { need } from "../guards";
 import { disconnect } from "../realtime";
@@ -36,8 +36,11 @@ router.get<MeResponse>("/api/me", async (c) => ({ user: c.user ? await me(c.user
 router.get<AuthConfig>("/api/auth/config", () => ({ turnstile: turnstileSiteKey(), oauth: oauthProviders() }));
 
 router.post<Session>("/api/auth/signup", async (c) => {
-  await limit(`signup:${ipOf(c.req)}`, 5, 3600, "tooManySignups");
-  await throttle(`signup-d:${ipOf(c.req)}`, 15, 86_400, "tooManySignupsToday");
+  const ip = ipOf(c.req);
+  await limitWindows(
+    { kind: "sliding", key: `signup:${ip}`, max: 5, seconds: 3600, message: "tooManySignups" },
+    { kind: "fixed", key: `signup-d:${ip}`, max: 15, seconds: 86_400, message: "tooManySignupsToday" }
+  );
   await checkTurnstile(c.body.turnstile, ipOf(c.req), "signup");
   const username = clean(c.body.username, 15);
   const email = clean(c.body.email, 200).toLowerCase();
@@ -61,8 +64,11 @@ router.post<LoginResult>("/api/auth/login", async (c) => {
 router.post<Ok>("/api/auth/forgot", async (c) => {
   const email = clean(c.body.email, 200).toLowerCase();
   if (!validEmail(email)) bad("enterValidEmailAddress");
-  await limit(`forgot-m:${ipOf(c.req)}`, 3, 30, "waitBeforeAskingAgain");
-  await limit(`forgot:${ipOf(c.req)}`, 20, 3600, "tooManyResetRequestsFrom");
+  const ip = ipOf(c.req);
+  await limitWindows(
+    { kind: "sliding", key: `forgot-m:${ip}`, max: 3, seconds: 30, message: "waitBeforeAskingAgain" },
+    { kind: "sliding", key: `forgot:${ip}`, max: 20, seconds: 3600, message: "tooManyResetRequestsFrom" }
+  );
   await checkTurnstile(c.body.turnstile, ipOf(c.req), "forgot");
   // per-address limits fail silently, so nobody can flood an inbox or learn whether the address has an account
   const perAddress = Promise.all([
@@ -94,10 +100,18 @@ router.post<Ok & { approvalPending: boolean }>("/api/auth/verify", async (c) => 
 router.post<Ok>("/api/me/verify", async (c) => {
   const u = need(c);
   if (u.emailVerifiedAt) bad("emailAlreadyConfirmed");
-  await limit(`verify-send-m:${u.id}`, 1, 30, "verificationJustSent");
-  await limit(`verify-send:${u.id}`, 10, 3600, "tooManyLinksSent");
-  await throttle(`verify-send-d:${u.id}`, 30, 86_400, "tooManyLinksSentToday");
-  await limit(`verify-send-ip:${ipOf(c.req)}`, 30, 3600, "tooManyRequestsFromHere");
+  await limitWindows(
+    { kind: "sliding", key: `verify-send-m:${u.id}`, max: 1, seconds: 30, message: "verificationJustSent" },
+    { kind: "sliding", key: `verify-send:${u.id}`, max: 10, seconds: 3600, message: "tooManyLinksSent" },
+    { kind: "fixed", key: `verify-send-d:${u.id}`, max: 30, seconds: 86_400, message: "tooManyLinksSentToday" },
+    {
+      kind: "sliding",
+      key: `verify-send-ip:${ipOf(c.req)}`,
+      max: 30,
+      seconds: 3600,
+      message: "tooManyRequestsFromHere",
+    }
+  );
   await sendVerification(u, requestLocale(c.req));
   return { ok: true };
 });

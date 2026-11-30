@@ -45,13 +45,16 @@ g.__spinKvSweep = setInterval(() => {
 }, 600_000);
 
 // sliding window as a sorted set of attempt times; an attempt over the limit is not counted
-const WINDOW = `
-local now, win, max = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
-redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - win)
-if redis.call('ZCARD', KEYS[1]) >= max then return 0 end
-redis.call('ZADD', KEYS[1], now, ARGV[4])
-redis.call('PEXPIRE', KEYS[1], win)
-return 1`;
+const SLIDING_WINDOW = `
+local function attempt(key, now, win, max, member)
+  redis.call('ZREMRANGEBYSCORE', key, 0, now - win)
+  if redis.call('ZCARD', key) >= max then return 0 end
+  redis.call('ZADD', key, now, member)
+  redis.call('PEXPIRE', key, win)
+  return 1
+end`;
+const WINDOW = `${SLIDING_WINDOW}
+return attempt(KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), ARGV[4])`;
 
 function attemptLocal(key: string, max: number, ms: number, t: number) {
   const recent = (memWindows.get(key) ?? []).filter((x) => x > t - ms);
@@ -102,11 +105,14 @@ export async function refund(key: string): Promise<void> {
 }
 
 // Increment and expiry travel together, and a counter left without one by an old failure is repaired.
-const COUNTER = `
-local n = redis.call('INCRBY', KEYS[1], ARGV[1])
-if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
-return n
-`;
+const INCREMENT = `
+local function bump(key, by, ttl)
+  local n = redis.call('INCRBY', key, by)
+  if redis.call('PTTL', key) < 0 then redis.call('PEXPIRE', key, ttl) end
+  return n
+end`;
+const COUNTER = `${INCREMENT}
+return bump(KEYS[1], ARGV[1], ARGV[2])`;
 
 const memCounts = new Map<string, { n: number; until: number }>();
 
@@ -199,6 +205,78 @@ export async function hitWindows(rules: readonly (readonly [key: string, max: nu
     wait = Math.max(wait, windowWait(window, total));
   }
   return wait;
+}
+
+export type RateWindow = { key: string; max: number; seconds: number; kind: "fixed" | "sliding" };
+
+const RATE_WINDOWS = `${SLIDING_WINDOW}
+${INCREMENT}
+local now, member = tonumber(ARGV[1]), ARGV[2]
+local results = {}
+for i, key in ipairs(KEYS) do
+  local offset = i * 3 - 1
+  local kind, max, ms = ARGV[offset + 1], tonumber(ARGV[offset + 2]), tonumber(ARGV[offset + 3])
+  local ok, result, allowed
+  if kind == 'sliding' then
+    ok, result = pcall(attempt, key, now, ms, max, member .. ':' .. i)
+    allowed = ok and result == 1
+  else
+    ok, result = pcall(bump, key, 1, ms + 1000)
+    allowed = ok and result <= max
+  end
+  if not ok then break end
+  results[i] = allowed and 1 or 0
+  if not allowed then break end
+end
+return results`;
+
+/** Returns 0 for an accepted window, -1 for a sliding rejection, or a fixed window's Retry-After. */
+export async function rateWindows(windows: readonly RateWindow[]): Promise<number[]> {
+  if (!windows.length) return [];
+  const now = Date.now();
+  const checks = windows.map(({ key, max, seconds, kind }) => {
+    const ms = seconds * 1000;
+    const slot = Math.floor(now / ms);
+    const storageKey = kind === "sliding" ? key : `w:${key}:${seconds}:${slot}`;
+    return { storageKey, max, ms, kind, resetAt: (slot + 1) * ms };
+  });
+
+  let results: number[] = [];
+  if (client) {
+    if (ready) await ready;
+    const keys = checks.map(({ kind, storageKey }) => PREFIX + (kind === "sliding" ? "rl:" : "n:") + storageKey);
+    const args = checks.flatMap(({ kind, max, ms }) => [kind, String(max), String(ms)]);
+    try {
+      const reply = await client.send("EVAL", [
+        RATE_WINDOWS,
+        String(keys.length),
+        ...keys,
+        String(now),
+        `${now}:${Math.random()}`,
+        ...args,
+      ]);
+      results = (reply as number[]).map(Number);
+      if (results.length < checks.length && results.at(-1) !== 0) warn("Could not check a rate limit window");
+    } catch (e) {
+      warn(e);
+    }
+  }
+
+  if (results.at(-1) !== 0) {
+    for (const { storageKey, max, ms, kind } of checks.slice(results.length)) {
+      const allowed =
+        kind === "sliding" ? attemptLocal(storageKey, max, ms, now) : bumpLocal(storageKey, 1, ms + 1000) <= max;
+      results.push(Number(allowed));
+      if (!allowed) break;
+    }
+  }
+
+  const finishedAt = Date.now();
+  return results.map((allowed, index) => {
+    if (allowed) return 0;
+    const { kind, resetAt } = checks[index]!;
+    return kind === "sliding" ? -1 : Math.max(1, Math.ceil((resetAt - finishedAt) / 1000));
+  });
 }
 
 /** `ok` is false when the shared store failed and the value came from this process's fallback. */

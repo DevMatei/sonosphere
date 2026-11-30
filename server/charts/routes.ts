@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { clockOf, midnight, zoneFrom } from "../time";
 import { need } from "../guards";
-import { bad, fail, HttpError, ipOf, limit, Router, type Body } from "../http";
+import { bad, fail, HttpError, ipOf, limit, limitWindows, Router, type Body } from "../http";
 import { exclusive } from "../kv";
 import { requestLocale } from "../i18n";
 import { picture } from "../images/routes";
@@ -169,8 +169,10 @@ router.post<ChartReply>("/api/charts", async (c) => {
   if (!req.username) bad("userNotFound");
   const locale = requestLocale(c.req);
   const reply = await exclusive(`chart-user:${user.id}`, 60_000, async () => {
-    await limit(`chart:${user.id}`, 12, 600, "goingABitFast");
-    await limit(`chart-ip:${ipOf(c.req)}`, 30, 600, "tooManyRequestsFromHere");
+    await limitWindows(
+      { kind: "sliding", key: `chart:${user.id}`, max: 12, seconds: 600, message: "goingABitFast" },
+      { kind: "sliding", key: `chart-ip:${ipOf(c.req)}`, max: 30, seconds: 600, message: "tooManyRequestsFromHere" }
+    );
     return slot(async (): Promise<ChartReply> => {
       const found = await gather(req, user);
       if (found.status !== "Ok") return found;

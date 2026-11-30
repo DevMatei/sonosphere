@@ -2,7 +2,7 @@ import type { users } from "./db/schema";
 import { impersonating, viewerOf } from "./auth/session";
 export { tokenOf } from "./auth/session";
 import { cacheAnonymousAtEdge } from "./edge-cache";
-import { attempt, hits, hitWindows } from "./kv";
+import { attempt, hits, hitWindows, rateWindows, type RateWindow } from "./kv";
 import { isStaff } from "./site/roles";
 import { audit } from "./site/audit";
 import { requestLocale, tr, type ErrorKey } from "./i18n";
@@ -152,6 +152,16 @@ export async function throttle(
 ): Promise<void> {
   const wait = await hits(key, max, seconds);
   if (wait) throw new HttpError(429, msg, wait);
+}
+
+type EndpointWindow = RateWindow & { message: ErrorKey };
+
+export async function limitWindows(...windows: EndpointWindow[]): Promise<void> {
+  const waits = await rateWindows(windows);
+  const rejected = waits.findIndex((wait) => wait !== 0);
+  if (rejected !== -1) {
+    throw new HttpError(429, windows[rejected]!.message, Math.max(0, waits[rejected]!));
+  }
 }
 
 // Site-wide request budget against scraping. Pictures have their own limit (images/routes.ts).

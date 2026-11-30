@@ -13,7 +13,7 @@ import { PLAYBACK_SOURCES } from "../../shared/playback";
 import { isUsernameFont } from "../../shared/username-fonts";
 import { profileColors } from "./profile-accent";
 import { listeningChanged } from "../realtime";
-import { bad, bool, fail, limit, missing, oneOf, Router, throttle, tokenOf } from "../http";
+import { bad, bool, fail, limitWindows, missing, oneOf, Router, throttle, tokenOf } from "../http";
 import { clearActAsCookie } from "../auth/session";
 import { isAdmin } from "../site/roles";
 import { audit, auditTx } from "../site/audit";
@@ -62,8 +62,10 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
     if (email !== u.email) {
       owner(c);
       if (await emailTaken(email, u.id)) bad("emailAlreadyUse");
-      await limit(`email-change-m:${u.id}`, 1, 30, "waitBeforeAnotherAddress");
-      await throttle(`email-change:${u.id}`, 20, 86_400, "tooManyEmailChangesToday");
+      await limitWindows(
+        { kind: "sliding", key: `email-change-m:${u.id}`, max: 1, seconds: 30, message: "waitBeforeAnotherAddress" },
+        { kind: "fixed", key: `email-change:${u.id}`, max: 20, seconds: 86_400, message: "tooManyEmailChangesToday" }
+      );
       await startEmailChange(u, email);
     }
   }

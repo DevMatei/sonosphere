@@ -1,4 +1,4 @@
-import { ipOf, paging, Router, throttle } from "../http";
+import { ipOf, limitWindows, paging, Router } from "../http";
 import { norm } from "../util";
 import * as repo from "./repo";
 import * as mbdb from "../metadata/mbdb";
@@ -15,8 +15,10 @@ router.get<SearchResults>("/api/search", async (c) => {
   const pg = paging(c.q, type === "all" ? 8 : 32, 50);
   if (!term) return { artists: [], albums: [], tracks: [], tags: [], users: [] };
   const who = c.user ? `u${c.user.id}` : ipOf(c.req);
-  await throttle(`search:${who}`, 60, 60, "tooManySearchesWaitMoment");
-  await throttle(`search-h:${who}`, 1000, 3600, "tooManySearchesTryAgain");
+  await limitWindows(
+    { kind: "fixed", key: `search:${who}`, max: 60, seconds: 60, message: "tooManySearchesWaitMoment" },
+    { kind: "fixed", key: `search-h:${who}`, max: 1000, seconds: 3600, message: "tooManySearchesTryAgain" }
+  );
   const q = { term, limit: pg.limit, offset: pg.offset };
   // Every page ranks the same blend of ours and MusicBrainz's from the top, then shows its own slice of it, so
   // nothing repeats or goes missing between pages.
