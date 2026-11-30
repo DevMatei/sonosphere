@@ -1755,7 +1755,17 @@ async function talliesNeedRebuild(conn: Conn): Promise<boolean> {
   return trackPlays !== logged;
 }
 
+/** Cheap boot check: rebuild only when scrobbles exist but no tally rows were restored with them. */
 export async function ensureTallies(): Promise<void> {
+  const [row] = await db.execute<{ scrobbles: boolean; tallies: boolean }>(sql`
+    SELECT EXISTS (SELECT 1 FROM ${scrobbles}) AS scrobbles,
+           EXISTS (SELECT 1 FROM ${userTracks}) AS tallies
+  `);
+  if (row?.scrobbles && !row.tallies) await rebuildTallies();
+}
+
+/** Full validation and repair, for maintenance runs rather than every boot. */
+export async function verifyTallies(): Promise<void> {
   if (await talliesNeedRebuild(db)) await rebuildTallies();
 }
 

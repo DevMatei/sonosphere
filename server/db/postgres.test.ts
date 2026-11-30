@@ -298,7 +298,7 @@ integration(
       await fresh.begin(async (tx) => {
         await tx`INSERT INTO scrobbles (id, user_id, track_id, artist_id, album_id, played_at)
         VALUES (2, 1, 1, 1, 1, 11), (3, 1, 2, 3, 2, 10)`;
-        repairs = Promise.allSettled([listening.ensureTallies(), listening.ensureTallies()]);
+        repairs = Promise.allSettled([listening.verifyTallies(), listening.verifyTallies()]);
         await waitForBlocked({ relation: "scrobbles" }, 2);
       });
     } finally {
