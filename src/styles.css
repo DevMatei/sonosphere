@@ -8524,6 +8524,33 @@ html[data-profile-shell="custom"] :focus-visible {
 .cos-decoration[data-motion="on"] .cos-frame-eclipse::before {
   animation: cos-eclipse-turn 30s linear infinite;
 }
+/* framed avatars already move while scrobbling */
+.cos-avatar[data-now-playing="on"]:not(:has(.cos-frame))::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: calc(var(--cos-ring) * -1.6);
+  border-radius: 50%;
+  background: conic-gradient(var(--accent), var(--link), var(--accent));
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--cos-ring)),
+    #000 calc(100% - var(--cos-ring))
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--cos-ring)), #000 calc(100% - var(--cos-ring)));
+  animation: cos-now-ring 4s linear infinite;
+  pointer-events: none;
+}
+@keyframes cos-now-ring {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cos-avatar[data-now-playing="on"]::before {
+    animation: none;
+  }
+}
 .cos-avatar[data-now-playing="on"] > .cos-decoration[data-motion="on"] .cos-frame-vinyl {
   animation: cos-spin 3.6s linear infinite;
 }
