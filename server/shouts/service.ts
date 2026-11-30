@@ -40,42 +40,52 @@ export async function post(
   if (parent && (parent.targetType !== it.type || parent.targetId !== it.row.id)) bad("replySameWallPost");
   if (parent && (await blockedEither(parent.authorId, author.id))) fail(403, "cantReplyPost");
   const id = await repo.addShout(author.id, it.type, it.row.id, body, parentId);
-  if (it.type === "user") await notify(it.row.id, "shout", author.id, { body: body.slice(0, 140) });
+  const notices: Promise<void>[] = [];
+  if (it.type === "user") notices.push(notify(it.row.id, "shout", author.id, { body: body.slice(0, 140) }));
   if (it.type === "journal") {
-    await notify(it.row.userId, "comment", author.id, {
-      body: body.slice(0, 140),
-      journalId: it.row.id,
-      title: it.row.title,
-      ownerId: it.row.userId,
-    });
-  }
-  if (parent && parent.authorId !== owner) {
-    if (it.type === "user")
-      await notify(parent.authorId, "shout", author.id, {
-        body: body.slice(0, 140),
-        ownerId: it.row.id,
-        reply: true,
-      });
-    if (it.type === "journal")
-      await notify(parent.authorId, "comment", author.id, {
+    notices.push(
+      notify(it.row.userId, "comment", author.id, {
         body: body.slice(0, 140),
         journalId: it.row.id,
         title: it.row.title,
         ownerId: it.row.userId,
-        reply: true,
-      });
-    if (it.type !== "user" && it.type !== "journal") {
-      const page = await pageOf(it.type, it.row.id);
-      if (page) {
-        await notify(parent.authorId, "shout", author.id, {
+      })
+    );
+  }
+  if (parent && parent.authorId !== owner) {
+    if (it.type === "user")
+      notices.push(
+        notify(parent.authorId, "shout", author.id, {
           body: body.slice(0, 140),
+          ownerId: it.row.id,
           reply: true,
-          title: page.label,
-          link: page.link,
-        });
-      }
+        })
+      );
+    if (it.type === "journal")
+      notices.push(
+        notify(parent.authorId, "comment", author.id, {
+          body: body.slice(0, 140),
+          journalId: it.row.id,
+          title: it.row.title,
+          ownerId: it.row.userId,
+          reply: true,
+        })
+      );
+    if (it.type !== "user" && it.type !== "journal") {
+      notices.push(
+        pageOf(it.type, it.row.id).then(async (page) => {
+          if (!page) return;
+          await notify(parent.authorId, "shout", author.id, {
+            body: body.slice(0, 140),
+            reply: true,
+            title: page.label,
+            link: page.link,
+          });
+        })
+      );
     }
   }
+  await Promise.all(notices);
   return id;
 }
 

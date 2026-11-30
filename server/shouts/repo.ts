@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, notExists, type SQL } from "drizzle-orm";
 import { db, transact, type Conn } from "../db/client";
 import { blocks, events, shouts, users } from "../db/schema";
 import { missing } from "../http";
@@ -10,12 +10,14 @@ import { deleteShoutTx } from "./delete";
 
 export type ShoutRow = typeof shouts.$inferSelect;
 
-async function excludeBlockedAuthors(viewerId: number): Promise<SQL | undefined> {
+function excludeBlockedAuthors(viewerId: number): SQL | undefined {
   if (viewerId === 0) return;
-  const rows = await db.select({ id: blocks.blockedId }).from(blocks).where(eq(blocks.blockerId, viewerId));
-  if (rows.length === 0) return;
-  const blockedIds = rows.map((row) => row.id);
-  return sql`${shouts.authorId} <> ALL(${sql.param(blockedIds)}::int[])`;
+  return notExists(
+    db
+      .select({ id: blocks.blockedId })
+      .from(blocks)
+      .where(and(eq(blocks.blockerId, viewerId), eq(blocks.blockedId, shouts.authorId)))
+  );
 }
 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
@@ -39,7 +41,7 @@ export async function listShouts(
   offset: number,
   parentId: number | null = null
 ): Promise<Pick<ShoutList, "items" | "total">> {
-  const authorFilter = await excludeBlockedAuthors(viewerId);
+  const authorFilter = excludeBlockedAuthors(viewerId);
   const filter = and(
     eq(shouts.targetType, type),
     eq(shouts.targetId, id),
@@ -52,11 +54,13 @@ export async function listShouts(
   ]);
   if (page.length === 0) return { items: [], total };
 
-  const rows = await withCosmetics(page);
-  const counts = await replyCounts(
-    rows.map((r) => r.shoutId),
-    authorFilter
-  );
+  const [rows, counts] = await Promise.all([
+    withCosmetics(page),
+    replyCounts(
+      page.map((r) => r.shoutId),
+      authorFilter
+    ),
+  ]);
   const items: Shout[] = rows.map((r) => ({
     id: r.shoutId,
     body: r.deleted ? "" : r.body,
@@ -103,22 +107,31 @@ export const shoutCount = (type: string, id: number): Promise<number> =>
 const COUNT_TTL_MS = 60_000;
 const MAX_CACHED_COUNTS = 4096;
 const catalogCounts = new Map<string, { total: number; expiresAt: number }>();
+const pendingCounts = new Map<string, Promise<number>>();
 
 export async function catalogShoutCount(type: "artist" | "album" | "track", id: number): Promise<number> {
   const key = `${type}:${id}`;
-  const startedAt = Date.now();
   const cached = catalogCounts.get(key);
-  if (cached && cached.expiresAt > startedAt) return cached.total;
-
-  const total = await shoutCount(type, id);
-  const expiresAt = startedAt + COUNT_TTL_MS;
-  if ((catalogCounts.get(key)?.expiresAt ?? 0) < expiresAt) {
-    if (catalogCounts.size >= MAX_CACHED_COUNTS && !catalogCounts.has(key)) {
-      catalogCounts.delete(catalogCounts.keys().next().value!);
-    }
-    catalogCounts.set(key, { total, expiresAt });
+  if (cached && cached.expiresAt > Date.now()) {
+    catalogCounts.delete(key);
+    catalogCounts.set(key, cached);
+    return cached.total;
   }
-  return total;
+  const pending = pendingCounts.get(key);
+  if (pending) return pending;
+
+  const flight = shoutCount(type, id)
+    .then((total) => {
+      const expiresAt = Date.now() + COUNT_TTL_MS;
+      if (catalogCounts.size >= MAX_CACHED_COUNTS && !catalogCounts.has(key)) {
+        catalogCounts.delete(catalogCounts.keys().next().value!);
+      }
+      catalogCounts.set(key, { total, expiresAt });
+      return total;
+    })
+    .finally(() => pendingCounts.delete(key));
+  pendingCounts.set(key, flight);
+  return flight;
 }
 
 export const findShout = (id: number): Promise<ShoutRow | null> =>
