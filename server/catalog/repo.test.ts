@@ -109,8 +109,8 @@ test("findArtist accepts either spelling but prefers the exact one", async () =>
 test("findArtists de-duplicates names and returns a map keyed by normalized name", async () => {
   state.rows = [
     [
-      [3, "A", "a"],
-      [4, "B", "b"],
+      [3, "A", "a", null],
+      [4, "B", "b", "cover"],
     ],
   ];
 
@@ -118,7 +118,10 @@ test("findArtists de-duplicates names and returns a map keyed by normalized name
 
   expect([...found.keys()]).toEqual(["a", "b"]);
   expect(found.get("a")!.id).toBe(3);
+  expect(found.get("b")!.imageId).toBe("cover");
   const [query] = state.queries;
+  expect(query!.sql).toContain('"image_id"');
+  expect(query!.sql).not.toContain('"artists"."mbid"');
   expect(query!.params).toEqual(["a", "b"]);
 });
 

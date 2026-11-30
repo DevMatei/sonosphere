@@ -1,4 +1,4 @@
-import { findArtists, releaseDates, singleTitlesByArtist, type Artist } from "../catalog/repo";
+import { findArtists, releaseDates, singleTitlesByArtist, type ArtistName } from "../catalog/repo";
 import { requireArtist } from "../catalog/service";
 import type { Viewer } from "../http";
 import { coarse, FOREVER, range } from "../listening/period";
@@ -52,12 +52,12 @@ function shared<K, T>() {
   };
 }
 
-const artistsByName = shared<string, Artist | null>();
+const artistsByName = shared<string, ArtistName | null>();
 const tagsByArtist = shared<number, string[]>();
 const singlesByArtist = shared<number, Set<string>>();
 
-async function artistsFor(names: string[]): Promise<Map<string, Artist | null>> {
-  const found = new Map<string, Artist | null>();
+async function artistsFor(names: string[]): Promise<Map<string, ArtistName | null>> {
+  const found = new Map<string, ArtistName | null>();
   const missing: string[] = [];
   for (const name of new Set(names.map(norm))) {
     const hit = artistsByName.find(name);
@@ -186,7 +186,7 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     }));
   };
 
-  const artistIdOf = (item: ChartItem, found: Map<string, Artist | null> | null) => {
+  const artistIdOf = (item: ChartItem, found: Map<string, ArtistName | null> | null) => {
     if (!albums) return item.id;
     return found?.get(norm(item.artist))?.id;
   };

@@ -86,10 +86,15 @@ export async function findArtist(name: string, correctedName = name): Promise<Ar
   return found ?? fallback;
 }
 
-export async function findArtists(names: string[]): Promise<Map<string, Artist>> {
+export type ArtistName = Pick<Artist, "id" | "name" | "nameNorm" | "imageId">;
+
+export async function findArtists(names: string[]): Promise<Map<string, ArtistName>> {
   const wanted = [...new Set(names.map(norm))];
   if (!wanted.length) return new Map();
-  const rows = await db.select().from(artists).where(inArray(artists.nameNorm, wanted));
+  const rows = await db
+    .select({ id: artists.id, name: artists.name, nameNorm: artists.nameNorm, imageId: artists.imageId })
+    .from(artists)
+    .where(inArray(artists.nameNorm, wanted));
   return new Map(rows.map((artist) => [artist.nameNorm, artist]));
 }
 
