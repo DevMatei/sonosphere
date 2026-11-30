@@ -49,10 +49,7 @@ router.get<ArtistAlbums>(
     const a = await requireArtist(c.q.get("name"));
     const pg = paging(c.q, 48);
     const singles = c.q.get("type") === "singles";
-    const [albums, total] = await Promise.all([
-      repo.discography(a.id, singles, pg.limit, pg.offset),
-      repo.albumCount(a.id, singles),
-    ]);
+    const { items: albums, total } = await repo.discography(a.id, singles, pg.limit, pg.offset);
     const items = wantBare("album", albums, (r) => r.id);
     return { items, total, ...pg };
   },

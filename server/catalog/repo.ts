@@ -667,12 +667,12 @@ export async function discography(
   singles: boolean,
   limit: number,
   offset: number
-): Promise<ArtistAlbumWithPlays[]> {
+): Promise<{ items: ArtistAlbumWithPlays[]; total: number }> {
   const totals = albumTotals(artistId);
   const sizes = albumSizes(artistId);
   const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
   const playcount = sql<number>`(COALESCE(${totals.plays}, 0) + ${albums.basePlaycount})`.as("playcount");
-  return db
+  const rows = await db
     .select({
       ...albumCard,
       releaseDate: albums.releaseDate,
@@ -680,6 +680,7 @@ export async function discography(
       playcount,
       listeners,
       trackCount: sql<number>`COALESCE(${sizes.size}, 0)`.as("track_count"),
+      total: sql<number>`count(*) OVER ()`.as("total"),
     })
     .from(albums)
     .innerJoin(artists, eq(artists.id, albums.artistId))
@@ -689,6 +690,7 @@ export async function discography(
     .orderBy(desc(listeners), desc(playcount))
     .limit(limit)
     .offset(offset);
+  return { items: rows.map(({ total, ...row }) => row), total: rows[0]?.total ?? 0 };
 }
 
 export const latestAlbum = (artistId: number): Promise<LatestAlbum | null> =>

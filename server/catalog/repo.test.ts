@@ -256,15 +256,24 @@ test("popularAlbums shares aggregates built once for the artist", async () => {
   }
 });
 
-test("discography includes play counts, listeners and the paging window", async () => {
-  state.rows = [[[5, "Album", null, null, "Artist", 12, 8, 3]]];
+test("discography includes play counts, listeners, the total and the paging window", async () => {
+  state.rows = [[[5, "Album", null, null, "Artist", 12, 8, 3, 9]]];
 
-  const rows = await repo.discography(3, false, 10, 20);
+  const { items, total } = await repo.discography(3, false, 10, 20);
 
-  expect(rows[0]).toMatchObject({ id: 5, playcount: 12, listeners: 8, trackCount: 3 });
+  expect(items[0]).toMatchObject({ id: 5, playcount: 12, listeners: 8, trackCount: 3 });
+  expect(items[0]).not.toHaveProperty("total");
+  expect(total).toBe(9);
   const [query] = state.queries;
+  expect(query!.sql.toLowerCase()).toContain("count(*) over ()");
   expect(query!.sql).toContain("offset");
   expect(query!.params.slice(-2)).toEqual([10, 20]);
+});
+
+test("discography reports a zero total when the page is empty", async () => {
+  state.rows = [[]];
+
+  expect(await repo.discography(3, false, 10, 20)).toEqual({ items: [], total: 0 });
 });
 
 test("latestAlbum returns the newest dated album or null", async () => {

@@ -88,11 +88,7 @@ mock.module("./pages", () => ({
 mock.module("./repo", () => ({
   discography: async (artistId: number, singles: boolean, limit: number, offset: number) => {
     state.calls.push(`discography:${artistId}:${singles}:${limit}:${offset}`);
-    return state.albums;
-  },
-  albumCount: async (artistId: number, singles: boolean) => {
-    state.calls.push(`album-count:${artistId}:${singles}`);
-    return 30;
+    return { items: state.albums, total: 30 };
   },
   topListeners: async (kind: string, id: number, limit: number) => {
     state.calls.push(`listeners:${kind}:${id}:${limit}`);
@@ -207,20 +203,14 @@ test("artist albums default to full releases with a page of up to forty-eight", 
   const response = await request("/api/artist/albums?name=Artist");
 
   expect(await response.json()).toEqual({ items: state.albums, total: 30, limit: 48, page: 1, offset: 0 });
-  expect(state.calls).toEqual([
-    "require-artist:Artist",
-    "discography:3:false:48:0",
-    "album-count:3:false",
-    "want:album:5",
-  ]);
+  expect(state.calls).toEqual(["require-artist:Artist", "discography:3:false:48:0", "want:album:5"]);
 });
 
 test("artist albums can be paged over singles only", async () => {
   const response = await request("/api/artist/albums?name=Artist&type=singles&limit=5&page=3");
 
   expect(await response.json()).toEqual({ items: state.albums, total: 30, limit: 5, page: 3, offset: 10 });
-  expect(state.calls).toContain("discography:3:true:5:10");
-  expect(state.calls).toContain("album-count:3:true");
+  expect(state.calls).toEqual(["require-artist:Artist", "discography:3:true:5:10", "want:album:5"]);
 });
 
 test("similar artists are returned with their tags", async () => {
