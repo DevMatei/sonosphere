@@ -707,6 +707,18 @@ function baseFor(s: Scope): Promise<BaseTotals> {
 }
 
 export function playcount(s: Scope): Promise<number> {
+  if (allTime(s) && !s.albumId && !s.trackId && !s.artistIds && !s.tagArtist) {
+    const plays = sql<number>`COALESCE(SUM(plays), 0)`;
+    if (s.userId && s.artistId)
+      return total(
+        db
+          .select({ c: plays })
+          .from(userArtists)
+          .where(and(eq(userArtists.userId, s.userId), eq(userArtists.artistId, s.artistId)))
+      );
+    if (s.userId) return total(db.select({ c: plays }).from(userTracks).where(eq(userTracks.userId, s.userId)));
+    if (s.artistId) return total(db.select({ c: plays }).from(userArtists).where(eq(userArtists.artistId, s.artistId)));
+  }
   return total(db.select({ c: count() }).from(scrobbles).where(within(s)));
 }
 
