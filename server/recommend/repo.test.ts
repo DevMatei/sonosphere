@@ -88,6 +88,24 @@ test("artistCards skips the query for an empty list", async () => {
   expect(state.queries).toEqual([]);
 });
 
+test("unplayedTopTracks counts listeners once for all candidate tracks", async () => {
+  state.rows = [[{ id: 11, artist: 1, r: 1 }]];
+
+  expect(await repo.unplayedTopTracks([1, 2], 7, 3)).toEqual([{ id: 11, artist: 1, r: 1 }]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("WITH candidates AS");
+  expect(query!.sql).toContain("GROUP BY ut.track_id");
+  expect(query!.sql).not.toContain("NOT EXISTS");
+  expect(query!.params).toEqual([1, 2, 7, 2, 3]);
+});
+
+test("unplayedTopTracks skips the query without artists", async () => {
+  expect(await repo.unplayedTopTracks([], 7, 3)).toEqual([]);
+  expect(state.queries).toEqual([]);
+});
+
 test("userSimilarity computes only the dot product and reads stored norms", async () => {
   state.rows = [[{ dot: 4 }]];
   state.norms = [

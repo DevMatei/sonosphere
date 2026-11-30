@@ -483,11 +483,23 @@ export async function neighbourTracks(userId: number, neighbours: number, per: n
 export async function unplayedTopTracks(artistIds: number[], userId: number, per: number) {
   if (!artistIds.length) return [];
   return rowsOf<{ id: number; artist: number; r: number }>(sql`
-    SELECT id, artist, r FROM (SELECT t.id AS id, t.artist_id AS artist, ROW_NUMBER() OVER (PARTITION BY t.artist_id
-        ORDER BY t.base_listeners + (SELECT COUNT(*) FROM ${userTracks} x WHERE x.track_id = t.id) DESC, t.id) AS r
-      FROM ${tracks} t WHERE t.artist_id IN (${idList(artistIds)})
-        AND NOT EXISTS (SELECT 1 FROM ${userTracks} m WHERE m.user_id = ${userId} AND m.track_id = t.id AND m.plays >= ${TRACK_KNOWN})) ranked
-    WHERE r <= ${per}`);
+    WITH candidates AS (
+      SELECT id, artist_id, base_listeners FROM ${tracks} WHERE artist_id IN (${idList(artistIds)})
+    ),
+    counts AS (
+      SELECT ut.track_id, COUNT(*) AS listeners FROM ${userTracks} ut
+      JOIN candidates c ON c.id = ut.track_id GROUP BY ut.track_id
+    ),
+    ranked AS (
+      SELECT c.id, c.artist_id AS artist, ROW_NUMBER() OVER (
+        PARTITION BY c.artist_id ORDER BY c.base_listeners + COALESCE(counts.listeners, 0) DESC, c.id
+      ) AS r
+      FROM candidates c
+      LEFT JOIN counts ON counts.track_id = c.id
+      LEFT JOIN ${userTracks} mine ON mine.user_id = ${userId} AND mine.track_id = c.id AND mine.plays >= ${TRACK_KNOWN}
+      WHERE mine.track_id IS NULL
+    )
+    SELECT id, artist, r FROM ranked WHERE r <= ${per}`);
 }
 
 export async function trackCards(ids: number[], viewerId: number): Promise<TopTrack[]> {
