@@ -25,7 +25,7 @@ if (!Sentry.getClient()) {
     release,
     integrations: [
       Sentry.browserTracingIntegration(),
-      Sentry.reactRouterV6BrowserTracingIntegration({
+      Sentry.reactRouterBrowserTracingIntegration({
         useEffect,
         useLocation,
         useNavigationType,

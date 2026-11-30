@@ -252,7 +252,7 @@ jobs:
           expected-sha: ${{ inputs.ref }}
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun audit --audit-level=high
+      - run: bun audit --audit-level=moderate
         timeout-minutes: 2
 
   postgres:

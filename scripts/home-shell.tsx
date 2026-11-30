@@ -1,6 +1,6 @@
 import { LinkProvider } from "@astryxdesign/core/Link";
 import { renderToStaticMarkup } from "react-dom/server";
-import { StaticRouter } from "react-router-dom/server";
+import { StaticRouter } from "react-router";
 import { Ico } from "../src/icons";
 import { RouteLink } from "../src/kit";
 import { HomeHero } from "../src/pages/music/home-hero";
