@@ -69,8 +69,33 @@ const state = {
 
 const tx = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
+  if (sql.startsWith('select "sessions"."last_seen_at"')) {
+    const session = state.session;
+    if (!session || session.banned) return { rows: [] };
+    return {
+      rows: [
+        [
+          session.lastSeenAt,
+          session.id,
+          session.username,
+          session.usernameNorm,
+          session.usernameChangeAfter,
+          session.email,
+          session.passwordHash,
+          session.emailVerifiedAt,
+          session.isAdmin,
+          session.role,
+          session.suspended,
+          session.seenCountry,
+          session.seenRegion,
+          session.seenAt,
+        ],
+      ],
+    };
+  }
   if (sql.startsWith('select "users"."id"') && sql.includes('from "sessions"')) {
-    return { rows: state.session ? [[...userRow(state.session), state.session.lastSeenAt]] : [] };
+    const session = state.session;
+    return { rows: session && !session.banned ? [[...userRow(session), session.lastSeenAt]] : [] };
   }
   if (sql.startsWith('select "sessions"."token"')) return { rows: state.actorRows };
   if (sql.startsWith('update "sessions"')) {
@@ -118,6 +143,7 @@ beforeEach(() => {
   state.queries = [];
   session.clearActAsCache();
   session.clearSessionTouchCache();
+  session.clearSessionViewerCache();
 });
 
 test("cookies are read only when they hold lowercase hex", () => {
@@ -156,6 +182,32 @@ test("a session lookup hashes the token, joins the user and enforces ban and age
   expect(query.params[0]).toBe(new Bun.CryptoHasher("sha256").update("secret-token").digest("hex"));
   expect(query.params[1]).toBe(false);
   expect(state.touched).toEqual([]);
+});
+
+test("a repeated session lookup rechecks only the compact viewer columns", async () => {
+  expect((await session.sessionUser("secret-token"))?.username).toBe("member");
+
+  state.session = { ...baseUser, username: "renamed", isAdmin: true, role: "moderator", lastSeenAt: 0 };
+  const again = await session.sessionUser("secret-token");
+  expect(again).toMatchObject({ username: "renamed", isAdmin: true, role: "moderator" });
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[0]!.sql).toContain('"users"."about"');
+  expect(state.queries[1]!.sql).not.toContain('"users"."about"');
+  expect(state.queries[1]!.sql).toContain('"users"."password_hash"');
+});
+
+test("a revoked or banned session drops the cached viewer", async () => {
+  await session.sessionUser("secret-token");
+
+  state.session = null;
+  expect(await session.sessionUser("secret-token")).toBeNull();
+
+  state.session = { ...baseUser, banned: true, lastSeenAt: 0 };
+  expect(await session.sessionUser("secret-token")).toBeNull();
+
+  state.session = { ...baseUser, username: "renamed", lastSeenAt: 0 };
+  expect((await session.sessionUser("secret-token"))?.username).toBe("renamed");
+  expect(state.queries).toHaveLength(4);
 });
 
 test("an old session is touched with the request's address and browser", async () => {

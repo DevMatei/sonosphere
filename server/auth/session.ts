@@ -49,13 +49,63 @@ function validSession(match: SQL) {
   return and(match, eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE));
 }
 
+// A full row and a compact recheck: the recheck keeps bans, revocation and credential changes current.
+const VIEWER_TTL = 15;
+const viewers = new Map<string, { at: number; user: User }>();
+const checkCols = {
+  lastSeenAt: sessions.lastSeenAt,
+  id: users.id,
+  username: users.username,
+  usernameNorm: users.usernameNorm,
+  usernameChangeAfter: users.usernameChangeAfter,
+  email: users.email,
+  passwordHash: users.passwordHash,
+  emailVerifiedAt: users.emailVerifiedAt,
+  isAdmin: users.isAdmin,
+  role: users.role,
+  suspended: users.suspended,
+  seenCountry: users.seenCountry,
+  seenRegion: users.seenRegion,
+  seenAt: users.seenAt,
+};
+
+export function clearSessionViewerCache() {
+  viewers.clear();
+}
+
+function rememberViewer(hash: string, user: User) {
+  if (viewers.size >= 50_000) {
+    const at = now();
+    for (const [key, entry] of viewers) if (at - entry.at >= VIEWER_TTL) viewers.delete(key);
+  }
+  viewers.set(hash, { at: now(), user });
+}
+
 async function lookupSession(hash: string) {
+  const cached = viewers.get(hash);
+  if (cached && now() - cached.at < VIEWER_TTL) {
+    const [row] = await db
+      .select(checkCols)
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
+      .where(validSession(eq(sessions.token, hash)))
+      .limit(1);
+    if (!row) {
+      viewers.delete(hash);
+      return undefined;
+    }
+    const { lastSeenAt, ...current } = row;
+    const user = { ...cached.user, ...current };
+    cached.user = user;
+    return { user, lastSeenAt };
+  }
   const [row] = await db
     .select({ user: users, lastSeenAt: sessions.lastSeenAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(validSession(eq(sessions.token, hash)))
     .limit(1);
+  if (row) rememberViewer(hash, row.user);
   return row;
 }
 
