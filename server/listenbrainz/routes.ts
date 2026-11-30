@@ -290,21 +290,24 @@ on(endpoints.unfollow, async (c) => {
 // --- feedback (loves) ---
 
 async function feedback(loves: repo.Love[], withMeta: boolean) {
-  const mbids = await repo.recordingsOf(loves.map((l) => l.trackId));
-  return Promise.all(
-    loves.map(async (l) => {
-      const f: Json = {
-        created: l.at,
-        recording_mbid: mbids.get(l.trackId) ?? null,
-        recording_msid: msid(l.trackId),
-        score: 1,
-        user_id: l.username,
-      };
-      const meta = withMeta && (await repo.trackListen(l.trackId));
-      if (meta) f.track_metadata = trackMetadata(meta);
-      return f;
-    })
-  );
+  const trackIds = [...new Set(loves.map((l) => l.trackId))];
+  const [mbids, metadata] = await Promise.all([
+    repo.recordingsOf(trackIds),
+    withMeta ? repo.trackListens(trackIds) : [],
+  ]);
+  const metadataByTrack = new Map(metadata.map((row) => [row.trackId, row]));
+  return loves.map((l) => {
+    const f: Json = {
+      created: l.at,
+      recording_mbid: mbids.get(l.trackId) ?? null,
+      recording_msid: msid(l.trackId),
+      score: 1,
+      user_id: l.username,
+    };
+    const meta = metadataByTrack.get(l.trackId);
+    if (meta) f.track_metadata = trackMetadata(meta);
+    return f;
+  });
 }
 
 const score = (q: URLSearchParams) => {
@@ -340,7 +343,13 @@ async function forRecordings(c: Ctx, msids: unknown[], mbids: unknown[]) {
   if (msids.length + mbids.length > maxFeedbackRecordings) bad("tooManyRecordingsAskAbout");
   const asked: { msid: string | null; mbid: string | null; trackId: number | null }[] = [];
   for (const m of msids) asked.push({ msid: uuid(m), mbid: null, trackId: await trackOf(m, null) });
-  for (const m of mbids) asked.push({ msid: null, mbid: uuid(m), trackId: await trackOf(null, m) });
+  const recordingTracks = await repo.tracksOfRecordings(mbids.map(mbidOf).filter((mbid) => mbid !== null));
+  for (const m of mbids) {
+    const mbid = uuid(m);
+    const ours = msidTrack(mbid);
+    const trackId = ours ? await currentId("track", ours) : (recordingTracks.get(mbid ?? "") ?? null);
+    asked.push({ msid: null, mbid, trackId });
+  }
   const known = asked.flatMap((a) => (a.trackId ? [a.trackId] : []));
   const loved = canSeeCharts(u, await c.viewer()) ? await repo.lovesAmong(u.id, known) : [];
   const at = new Map(loved.map((l) => [l.trackId, l.at]));

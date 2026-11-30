@@ -70,13 +70,18 @@ export async function listenSpan(userId: number): Promise<{ oldest: number; late
 }
 
 export async function trackListen(trackId: number): Promise<Omit<Listen, "playedAt"> | null> {
-  const [r] = await db
+  const [row] = await trackListens([trackId]);
+  return row ?? null;
+}
+
+export async function trackListens(trackIds: number[]): Promise<Omit<Listen, "playedAt">[]> {
+  if (!trackIds.length) return [];
+  return db
     .select(listenCols)
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .where(eq(tracks.id, trackId));
-  return r ?? null;
+    .where(inArray(tracks.id, trackIds));
 }
 
 export async function scrobbleAt(userId: number, trackId: number, playedAt: number): Promise<number | null> {
