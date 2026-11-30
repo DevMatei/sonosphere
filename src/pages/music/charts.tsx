@@ -2,24 +2,12 @@ import { Ico } from "../../icons";
 import { t } from "../../i18n";
 import { Button } from "../../kit";
 import { Link, useSearchParams } from "react-router-dom";
-import {
-  albumUrl,
-  artistUrl,
-  num,
-  prefetch,
-  qs,
-  tagUrl,
-  TITLES,
-  trackUrl,
-  useApi,
-  useParam,
-  useTitle,
-} from "../../lib";
+import { albumUrl, artistUrl, num, qs, tagUrl, TITLES, trackUrl, useApi, useParam, useTitle } from "../../lib";
 import { Art, Async, DateRange, Empty, Pager, Section, useRange } from "../../ui/base";
 import { EventList } from "../../ui/events";
 import { RankList, TrackList } from "../../ui/lists";
 import { TagChips } from "../../ui/tags";
-import type { ChartTag, Charts as ChartsData, Home } from "../../../shared/home";
+import type { ChartTag, Charts as ChartsData, ChartsOverview as ChartsOverviewData } from "../../../shared/home";
 import type { TopAlbum, TopArtist, TopTrack } from "../../../shared/listening";
 
 const chartPeriods = (): [string, string][] => [
@@ -125,16 +113,7 @@ function ChartCol(props: ChartColProps) {
 
 function ChartsOverview() {
   const [period, setPeriod] = useParam("period", "overall");
-  const path = (kind: string) => `/charts${qs({ kind, period: kind === "tags" ? undefined : period, limit: 10 })}`;
-  // Start all five requests at once; otherwise each would wait for the one before it.
-  for (const k of LIST_KINDS) prefetch(path(k));
-  prefetch("/home");
-  const get = <T extends ChartItem>(kind: string) => useApi<ChartsData<T>>(path(kind));
-  const tracks = get<TopTrack>("tracks");
-  const artists = get<TopArtist>("artists");
-  const albums = get<TopAlbum>("albums");
-  const tags = get<ChartTag>("tags");
-  const home = useApi<Home>("/home");
+  const q = useApi<ChartsOverviewData>(`/charts/overview${qs({ period })}`);
   const p = period === "overall" ? "" : `&period=${period}`;
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
   return (
@@ -167,14 +146,14 @@ function ChartsOverview() {
               title={t("music.topTracksTitle")}
               moreLabel={t("music.moreTopTracks")}
               kind="track"
-              items={tracks.data?.items ?? []}
+              items={q.data?.tracks ?? []}
               more={`/charts?kind=tracks${p}`}
             />
             <ChartCol
               title={t("music.topArtistsTitle")}
               moreLabel={t("music.moreTopArtists")}
               kind="artist"
-              items={artists.data?.items ?? []}
+              items={q.data?.artists ?? []}
               more={`/charts?kind=artists${p}`}
             />
           </div>
@@ -183,24 +162,24 @@ function ChartsOverview() {
               title={t("music.topAlbumsTitle")}
               moreLabel={t("music.moreTopAlbums")}
               kind="album"
-              items={albums.data?.items ?? []}
+              items={q.data?.albums ?? []}
               more={`/charts?kind=albums${p}`}
             />
             <ChartCol
               title={t("music.topTagsTitle")}
               moreLabel={t("music.moreTopTags")}
               kind="tag"
-              items={tags.data?.items ?? []}
+              items={q.data?.tags ?? []}
               more="/charts?kind=tags"
             />
           </div>
         </div>
         <aside className="side">
           <Section title={t("music.comingUp")} more="/events">
-            <EventList items={home.data?.events ?? []} />
+            <EventList items={q.data?.events ?? []} />
           </Section>
           <Section title={t("music.popularTags")} more="/charts?kind=tags">
-            <TagChips tags={home.data?.tags ?? []} />
+            <TagChips tags={q.data?.popularTags ?? []} />
           </Section>
         </aside>
       </div>

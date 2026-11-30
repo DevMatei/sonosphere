@@ -79,16 +79,14 @@ const giveBack = (slot: string) => async (e: unknown) => {
 export async function mailNotice(
   userId: number,
   type: string,
-  actorId: number,
+  actor: string | null,
+  owner: string | null,
   data: Record<string, unknown>
 ): Promise<void> {
   try {
     const to = await findById(userId);
     if (!to || !wantsNow(to, type as EmailKind)) return;
-    const actor = await findById(actorId);
-    const ownerId = ownerIdOf(data);
-    const owner = ownerId === null ? null : await findById(ownerId);
-    const n = describe(to, type, actor?.username ?? null, data, owner?.username ?? null);
+    const n = describe(to, type, actor, data, owner);
     // at most 10 an hour; anything past that still shows in the inbox
     const slot = `mail-notice:${userId}`;
     if (n && (await attempt(slot, 10, 3600_000)))

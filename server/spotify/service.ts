@@ -53,6 +53,7 @@ const activeKey = (userId: number) => `spotify-active:${userId}`;
 const MAX_REST = 3600;
 const LINK_LOCK_TTL = 30_000;
 const LINK_LOCK_WAIT = 15_000;
+const TICK_WORKERS = 4;
 
 /** Relinking waits for an import's write, while an import that loses the race discards its fetched plays. */
 async function withLinkLock<T>(userId: number, job: () => Promise<T>, wait = false): Promise<T | null> {
@@ -620,6 +621,17 @@ export async function playerToken(userId: number): Promise<{ token: string | nul
   }
 }
 
+async function eachLink(links: repo.Link[], job: (link: repo.Link) => Promise<unknown>) {
+  let next = 0;
+  const run = async () => {
+    while (next < links.length) {
+      const link = links[next++]!;
+      await job(link).catch((e) => failed(link, e));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(TICK_WORKERS, links.length) }, run));
+}
+
 let busy = false;
 async function tick() {
   if (busy) return;
@@ -627,8 +639,9 @@ async function tick() {
   try {
     // one process polls at a time; the lock is generous since a slow round must not overlap the next
     await exclusive("spotify", 5 * 60_000, async () => {
-      for (const link of await repo.dueLinks(now(), 25)) await importRecent(link);
-      for (const link of await repo.playingDue(now(), 50)) await mirrorPlaying(link);
+      // a playing track is stale within a minute, while history catches up on later rounds
+      await eachLink(await repo.playingDue(now(), 50), mirrorPlaying);
+      await eachLink(await repo.dueLinks(now(), 25), importRecent);
       await repo.dropStalePending(now() - PENDING_FOR);
     });
   } catch (e) {

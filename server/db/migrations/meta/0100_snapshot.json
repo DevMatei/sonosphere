@@ -1,6 +1,6 @@
 {
-  "id": "7f2f3730-b460-4b21-8da7-c1bb816fa49f",
-  "prevId": "a96d4a40-feb3-4ad3-9f6b-465fba5c1dad",
+  "id": "3174943a-9212-451d-815f-1c324a086eff",
+  "prevId": "b12223c1-1778-420b-9197-58dcd3f5fb02",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1096,7 +1096,13 @@
             {
               "expression": "created_at",
               "isExpression": false,
-              "asc": true,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
               "nulls": "last"
             }
           ],
@@ -6624,6 +6630,32 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.site_storage": {
+      "name": "site_storage",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "used": {
+          "name": "used",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.spotify_artist_pics": {
       "name": "spotify_artist_pics",
       "schema": "",
@@ -7324,13 +7356,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "use_count": {
-          "name": "use_count",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "name_norm": {
           "name": "name_norm",
@@ -8318,63 +8343,6 @@
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.user_last_scrobbles": {
-      "name": "user_last_scrobbles",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "scrobble_id": {
-          "name": "scrobble_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "track_id": {
-          "name": "track_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "artist_id": {
-          "name": "artist_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "played_at": {
-          "name": "played_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "user_last_scrobbles_user_id_users_id_fk": {
-          "name": "user_last_scrobbles_user_id_users_id_fk",
-          "tableFrom": "user_last_scrobbles",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

@@ -48,6 +48,11 @@ export const images = pgTable(
   (table) => [index("images_uploader").on(table.uploaderId)]
 );
 
+export const siteStorage = pgTable("site_storage", {
+  id: integer().primaryKey(),
+  used: big("used").notNull().default(0),
+});
+
 export const users = pgTable(
   "users",
   {
@@ -181,11 +186,7 @@ export const mailLog = pgTable(
     clickedAt: integer("clicked_at"),
     opens: integer().default(0).notNull(),
   },
-  (t) => [
-    index("mail_log_sent").on(t.sentAt),
-    index("mail_log_queued").on(t.queuedAt),
-    index("mail_log_delivered").on(t.deliveredAt),
-  ]
+  (t) => [index("mail_log_queued").on(t.queuedAt), index("mail_log_delivered").on(t.deliveredAt)]
 );
 
 export const oauthAccounts = pgTable(
@@ -1150,7 +1151,10 @@ export const auditLog = pgTable(
     data: text().default("{}").notNull(),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [index("audit_subject").on(table.subjectId, table.createdAt), index("audit_time").on(table.createdAt)]
+  (table) => [
+    index("audit_subject").on(table.subjectId, table.createdAt),
+    index("audit_time").on(table.createdAt.desc(), table.id.desc()),
+  ]
 );
 
 export const modNotes = pgTable(

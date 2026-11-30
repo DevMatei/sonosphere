@@ -8,11 +8,13 @@ import type { UserAppearance } from "../../shared/username-fonts";
  *
  * - One shared particle cap (80 desktop / 30 mobile) across everything.
  *   Click/heart bursts may exceed it by a small fixed allowance.
- * - The loop sleeps when nothing is spawning and nothing is alive.
+ * - The loop sleeps when nothing is spawning and nothing is alive, pauses
+ *   while the tab or profile is hidden, and draws at most 30 fps.
  * - Effects rise from the Scrobbling now label while a track is playing.
  */
 
 const BURST_ALLOWANCE = 30;
+const FRAME_MS = 1000 / 30;
 
 type Kind = "star" | "paper" | "heart" | "leaf" | "snow" | "glow" | "bokeh" | "ring" | "note" | "bubble" | "aurora";
 interface Particle {
@@ -87,8 +89,12 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
   const ctx = canvas.getContext("2d");
   if (!ctx) return () => {};
   const mobile = matchMedia("(max-width: 600px)").matches;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const lowPower =
+    navigator.hardwareConcurrency <= 2 || ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 2;
   const cap = mobile ? 30 : 80;
-  const ambient = ["fx.sparkles", "fx.leaves", "fx.snow", "fx.fireflies", "fx.bokeh"].includes(cfg.page ?? "");
+  const ambientPage = ["fx.sparkles", "fx.leaves", "fx.snow", "fx.fireflies", "fx.bokeh"].includes(cfg.page ?? "");
+  let ambient = ambientPage && !motion.matches && !lowPower;
   const ps: Particle[] = [];
   let accumulator = 0;
   const events: EventTarget = cfg.contained ? root : window;
@@ -97,6 +103,8 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     dpr = 1,
     raf = 0,
     last = 0;
+  let visible = true;
+  let paused = document.hidden;
   let lastX = -999,
     lastY = -999;
 
@@ -199,6 +207,11 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
 
   const frame = (time: number) => {
     raf = 0;
+    if (paused) return;
+    if (time - last < FRAME_MS) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
     const dt = Math.min((time - (last || time)) / 1000, 0.05);
     last = time;
     const cr = canvas.getBoundingClientRect();
@@ -324,7 +337,19 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
     else (last = 0), ctx.clearRect(0, 0, W, H);
   };
   const wake = () => {
-    if (!raf) (last = 0), (raf = requestAnimationFrame(frame));
+    if (paused || raf) return;
+    (last = 0), (raf = requestAnimationFrame(frame));
+  };
+  const sync = () => {
+    paused = document.hidden || !visible;
+    if (paused) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    } else wake();
+  };
+  const onMotion = () => {
+    ambient = ambientPage && !motion.matches && !lowPower;
+    if (ambient) wake();
   };
 
   const labelAt = () => {
@@ -585,9 +610,23 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
               : 0;
   const scrobbleTimer = cfg.nowPlaying && period ? window.setInterval(scrobbleTick, period) : undefined;
   if (cfg.nowPlaying && period) scrobbleTick();
+  const io =
+    typeof IntersectionObserver === "undefined"
+      ? undefined
+      : new IntersectionObserver(([entry]) => {
+          visible = entry.isIntersecting;
+          sync();
+        });
+  io?.observe(root);
+  document.addEventListener("visibilitychange", sync);
+  motion.addEventListener("change", onMotion);
   if (ambient) wake();
   return () => {
+    io?.disconnect();
+    document.removeEventListener("visibilitychange", sync);
+    motion.removeEventListener("change", onMotion);
     cancelAnimationFrame(raf);
+    raf = 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     window.removeEventListener("resize", resize);

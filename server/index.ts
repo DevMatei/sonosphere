@@ -13,7 +13,7 @@ import { sendDigests } from "./notifications/email";
 import { reviewProbation } from "./trust/service";
 import { dropOldIps } from "./auth/ips";
 import { deliver } from "./mail";
-import { drainServer, startBackgroundJobs, stopBackgroundJobs } from "./background-jobs";
+import { drainServer, startBackgroundJobs, stopBackgroundJobs, type HousekeepingJob } from "./background-jobs";
 import { dropOldMailLog } from "./mail/routes";
 import { syncCorrections } from "./corrections/service";
 import { exclusive, releaseAll } from "./kv";
@@ -38,6 +38,7 @@ import { syncAdmins } from "./site/roles";
 import { pg, preflight } from "./db/client";
 import { readiness, serveReadinessSocket } from "./readiness";
 import { docsRoutes } from "./developer-docs";
+import { edgeCachePublic } from "./edge-cache";
 import { apiReferenceRoutes } from "./api-reference";
 import { OPENAPI_PATH } from "../shared/docs";
 import { openApiHandler } from "./openapi";
@@ -110,7 +111,7 @@ const secured = <T extends Record<string, unknown>>(routes: T): T =>
     Object.entries(routes).map(([path, h]) => [path, typeof h === "function" ? withHeaders(h as RouteFn) : h])
   ) as T;
 
-// Above the largest real upload: a 20,000-row import chunk is a few MB and pictures stop at 8 MB.
+// Above the largest real upload: pictures stop at 8 MB.
 const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
 const checkReadiness = () => readiness(() => pg`SELECT 1`);
 
@@ -153,23 +154,27 @@ const server = Bun.serve<SocketData>({
 
 const readinessServer = serveReadinessSocket(process.env.READINESS_SOCKET, checkReadiness);
 
+const housekeeping = [
+  { name: "tokens", every: 10 * 60_000, budget: 60_000, run: dropStaleTokens },
+  { name: "email-tokens", every: 10 * 60_000, budget: 60_000, run: dropExpiredEmailTokens },
+  { name: "images", every: 24 * 60 * 60_000, budget: 10 * 60_000, lane: "images-and-digests", run: sweepUnused },
+  { name: "unverified-warnings", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: warnUnverified },
+  { name: "unverified-purge", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: purgeUnverified },
+  { name: "probation", every: 24 * 60 * 60_000, budget: 10 * 60_000, run: reviewProbation },
+  { name: "old-ips", every: 24 * 60 * 60_000, budget: 5 * 60_000, run: dropOldIps },
+  { name: "mail-log", every: 24 * 60 * 60_000, budget: 2 * 60_000, run: dropOldMailLog },
+  { name: "discord-roles", every: 24 * 60 * 60_000, budget: 15 * 60_000, run: syncRoles },
+  { name: "invite-cosmetics", every: 6 * 60 * 60_000, budget: 5 * 60_000, run: syncInviteCosmetics },
+].map(
+  (job): HousekeepingJob => ({
+    ...job,
+    run: () => exclusive(`tidy:${job.name}`, 5 * 60_000, job.run),
+  })
+);
+
 if (!preflight) {
   startBackgroundJobs({
-    tidy: () =>
-      exclusive("tidy", 5 * 60_000, () =>
-        Promise.all([
-          dropStaleTokens(),
-          sweepUnused(),
-          dropExpiredEmailTokens(),
-          dropOldMailLog(),
-          purgeUnverified(),
-          warnUnverified(),
-          reviewProbation(),
-          dropOldIps(),
-          syncRoles(),
-          syncInviteCosmetics(),
-        ])
-      ),
+    housekeeping,
     corrections: syncCorrections,
     expirePlaying: () => exclusive("nowplaying-expiry", 30_000, dropExpiredNowPlaying),
     digests: () => exclusive("notification-digests", 60_000, sendDigests),
@@ -192,3 +197,8 @@ process.once("SIGTERM", () => {
 });
 
 console.log(`Sonosphere is running at ${server.url}`);
+console.log(
+  edgeCachePublic()
+    ? "Cloudflare anonymous edge caching is enabled"
+    : "Cloudflare anonymous edge caching is disabled (CLOUDFLARE_CACHE_PUBLIC is not 1)"
+);

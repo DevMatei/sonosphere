@@ -5,6 +5,7 @@ import { topTracks } from "../listening/repo";
 import { topTagNamesByItem } from "../tags/repo";
 import { getJson, setJson } from "../kv";
 import { now } from "../util";
+import { withCosmetics } from "../users/appearance";
 import { dislikeWeight } from "./dislikes";
 import { scoresFor } from "./model";
 import * as repo from "./repo";
@@ -41,7 +42,7 @@ export async function similarTracks(trackId: number, artistId: number, viewerId 
 }
 
 export async function neighbours(userId: number, limit = 20): Promise<Neighbour[]> {
-  const rows = await repo.neighbourRows(userId, limit);
+  const rows = await withCosmetics(await repo.neighbourRows(userId, limit));
   const shared = await repo.sharedArtistsByNeighbour(
     userId,
     rows.map((row) => row.id),

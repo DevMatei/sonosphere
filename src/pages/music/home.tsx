@@ -1,5 +1,5 @@
 import { Ico, Spinner } from "../../icons";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { SiteBanner } from "../../banner";
 import { t, tx } from "../../i18n";
 import { Button } from "../../kit";
@@ -106,11 +106,25 @@ const FRIENDS_EVERY = 30_000;
 
 function FriendsListening({ me }: { me: string }) {
   const [friends, setFriends] = useState<FriendActivity[]>([]);
+  const section = useRef<HTMLElement>(null);
+  const onScreen = useRef(true);
+  useEffect(() => {
+    const el = section.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      onScreen.current = true;
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen.current = entry.isIntersecting;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [friends.length > 0]);
   useEffect(() => {
     const controller = new AbortController();
     let pending = false;
     const refresh = async () => {
-      if (document.hidden || pending) return;
+      if (document.hidden || !onScreen.current || pending) return;
       pending = true;
       await api<Friends>("/home/friends", { signal: controller.signal })
         .then((r) => {
@@ -130,7 +144,12 @@ function FriendsListening({ me }: { me: string }) {
   }, []);
   if (!friends.length) return null;
   return (
-    <Section title={t("music.friendsListening")} more={`${userUrl(me)}/following`} moreLabel={t("music.following")}>
+    <Section
+      sectionRef={section}
+      title={t("music.friendsListening")}
+      more={`${userUrl(me)}/following`}
+      moreLabel={t("music.following")}
+    >
       <ul className="feed">
         {friends.slice(0, 8).map((f) => (
           <li key={f.user.username}>

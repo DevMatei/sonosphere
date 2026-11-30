@@ -1,5 +1,6 @@
 import {
   isValidElement,
+  useMemo,
   useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
@@ -54,7 +55,9 @@ export function Button({ kind = "", children, disabled, loading, type, title, hr
   else if (k.includes("danger")) variant = "destructive";
   const extra = k.filter((c) => !["btn", "ghost", "danger", "small"].includes(c));
   const className = [solid ? "" : "bare", ...extra].filter(Boolean).join(" ") || undefined;
-  const label = rest["aria-label"] || textOf(children).replace(/\s+/g, " ").trim() || title || t("common.button");
+  const ariaLabel = rest["aria-label"];
+  const text = useMemo(() => (ariaLabel ? "" : textOf(children).replace(/\s+/g, " ").trim()), [ariaLabel, children]);
+  const label = ariaLabel || text || title || t("common.button");
   const link = href ? { href, ...(download ? { download: true } : {}) } : { type: type ?? "submit" };
   // Astryx's props leave out `title`, but it passes extra props on to the <button>
   const dom = { ...rest, title };

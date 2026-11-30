@@ -61,25 +61,52 @@ async function members(): Promise<Member[]> {
   }
 }
 
+const CONCURRENCY = 4;
+
+async function inParallel(n: number, jobs: (() => Promise<unknown>)[]) {
+  let next = 0;
+  let failure: unknown;
+  const worker = async () => {
+    while (next < jobs.length) {
+      try {
+        await jobs[next++]!();
+      } catch (e) {
+        failure ??= e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+  if (failure) throw failure;
+}
+
 export async function syncRoles() {
   if (!TOKEN) return;
   await exclusive("discord-roles", 5 * 60_000, async () => {
     const ids = await ensureRoles();
-    const managed = [ids.linked, ...ids.tiers];
+    const managed = new Set([ids.linked, ...ids.tiers]);
     const [linked, counts, everyone] = await Promise.all([repo.linkedAccounts(), inviteCounts(), members()]);
+    const jobs: (() => Promise<unknown>)[] = [];
     for (const m of everyone) {
       if (m.user.bot) continue;
       const userId = linked.get(m.user.id);
       const tier = userId ? tierFor(counts.get(userId) ?? 0) : -1;
-      const want = new Set(!userId ? [] : tier < 0 ? [ids.linked] : [ids.linked, ids.tiers[tier]!]);
-      for (const role of managed) {
-        const path = `/guilds/${GUILD_ID}/members/${m.user.id}/roles/${role}`;
-        if (want.has(role) && !m.roles.includes(role)) await call("PUT", path);
-        else if (!want.has(role) && m.roles.includes(role)) await call("DELETE", path);
+      const desired = new Set<string>();
+      if (userId) {
+        desired.add(ids.linked);
+        if (tier >= 0) desired.add(ids.tiers[tier]!);
       }
       // Staff hand out beta by hand too, so the sync only ever adds it.
-      if (ids.beta && INVITE_TIERS[tier]?.earlyAccess && !m.roles.includes(ids.beta))
-        await call("PUT", `/guilds/${GUILD_ID}/members/${m.user.id}/roles/${ids.beta}`);
+      if (ids.beta && INVITE_TIERS[tier]?.earlyAccess) desired.add(ids.beta);
+      const next = new Set(m.roles);
+      for (const role of managed) {
+        if (desired.has(role)) next.add(role);
+        else next.delete(role);
+      }
+      for (const role of desired) next.add(role);
+      if (next.size === m.roles.length && m.roles.every((role) => next.has(role))) continue;
+      const roleIds = [...next];
+      jobs.push(() => call("PATCH", `/guilds/${GUILD_ID}/members/${m.user.id}`, { roles: roleIds }));
     }
+    await inParallel(CONCURRENCY, jobs);
   });
 }

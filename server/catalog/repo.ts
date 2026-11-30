@@ -15,7 +15,6 @@ import {
   sql,
 } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
-import { flag } from "../db/dialect";
 import {
   albumFolds,
   albums,
@@ -38,6 +37,7 @@ import {
 import { artistComment, creditsAny, mbdbOn } from "../metadata/mbdb";
 import { artistIdByMbid, updateArtistMbid } from "./artist-mbid";
 import { openListener, publicCols } from "../users/repo";
+import { withCosmetics } from "../users/appearance";
 import { clean, first, norm, now } from "../util";
 import type {
   ArtistAlbum,
@@ -303,31 +303,44 @@ export async function getOrCreateAlbumTx(
   return existing.id;
 }
 
-/**
- * A known track gains the duration or album if it had none. When an album is given the track is added to its
- * track list (at `position`, or at the end), unless an admin has locked that list.
- */
-export async function getOrCreateTrackTx(
+async function ensureTrackTx(
   tx: Tx,
   artistId: number,
   title: string,
-  duration = 0,
-  albumId: number | null = null,
+  duration: number,
+  albumId: number | null,
   position?: number
-): Promise<number> {
+): Promise<{ id: number; albumId: number | null }> {
   const n = norm(title);
   const seconds = Number.isFinite(duration) && duration > 0 && duration <= 86_400 ? Math.round(duration) : 0;
   const [row] = await tx
-    .select({ id: tracks.id, duration: tracks.duration, albumId: tracks.albumId })
+    .select({
+      id: tracks.id,
+      albumId: tracks.albumId,
+      duration: tracks.duration,
+      listed:
+        albumId === null
+          ? sql<boolean>`false`
+          : sql<boolean>`${exists(
+              tx
+                .select({ one: sql`1` })
+                .from(albumTracks)
+                .where(and(eq(albumTracks.albumId, albumId), eq(albumTracks.trackId, tracks.id)))
+            )}`,
+    })
     .from(tracks)
     .where(and(eq(tracks.artistId, artistId), eq(tracks.titleNorm, n)));
   let id: number;
   let currentAlbumId: number | null;
+  let listed = false;
   let albumLocked = false;
   let closed = false;
+  let needsDuration = false;
   if (row) {
     id = row.id;
     currentAlbumId = row.albumId;
+    listed = row.listed;
+    needsDuration = seconds > 0 && row.duration === 0;
   } else {
     if (albumId) {
       const [album] = await tx
@@ -349,27 +362,24 @@ export async function getOrCreateTrackTx(
     } else {
       // a concurrent caller created it first; take that row
       const [existing] = await tx
-        .select({ id: tracks.id, albumId: tracks.albumId })
+        .select({ id: tracks.id, albumId: tracks.albumId, duration: tracks.duration })
         .from(tracks)
         .where(and(eq(tracks.artistId, artistId), eq(tracks.titleNorm, n)));
       if (!existing) throw new Error("Track disappeared after concurrent creation");
       id = existing.id;
       currentAlbumId = existing.albumId;
+      needsDuration = seconds > 0 && existing.duration === 0;
     }
   }
   if (!albumId) {
-    if (seconds > 0)
+    if (needsDuration)
       await tx
         .update(tracks)
         .set({ duration: seconds })
         .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
-    return id;
+    return { id, albumId: currentAlbumId };
   }
 
-  const [listed] = await tx
-    .select({ trackId: albumTracks.trackId })
-    .from(albumTracks)
-    .where(and(eq(albumTracks.albumId, albumId), eq(albumTracks.trackId, id)));
   if (!listed && !albumLocked) {
     const [album] = await tx
       .select({ locked: albums.tracklistLocked })
@@ -378,30 +388,42 @@ export async function getOrCreateTrackTx(
       .for("update");
     closed = !!album?.locked;
   }
-  if (seconds > 0)
+  if (needsDuration)
     await tx
       .update(tracks)
       .set({ duration: seconds })
       .where(and(eq(tracks.id, id), eq(tracks.duration, 0)));
-  if (!listed && closed) return id;
-  if (!currentAlbumId)
+  if (!listed && closed) return { id, albumId: currentAlbumId };
+  if (currentAlbumId === null) {
     await tx
       .update(tracks)
       .set({ albumId })
       .where(and(eq(tracks.id, id), isNull(tracks.albumId)));
+    currentAlbumId = albumId;
+  }
   if (!listed) {
-    let pos = position;
-    if (pos === undefined) {
-      const [last] = await tx
-        .select({ p: sql<number>`COALESCE(MAX(${albumTracks.position}), 0) + 1` })
-        .from(albumTracks)
-        .where(eq(albumTracks.albumId, albumId));
-      pos = last?.p ?? 1;
-    }
+    const pos =
+      position ??
+      sql`(SELECT COALESCE(MAX(${albumTracks.position}), 0) + 1 FROM ${albumTracks} WHERE ${albumTracks.albumId} = ${albumId})`;
     // another caller may have listed it after our lookup; its position wins
     await tx.insert(albumTracks).values({ albumId, trackId: id, position: pos }).onConflictDoNothing();
   }
-  return id;
+  return { id, albumId: currentAlbumId };
+}
+
+/**
+ * A known track gains the duration or album if it had none. When an album is given the track is added to its
+ * track list (at `position`, or at the end), unless an admin has locked that list.
+ */
+export async function getOrCreateTrackTx(
+  tx: Tx,
+  artistId: number,
+  title: string,
+  duration = 0,
+  albumId: number | null = null,
+  position?: number
+): Promise<number> {
+  return (await ensureTrackTx(tx, artistId, title, duration, albumId, position)).id;
 }
 
 /** An empty or missing album means none was given. */
@@ -446,11 +468,15 @@ export async function resolveTrackTx(
     albumId = cache?.albums.get(albumKey) ?? (await getOrCreateAlbumTx(tx, artistId, names.album));
     cache?.albums.set(albumKey, albumId);
   }
-  const trackId = await getOrCreateTrackTx(tx, artistId, names.track, names.duration ?? 0, albumId);
+  const { id: trackId, albumId: knownAlbumId } = await ensureTrackTx(
+    tx,
+    artistId,
+    names.track,
+    names.duration ?? 0,
+    albumId
+  );
   await creditTx(tx, trackId, artistId, names.guests ?? [], cache);
-  if (albumId !== null) return { artistId, trackId, albumId };
-  const [known] = await tx.select({ albumId: tracks.albumId }).from(tracks).where(eq(tracks.id, trackId));
-  return { artistId, trackId, albumId: known?.albumId ?? null };
+  return { artistId, trackId, albumId: albumId ?? knownAlbumId };
 }
 
 export const resolveTrack = (names: TrackNames): Promise<TrackRef> =>
@@ -460,40 +486,63 @@ const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c 
 
 // running totals plus any imported base figures
 const albumListeners = sql<number>`((SELECT COUNT(*) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}) + ${albums.baseListeners})`;
-const albumPlays = sql<number>`((SELECT COALESCE(SUM(${userAlbums.plays}), 0) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}) + ${albums.basePlaycount})`;
-const albumSize = sql<number>`(SELECT COUNT(*) FROM ${albumTracks} WHERE ${albumTracks.albumId} = ${albums.id})`;
-const trackListeners = sql<number>`((SELECT COUNT(*) FROM ${userTracks} WHERE ${userTracks.trackId} = ${tracks.id}) + ${tracks.baseListeners})`;
-const trackPlays = sql<number>`((SELECT COALESCE(SUM(${userTracks.plays}), 0) FROM ${userTracks} WHERE ${userTracks.trackId} = ${tracks.id}) + ${tracks.basePlaycount})`;
+const albumTotals = (artistId: number) =>
+  db
+    .select({
+      albumId: userAlbums.albumId,
+      listeners: count().as("listeners"),
+      plays: sql<number>`COALESCE(SUM(${userAlbums.plays}), 0)`.as("plays"),
+    })
+    .from(userAlbums)
+    .innerJoin(albums, eq(albums.id, userAlbums.albumId))
+    .where(eq(albums.artistId, artistId))
+    .groupBy(userAlbums.albumId)
+    .as("album_totals");
+
+const albumSizes = (artistId: number) =>
+  db
+    .select({ albumId: albumTracks.albumId, size: count().as("size") })
+    .from(albumTracks)
+    .innerJoin(albums, eq(albums.id, albumTracks.albumId))
+    .where(eq(albums.artistId, artistId))
+    .groupBy(albumTracks.albumId)
+    .as("album_sizes");
 const albumCard = { id: albums.id, title: albums.title, image: albums.imageId };
 
 /** Those who hide their listening are left out. */
 export async function topListeners(kind: "artist" | "album" | "track", id: number, limit: number): Promise<Listener[]> {
   const open = openListener();
   if (kind === "artist") {
-    return db
-      .select({ ...publicCols, playcount: userArtists.plays })
-      .from(userArtists)
-      .innerJoin(users, eq(users.id, userArtists.userId))
-      .where(and(eq(userArtists.artistId, id), open))
-      .orderBy(desc(userArtists.plays))
-      .limit(limit);
+    return withCosmetics(
+      await db
+        .select({ ...publicCols, playcount: userArtists.plays })
+        .from(userArtists)
+        .innerJoin(users, eq(users.id, userArtists.userId))
+        .where(and(eq(userArtists.artistId, id), open))
+        .orderBy(desc(userArtists.plays))
+        .limit(limit)
+    );
   }
   if (kind === "album") {
-    return db
-      .select({ ...publicCols, playcount: userAlbums.plays })
-      .from(userAlbums)
-      .innerJoin(users, eq(users.id, userAlbums.userId))
-      .where(and(eq(userAlbums.albumId, id), open))
-      .orderBy(desc(userAlbums.plays))
-      .limit(limit);
+    return withCosmetics(
+      await db
+        .select({ ...publicCols, playcount: userAlbums.plays })
+        .from(userAlbums)
+        .innerJoin(users, eq(users.id, userAlbums.userId))
+        .where(and(eq(userAlbums.albumId, id), open))
+        .orderBy(desc(userAlbums.plays))
+        .limit(limit)
+    );
   }
-  return db
-    .select({ ...publicCols, playcount: userTracks.plays })
-    .from(userTracks)
-    .innerJoin(users, eq(users.id, userTracks.userId))
-    .where(and(eq(userTracks.trackId, id), open))
-    .orderBy(desc(userTracks.plays))
-    .limit(limit);
+  return withCosmetics(
+    await db
+      .select({ ...publicCols, playcount: userTracks.plays })
+      .from(userTracks)
+      .innerJoin(users, eq(users.id, userTracks.userId))
+      .where(and(eq(userTracks.trackId, id), open))
+      .orderBy(desc(userTracks.plays))
+      .limit(limit)
+  );
 }
 
 const releases = (artistId: number, singles: boolean) =>
@@ -517,11 +566,21 @@ export async function releaseDates(albumIds: number[]): Promise<Map<number, stri
 }
 
 export async function popularAlbums(artistId: number, singles: boolean, limit: number): Promise<ArtistAlbum[]> {
-  const listeners = albumListeners.as("listeners");
+  const totals = albumTotals(artistId);
+  const sizes = albumSizes(artistId);
+  const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
   return db
-    .select({ ...albumCard, releaseDate: albums.releaseDate, artist: artists.name, listeners, trackCount: albumSize })
+    .select({
+      ...albumCard,
+      releaseDate: albums.releaseDate,
+      artist: artists.name,
+      listeners,
+      trackCount: sql<number>`COALESCE(${sizes.size}, 0)`.as("track_count"),
+    })
     .from(albums)
     .innerJoin(artists, eq(artists.id, albums.artistId))
+    .leftJoin(totals, eq(totals.albumId, albums.id))
+    .leftJoin(sizes, eq(sizes.albumId, albums.id))
     .where(releases(artistId, singles))
     .orderBy(desc(listeners))
     .limit(limit);
@@ -533,8 +592,10 @@ export async function discography(
   limit: number,
   offset: number
 ): Promise<ArtistAlbumWithPlays[]> {
-  const listeners = albumListeners.as("listeners");
-  const playcount = albumPlays.as("playcount");
+  const totals = albumTotals(artistId);
+  const sizes = albumSizes(artistId);
+  const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
+  const playcount = sql<number>`(COALESCE(${totals.plays}, 0) + ${albums.basePlaycount})`.as("playcount");
   return db
     .select({
       ...albumCard,
@@ -542,10 +603,12 @@ export async function discography(
       artist: artists.name,
       playcount,
       listeners,
-      trackCount: albumSize,
+      trackCount: sql<number>`COALESCE(${sizes.size}, 0)`.as("track_count"),
     })
     .from(albums)
     .innerJoin(artists, eq(artists.id, albums.artistId))
+    .leftJoin(totals, eq(totals.albumId, albums.id))
+    .leftJoin(sizes, eq(sizes.albumId, albums.id))
     .where(releases(artistId, singles))
     .orderBy(desc(listeners), desc(playcount))
     .limit(limit)
@@ -590,24 +653,41 @@ type TrackListRow = {
 };
 
 export async function trackList(albumId: number, viewerId: number): Promise<TrackListRow[]> {
-  const lovedByViewer = db
-    .select({ one: sql`1` })
-    .from(lovedTracks)
-    .where(and(eq(lovedTracks.userId, viewerId), eq(lovedTracks.trackId, tracks.id)));
-  return db
+  const stats = db
+    .select({
+      trackId: userTracks.trackId,
+      plays: sql<number>`SUM(${userTracks.plays})`.as("plays"),
+      listeners: count().as("listeners"),
+    })
+    .from(userTracks)
+    .innerJoin(albumTracks, eq(albumTracks.trackId, userTracks.trackId))
+    .where(eq(albumTracks.albumId, albumId))
+    .groupBy(userTracks.trackId)
+    .as("stats");
+  const rows = await db
     .select({
       position: albumTracks.position,
       id: tracks.id,
       title: tracks.title,
       duration: tracks.duration,
-      playcount: trackPlays,
-      listeners: trackListeners,
-      loved: flag(exists(lovedByViewer)),
+      playcount: sql<number>`(COALESCE(${stats.plays}, 0) + ${tracks.basePlaycount})`,
+      listeners: sql<number>`(COALESCE(${stats.listeners}, 0) + ${tracks.baseListeners})`,
     })
     .from(albumTracks)
     .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))
+    .leftJoin(stats, eq(stats.trackId, tracks.id))
     .where(eq(albumTracks.albumId, albumId))
     .orderBy(albumTracks.position);
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const lovedRows = viewerId
+    ? await db
+        .select({ id: lovedTracks.trackId })
+        .from(lovedTracks)
+        .where(and(eq(lovedTracks.userId, viewerId), inArray(lovedTracks.trackId, ids)))
+    : [];
+  const mine = new Set(lovedRows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, loved: mine.has(r.id) ? 1 : 0 }));
 }
 
 export async function albumsWithTrack(trackId: number, artist: string): Promise<TrackAlbum[]> {

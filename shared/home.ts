@@ -7,6 +7,14 @@ import type { Paging, PublicUser } from "./users";
 export type ChartTag = { name: string; count: number; taggers: number };
 export type Charts<T extends TopArtist | TopAlbum | TopTrack | ChartTag = TopArtist | TopAlbum | TopTrack | ChartTag> =
   { items: T[]; total: number } & Paging;
+export type ChartsOverview = {
+  tracks: TopTrack[];
+  artists: TopArtist[];
+  albums: TopAlbum[];
+  tags: ChartTag[];
+  events: EventSummary[];
+  popularTags: TagCount[];
+};
 
 export type FriendActivity = { user: PublicUser; track: NowPlaying | RecentTrack; nowPlaying: boolean };
 export type Friends = { items: FriendActivity[] };

@@ -1,5 +1,5 @@
 {
-  "id": "a96d4a40-feb3-4ad3-9f6b-465fba5c1dad",
+  "id": "b12223c1-1778-420b-9197-58dcd3f5fb02",
   "prevId": "4156d905-2890-4c4f-bd81-0460cf9d991c",
   "version": "7",
   "dialect": "postgresql",
@@ -1096,7 +1096,13 @@
             {
               "expression": "created_at",
               "isExpression": false,
-              "asc": true,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
               "nulls": "last"
             }
           ],
@@ -7324,13 +7330,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "use_count": {
-          "name": "use_count",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "name_norm": {
           "name": "name_norm",

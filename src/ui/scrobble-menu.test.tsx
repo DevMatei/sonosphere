@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { AuthContext } from "../lib";
 import { PlayerProvider } from "../player";
-import { TrackList } from "./lists";
+import { TrackList, TrackListRow } from "./lists";
 import { ScrobbleMenu } from "./scrobble-menu";
 import type { Me } from "../../shared/auth";
 import type { RecentTrack } from "../../shared/listening";
@@ -86,12 +86,14 @@ test("preserves the separate column for bulk-selection controls", () => {
 
 test("row selection intercepts body and link clicks but leaves controls and now-playing alone", () => {
   const select = mock();
-  const table = TrackList({
-    items: [row],
-    nowPlaying: { title: "Live track", artist: "Artist" },
+  const now = TrackListRow({
+    row: { title: "Live track", artist: "Artist", _np: true },
+    index: 0,
+    queue: [],
+    max: 1,
     onSelect: select,
   });
-  const [now, history] = table.props.children[1].props.children;
+  const history = TrackListRow({ row, index: 1, queue: [], max: 1, onSelect: select });
   expect(now.props.onClickCapture).toBeUndefined();
   expect(history.props.className).toBe("selectable");
 
@@ -112,8 +114,7 @@ test("row selection intercepts body and link clicks but leaves controls and now-
 
 test("forwards shift to the selection handler and blocks shift text-selection on the row body", () => {
   const select = mock();
-  const table = TrackList({ items: [row], onSelect: select });
-  const [history] = table.props.children[1].props.children;
+  const history = TrackListRow({ row, index: 0, queue: [], max: 1, onSelect: select });
   const preventDefault = mock();
   const stopPropagation = mock();
   const shiftEvent = {

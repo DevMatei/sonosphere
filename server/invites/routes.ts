@@ -1,11 +1,12 @@
 import { missing, Router } from "../http";
+import { need } from "../guards";
 import { SECURE } from "../auth/session";
 import { SITE_URL } from "../mail";
 import { findByName, publicUser } from "../users/repo";
 import { now } from "../util";
 import * as repo from "./repo";
 import { INVITE_KEEP, makeInviteToken, readInviteToken } from "./token";
-import type { InviteBoard, InviteFrom } from "../../shared/invites";
+import type { InviteBoard, InviteFrom, InviteMine } from "../../shared/invites";
 
 export const router = new Router();
 
@@ -19,6 +20,11 @@ router.get<InviteBoard>("/api/invites", async (c) => {
   const items = await repo.leaders(50);
   const mine = c.user ? { link: inviteLink(c.user.username), invited: await repo.inviteCount(c.user.id) } : null;
   return { items, mine };
+});
+
+router.get<InviteMine>("/api/invites/mine", async (c) => {
+  const u = need(c);
+  return { link: inviteLink(u.username), invited: await repo.inviteCount(u.id) };
 });
 
 router.get<InviteFrom>("/api/invites/:name", async (c) => {

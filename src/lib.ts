@@ -170,6 +170,7 @@ function stale(e: Entry) {
   e.controller?.abort();
   e.controller = undefined;
   e.promise = undefined;
+  e.dirty = false;
   e.at = 0;
 }
 
@@ -179,7 +180,7 @@ export const prefetch = (path: string, options?: { artwork?: boolean }) => {
   else retainIdle(path, e);
 };
 
-/** The viewer changed: drop data from the old viewer at once and refetch what is on screen. */
+/** The viewer changed: drop data from the old viewer at once; mounted views fetch again when they next render. */
 export function invalidateAll() {
   idle.clear();
   evictIdle();
@@ -187,8 +188,7 @@ export function invalidateAll() {
     stale(e);
     e.data = undefined;
     e.error = undefined;
-    if (e.subs.size) load(path);
-    else cache.delete(path);
+    if (!e.subs.size) cache.delete(path);
   }
 }
 

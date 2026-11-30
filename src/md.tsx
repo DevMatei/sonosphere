@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -40,20 +41,23 @@ const INLINE = new RegExp(
   "g"
 );
 
-function inline(s: string): Inline[] {
+const matchers: RegExp[] = [];
+
+function inline(s: string, depth = 0): Inline[] {
   const out: Inline[] = [];
-  const re = new RegExp(INLINE.source, "g");
+  const re = (matchers[depth] ??= new RegExp(INLINE.source, "g"));
+  re.lastIndex = 0;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) {
     if (m.index > last) out.push({ t: "text", s: s.slice(last, m.index) });
     if (m[1]) out.push({ t: "code", s: m[1].slice(1, -1) });
-    else if (m[2] !== undefined) out.push({ t: "b", mark: "**", kids: inline(m[2]) });
-    else if (m[3] !== undefined) out.push({ t: "u", mark: "__", kids: inline(m[3]) });
-    else if (m[4] !== undefined) out.push({ t: "s", mark: "~~", kids: inline(m[4]) });
-    else if (m[5] !== undefined) out.push({ t: "i", mark: "*", kids: inline(m[5]) });
-    else if (m[6] !== undefined) out.push({ t: "i", mark: "_", kids: inline(m[6]) });
-    else if (m[7] !== undefined) out.push({ t: "link", kids: inline(m[7]), url: m[8] });
+    else if (m[2] !== undefined) out.push({ t: "b", mark: "**", kids: inline(m[2], depth + 1) });
+    else if (m[3] !== undefined) out.push({ t: "u", mark: "__", kids: inline(m[3], depth + 1) });
+    else if (m[4] !== undefined) out.push({ t: "s", mark: "~~", kids: inline(m[4], depth + 1) });
+    else if (m[5] !== undefined) out.push({ t: "i", mark: "*", kids: inline(m[5], depth + 1) });
+    else if (m[6] !== undefined) out.push({ t: "i", mark: "_", kids: inline(m[6], depth + 1) });
+    else if (m[7] !== undefined) out.push({ t: "link", kids: inline(m[7], depth + 1), url: m[8] });
     else out.push({ t: "auto", url: m[9] });
     last = m.index + m[0].length;
   }
@@ -115,43 +119,7 @@ const breaks = (rows: string[], key: string) =>
     return i ? [<br key={`${key}b${i}`} />, ...row] : row;
   });
 
-export function Markdown({
-  text,
-  className = "prose",
-  images = false,
-}: {
-  text: string;
-  className?: string;
-  images?: boolean;
-}) {
-  if (images) {
-    const parts = text.split(/(!\[[^\]\n]*\]\((?:https?:\/\/[^\s)]+|\/api\/image\/[a-f0-9]{32})\))/g);
-    return (
-      <div className={className}>
-        {parts.map((part, index) => {
-          if (!part) return null;
-          const image = /^!\[([^\]\n]*)\]\(([^\s)]+)\)$/.exec(part);
-          if (image && !/^\/api\/image\/[a-f0-9]{32}$/.test(image[2]!))
-            return (
-              <span key={index}>{t("common.mdUploadToDisplay", { alt: image[1] || t("common.mdExternalImage") })}</span>
-            );
-          return image ? (
-            <img
-              key={index}
-              src={image[2]}
-              alt={image[1]}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="block max-w-full h-auto my-3"
-            />
-          ) : (
-            <Markdown key={index} text={part} className="md" />
-          );
-        })}
-      </div>
-    );
-  }
+function blocks(text: string): ReactNode[] {
   const lines = String(text || "")
     .replace(/\r\n?/g, "\n")
     .split("\n")
@@ -194,11 +162,65 @@ export function Markdown({
       );
     }
   }
-  return <div className={`${className} md`}>{out}</div>;
+  return out;
 }
+
+type Parsed = { parts: string[] } | { body: ReactNode[] };
+
+export function Markdown({
+  text,
+  className = "prose",
+  images = false,
+}: {
+  text: string;
+  className?: string;
+  images?: boolean;
+}) {
+  const parsed: Parsed = useMemo(
+    () =>
+      images
+        ? { parts: text.split(/(!\[[^\]\n]*\]\((?:https?:\/\/[^\s)]+|\/api\/image\/[a-f0-9]{32})\))/g) }
+        : { body: blocks(text) },
+    [images, text]
+  );
+  if ("parts" in parsed) {
+    return (
+      <div className={className}>
+        {parsed.parts.map((part, index) => {
+          if (!part) return null;
+          const image = /^!\[([^\]\n]*)\]\(([^\s)]+)\)$/.exec(part);
+          if (image && !/^\/api\/image\/[a-f0-9]{32}$/.test(image[2]!))
+            return (
+              <span key={index}>{t("common.mdUploadToDisplay", { alt: image[1] || t("common.mdExternalImage") })}</span>
+            );
+          return image ? (
+            <img
+              key={index}
+              src={image[2]}
+              alt={image[1]}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="block max-w-full h-auto my-3"
+            />
+          ) : (
+            <Markdown key={index} text={part} className="md" />
+          );
+        })}
+      </div>
+    );
+  }
+  return <div className={`${className} md`}>{parsed.body}</div>;
+}
+
+const PLAIN_CACHE_MAX = 64;
+const plainCache = new Map<string, string>();
 
 /** The text with the markup taken out, for one-line previews and excerpts. */
 export function plainMd(text: string): string {
+  const source = String(text || "");
+  const cached = plainCache.get(source);
+  if (cached !== undefined) return cached;
   const flat = (list: Inline[]): string =>
     list
       .map((n) => {
@@ -207,13 +229,19 @@ export function plainMd(text: string): string {
         return flat(n.kids);
       })
       .join("");
-  return String(text || "")
+  const plain = source
     .split("\n")
     .map((s) => {
       const l = line(s);
       return l.kind === "blank" ? "" : flat(inline(l.text));
     })
     .join("\n");
+  if (plainCache.size >= PLAIN_CACHE_MAX) {
+    const oldest = plainCache.keys().next().value;
+    if (oldest !== undefined) plainCache.delete(oldest);
+  }
+  plainCache.set(source, plain);
+  return plain;
 }
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };

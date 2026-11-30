@@ -26,6 +26,7 @@ import type {
   DmThread,
   DmThreadPage,
   DmUnsent,
+  DmUser,
   DmWith,
 } from "../../shared/dm";
 
@@ -88,8 +89,10 @@ export function opening(from: User, to: Recipient, blocked: boolean, known: bool
   return policy === "everyone" || known ? "active" : "request";
 }
 
-export const gate = async (from: User, to: User): Promise<"active" | "request"> =>
-  opening(from, to, await blockedEither(from.id, to.id), await repo.isFollowing(to.id, from.id));
+export const gate = async (from: User, to: User): Promise<"active" | "request"> => {
+  const [blocked, known] = await Promise.all([blockedEither(from.id, to.id), repo.isFollowing(to.id, from.id)]);
+  return opening(from, to, blocked, known);
+};
 
 type Allowed = { can: boolean; why: string; blocked: boolean; opens: "active" | "request" };
 
@@ -181,6 +184,25 @@ export const messageShape = (m: Shaped, reactions: DmReaction[] = []): DmMessage
   reactions: m.deletedAt ? [] : reactions,
 });
 
+type Parts = { user: DmUser; last: Message | null; unread: number; sent?: number };
+
+function threadDto(t: Thread, userId: number, parts: Parts): DmThread {
+  const mine = t.requesterId === userId;
+  const pending = t.status !== "active";
+  return {
+    id: t.id,
+    user: parts.user,
+    // a declined request looks, to the person who sent it, exactly like one still waiting
+    status: pending ? "request" : "active",
+    incoming: pending && !mine,
+    last: parts.last ? messageShape(parts.last) : null,
+    at: t.lastAt,
+    unread: parts.unread,
+    seen: pending ? 0 : t.userLo === userId ? t.hiRead : t.loRead,
+    left: pending && mine && parts.sent !== undefined ? Math.max(0, DM.REQUEST_CAP - parts.sent) : null,
+  };
+}
+
 // Null when the other account is gone.
 async function shapeAll(threads: Thread[], userId: number): Promise<DmThread[]> {
   if (!threads.length) return [];
@@ -196,21 +218,8 @@ async function shapeAll(threads: Thread[], userId: number): Promise<DmThread[]> 
   for (const t of threads) {
     const user = personById.get(otherId(t, userId));
     if (!user) continue;
-    const mine = t.requesterId === userId;
-    const pending = t.status !== "active";
-    const last = lastById.get(t.id);
-    out.push({
-      id: t.id,
-      user,
-      // a declined request looks, to the person who sent it, exactly like one still waiting
-      status: pending ? "request" : "active",
-      incoming: pending && !mine,
-      last: last ? messageShape(last) : null,
-      at: t.lastAt,
-      unread: unread.get(t.id) ?? 0,
-      seen: pending ? 0 : t.userLo === userId ? t.hiRead : t.loRead,
-      left: pending && mine ? Math.max(0, DM.REQUEST_CAP - (await repo.sentIn(t.id, userId))) : null,
-    });
+    const sent = t.status !== "active" && t.requesterId === userId ? await repo.sentIn(t.id, userId) : undefined;
+    out.push(threadDto(t, userId, { user, last: lastById.get(t.id) ?? null, unread: unread.get(t.id) ?? 0, sent }));
   }
   return out;
 }
@@ -219,23 +228,23 @@ const threadShape = async (t: Thread, userId: number): Promise<DmThread> =>
   (await shapeAll([t], userId))[0] ?? notFound();
 
 export async function dmCounts(userId: number): Promise<DmCounts> {
-  const counts = await repo.unreadCounts(userId);
-  return { ...counts, unread: counts.unread + (await unreadGroups(userId)) };
+  const [counts, groups] = await Promise.all([repo.unreadCounts(userId), unreadGroups(userId)]);
+  return { ...counts, unread: counts.unread + groups };
 }
 
 export async function send(from: User, to: User, rawBody: unknown): Promise<DmSent> {
   const body = tidy(rawBody);
   if (!body) fail(400, "writeMessageFirst");
   if (body.length > DM.MAX_LENGTH) fail(400, "messageTooLong", { max: DM.MAX_LENGTH });
-  const opening = await gate(from, to);
-  const lim = await dmLimits(from);
+  const [opening, lim] = await Promise.all([gate(from, to), dmLimits(from)]);
   const flags: Flag[] = [];
-  let out: { message: Message; thread: Thread; accepted: boolean };
+  let out: { message: Message; thread: Thread; accepted: boolean; sent: number };
   try {
     out = await repo.atomically(async (tx) => {
       await repo.lockSender(tx, from.id);
       let t = await repo.threadOfTx(tx, from.id, to.id);
       let accepted = false;
+      let sent = 0;
       const pendingMine = !!t && t.status !== "active" && t.requesterId === from.id;
       if (t && t.status !== "active" && !pendingMine) {
         // answering a request accepts it
@@ -247,7 +256,8 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
         await repo.setStatusTx(tx, t.id, "active");
         t = { ...t, status: "active" };
       } else if (t && pendingMine) {
-        if ((await repo.sentInTx(tx, t.id, from.id)) >= DM.REQUEST_CAP) fail(403, "waitReplyBeforeSendingMore");
+        sent = await repo.sentInTx(tx, t.id, from.id);
+        if (sent >= DM.REQUEST_CAP) fail(403, "waitReplyBeforeSendingMore");
       }
       if ((!t || t.status !== "active") && opening === "request" && hasLink(body)) {
         fail(400, "linksNeedAcceptedRequest");
@@ -256,26 +266,49 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
       const at = now();
       const thread = t ?? (await repo.createThreadTx(tx, from.id, to.id, opening, at));
       const added = await repo.addMessageTx(tx, thread, from.id, body, at);
-      return { ...added, accepted };
+      return { ...added, accepted, sent };
     });
   } finally {
     for (const f of flags) await repo.raiseFlag(f, now());
   }
-  const { thread, accepted } = out;
+  const { thread, accepted, sent } = out;
   const message = messageShape(out.message);
-  // a declined request is delivered nowhere
-  if (thread.status !== "declined") {
-    emit(to.id, { t: "dm", thread: await threadShape(thread, to.id), message, counts: await dmCounts(to.id) });
-    await mailMessage(to, from.username, thread.id, thread.status === "request", body);
-  }
-  emit(from.id, {
-    t: "dm",
-    thread: await threadShape(thread, from.id),
-    message,
-    counts: await dmCounts(from.id),
-    accepted,
+  const [people, fromCounts, recipientData] = await Promise.all([
+    repo.people([from.id, to.id]),
+    dmCounts(from.id),
+    thread.status === "declined"
+      ? null
+      : Promise.all([dmCounts(to.id), repo.unreadByThread([thread.id], to.id)]).then(([counts, unread]) => ({
+          counts,
+          unread: unread.get(thread.id) ?? 0,
+        })),
+  ]);
+  const personById = new Map(people.map((p) => [p.id, p]));
+  const senderThread = threadDto(thread, from.id, {
+    user: personById.get(to.id) ?? notFound(),
+    last: out.message,
+    unread: 0,
+    sent: sent + 1,
   });
-  return { message, thread: await threadShape(thread, from.id) };
+  // a declined request is delivered nowhere
+  const recipientDelivery = recipientData
+    ? (async () => {
+        emit(to.id, {
+          t: "dm",
+          thread: threadDto(thread, to.id, {
+            user: personById.get(from.id) ?? notFound(),
+            last: out.message,
+            unread: recipientData.unread,
+          }),
+          message,
+          counts: recipientData.counts,
+        });
+        await mailMessage(to, from.username, thread.id, thread.status === "request", body);
+      })()
+    : null;
+  emit(from.id, { t: "dm", thread: senderThread, message, counts: fromCounts, accepted });
+  await recipientDelivery;
+  return { message, thread: senderThread };
 }
 
 async function removeMessage(messageId: number, byUserId: number): Promise<void> {

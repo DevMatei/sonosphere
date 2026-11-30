@@ -17,29 +17,31 @@ export const hexCookie = (req: Request, name: string) => {
 export const tokenOf = (req: Request) => hexCookie(req, "sid");
 const actAsOf = (req: Request) => Number(cookieOf(req, "act_as")) || null;
 
+const TOUCH_EVERY = 60 * 60;
+
+function touchSession(hash: string, req: Request) {
+  const t = now();
+  db.update(sessions)
+    .set({
+      lastSeenAt: t,
+      ip: ipOf(req).slice(0, 64),
+      userAgent: req.headers.get("user-agent")?.slice(0, 512) ?? "",
+    })
+    .where(and(eq(sessions.token, hash), lt(sessions.lastSeenAt, t - TOUCH_EVERY)))
+    .catch((e) => console.error(e));
+}
+
 export async function sessionUser(token: string, req?: Request) {
   if (!token) return null;
-  const tokenDigest = digest(token);
+  const hash = digest(token);
   const [row] = await db
     .select({ user: users, lastSeenAt: sessions.lastSeenAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.token, tokenDigest), eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE)))
+    .where(and(eq(sessions.token, hash), eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE)))
     .limit(1);
-  if (!row) return null;
-
-  const seenAt = now();
-  const refreshBefore = seenAt - 300;
-  if (req && row.lastSeenAt < refreshBefore)
-    await db
-      .update(sessions)
-      .set({
-        lastSeenAt: seenAt,
-        ip: ipOf(req).slice(0, 64),
-        userAgent: req.headers.get("user-agent")?.slice(0, 512) ?? "",
-      })
-      .where(and(eq(sessions.token, tokenDigest), lt(sessions.lastSeenAt, refreshBefore)));
-  return row.user;
+  if (row && req) touchSession(hash, req);
+  return row?.user ?? null;
 }
 
 // local development runs over plain http, where a Secure cookie would never be sent back

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Button } from "../kit";
 import { albumUrl, artistUrl, trackUrl } from "../lib";
-import { DetailsDialog, RenameDialog, TracklistDialog, type EditTarget } from "./catalogue";
+import { DetailsDialog, RenameDialog, TracklistDialog, type EditTarget } from "./catalogue/dialogs";
 import { useRole } from "./common";
 import { t } from "./i18n";
 

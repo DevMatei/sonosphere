@@ -270,21 +270,13 @@ integration(
   "concurrent GIF uploads cannot overspend the site storage quota",
   async () => {
     const bytes = Buffer.from("47494638396101000100", "hex");
-    let uploads: Promise<PromiseSettledResult<string>[]> | undefined;
-    try {
-      await fresh.begin(async (tx) => {
-        await tx`SELECT pg_advisory_xact_lock(727006)`;
-        uploads = Promise.allSettled([images.saveGif(bytes, 1), images.saveGif(bytes, 1)]);
-        await waitForBlocked({ advisoryClass: 0, object: 727006 }, 2);
-      });
-    } finally {
-      await uploads;
-    }
-    const results = (await uploads)!;
+    const results = await Promise.allSettled([images.saveGif(bytes, 1), images.saveGif(bytes, 1)]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     const rejected = results.find((result) => result.status === "rejected");
     expect(rejected?.reason).toMatchObject({ status: 503, key: "pictureUploadsPausedNow" });
     expect(await images.bytesBy(1)).toBe(bytes.length);
+    const [storage] = await fresh`SELECT used::int AS used FROM site_storage`;
+    expect(storage).toEqual({ used: bytes.length });
   },
   15_000
 );

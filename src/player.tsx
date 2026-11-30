@@ -4,8 +4,10 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
+  type Context,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -138,21 +140,32 @@ function save(s: State, userId: number | null) {
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
-type Player = {
-  state: State;
+type PlayerActions = {
   play: (q: PTrack[], i?: number, at?: number) => void;
   playStation: (path: string) => Promise<void>;
   toggle: () => void;
   seek: (sec: number) => void;
+};
+type Player = PlayerActions & {
+  state: State;
   isCurrent: (t: PTrack) => boolean;
 };
-const Ctx = createContext<Player | null>(null);
-export const usePlayer = () => {
-  const p = useContext(Ctx);
-  if (!p) throw new Error("The player is used outside <PlayerProvider>");
-  return p;
+/** What a list button needs: changes with the track or playback, not with every progress tick. */
+type Now = { track: PTrack | undefined; playing: boolean; status: Status; station: Station | null };
+const ActionsCtx = createContext<PlayerActions | null>(null);
+const StateCtx = createContext<State | null>(null);
+const NowCtx = createContext<Now | null>(null);
+const useRequired = <T,>(ctx: Context<T | null>) => {
+  const value = useContext(ctx);
+  if (!value) throw new Error("The player is used outside <PlayerProvider>");
+  return value;
 };
 const same = (a?: PTrack, b?: PTrack) => !!a && !!b && a.title === b.title && a.artist === b.artist;
+export const usePlayer = (): Player => {
+  const state = useRequired(StateCtx);
+  const actions = useRequired(ActionsCtx);
+  return { ...actions, state, isCurrent: (t) => same(state.queue[state.index], t) };
+};
 
 type Availability = Record<PlaybackSource, boolean | null>;
 const usable = (order: PlaybackSource[], available: Availability) => order.filter((s) => available[s] !== false);
@@ -901,26 +914,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       })
       .catch(giveUp);
   };
-  const value = {
-    state,
-    play: (q: PTrack[], i = 0, at = 0) => {
-      stationSeq.current++;
-      station.current = null;
-      start(q, i, at);
-    },
-    playStation: async (path: string) => {
-      const token = ++stationSeq.current;
-      const r = await api<StationReply>(path);
-      if (stationSeq.current !== token) return;
-      station.current = { path, title: r.title, loading: false };
-      start(r.tracks, 0);
-    },
-    toggle,
-    seek,
-    isCurrent: (t: PTrack) => same(state.queue[state.index], t),
-  };
-
+  // Actions read the latest state through refs, so one object can serve every render.
+  const actions = useMemo<PlayerActions>(
+    () => ({
+      play: (q, i = 0, at = 0) => {
+        stationSeq.current++;
+        station.current = null;
+        start(q, i, at);
+      },
+      playStation: async (path) => {
+        const token = ++stationSeq.current;
+        const r = await api<StationReply>(path);
+        if (stationSeq.current !== token) return;
+        station.current = { path, title: r.title, loading: false };
+        start(r.tracks, 0);
+      },
+      toggle,
+      seek,
+    }),
+    []
+  );
   const track = state.queue[state.index];
+  const now = useMemo<Now>(
+    () => ({ track, playing: state.playing, status: state.status, station: state.station }),
+    [track, state.playing, state.status, state.station]
+  );
   const hasNext = state.index < state.queue.length - 1;
   const showCover =
     (state.status === "ready" && (state.spotify || state.source === "music")) || state.status === "saved";
@@ -934,100 +952,109 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     track?.image;
   const coverSrc = cover ? (/^https?:\/\//.test(cover) ? cover : imageUrl(cover)) : null;
   return (
-    <Ctx.Provider value={value}>
-      {children}
-      <div
-        className={track ? "vplayer" : "vplayer off"}
-        role="region"
-        aria-label={t("player.player")}
-        aria-hidden={!track}
-      >
-        <button type="button" className="vplayer-x" aria-label={t("player.closePlayer")} onClick={close}>
-          <Ico.X />
-        </button>
-        <div className="vplayer-screen">
+    <ActionsCtx.Provider value={actions}>
+      <StateCtx.Provider value={state}>
+        <NowCtx.Provider value={now}>
+          {children}
           <div
-            className="vplayer-video"
-            ref={mount}
-            style={{ visibility: state.status === "ready" && state.source === "youtube" ? "visible" : "hidden" }}
-          />
-          {showCover && <Cover key={`${state.index}:${state.status}:${state.spotify?.id}`} src={coverSrc} />}
-          {!showCover && state.status === "missing" && embedBlocked ? (
-            <div className="vplayer-blank vplayer-blocked">
-              <p>{t("player.youtubeBlocked")}</p>
-              <a href={`https://www.youtube.com/watch?v=${embedBlocked}`} target="_blank" rel="noreferrer">
-                {t("player.watchOnYouTube")}
-              </a>
-            </div>
-          ) : (
-            !showCover &&
-            state.status !== "ready" && (
-              <div className="vplayer-blank">
-                <Mark />
-              </div>
-            )
-          )}
-        </div>
-        <audio
-          ref={audio}
-          preload="metadata"
-          onPlay={() => {
-            if (ref.current.source === "music") setState((v) => (v.playing ? v : { ...v, playing: true }));
-          }}
-          onPause={() => {
-            const s = ref.current;
-            if (s.source === "music" && s.status === "ready" && !audio.current?.ended)
-              setState((v) => (v.playing ? { ...v, playing: false } : v));
-          }}
-          onEnded={() => {
-            if (ref.current.source === "music" && ref.current.status === "ready") next();
-          }}
-          onError={audioFailed}
-        />
-        <SeekBar position={state.position} length={live(state.status) ? state.length : 0} onSeek={seek} />
-        {track && (
-          <div className="vplayer-bar">
-            <div className="vplayer-meta">
-              {state.station && (
-                <small>
-                  <Ico.Scrobble /> {state.station.title}
-                </small>
-              )}
-              <TrackMeta
-                track={track}
-                status={state.status}
-                scrobbled={!!me && state.scrobbled}
-                source={state.source}
-                order={order}
-                available={available}
-                canSwitch={!!me}
-                onReorder={reorder}
+            className={track ? "vplayer" : "vplayer off"}
+            role="region"
+            aria-label={t("player.player")}
+            aria-hidden={!track}
+          >
+            <button type="button" className="vplayer-x" aria-label={t("player.closePlayer")} onClick={close}>
+              <Ico.X />
+            </button>
+            <div className="vplayer-screen">
+              <div
+                className="vplayer-video"
+                ref={mount}
+                style={{ visibility: state.status === "ready" && state.source === "youtube" ? "visible" : "hidden" }}
               />
+              {showCover && <Cover key={`${state.index}:${state.status}:${state.spotify?.id}`} src={coverSrc} />}
+              {!showCover && state.status === "missing" && embedBlocked ? (
+                <div className="vplayer-blank vplayer-blocked">
+                  <p>{t("player.youtubeBlocked")}</p>
+                  <a href={`https://www.youtube.com/watch?v=${embedBlocked}`} target="_blank" rel="noreferrer">
+                    {t("player.watchOnYouTube")}
+                  </a>
+                </div>
+              ) : (
+                !showCover &&
+                state.status !== "ready" && (
+                  <div className="vplayer-blank">
+                    <Mark />
+                  </div>
+                )
+              )}
             </div>
-            <button type="button" aria-label={t("player.previousTrack")} disabled={!live(state.status)} onClick={prev}>
-              <Ico.Prev />
-            </button>
-            <button
-              type="button"
-              aria-label={state.playing ? t("player.pause") : t("player.play")}
-              disabled={!live(state.status)}
-              onClick={toggle}
-            >
-              {state.playing ? <Ico.Pause /> : <Ico.Play />}
-            </button>
-            <button type="button" aria-label={t("player.nextTrack")} disabled={!hasNext} onClick={next}>
-              <Ico.Next />
-            </button>
-            <ExternalLink
-              track={track}
-              spotifyId={state.spotify?.id}
-              videoId={state.videoId}
-              music={state.source === "music" ? state.music : null}
+            <audio
+              ref={audio}
+              preload="metadata"
+              onPlay={() => {
+                if (ref.current.source === "music") setState((v) => (v.playing ? v : { ...v, playing: true }));
+              }}
+              onPause={() => {
+                const s = ref.current;
+                if (s.source === "music" && s.status === "ready" && !audio.current?.ended)
+                  setState((v) => (v.playing ? { ...v, playing: false } : v));
+              }}
+              onEnded={() => {
+                if (ref.current.source === "music" && ref.current.status === "ready") next();
+              }}
+              onError={audioFailed}
             />
+            <SeekBar position={state.position} length={live(state.status) ? state.length : 0} onSeek={seek} />
+            {track && (
+              <div className="vplayer-bar">
+                <div className="vplayer-meta">
+                  {state.station && (
+                    <small>
+                      <Ico.Scrobble /> {state.station.title}
+                    </small>
+                  )}
+                  <TrackMeta
+                    track={track}
+                    status={state.status}
+                    scrobbled={!!me && state.scrobbled}
+                    source={state.source}
+                    order={order}
+                    available={available}
+                    canSwitch={!!me}
+                    onReorder={reorder}
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label={t("player.previousTrack")}
+                  disabled={!live(state.status)}
+                  onClick={prev}
+                >
+                  <Ico.Prev />
+                </button>
+                <button
+                  type="button"
+                  aria-label={state.playing ? t("player.pause") : t("player.play")}
+                  disabled={!live(state.status)}
+                  onClick={toggle}
+                >
+                  {state.playing ? <Ico.Pause /> : <Ico.Play />}
+                </button>
+                <button type="button" aria-label={t("player.nextTrack")} disabled={!hasNext} onClick={next}>
+                  <Ico.Next />
+                </button>
+                <ExternalLink
+                  track={track}
+                  spotifyId={state.spotify?.id}
+                  videoId={state.videoId}
+                  music={state.source === "music" ? state.music : null}
+                />
+              </div>
+            )}
           </div>
-        )}
-      </div>
-    </Ctx.Provider>
+        </NowCtx.Provider>
+      </StateCtx.Provider>
+    </ActionsCtx.Provider>
   );
 }
 
@@ -1382,12 +1409,13 @@ function SeekBar({ position, length, onSeek }: { position: number; length: numbe
 }
 
 export function PlayButton({ queue, index = 0, label }: { queue: PTrack[]; index?: number; label?: string }) {
-  const p = usePlayer();
+  const now = useRequired(NowCtx);
+  const actions = useRequired(ActionsCtx);
   const track = queue[index];
   if (!track) return null;
-  const current = p.isCurrent(track);
-  const active = current && p.state.playing;
-  const click = () => (current && live(p.state.status) ? p.toggle() : p.play(queue, index));
+  const current = same(now.track, track);
+  const active = current && now.playing;
+  const click = () => (current && live(now.status) ? actions.toggle() : actions.play(queue, index));
   if (label)
     return (
       <Button kind="btn" onClick={click}>
@@ -1426,20 +1454,22 @@ export function StationButton({
   label: string;
   ghost?: boolean;
 }) {
-  const p = usePlayer();
+  const now = useRequired(NowCtx);
+  const actions = useRequired(ActionsCtx);
   const { me } = useAuth();
   const nav = useNavigate();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const path = `/station${qs({ type, name })}`;
-  const on = p.state.station?.path === path;
-  const active = on && p.state.playing;
+  const on = now.station?.path === path;
+  const active = on && now.playing;
   const click = () => {
-    if (on && live(p.state.status)) return p.toggle();
+    if (on && live(now.status)) return actions.toggle();
     if (!me && !name) return nav("/login");
     setBusy(true);
     setError("");
-    p.playStation(path)
+    actions
+      .playStation(path)
       .catch((e) => setError(errorText(e)))
       .finally(() => setBusy(false));
   };
@@ -1466,15 +1496,16 @@ export function StationButton({
 }
 
 export function StationRow({ type, label }: { type: "library" | "recommended" | "mix"; label: string }) {
-  const p = usePlayer();
+  const now = useRequired(NowCtx);
+  const actions = useRequired(ActionsCtx);
   const [error, setError] = useState("");
   const path = `/station${qs({ type })}`;
-  const on = p.state.station?.path === path;
-  const active = on && p.state.playing;
+  const on = now.station?.path === path;
+  const active = on && now.playing;
   const click = () => {
-    if (on && live(p.state.status)) return p.toggle();
+    if (on && live(now.status)) return actions.toggle();
     setError("");
-    p.playStation(path).catch((e) => setError(errorText(e)));
+    actions.playStation(path).catch((e) => setError(errorText(e)));
   };
   return (
     <li onClick={(e) => !(e.target as Element).closest("button") && click()}>

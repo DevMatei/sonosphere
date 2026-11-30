@@ -21,7 +21,7 @@ import { db, transact, type Conn, type Tx } from "../db/client";
 import { dmFlags, dmMessages, dmThreads, follows, users } from "../db/schema";
 import { first } from "../util";
 import type { DmCounts, DmUser, ReportedMessage } from "../../shared/dm";
-import { appearanceCols } from "../users/appearance";
+import { appearanceCols, styleCols, withCosmetics } from "../users/appearance";
 
 export type Thread = typeof dmThreads.$inferSelect;
 export type Message = typeof dmMessages.$inferSelect;
@@ -49,11 +49,19 @@ const personColumns = {
   image: users.imageId,
 };
 
+const peopleColumns = {
+  ...styleCols,
+  id: users.id,
+  username: users.username,
+  realname: users.realname,
+  image: users.imageId,
+};
+
 export const person = (id: number): Promise<DmUser | null> =>
   first(db.select(personColumns).from(users).where(eq(users.id, id)).limit(1));
 
-export const people = (ids: number[]): Promise<DmUser[]> =>
-  db.select(personColumns).from(users).where(inArray(users.id, ids));
+export const people = async (ids: number[]): Promise<DmUser[]> =>
+  withCosmetics(await db.select(peopleColumns).from(users).where(inArray(users.id, ids)));
 
 export async function followersAmong(ids: number[], followee: number): Promise<Set<number>> {
   const rows = await db
@@ -132,29 +140,21 @@ export function listThreads(
 }
 
 export async function unreadCounts(userId: number): Promise<DmCounts> {
-  const t = alias(dmThreads, "t");
-  const m = alias(dmMessages, "m");
-  const unseen = db
-    .select({ one: sql`1` })
-    .from(m)
-    .where(
-      and(
-        eq(m.threadId, t.id),
-        ne(m.senderId, userId),
-        isNull(m.deletedAt),
-        or(
-          and(eq(t.userLo, userId), gt(m.id, t.loRead), gt(m.id, t.loCleared)),
-          and(ne(t.userLo, userId), gt(m.id, t.hiRead), gt(m.id, t.hiCleared))
-        )
-      )
-    );
   const [row] = await db
     .select({
-      unread: sql<number>`coalesce(sum(case when ${t.status} = 'active' then 1 else 0 end), 0)`,
-      requests: sql<number>`coalesce(sum(case when ${t.status} = 'request' and ${t.requesterId} <> ${userId} then 1 else 0 end), 0)`,
+      unread: sql<number>`count(distinct ${dmThreads.id}) filter (where ${dmThreads.status} = 'active')`,
+      requests: sql<number>`count(distinct ${dmThreads.id}) filter (where ${dmThreads.status} = 'request' and ${dmThreads.requesterId} <> ${userId})`,
     })
-    .from(t)
-    .where(and(or(eq(t.userLo, userId), eq(t.userHi, userId)), exists(unseen)));
+    .from(dmThreads)
+    .innerJoin(dmMessages, eq(dmMessages.threadId, dmThreads.id))
+    .where(
+      and(
+        or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)),
+        ne(dmMessages.senderId, userId),
+        isNull(dmMessages.deletedAt),
+        gt(dmMessages.id, seenBy(userId))
+      )
+    );
   return { unread: row?.unread ?? 0, requests: row?.requests ?? 0 };
 }
 

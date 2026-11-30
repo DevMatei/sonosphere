@@ -1,6 +1,6 @@
 import { and, eq, isNull, like, lt, notExists, sql } from "drizzle-orm";
 import type { Conn } from "../db/client";
-import { albums, artists, catalogueImages, changelogPosts, images, users } from "../db/schema";
+import { albums, artists, catalogueImages, changelogPosts, images, siteStorage, users } from "../db/schema";
 import { now } from "../util";
 
 const unused = (db: Conn) =>
@@ -42,8 +42,13 @@ export async function sweepUnused(db: Conn, deleteFiles: (key: string) => Promis
       const [removed] = await tx
         .delete(images)
         .where(and(eq(images.id, r.id), unused(tx)))
-        .returning({ key: images.key });
-      if (removed?.key) await deleteFiles(removed.key);
+        .returning({ key: images.key, size: images.size });
+      if (!removed) return;
+      if (removed.key) await deleteFiles(removed.key);
+      await tx
+        .update(siteStorage)
+        .set({ used: sql`${siteStorage.used} - ${removed.size}` })
+        .where(eq(siteStorage.id, 1));
     });
   }
 }
