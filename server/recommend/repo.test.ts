@@ -88,6 +88,30 @@ test("artistCards skips the query for an empty list", async () => {
   expect(state.queries).toEqual([]);
 });
 
+test("neighbourArtists materialises each neighbour's top artists once", async () => {
+  state.rows = [[{ id: 2, w: 12 }]];
+
+  expect(await repo.neighbourArtists(7, 30, 100)).toEqual([{ id: 2, w: 12 }]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("top AS MATERIALIZED");
+  expect(query!.sql).toContain("CROSS JOIN LATERAL");
+  expect(query!.params).toEqual([7, 30, 100]);
+});
+
+test("neighbourTracks materialises each neighbour's top tracks once", async () => {
+  state.rows = [[{ id: 11, artist: 2, w: 12 }]];
+
+  expect(await repo.neighbourTracks(7, 30, 50)).toEqual([{ id: 11, artist: 2, w: 12 }]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("top AS MATERIALIZED");
+  expect(query!.sql).toContain("CROSS JOIN LATERAL");
+  expect(query!.params).toEqual([7, 30, 50, 7, 2]);
+});
+
 test("trackCards reads play totals and listener counts in one grouped join", async () => {
   state.rows = [
     [

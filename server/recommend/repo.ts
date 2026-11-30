@@ -442,10 +442,14 @@ export async function neighbourArtists(userId: number, neighbours: number, per: 
   return rowsOf<{ id: number; w: number }>(sql`
     WITH nb AS (SELECT n.neighbour_id AS id, n.score FROM ${userNeighbours} n
       JOIN ${users} u ON u.id = n.neighbour_id AND u.private_listening = false
-      WHERE n.user_id = ${userId} ORDER BY n.score DESC LIMIT ${neighbours})
-    SELECT ua.artist_id AS id, SUM(nb.score * ln(1 + ua.plays)) AS w FROM nb JOIN ${userArtists} ua ON ua.user_id = nb.id
-      AND ua.artist_id IN (SELECT artist_id FROM ${userArtists} WHERE user_id = nb.id ORDER BY plays DESC LIMIT ${per})
-    GROUP BY ua.artist_id`);
+      WHERE n.user_id = ${userId} ORDER BY n.score DESC LIMIT ${neighbours}),
+    top AS MATERIALIZED (
+      SELECT nb.score, t.artist_id, t.plays FROM nb
+      CROSS JOIN LATERAL (
+        SELECT ua.artist_id, ua.plays FROM ${userArtists} ua WHERE ua.user_id = nb.id
+        ORDER BY ua.plays DESC, ua.artist_id LIMIT ${per}
+      ) t)
+    SELECT top.artist_id AS id, SUM(top.score * ln(1 + top.plays)) AS w FROM top GROUP BY top.artist_id`);
 }
 
 export async function neighbourCount(userId: number): Promise<number> {
@@ -465,12 +469,17 @@ export async function neighbourTracks(userId: number, neighbours: number, per: n
   return rowsOf<{ id: number; artist: number; w: number }>(sql`
     WITH nb AS (SELECT n.neighbour_id AS id, n.score FROM ${userNeighbours} n
       JOIN ${users} u ON u.id = n.neighbour_id AND u.private_listening = false
-      WHERE n.user_id = ${userId} ORDER BY n.score DESC LIMIT ${neighbours})
-    SELECT t.id AS id, t.artist_id AS artist, SUM(nb.score * ln(1 + ut.plays)) AS w FROM nb JOIN ${userTracks} ut ON ut.user_id = nb.id
-      AND ut.track_id IN (SELECT track_id FROM ${userTracks} WHERE user_id = nb.id ORDER BY plays DESC LIMIT ${per})
-      JOIN ${tracks} t ON t.id = ut.track_id
-    WHERE NOT EXISTS (SELECT 1 FROM ${userTracks} m WHERE m.user_id = ${userId} AND m.track_id = ut.track_id AND m.plays >= ${TRACK_KNOWN})
-    GROUP BY t.id`);
+      WHERE n.user_id = ${userId} ORDER BY n.score DESC LIMIT ${neighbours}),
+    top AS MATERIALIZED (
+      SELECT nb.score, t.track_id, t.plays FROM nb
+      CROSS JOIN LATERAL (
+        SELECT ut.track_id, ut.plays FROM ${userTracks} ut WHERE ut.user_id = nb.id
+        ORDER BY ut.plays DESC, ut.track_id LIMIT ${per}
+      ) t)
+    SELECT tr.id AS id, tr.artist_id AS artist, SUM(top.score * ln(1 + top.plays)) AS w
+    FROM top JOIN ${tracks} tr ON tr.id = top.track_id
+    WHERE NOT EXISTS (SELECT 1 FROM ${userTracks} m WHERE m.user_id = ${userId} AND m.track_id = top.track_id AND m.plays >= ${TRACK_KNOWN})
+    GROUP BY tr.id, tr.artist_id`);
 }
 
 /** Each artist's `per` most heard tracks that the user has not really heard. */
