@@ -764,6 +764,7 @@ export const shouts = pgTable(
   (table) => [
     index("shouts_target").on(table.targetType, table.targetId, table.createdAt),
     index("shouts_parent").on(table.parentId, table.createdAt, table.id),
+    index("shouts_author_created").on(table.authorId, table.createdAt),
     ...kindIndexes("shouts", {
       artist: table.artistRef,
       album: table.albumRef,
@@ -861,6 +862,7 @@ export const eventArtists = pgTable(
   (table) => [
     primaryKey({ columns: [table.eventId, table.artistId], name: "event_artists_event_id_artist_id_pk" }),
     index("event_artists_artist_event").on(table.artistId, table.eventId),
+    index("event_artists_event_position").on(table.eventId, table.position),
   ]
 );
 
@@ -879,6 +881,7 @@ export const eventAttendance = pgTable(
   (table) => [
     primaryKey({ columns: [table.eventId, table.userId], name: "event_attendance_event_id_user_id_pk" }),
     index("event_attendance_user").on(table.userId),
+    index("event_attendance_event_status").on(table.eventId, table.status, table.createdAt),
   ]
 );
 
