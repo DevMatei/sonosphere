@@ -1063,14 +1063,32 @@ export async function clearNowPlaying(userId: number, trackId?: number): Promise
 type NewScrobble = TrackNames & { playedAt: number };
 type Filed = TrackRef & { id: number | null; inserted: boolean };
 
+const FIRST_PLAY_TTL = 10 * 60_000;
+const FIRST_PLAY_MAX = 5000;
+const firstPlayCache = new Map<number, { at: number; playedAt: number }>();
+
 export async function firstPlayedAt(userId: number): Promise<number | null> {
+  const hit = firstPlayCache.get(userId);
+  if (hit && Date.now() - hit.at < FIRST_PLAY_TTL) {
+    firstPlayCache.delete(userId);
+    firstPlayCache.set(userId, hit);
+    return hit.playedAt;
+  }
   const [row] = await db
     .select({ playedAt: scrobbles.playedAt })
     .from(scrobbles)
     .where(eq(scrobbles.userId, userId))
     .orderBy(asc(scrobbles.playedAt))
     .limit(1);
-  return row?.playedAt ?? null;
+  if (row === undefined) return null;
+  firstPlayCache.delete(userId);
+  firstPlayCache.set(userId, { at: Date.now(), playedAt: row.playedAt });
+  while (firstPlayCache.size > FIRST_PLAY_MAX) {
+    const oldest = firstPlayCache.keys().next().value;
+    if (oldest === undefined) break;
+    firstPlayCache.delete(oldest);
+  }
+  return row.playedAt;
 }
 
 const RESOLVE_BATCH = 1000;
