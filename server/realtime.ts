@@ -24,6 +24,10 @@ type Sock = ServerWebSocket<SocketData>;
 const sockets = new Map<number, Set<Sock>>();
 const listeningSockets = new Map<number, Set<Sock>>();
 const MAX_PER_USER = 6;
+const UPGRADE_WINDOW_SECONDS = 60;
+const MAX_BLOCKED_IPS = 10_000;
+let blockedWindow = -1;
+const blockedIps = new Set<string>();
 /** Handlers must check every field other than `t`. */
 type ClientMessage = { t: string; [key: string]: unknown };
 let onClient: (userId: number, msg: ClientMessage) => void = () => {};
@@ -31,16 +35,34 @@ export const onClientMessage = (fn: typeof onClient) => {
   onClient = fn;
 };
 
-// browsers attach cookies to cross-site WebSocket handshakes, so this is what stops another site opening a socket as the visitor
+// Once the shared quota rejects an IP, further requests cannot pass until the window resets.
+async function upgradeWait(ip: string) {
+  const windowMs = UPGRADE_WINDOW_SECONDS * 1000;
+  const now = Date.now();
+  const window = Math.floor(now / windowMs);
+  if (window !== blockedWindow) {
+    blockedIps.clear();
+    blockedWindow = window;
+  }
+  const resetsAt = (window + 1) * windowMs;
+  if (blockedIps.has(ip)) return Math.ceil((resetsAt - now) / 1000);
+
+  const wait = await hits(`ws:${ip}`, 30, UPGRADE_WINDOW_SECONDS);
+  if (wait && blockedWindow === window && Date.now() < resetsAt && blockedIps.size < MAX_BLOCKED_IPS) {
+    blockedIps.add(ip);
+  }
+  return wait;
+}
 
 export async function upgrade(req: Request, server: Server<SocketData>): Promise<Response | undefined> {
+  // Browsers attach cookies to cross-site WebSocket handshakes.
   if (!req.headers.get("origin") || crossSite(req, new URL(req.url))) return new Response("Forbidden", { status: 403 });
-  const wait = await hits(`ws:${ipOf(req)}`, 30, 60);
+  const ip = ipOf(req);
+  const wait = await upgradeWait(ip);
   if (wait) return new Response("Too many connections", { status: 429, headers: { "Retry-After": String(wait) } });
   const token = tokenOf(req);
-  const { user, actor } = await viewerOf(req);
+  const { user, actor } = await viewerOf(req, true);
   if (token && !actor) return new Response("Unauthorized", { status: 401 });
-  const ip = ipOf(req);
   const connections = user
     ? (sockets.get(user.id)?.size ?? 0)
     : [...(sockets.get(0) ?? [])].filter((ws) => ws.data.ip === ip).length;

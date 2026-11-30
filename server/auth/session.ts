@@ -35,16 +35,32 @@ function validSession(match: SQL) {
   return and(match, eq(users.banned, false), gt(sessions.createdAt, now() - SESSION_LIFE));
 }
 
-export async function sessionUser(token: string, req?: Request) {
-  if (!token) return null;
-  const hash = digest(token);
+async function lookupSession(hash: string) {
   const [row] = await db
     .select({ user: users, lastSeenAt: sessions.lastSeenAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(validSession(eq(sessions.token, hash)))
     .limit(1);
-  if (row && req) touchSession(hash, req);
+  return row;
+}
+
+// Share in-flight reads only so a later upgrade still checks revocation and bans in the database.
+const pendingUpgrades = new Map<string, ReturnType<typeof lookupSession>>();
+
+function lookupUpgradeSession(hash: string) {
+  const pending = pendingUpgrades.get(hash);
+  if (pending) return pending;
+  const lookup = lookupSession(hash).finally(() => pendingUpgrades.delete(hash));
+  pendingUpgrades.set(hash, lookup);
+  return lookup;
+}
+
+export async function sessionUser(token: string, req?: Request, upgrade = false) {
+  if (!token) return null;
+  const hash = digest(token);
+  const row = await (upgrade ? lookupUpgradeSession(hash) : lookupSession(hash));
+  if (row && req && row.lastSeenAt < now() - TOUCH_EVERY) touchSession(hash, req);
   return row?.user ?? null;
 }
 
@@ -85,8 +101,8 @@ function noteWhere(u: User, req: Request) {
     .catch((e) => console.error(e));
 }
 
-export async function viewerOf(req: Request): Promise<{ user: User | null; actor: User | null }> {
-  const actor = await sessionUser(tokenOf(req), req);
+export async function viewerOf(req: Request, upgrade = false): Promise<{ user: User | null; actor: User | null }> {
+  const actor = await sessionUser(tokenOf(req), req, upgrade);
   if (actor) {
     noteWhere(actor, req);
     noteIp(actor, ipOf(req));
