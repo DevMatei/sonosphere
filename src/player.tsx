@@ -229,6 +229,7 @@ function loadYouTube(): Promise<YTApi> {
 type SpotifyLink = {
   out: SpotifyOut | null;
   opening: Promise<SpotifyOut | null> | null;
+  owner: number | undefined;
   off: boolean;
   uri: string;
   moved: boolean;
@@ -238,7 +239,19 @@ type SpotifyLink = {
   external: boolean;
 };
 
+const newSpotifyLink = (owner?: number): SpotifyLink => ({
+  out: null,
+  opening: null,
+  owner,
+  off: false,
+  uri: "",
+  moved: false,
+  played: "",
+  external: false,
+});
+
 const trackKey = (t: PTrack) => `${t.artist}\n${t.title}`.toLowerCase();
+const SPOTIFY_IDLE_MS = 5 * 60_000;
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth();
@@ -280,12 +293,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // tries the current track's next source when the one playing it fails
   const fallBack = useRef(() => {});
 
+  const sp = useRef(newSpotifyLink(me?.id));
+  const closeSpotify = (owner = meRef.current?.id) => {
+    const previous = sp.current;
+    const link = newSpotifyLink(owner);
+    if (owner === previous.owner) link.off = previous.off;
+    sp.current = link;
+    previous.out?.close();
+  };
+
   useEffect(
     () => () => {
       run.current.token++;
       fallBack.current = () => {};
-      sp.current.out?.close();
-      sp.current.out = null;
       audio.current?.pause();
       try {
         yt.current?.destroy?.();
@@ -294,17 +314,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
     []
   );
-
-  // Connected on the first play, and given up on for the session if the link can't play.
-  const sp = useRef<SpotifyLink>({
-    out: null,
-    opening: null,
-    off: false,
-    uri: "",
-    moved: false,
-    played: "",
-    external: false,
-  });
 
   // Playback sent to this device from another Spotify app takes over the player.
   const adopt = (cur: SdkTrack & { id: string }, artist: string, st: SdkState) => {
@@ -333,7 +342,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const url = cur.album.images[0]?.url;
     if (!url) return;
     artId(url).then((art) => {
-      if (!art || s.uri !== cur.uri) return;
+      if (!art || sp.current !== s || s.uri !== cur.uri) return;
       setState((v) => (v.spotify ? { ...v, spotify: { ...v.spotify, art } } : v));
     });
   };
@@ -374,40 +383,58 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
 
   const spotify = (): Promise<SpotifyOut | null> => {
+    const owner = meRef.current?.id;
+    if (owner === undefined || availableRef.current.spotify === false) return Promise.resolve(null);
     const s = sp.current;
-    if (s.off || !meRef.current) return Promise.resolve(null);
+    if (s.off || s.owner !== owner) return Promise.resolve(null);
     if (s.out) return Promise.resolve(s.out);
+    const current = () => sp.current === s && meRef.current?.id === owner;
     const lost = () => {
+      if (!current()) return;
       s.off = true;
-      s.out?.close();
-      s.out = null;
+      closeSpotify();
       spotifyFailed();
     };
     return (s.opening ??= openSpotify({
-      owner: String(meRef.current.id),
-      state: onSpotify,
+      owner: String(owner),
+      current,
+      state: (state) => {
+        if (current()) onSpotify(state);
+      },
       lost,
-      failed: spotifyFailed,
+      failed: () => {
+        if (current()) spotifyFailed();
+      },
     })
       .catch(() => null)
       .then((out) => {
+        if (!current()) {
+          out?.close();
+          return null;
+        }
         s.opening = null;
         s.out = out;
         if (!out) s.off = true;
         return out;
       }));
   };
-  // Connected up front so this device shows up in the listener's other Spotify apps; a different account means a different link.
   useEffect(() => {
-    spotify();
+    closeSpotify(me?.id);
     return () => {
-      const s = sp.current;
-      s.out?.close();
-      s.out = null;
-      s.off = false;
+      closeSpotify();
       resetSpotifyToken();
     };
   }, [me?.id]);
+
+  useEffect(() => {
+    if (!state.spotify || state.playing || state.status !== "ready") return;
+    const link = sp.current;
+    const token = run.current.token;
+    const timer = setTimeout(() => {
+      if (sp.current === link && run.current.token === token && !ref.current.playing) closeSpotify();
+    }, SPOTIFY_IDLE_MS);
+    return () => clearTimeout(timer);
+  }, [state.spotify, state.playing, state.status]);
 
   // Which sources this account can use. Unknown while the check runs, so they are still worth trying.
   useEffect(() => {
@@ -540,12 +567,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const start = (queue: PTrack[], index: number, at = 0) => {
+  const start = (queue: PTrack[], index: number, at = 0, preferred?: PlaybackSource) => {
     const t = queue[index];
     // after a reload, carry on with the source the track was playing on
-    const resumed = ref.current.status === "saved" ? ref.current.source : null;
+    const resumed = preferred ?? (ref.current.status === "saved" ? ref.current.source : null);
+    const owner = meRef.current?.id;
     const token = ++run.current.token;
-    const stale = () => run.current.token !== token;
+    const stale = () => run.current.token !== token || meRef.current?.id !== owner;
     setEmbedBlocked(null);
     from.current = at;
     run.current.listened = 0;
@@ -565,6 +593,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
 
     if (!t) {
+      closeSpotify();
       station.current = null;
       setState(empty);
       if (meRef.current) api<Ok>("/nowplaying", { body: { stop: true } }).catch(() => {});
@@ -586,11 +615,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const out = await spotify();
       if (!out || stale()) return false;
       const hit = await out.find(t.artist, t.title);
-      if (!hit || stale()) return false;
+      if (!hit || stale() || sp.current.out !== out) return false;
       sp.current.uri = hit.uri;
       sp.current.played = hit.uri;
       sp.current.moved = false;
-      if (!(await out.play(hit.uri, from.current * 1000)) || stale()) {
+      const played = await out.play(hit.uri, from.current * 1000);
+      if (stale() || sp.current.out !== out) return false;
+      if (!played) {
         sp.current.uri = "";
         return false;
       }
@@ -668,9 +699,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       trying = true;
       try {
         for (let source = tryOrder.shift(); source; source = tryOrder.shift()) {
-          if (await players[source]().catch(() => false)) return;
+          const played = await players[source]().catch(() => false);
           if (stale()) return;
+          if (!played) continue;
+          if (source !== "spotify") closeSpotify();
+          return;
         }
+        closeSpotify();
         setState((s) => ({ ...s, status: "missing", playing: false, source: null }));
       } finally {
         trying = false;
@@ -680,9 +715,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
   const next = () => start(ref.current.queue, ref.current.index + 1);
 
-  const reorder = (next: PlaybackSource[]) => {
+  const reorder = (next: PlaybackSource[], selected?: PlaybackSource) => {
     const previous = orderRef.current;
-    if (!meRef.current || next.join() === previous.join()) return;
+    if (!meRef.current) return;
+    const s = ref.current;
+    const restart = (preferred?: PlaybackSource) => {
+      if (s.index >= 0) start(s.queue, s.index, live(s.status) ? s.position : from.current, preferred);
+    };
+    if (next.join() === previous.join()) {
+      if (selected && selected !== s.source) restart(selected);
+      return;
+    }
     orderRef.current = next;
     setOrder(next);
     // saved one at a time, and only the newest reply touches what is shown
@@ -698,10 +741,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           setOrder(previous);
         })
     );
-    const s = ref.current;
     const first = (o: PlaybackSource[]) => usable(o, availableRef.current)[0];
-    if (s.index >= 0 && first(next) !== first(previous))
-      start(s.queue, s.index, live(s.status) ? s.position : from.current);
+    if (first(next) !== first(previous) || (selected && selected !== s.source)) restart(selected ?? first(next));
   };
 
   // Create the embedded player once, then just swap videos in it.
@@ -781,8 +822,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!state.playing || state.status !== "ready") return;
     const tickSpotify = async () => {
-      const st = await sp.current.out?.state();
-      if (!st || !isTrack(st.track_window.current_track, sp.current.uri)) return;
+      const link = sp.current;
+      const st = await link.out?.state();
+      if (!st || sp.current !== link || !isTrack(st.track_window.current_track, link.uri)) return;
       setState((v) => (v.spotify ? { ...v, position: st.position / 1000, length: st.duration / 1000 } : v));
     };
     const tick = () => {
@@ -900,7 +942,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const toggle = () => {
     const s = ref.current;
     if (s.status === "saved") return start(s.queue, s.index, s.position);
-    if (s.spotify) return sp.current.out?.toggle();
+    if (s.spotify) {
+      if (sp.current.out) return sp.current.out.toggle();
+      return start(s.queue, s.index, s.position, "spotify");
+    }
     if (s.source === "music") {
       const player = audio.current;
       if (!player) return;
@@ -920,7 +965,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
   const close = () => {
     start([], 0);
-    sp.current.out?.pause();
     const player = audio.current;
     if (player) {
       player.pause();
@@ -1133,7 +1177,7 @@ function TrackMeta({
   order: PlaybackSource[];
   available: Availability;
   canSwitch: boolean;
-  onReorder: (order: PlaybackSource[]) => void;
+  onReorder: (order: PlaybackSource[], selected?: PlaybackSource) => void;
   onOpenSources: () => void;
 }) {
   const menu = (
@@ -1195,7 +1239,7 @@ function SourceMenu({
   order: PlaybackSource[];
   available: Availability;
   canSwitch: boolean;
-  onReorder: (order: PlaybackSource[]) => void;
+  onReorder: (order: PlaybackSource[], selected?: PlaybackSource) => void;
   onOpenSources: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -1293,7 +1337,7 @@ function SourceMenu({
                       className="vplayer-source-item"
                       onClick={() => {
                         setOpen(false);
-                        onReorder([item, ...order.filter((s) => s !== item)]);
+                        onReorder([item, ...order.filter((s) => s !== item)], item);
                       }}
                     >
                       <span>{name}</span>

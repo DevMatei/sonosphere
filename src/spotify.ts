@@ -55,7 +55,7 @@ async function getToken(owner: string): Promise<string | null> {
   if (pending?.owner === owner) return pending.promise;
   const promise = api<SpotifyPlayerToken>("/spotify/token")
     .then((r) => {
-      if (!r?.token) return null;
+      if (!r?.token || pending?.promise !== promise) return null;
       token = { value: r.token, until: r.expiresAt, owner };
       return r.token;
     })
@@ -127,16 +127,18 @@ type SearchItem = {
 /** Null when the listener's link can't play (no playback access, no Premium...). */
 export async function openSpotify(on: {
   owner: string;
+  current: () => boolean;
   state: (s: SdkState) => void;
   lost: () => void;
   failed: () => void;
 }): Promise<SpotifyOut | null> {
-  if (!(await getToken(on.owner))) return null;
+  if (!(await getToken(on.owner)) || !on.current()) return null;
   const S = await loadSdk();
-  if (!S) return null;
+  if (!S || !on.current()) return null;
   const getOAuthToken = (cb: (t: string) => void) => {
+    if (!on.current()) return;
     getToken(on.owner).then((t) => {
-      if (t) cb(t);
+      if (t && on.current()) cb(t);
     });
   };
   const player = new S.Player({ name: "Sonosphere", getOAuthToken, volume: 0.8 });
@@ -163,7 +165,7 @@ export async function openSpotify(on: {
     if (s) on.state(s);
   });
   const connected = await player.connect().catch(() => false);
-  if (!connected || !(await ready)) {
+  if (!connected || !(await ready) || !on.current()) {
     player.disconnect();
     return null;
   }
@@ -171,8 +173,9 @@ export async function openSpotify(on: {
   player.activateElement().catch(() => {});
 
   const web = async (path: string, init: RequestInit = {}) => {
+    if (!on.current()) return null;
     const t = await getToken(on.owner);
-    if (!t) return null;
+    if (!t || !on.current()) return null;
     const headers = { Authorization: `Bearer ${t}`, ...(init.body ? { "Content-Type": "application/json" } : {}) };
     return fetch("https://api.spotify.com/v1" + path, {
       ...init,
