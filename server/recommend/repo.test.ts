@@ -54,3 +54,33 @@ test("artistOverlap reads each fan's top artists in one query", async () => {
 test("artistOverlap reports no fans when there is no overlap", async () => {
   expect(await repo.artistOverlap(1, 200, 400)).toEqual({ own: 0, fans: 0, others: [] });
 });
+
+test("topListeners filters private users once for every seed artist", async () => {
+  state.rows = [
+    [
+      { artist: 1, user: 7, w: 2 },
+      { artist: 1, user: 8, w: 1 },
+      { artist: 2, user: 9, w: 3 },
+    ],
+  ];
+
+  expect(await repo.topListeners([1, 2], 200)).toEqual(
+    new Map([
+      [
+        1,
+        [
+          { user: 7, w: 2 },
+          { user: 8, w: 1 },
+        ],
+      ],
+      [2, [{ user: 9, w: 3 }]],
+    ])
+  );
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain("WITH open AS MATERIALIZED");
+  expect(query!.sql).toContain("CROSS JOIN LATERAL");
+  expect(query!.sql).not.toContain('JOIN "users"');
+  expect(query!.params).toEqual([1, 2, 200]);
+});
