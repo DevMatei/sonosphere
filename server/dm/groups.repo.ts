@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, type Conn, type Tx } from "../db/client";
-import { dmGroupMembers, dmGroupMessages, dmGroups, dmThreads, users } from "../db/schema";
+import { dmGroupMembers, dmGroupMessages, dmGroups, dmThreads, users, blocks } from "../db/schema";
 import { fail } from "../http";
 import { first } from "../util";
 import { styleCols, withCosmetics } from "../users/appearance";
@@ -113,6 +113,32 @@ export async function contacts(userId: number): Promise<(DmUser & Pick<User, "ba
       .orderBy(desc(dmThreads.lastAt))
       .limit(200)
   );
+}
+
+export async function activeThreadPeers(userId: number, ids: number[]): Promise<Set<number>> {
+  if (!ids.length) return new Set();
+  const rows = await db
+    .select({ lo: dmThreads.userLo, hi: dmThreads.userHi })
+    .from(dmThreads)
+    .where(
+      and(
+        eq(dmThreads.status, "active"),
+        or(
+          and(eq(dmThreads.userLo, userId), inArray(dmThreads.userHi, ids)),
+          and(eq(dmThreads.userHi, userId), inArray(dmThreads.userLo, ids))
+        )
+      )
+    );
+  return new Set(rows.map((r) => (r.lo === userId ? r.hi : r.lo)));
+}
+
+export async function blockedPairs(ids: number[]): Promise<Set<string>> {
+  if (ids.length < 2) return new Set();
+  const rows = await db
+    .select({ blocker: blocks.blockerId, blocked: blocks.blockedId })
+    .from(blocks)
+    .where(and(inArray(blocks.blockerId, ids), inArray(blocks.blockedId, ids)));
+  return new Set(rows.map((r) => `${Math.min(r.blocker, r.blocked)}:${Math.max(r.blocker, r.blocked)}`));
 }
 
 export async function hasActiveThread(a: number, b: number): Promise<boolean> {

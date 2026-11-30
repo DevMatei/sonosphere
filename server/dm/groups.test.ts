@@ -258,6 +258,9 @@ mock.module("./groups.repo", () => ({
   listGroups: async () => state.listGroups,
   contacts: async () => state.contacts,
   hasActiveThread: async () => state.hasActiveThread,
+  activeThreadPeers: async (_userId: number, ids: number[]) => new Set(state.hasActiveThread ? ids : []),
+  blockedPairs: async (ids: number[]) =>
+    state.blockedEither ? new Set([`${Math.min(...ids)}:${Math.max(...ids)}`]) : new Set<string>(),
   mentionedBy: async () => state.mentionedBy,
   messagesBetween: async () => state.messages,
   messageIdsBetween: async () => state.messageIds,

@@ -207,15 +207,30 @@ export async function create(me: User, rawTitle: unknown, rawIds: unknown): Prom
   const ids = [...new Set(Array.isArray(rawIds) ? rawIds.map(Number) : [])].filter((id) => id !== me.id);
   if (ids.length < 2) fail(400, "pickLeastTwoPeopleGroup");
   if (ids.length + 1 > GROUP.MAX_MEMBERS) fail(400, "groupTooBig", { max: GROUP.MAX_MEMBERS });
+  const found = new Map((await findByIds(ids)).map((u) => [u.id, u]));
+  const [blocked, following, active, pairs] = await Promise.all([
+    blockedAmong([me.id], ids),
+    followersAmong(ids, me.id),
+    repo.activeThreadPeers(me.id, ids),
+    repo.blockedPairs(ids),
+  ]);
   const people: User[] = [];
-  for (const id of ids)
-    people.push(
-      await checkAddable(
-        me,
-        await findById(id),
-        people.map((p) => p.id)
-      )
-    );
+  for (const id of ids) {
+    const target = found.get(id);
+    if (!target) return fail(404, "userNotFound");
+    const refuse = () => fail(403, "cantAddUser", { username: target.username });
+    try {
+      opening(me, target, blocked.has(id), following.has(id));
+    } catch (e) {
+      if (e instanceof HttpError) refuse();
+      throw e;
+    }
+    if (!active.has(id)) fail(403, "onlyAddPeopleAlreadyConversation");
+    for (const p of people) {
+      if (pairs.has(`${Math.min(p.id, id)}:${Math.max(p.id, id)}`)) refuse();
+    }
+    people.push(target);
+  }
   const newGroups = (await onProbation(me)) ? PROBATION.NEW_GROUPS_PER_DAY : GROUP.NEW_PER_DAY;
   const { groupId, id } = await atomically(async (tx) => {
     const t = now();

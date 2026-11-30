@@ -31,6 +31,8 @@ const state = {
   listGroups: [] as { group: unknown[]; member: unknown[] }[],
   contacts: [] as unknown[][],
   activeThread: false,
+  peers: [] as unknown[][],
+  pairs: [] as unknown[][],
   lastMessages: [] as unknown[][],
   message: null as unknown[][] | null,
   messages: [] as unknown[][],
@@ -93,6 +95,8 @@ const db = drizzle(async (sql, params) => {
   }
   if (query.includes('from "dm_threads"') && query.includes("inner join") && query.includes('"users"'))
     return { rows: state.contacts };
+  if (query.includes('select "user_lo", "user_hi" from "dm_threads"')) return { rows: state.peers };
+  if (query.includes('from "blocks"')) return { rows: state.pairs };
   if (query.includes('from "dm_threads"')) return { rows: state.activeThread ? [[1]] : [] };
   if (query.includes('from "dm_group_members"') && query.includes('select "user_id"')) return { rows: state.memberIds };
   if (query.includes('from "dm_groups"') && query.includes("inner join") && query.includes("order by"))
@@ -127,6 +131,8 @@ beforeEach(() => {
   state.listGroups = [];
   state.contacts = [];
   state.activeThread = false;
+  state.peers = [];
+  state.pairs = [];
   state.lastMessages = [];
   state.message = null;
   state.messages = [];
@@ -235,6 +241,29 @@ test("contacts are the people in accepted conversations only", async () => {
   expect(query!.sql).toContain('"dm_threads"."status" =');
   expect(query!.sql).toContain("limit");
   expect(query!.params).toEqual([7, 7, 7, "active", 200]);
+});
+
+test("activeThreadPeers returns the accepted counterparts", async () => {
+  state.peers = [
+    [7, 8],
+    [9, 7],
+  ];
+
+  expect(await repo.activeThreadPeers(7, [8, 9, 10])).toEqual(new Set([8, 9]));
+
+  const [query] = state.queries;
+  expect(query!.sql).toContain('"dm_threads"."status" =');
+  expect(query!.params).toEqual(["active", 7, 8, 9, 10, 7, 8, 9, 10]);
+});
+
+test("blockedPairs keeps only blocks between the selected people", async () => {
+  state.pairs = [
+    [7, 8],
+    [9, 8],
+  ];
+
+  expect(await repo.blockedPairs([7, 8, 9])).toEqual(new Set(["7:8", "8:9"]));
+  expect(state.queries[0]!.params).toEqual([7, 8, 9, 7, 8, 9]);
 });
 
 test("hasActiveThread orders the pair and requires an accepted thread", async () => {
