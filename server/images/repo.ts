@@ -1,6 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { type Conn, db, retrySql, transact } from "../db/client";
-import { images, users } from "../db/schema";
+import { images, userImageStorage, users } from "../db/schema";
 import { store } from "../storage";
 import { spendWrites } from "../storage/budget";
 import { first, now, rid } from "../util";
@@ -25,8 +25,6 @@ async function deleteFiles(key: string): Promise<void> {
   const failed = results.find((result) => result.status === "rejected");
   if (failed) throw failed.reason;
 }
-
-const totalSize = sql<number>`COALESCE(SUM(${images.size}), 0)::bigint`;
 
 async function insertImage(conn: Conn, image: typeof images.$inferInsert): Promise<void> {
   const insert = () => conn.insert(images).values(image);
@@ -106,8 +104,10 @@ export async function findImage(id: string): Promise<Found | null> {
 }
 
 export async function bytesBy(userId: number): Promise<number> {
-  const row = await first(db.select({ n: totalSize }).from(images).where(eq(images.uploaderId, userId)));
-  return Number(row?.n ?? 0);
+  const row = await first(
+    db.select({ used: userImageStorage.used }).from(userImageStorage).where(eq(userImageStorage.userId, userId))
+  );
+  return row?.used ?? 0;
 }
 
 export async function setUserImage(userId: number, imageId: string | null): Promise<void> {

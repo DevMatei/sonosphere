@@ -53,6 +53,11 @@ export const siteStorage = pgTable("site_storage", {
   used: big("used").notNull().default(0),
 });
 
+export const userImageStorage = pgTable("user_image_storage", {
+  userId: integer("user_id").primaryKey(),
+  used: big("used").notNull(),
+});
+
 export const users = pgTable(
   "users",
   {
