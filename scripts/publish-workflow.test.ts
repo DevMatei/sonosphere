@@ -76,7 +76,8 @@ test("pushes and translation follow-ups check out the same revision for CI and f
   expect(ci.jobs.check.steps?.[0].with?.ref).toBe("${{ inputs.ref }}");
 
   const steps = publish.jobs.build.steps ?? [];
-  expect(steps[0]).toMatchObject({ uses: expect.stringMatching(/^actions\/checkout@/), with: { ref: chosenRef } });
+  const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+  expect(checkout?.with?.ref).toBe(chosenRef);
   const meta = steps.find((step) => step.id === "meta");
   expect(meta?.run).toContain('echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"');
   const build = steps.find((step) => step.id === "build");
@@ -101,6 +102,7 @@ test("dev refs cannot reach production publishing through either workflow", () =
   expect(translate.jobs.translate.if).toBe("github.ref == 'refs/heads/main'");
 
   const steps = publish.jobs.build.steps ?? [];
-  expect(steps[1].run).toBe("git merge-base --is-ancestor HEAD refs/remotes/origin/main");
-  expect(steps[1].if).toBeUndefined();
+  const verify = steps[steps.findIndex((step) => step.uses?.startsWith("actions/checkout@")) + 1];
+  expect(verify?.run).toBe("git merge-base --is-ancestor HEAD refs/remotes/origin/main");
+  expect(verify?.if).toBeUndefined();
 });
