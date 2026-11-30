@@ -83,7 +83,9 @@ if (!preflight) {
   startRelayDrain();
 }
 
-const app = production ? await appRoutes() : { "/*": (await import("../src/index.html")).default };
+const app = production
+  ? await appRoutes()
+  : { ...(await import("./import-worker-dev")).importWorkerRoutes, "/*": (await import("../src/index.html")).default };
 
 // Nothing here is meant to be framed by another site: now-playing widgets fetch JSON rather than embedding a page.
 const SECURITY_HEADERS: Record<string, string> = {

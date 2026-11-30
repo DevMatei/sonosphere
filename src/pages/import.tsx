@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { SPOTIFY_MIN_SECONDS, type ImportPreview } from "../../shared/import-worker";
 import { IMPORT_CHUNK, type ImportJob, type ImportRow, type ImportState } from "../../shared/imports";
-import { parseImportFile, SPOTIFY_MIN_SECONDS, type ImportFile } from "../file-import";
 import { Spinner } from "../icons";
 import { Button, Input, Select } from "../kit";
 import { importLastfm, type LastfmKind } from "../lastfm-import";
 import { api, dateTime, num, TITLES, useTitle } from "../lib";
 import { t, tx } from "../i18n";
 import { Section, useAction } from "../ui/base";
+import { useImportFile } from "../use-import-file";
 
 export const active = (j: ImportJob | null | undefined) => !!j && ["uploading", "queued", "running"].includes(j.status);
 
@@ -83,17 +84,31 @@ async function uploadChunk(path: string, n: number, rows: ImportRow[]) {
   }
 }
 
-async function uploadChunks(path: string, rows: ImportRow[], onProgress: (done: number) => void) {
-  const chunks = Math.ceil(rows.length / IMPORT_CHUNK);
+async function uploadChunks(
+  path: string,
+  total: number,
+  readChunk: (n: number) => Promise<ImportRow[]>,
+  onProgress: (done: number) => void
+) {
+  const chunks = Math.ceil(total / IMPORT_CHUNK);
   let next = 0;
   let done = 0;
   let stopped = false;
+  let reading = Promise.resolve();
 
   async function worker() {
     try {
       while (!stopped && next < chunks) {
         const n = next++;
-        const chunk = rows.slice(n * IMPORT_CHUNK, (n + 1) * IMPORT_CHUNK);
+        const pending = reading.then(() => readChunk(n));
+        reading = pending.then(
+          () => undefined,
+          () => {
+            stopped = true;
+          }
+        );
+        const chunk = await pending;
+        if (stopped) return;
         await uploadChunk(path, n, chunk);
         done += chunk.length;
         onProgress(done);
@@ -192,26 +207,27 @@ export function ImportPage() {
   const lastfm = useAction();
   const imp = useAction();
   const cancel = useAction();
-  const [parsed, setParsed] = useState<ImportFile | null>(null);
+  const fileImport = useImportFile();
+  const [parsed, setParsed] = useState<ImportPreview | null>(null);
   const [fileName, setFileName] = useState("");
   const [progress, setProgress] = useState("");
-  const [what, setWhat] = useState<ImportFile["kind"]>("scrobbles");
-  const rows = parsed?.rows;
+  const [what, setWhat] = useState<ImportPreview["kind"]>("scrobbles");
   const fromUser = parsed?.username;
   const items = (count: number) => countOf(what === "loved", count);
   const [parsing, setParsing] = useState(false);
-  const busy = job === undefined || active(job) || !!download || imp.busy || parsing;
+  const [uploading, setUploading] = useState(false);
+  const busy = job === undefined || active(job) || !!download || uploading || parsing;
 
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
-    if (!download && !imp.busy) return;
+    if (!download && !uploading) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [!!download, imp.busy]);
+  }, [!!download, uploading]);
 
   const fromLastfm = (event: FormEvent) => {
     event.preventDefault();
@@ -235,44 +251,53 @@ export function ImportPage() {
   };
 
   const pick = (file?: File) => {
-    if (!file) return;
-    // disables the picker before another file can be chosen
+    if (!file || busy) return;
     setParsing(true);
     imp
       .run(async () => {
         setFileName(file.name);
         setParsed(null);
         setProgress("");
-        const data = await parseImportFile(file);
-        setWhat(data.kind);
-        setParsed(data);
+        try {
+          const data = await fileImport.read(file);
+          setWhat(data.kind);
+          setParsed(data);
+        } catch (error) {
+          if (fileInput.current) fileInput.current.value = "";
+          throw error;
+        }
       })
       .finally(() => setParsing(false));
   };
 
   // Rows go up in chunks; once all are there the server takes over and the page can be closed.
-  const runImport = () =>
-    imp.run(async () => {
-      const all = rows!;
-      setProgress("");
-      const { job: created } = await api<ImportState>("/import", { body: { kind: what, total: all.length } });
-      setJob(created);
-      try {
-        await uploadChunks(`/import/${created!.id}/chunk`, all, (done) => {
-          setProgress(t("player.uploadingOf", { done: num(done), total: num(all.length) }));
-        });
-        const started = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
-        setJob(started.job);
-        setParsed(null);
-        setProgress("");
-        if (fileInput.current) fileInput.current.value = "";
-      } catch (error) {
-        await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
-          .then((r) => setJob(r.job))
-          .catch(() => setJob(created));
-        throw error;
-      }
-    });
+  const runImport = () => {
+    if (!parsed || busy) return;
+    setUploading(true);
+    void imp
+      .run(async () => {
+        const { total } = parsed;
+        const { job: created } = await api<ImportState>("/import", { body: { kind: what, total } });
+        setJob(created);
+        try {
+          await uploadChunks(`/import/${created!.id}/chunk`, total, fileImport.chunk, (done) => {
+            setProgress(t("player.uploadingOf", { done: num(done), total: num(total) }));
+          });
+          const started = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
+          setJob(started.job);
+          fileImport.clear();
+          setParsed(null);
+          setProgress("");
+          if (fileInput.current) fileInput.current.value = "";
+        } catch (error) {
+          await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
+            .then((r) => setJob(r.job))
+            .catch(() => setJob(created));
+          throw error;
+        }
+      })
+      .finally(() => setUploading(false));
+  };
 
   return (
     <div className="wrap page">
@@ -381,19 +406,19 @@ export function ImportPage() {
                 ]}
               />
             </div>
-            {imp.busy && !rows && <p role="status">{t("player.readingImportFile")}</p>}
-            {rows && (
+            {parsing && <ImportReading />}
+            {parsed && (
               <>
                 <p>
                   {tx(fromUser ? "player.foundFromUser" : "player.found", {
-                    items: <b>{items(rows.length)}</b>,
+                    items: <b>{items(parsed.total)}</b>,
                     file: fileName,
                     user: fromUser ?? "",
                   })}
                 </p>
                 <table className="chartlist compact">
                   <tbody>
-                    {rows.slice(0, 5).map((r, i) => (
+                    {parsed.sample.map((r, i) => (
                       <tr key={i}>
                         <td className="c-name">
                           <span className="strong">{r.track}</span>
@@ -409,12 +434,12 @@ export function ImportPage() {
                     ))}
                   </tbody>
                 </table>
-                <Button kind="btn" type="button" loading={imp.busy} onClick={runImport}>
-                  {imp.busy
+                <Button kind="btn" type="button" loading={uploading} onClick={runImport}>
+                  {uploading
                     ? progress || t("player.uploading")
-                    : t("player.importItems", { items: items(rows.length) })}
+                    : t("player.importItems", { items: items(parsed.total) })}
                 </Button>
-                {imp.busy && <p className="muted small">{t("player.keepPageOpen")}</p>}
+                {uploading && <p className="muted small">{t("player.keepPageOpen")}</p>}
               </>
             )}
 
@@ -422,6 +447,15 @@ export function ImportPage() {
           </fieldset>
         </Section>
       </div>
+    </div>
+  );
+}
+
+export function ImportReading() {
+  return (
+    <div role="status" className="import-head">
+      <Spinner />
+      <span>{t("player.readingImportFile")}</span>
     </div>
   );
 }

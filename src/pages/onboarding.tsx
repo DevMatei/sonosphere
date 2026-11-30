@@ -10,15 +10,16 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import { IMPORT_CHUNK, type ImportJob, type ImportState } from "../../shared/imports";
-import { parseImportFile, type ImportFile } from "../file-import";
+import type { ImportPreview } from "../../shared/import-worker";
 import { t, tx } from "../i18n";
 import { Arrow, Ico } from "../icons";
 import { Button, Input } from "../kit";
 import { importLastfm } from "../lastfm-import";
 import { api, imageUrl, num, TITLES, useApi, useAuth, userUrl, useTitle } from "../lib";
 import { useAction } from "../ui/base";
+import { useImportFile } from "../use-import-file";
 import { BrandIcon } from "../ui/profile-link-icon";
-import { active, useImportJob } from "./import";
+import { active, ImportReading, useImportJob } from "./import";
 
 type Step = "hello" | "origin" | "import" | "scrobble" | "connect" | "done";
 type Album = { id: number; title: string; artist: string; image: string | null };
@@ -242,8 +243,10 @@ function useImporter(onStart: () => void) {
   const [job, setJob, statusNote] = useImportJob();
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [started, setStarted] = useState(false);
+  const [parsing, setParsing] = useState(false);
+  const fileImport = useImportFile();
   const action = useAction();
-  const busy = job === undefined || active(job) || !!transfer || action.busy;
+  const busy = job === undefined || active(job) || !!transfer || action.busy || parsing;
 
   useEffect(() => {
     if (!transfer) return;
@@ -277,25 +280,33 @@ function useImporter(onStart: () => void) {
       }
     });
 
-  const fromFile = (file: File) =>
-    action.run(async () => {
-      const parsed = await parseImportFile(file);
-      begin({ label: t("onboarding.uploading"), done: 0, total: parsed.rows.length });
-      try {
-        await upload(parsed);
-      } finally {
-        setTransfer(null);
-      }
-    });
+  const fromFile = (file: File) => {
+    if (busy) return;
+    setParsing(true);
+    void action
+      .run(async () => {
+        try {
+          const parsed = await fileImport.read(file);
+          setParsing(false);
+          begin({ label: t("onboarding.uploading"), done: 0, total: parsed.total });
+          await upload(parsed);
+        } finally {
+          fileImport.clear();
+          setTransfer(null);
+        }
+      })
+      .finally(() => setParsing(false));
+  };
 
-  const upload = async ({ kind, rows }: ImportFile) => {
-    const { job: created } = await api<ImportState>("/import", { body: { kind, total: rows.length } });
+  const upload = async ({ kind, total }: ImportPreview) => {
+    const { job: created } = await api<ImportState>("/import", { body: { kind, total } });
     setJob(created);
     try {
-      for (let n = 0; n * IMPORT_CHUNK < rows.length; n++) {
+      for (let n = 0; n * IMPORT_CHUNK < total; n++) {
         const end = (n + 1) * IMPORT_CHUNK;
-        await api(`/import/${created!.id}/chunk`, { body: { n, rows: rows.slice(n * IMPORT_CHUNK, end) } });
-        setTransfer({ label: t("onboarding.uploading"), done: Math.min(end, rows.length), total: rows.length });
+        const rows = await fileImport.chunk(n);
+        await api(`/import/${created!.id}/chunk`, { body: { n, rows } });
+        setTransfer({ label: t("onboarding.uploading"), done: Math.min(end, total), total });
       }
       const result = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
       setJob(result.job);
@@ -307,7 +318,7 @@ function useImporter(onStart: () => void) {
     }
   };
 
-  return { job, statusNote, transfer, started, busy, action, fromLastfm, fromFile };
+  return { job, statusNote, transfer, started, busy, parsing, action, fromLastfm, fromFile };
 }
 
 function ImportStatus({
@@ -506,11 +517,12 @@ export function Onboarding() {
             onLastfm={importer.fromLastfm}
             onFile={importer.fromFile}
           />
+          {importer.parsing && <ImportReading />}
           {importer.statusNote}
           {importer.action.note}
         </Rise>
         <Rise i={3} className="ob-actions">
-          <Button kind="btn outline-invert" type="button" onClick={() => go("connect")}>
+          <Button kind="btn outline-invert" type="button" disabled={importer.parsing} onClick={() => go("connect")}>
             {t("onboarding.later")}
           </Button>
         </Rise>

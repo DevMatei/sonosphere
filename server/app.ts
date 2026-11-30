@@ -13,6 +13,7 @@ import { ICONS } from "./icons";
 import { findByName } from "./users/repo";
 import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
+import { IMPORT_WORKER_PATH } from "../shared/import-worker";
 
 type Asset = { file: ReturnType<typeof Bun.file>; staff: boolean };
 const DIST = "dist";
@@ -117,7 +118,9 @@ export async function appRoutes() {
     const stat = await file.stat().catch(() => null);
     if (!stat) return missing();
     const etag = `W/"${stat.size}-${stat.mtimeMs}"`;
-    const lifetime = path === "/assets/social-card.png" ? "max-age=86400" : FOREVER;
+    let lifetime = FOREVER;
+    if (path === "/assets/social-card.png") lifetime = "max-age=86400";
+    if (path === IMPORT_WORKER_PATH) lifetime = "no-cache";
     return revalidate(req, file, etag, {
       "Content-Type": file.type,
       "Cache-Control": `${found.staff ? "private" : "public"}, ${lifetime}`,

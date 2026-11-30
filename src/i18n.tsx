@@ -61,7 +61,7 @@ export function translator<D extends Record<string, Namespace>>(base: D, loaders
       });
     },
     load: async () => {
-      if (current !== "en") dict = (await loaders[current]()).default;
+      dict = current === "en" ? base : (await loaders[current]()).default;
     },
   };
 }
@@ -103,8 +103,13 @@ export function t(key: MessageKey, params?: Params) {
 
 /** A signed-in account's choice wins, then this browser's, then the browser's own languages. */
 export async function loadLocale(account?: Locale | "") {
-  current = account || chosenLocale() || matchLocale(navigator.languages);
-  document.documentElement.lang = current;
-  document.documentElement.dir = RTL.has(current) ? "rtl" : "ltr";
+  const next = account || chosenLocale() || matchLocale(navigator.languages);
+  document.documentElement.lang = next;
+  document.documentElement.dir = RTL.has(next) ? "rtl" : "ltr";
+  await loadCatalog(next);
+}
+
+export async function loadCatalog(next: Locale) {
+  current = next;
   await main.load();
 }

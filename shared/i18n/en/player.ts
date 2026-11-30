@@ -67,6 +67,7 @@ export default {
   progressUnknownAdded: "{done} of ? done, {added} added.",
   carriesOn: "This carries on in the background: you can close the page and come back.",
   readingImportFile: "Reading import file…",
+  importReadFailed: "Could not read the import file. Choose it again to retry.",
   spotifyHistoryEmpty: "No Spotify music plays of at least {count} seconds were found.",
   fileNothingFound: "Nothing found in that file. Expected columns: artist, album, track, timestamp.",
   fileTooBig: "That file has {rows} rows; an import can hold up to {max}. Split it and import it in parts.",

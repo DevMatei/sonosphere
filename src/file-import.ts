@@ -1,9 +1,8 @@
+import { SPOTIFY_MIN_SECONDS } from "../shared/import-worker";
 import { IMPORT_MAX, type ImportKind, type ImportRow } from "../shared/imports";
 import { locale, t } from "./i18n";
 import { MAX_IMPORT_FILE_BYTES, openImportZip } from "./import-zip";
 import { parseListenBrainzExport } from "./listenbrainz-import";
-
-export const SPOTIFY_MIN_SECONDS = 30;
 
 export type ImportFile = {
   kind: Exclude<ImportKind, "lastfm">;

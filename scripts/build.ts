@@ -7,6 +7,8 @@ import { STAFF_BUNDLE_MARK } from "../src/admin/index";
 import "./changelog";
 import { ICONS } from "../server/icons";
 import { scalarAsset, scalarBundle } from "../server/api-reference";
+import { IMPORT_WORKER_PATH } from "../shared/import-worker";
+import { buildImportWorker } from "./import-worker";
 
 let gitSha = process.env.SENTRY_RELEASE || process.env.GIT_SHA || "unknown";
 try {
@@ -40,6 +42,7 @@ if (!result.success) {
 }
 
 const relative = (path: string) => relativePath(resolve(out), path).replaceAll("\\", "/");
+await Bun.write(`${out}${IMPORT_WORKER_PATH}`, await buildImportWorker(true));
 
 // Bun inlines every font subset into the stylesheet, which blocks the first paint; as files, a browser fetches only
 // the subsets the page's text needs
