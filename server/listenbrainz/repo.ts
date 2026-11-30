@@ -61,12 +61,12 @@ export async function listens(userId: number, min_: number, max_: number, limit:
     .orderBy(order(scrobbles.playedAt), order(scrobbles.id));
 }
 
-export async function listenSpan(userId: number): Promise<{ oldest: number; latest: number; count: number }> {
+export async function listenSpan(userId: number): Promise<{ oldest: number; latest: number }> {
   const [r] = await db
-    .select({ oldest: min(scrobbles.playedAt), latest: max(scrobbles.playedAt), count: count() })
+    .select({ oldest: min(scrobbles.playedAt), latest: max(scrobbles.playedAt) })
     .from(scrobbles)
     .where(eq(scrobbles.userId, userId));
-  return { oldest: r?.oldest ?? 0, latest: r?.latest ?? 0, count: r?.count ?? 0 };
+  return { oldest: r?.oldest ?? 0, latest: r?.latest ?? 0 };
 }
 
 export async function trackListen(trackId: number): Promise<Omit<Listen, "playedAt"> | null> {
