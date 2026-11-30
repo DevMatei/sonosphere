@@ -3,7 +3,7 @@ import { db, transact } from "../db/client";
 import { lockUsernameClaims, usernameUnavailable } from "../account/usernames";
 import { bad, ipOf } from "../http";
 import type { Locale } from "../../shared/i18n/core";
-import { notifications, reports, sessions, users } from "../db/schema";
+import { reports, sessions, users } from "../db/schema";
 import { addLink, type OAuthLink } from "./oauth/repo";
 import { digest, first, norm, now } from "../util";
 import type { User } from "../users/repo";
@@ -74,11 +74,6 @@ export async function createUser(
 export const openReportCount = async (): Promise<number> =>
   (await first(db.select({ c: count() }).from(reports).where(eq(reports.status, "open"))))?.c ?? 0;
 export async function unreadCount(userId: number): Promise<number> {
-  const row = await first(
-    db
-      .select({ c: count() })
-      .from(notifications)
-      .where(and(eq(notifications.userId, userId), sql`${notifications.read} = false`))
-  );
+  const row = await first(db.select({ c: users.unreadNotifications }).from(users).where(eq(users.id, userId)));
   return row?.c ?? 0;
 }

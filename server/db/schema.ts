@@ -83,6 +83,7 @@ export const users = pgTable(
     showCosmetics: boolean("show_cosmetics").default(true).notNull(),
     useProfileTheme: boolean("use_profile_theme").default(false).notNull(),
     notifyPopups: boolean("notify_popups").default(true).notNull(),
+    unreadNotifications: integer("unread_notifications").default(0).notNull(),
     seenCountry: text("seen_country"),
     seenRegion: text("seen_region"),
     seenAt: integer("seen_at"),

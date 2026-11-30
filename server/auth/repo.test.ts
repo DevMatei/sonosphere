@@ -29,6 +29,7 @@ const baseUser = {
   showCosmetics: true,
   useProfileTheme: false,
   notifyPopups: true,
+  unreadNotifications: 0,
   seenCountry: null,
   seenRegion: null,
   seenAt: null,
@@ -74,7 +75,7 @@ const tx = drizzle(async (sql, params) => {
   if (sql.startsWith('select 1 from "users"')) return { rows: state.emailRow ?? [] };
   if (sql.startsWith('insert into "users"')) return { rows: state.userId === null ? [] : [[state.userId]] };
   if (sql.startsWith('select count(*) from "reports"')) return { rows: [[state.openReports]] };
-  if (sql.startsWith('select count(*) from "notifications"')) return { rows: [[state.unread]] };
+  if (sql.startsWith('select "unread_notifications" from "users"')) return { rows: [[state.unread]] };
   throw new Error(`Unexpected query: ${sql}`);
 });
 

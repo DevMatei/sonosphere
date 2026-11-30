@@ -29,6 +29,7 @@ const baseUser = {
   showCosmetics: true,
   useProfileTheme: false,
   notifyPopups: true,
+  unreadNotifications: 0,
   seenCountry: null as string | null,
   seenRegion: null as string | null,
   seenAt: null as number | null,

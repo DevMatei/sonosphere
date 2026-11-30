@@ -4,7 +4,7 @@ import { db } from "../db/client";
 import { blocks, notifications, users } from "../db/schema";
 import { first, now } from "../util";
 import { mailNotice } from "./email";
-import { cosmeticsFor, styleCols, userAppearance } from "../users/appearance";
+import { cosmeticsFor, appearanceCols, styleCols, userAppearance } from "../users/appearance";
 import { unreadCount } from "../auth/repo";
 import { push } from "../realtime";
 import type { Notification, NotificationEvent } from "../../shared/notifications";
@@ -17,46 +17,60 @@ export async function notify(
   userId: number,
   type: string,
   actorId: number,
-  { ownerId = null, ...data }: Record<string, unknown> & { ownerId?: number | null } = {}
+  { ownerId = null, ...data }: Record<string, unknown> & { ownerId?: number | null } = {},
+  checked = false
 ): Promise<void> {
   if (userId === actorId) return;
-  const blocked = await first(
+  if (!checked) {
+    const blocked = await first(
+      db
+        .select({ one: sql`1` })
+        .from(blocks)
+        .where(and(eq(blocks.blockerId, userId), eq(blocks.blockedId, actorId)))
+        .limit(1)
+    );
+    if (blocked) return;
+  }
+  const added = db.$with("added").as(
     db
-      .select({ one: sql`1` })
-      .from(blocks)
-      .where(and(eq(blocks.blockerId, userId), eq(blocks.blockedId, actorId)))
-      .limit(1)
+      .insert(notifications)
+      .values({ userId, type, actorId, ownerId, data: JSON.stringify(data), createdAt: now() })
+      .returning({
+        id: notifications.id,
+        type: notifications.type,
+        data: notifications.data,
+        read: notifications.read,
+        createdAt: notifications.createdAt,
+        actorId: notifications.actorId,
+        ownerId: notifications.ownerId,
+      })
   );
-  if (blocked) return;
-  const [added] = await db
-    .insert(notifications)
-    .values({ userId, type, actorId, ownerId, data: JSON.stringify(data), createdAt: now() })
-    .returning({
-      id: notifications.id,
-      type: notifications.type,
-      data: notifications.data,
-      read: notifications.read,
-      createdAt: notifications.createdAt,
-    });
-  const [actor] = await db
+  const [notice] = await db
+    .with(added)
     .select({
+      id: added.id,
+      type: added.type,
+      data: added.data,
+      read: added.read,
+      createdAt: added.createdAt,
       actorId: users.id,
       username: users.username,
       ...styleCols,
       image: users.imageId,
+      cosmetics: appearanceCols.cosmetics,
       owner: owners.username,
     })
-    .from(users)
-    .leftJoin(owners, ownerId === null ? sql`false` : eq(owners.id, ownerId))
-    .where(eq(users.id, actorId));
-  const equipped = await cosmeticsFor([actorId]);
+    .from(added)
+    .leftJoin(users, eq(users.id, added.actorId))
+    .leftJoin(owners, eq(owners.id, added.ownerId));
+  if (!notice) throw new Error("The notification was not stored");
   const event: NotificationEvent = {
     t: "notification",
-    notification: shape({ ...added!, ...actor!, cosmetics: equipped.get(actorId) ?? [] }),
+    notification: shape(notice),
     unread: await unreadCount(userId),
   };
   push(userId, event);
-  await mailNotice(userId, type, actor!.username, actor!.owner, data);
+  await mailNotice(userId, type, notice.username, notice.owner, data);
 }
 
 export const notifiedSince = async (userId: number, type: string, actorId: number, since: number): Promise<boolean> =>
