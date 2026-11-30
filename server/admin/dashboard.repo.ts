@@ -22,7 +22,7 @@ import type { Dashboard, DayCount } from "../../shared/admin";
 
 const DAY = 86400;
 const TOTALS_TTL = 60;
-const ACTIVITY_TTL_MS = 60_000;
+const ACTIVITY_TTL_MS = 60 * 60_000;
 
 type Totals = Dashboard["totals"];
 type Activity = Dashboard["series"];
@@ -141,17 +141,29 @@ function series(from: number, days: number, ...counts: Map<string, number>[]): D
 
 let cachedActivity: { from: number; days: number; at: number; pending: Promise<Activity> } | null = null;
 
-export function activity(from: number, days: number): Promise<Activity> {
+const activityKey = (from: number, days: number) => `admin:activity:${from}:${days}`;
+
+export async function activity(from: number, days: number): Promise<Activity> {
   const at = Date.now();
   if (cachedActivity?.from === from && cachedActivity.days === days && at - cachedActivity.at < ACTIVITY_TTL_MS) {
     return cachedActivity.pending;
   }
 
+  const key = activityKey(from, days);
+  const shared = await getJson<Activity>(key);
+  if (shared) {
+    cachedActivity = { from, days, at, pending: Promise.resolve(shared) };
+    return shared;
+  }
+
   const entry = { from, days, at, pending: loadActivity(from, days) };
   cachedActivity = entry;
-  entry.pending.catch(() => {
-    if (cachedActivity === entry) cachedActivity = null;
-  });
+  entry.pending.then(
+    (value) => setJson(key, value, ACTIVITY_TTL_MS),
+    () => {
+      if (cachedActivity === entry) cachedActivity = null;
+    }
+  );
   return entry.pending;
 }
 
