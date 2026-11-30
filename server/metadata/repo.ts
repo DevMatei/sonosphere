@@ -71,6 +71,7 @@ export async function attachTrack(trackId: number, albumId: number): Promise<voi
 
 export const artistRow = (id: number) => first(db.select().from(artists).where(eq(artists.id, id)).limit(1));
 export const albumRow = (id: number) => first(db.select().from(albums).where(eq(albums.id, id)).limit(1));
+export const albumRows = (ids: number[]) => (ids.length ? db.select().from(albums).where(inArray(albums.id, ids)) : []);
 
 const EDITION =
   /\s*(?:\(|\[|-\s)[^)\]]*(?:deluxe|edition|expanded|remaster|anniversary|bonus|special|version|explicit|extended|collector)[^)\]]*[)\]]?\s*$/;
@@ -101,6 +102,7 @@ export const trackAlbumCover = (id: number) =>
       .limit(1)
   );
 
+export const trackRows = (ids: number[]) => (ids.length ? db.select().from(tracks).where(inArray(tracks.id, ids)) : []);
 export const albumByMbid = (artistId: number, mbid: string) =>
   first(
     db

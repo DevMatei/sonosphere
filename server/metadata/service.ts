@@ -230,9 +230,9 @@ async function artistPhoto(
   await repo.setArtist(a.id, { spotifyId: s.id });
 }
 
-async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null): Promise<void> {
+async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null, row?: AlbumRow): Promise<void> {
   try {
-    const al = await repo.albumRow(id);
+    const al = row ?? (await repo.albumRow(id));
     if (!al) return;
     const found = hint !== undefined ? hint : al.mbid ? null : await src.mbAlbum(artist, al.title);
     const mbid = al.mbid || mbidOfAlbum(artist, al.title) || found?.mbid || null;
@@ -264,9 +264,9 @@ async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null):
   }
 }
 
-async function fillTrack(id: number, artist: string): Promise<void> {
+async function fillTrack(id: number, artist: string, row?: TrackRow): Promise<void> {
   try {
-    const t = await repo.trackRow(id);
+    const t = row ?? (await repo.trackRow(id));
     // a track filed with its album (from a scrobble) shows that album's cover: fill the album if nobody has
     if (t?.albumId && (await repo.claim("album", t.albumId, now() - MONTH))) await fillAlbum(t.albumId, artist);
     if (!t || (t.duration && t.albumId)) return;
@@ -339,7 +339,9 @@ export function coverNowPlaying(userId: number, trackId: number): void {
       const found = await once(`cover-now:${trackId}`, async () => {
         const before = await repo.trackAlbumCover(trackId);
         if (!before || before.imageId) return false;
-        await fillWanted("track", trackId, now() - MONTH);
+        const track = await repo.trackRow(trackId);
+        if (!track) return false;
+        await fillWantedTrack(track, now() - MONTH, new Map());
         return !!(await repo.trackAlbumCover(trackId))?.imageId;
       });
       if (found) listeningChanged(userId, "scrobbles");
@@ -570,14 +572,45 @@ async function backfill() {
 // at most half the time, so the backlog of entries never looked up always moves too
 async function fillAllWanted(due: number) {
   const half = Date.now() + 9_000;
-  for (const w of await setTake(WANTED, 40)) {
+  const wanted = await setTake(WANTED, 40);
+  const entries = wanted.flatMap((key) => {
+    const [kind, n] = key.split(":");
+    const id = Number(n);
+    if (!Number.isInteger(id) || id <= 0 || id > 2_147_483_647) return [];
+    return [{ key, kind, id }];
+  });
+  const batch = await loadWantedRows(entries).catch(async (e) => {
+    await setAdd(WANTED, wanted, 20_000);
+    throw e;
+  });
+  for (const { key, kind, id } of entries) {
     if (Date.now() > half) {
-      await setAdd(WANTED, [w], 20_000);
+      await setAdd(WANTED, [key], 20_000);
       continue;
     }
-    const [kind, n] = w.split(":");
-    await fillWanted(kind as "artist" | "album" | "track", Number(n), due).catch(quiet(`wanted ${w}`));
+    const onError = quiet(`wanted ${key}`);
+    if (kind === "artist") await fillWantedArtist(id, due).catch(onError);
+    if (kind === "album") {
+      const album = batch.albums.get(id);
+      if (album) await fillWantedAlbum(album, due, batch.names).catch(onError);
+    }
+    if (kind === "track") {
+      const track = batch.tracks.get(id);
+      if (track) await fillWantedTrack(track, due, batch.names).catch(onError);
+    }
   }
+}
+
+async function loadWantedRows(entries: { kind: string; id: number }[]) {
+  const [albums, tracks] = await Promise.all([
+    repo.albumRows(entries.filter((r) => r.kind === "album").map((r) => r.id)),
+    repo.trackRows(entries.filter((r) => r.kind === "track").map((r) => r.id)),
+  ]);
+  return {
+    albums: new Map(albums.map((r) => [r.id, r])),
+    tracks: new Map(tracks.map((r) => [r.id, r])),
+    names: await namesFor([...albums, ...tracks]),
+  };
 }
 
 // four at a time: most of each is waiting on a download
@@ -601,34 +634,44 @@ async function inParallel(n: number, jobs: (() => Promise<void>)[]) {
   await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
 }
 
-/** Looked up in full if it never was, else just asked of the outside sources not yet asked. */
-async function fillWanted(kind: "artist" | "album" | "track", id: number, due: number) {
-  if (kind === "artist") {
-    if (await repo.claim("artist", id, due)) return fillArtist(id);
-    const a = await repo.artistRow(id);
-    if (a && !a.imageId && !a.spAt) await artistPhoto(a, a.mbid);
-    return;
-  }
-  if (kind === "album") {
-    const al = await repo.albumRow(id);
-    if (!al || al.imageId) return;
-    const artist = (await repo.artistNames([al.artistId])).get(al.artistId) ?? "";
-    if (await repo.claim("album", id, due)) return fillAlbum(id, artist);
-    if (al.spAt && al.lfAt) return;
-    await findCover(
-      id,
-      null,
-      albumOnSpotify(id, al.spAt, artist, al.title),
-      albumOnLastfm(id, al.lfAt, artist, al.title)
-    );
-    return;
-  }
-  const t = await repo.trackRow(id);
-  if (!t) return;
-  const artist = (await repo.artistNames([t.artistId])).get(t.artistId) ?? "";
-  if (await repo.claim("track", id, due)) return fillTrack(id, artist);
-  if (t.albumId) await fillWanted("album", t.albumId, due);
-  else if (!t.lfAt) await lastfmTrack(t, artist);
+type AlbumRow = NonNullable<Awaited<ReturnType<typeof repo.albumRow>>>;
+type TrackRow = NonNullable<Awaited<ReturnType<typeof repo.trackRow>>>;
+
+async function wantedArtistName(id: number, names: Map<number, string>) {
+  const cached = names.get(id);
+  if (cached !== undefined) return cached;
+  const name = (await repo.artistNames([id])).get(id) ?? "";
+  names.set(id, name);
+  return name;
+}
+
+async function fillWantedArtist(id: number, due: number) {
+  if (await repo.claim("artist", id, due)) return fillArtist(id);
+  const a = await repo.artistRow(id);
+  if (a && !a.imageId && !a.spAt) await artistPhoto(a, a.mbid);
+}
+
+async function fillWantedAlbum(al: AlbumRow, due: number, names: Map<number, string>) {
+  if (al.imageId) return;
+  const { id } = al;
+  const artist = await wantedArtistName(al.artistId, names);
+  if (await repo.claim("album", id, due)) return fillAlbum(id, artist, undefined, al);
+  if (al.spAt && al.lfAt) return;
+  await findCover(
+    id,
+    null,
+    albumOnSpotify(id, al.spAt, artist, al.title),
+    albumOnLastfm(id, al.lfAt, artist, al.title)
+  );
+}
+
+async function fillWantedTrack(t: TrackRow, due: number, names: Map<number, string>) {
+  const artist = await wantedArtistName(t.artistId, names);
+  if (await repo.claim("track", t.id, due)) return fillTrack(t.id, artist, t);
+  if (t.albumId) {
+    const album = await repo.albumRow(t.albumId);
+    if (album) await fillWantedAlbum(album, due, names);
+  } else if (!t.lfAt) await lastfmTrack(t, artist);
   else if (!t.spAt) await spotifyTrack(t, artist);
 }
 
