@@ -2,7 +2,6 @@
 // Ported from BrookenRecord/studio-activity (plugin/src/PresenceManager/createPresenceManager.luau).
 import * as Sentry from "@sentry/bun";
 import { SITE_URL } from "../mail";
-import { nowPlaying } from "../listening/repo";
 import { onListeningChange } from "../realtime";
 import { exclusive, publish, setJson, subscribe, takeJson, tryGetJson } from "../kv";
 import { digest, now, rid } from "../util";
@@ -11,7 +10,6 @@ import { discordIdOf } from "../discord/repo";
 import { bad } from "../http";
 import * as api from "./api";
 import * as repo from "./repo";
-import type { NowPlaying } from "../../shared/listening";
 import type {
   PresencePreferences,
   PresencePreferencesPatch,
@@ -46,6 +44,7 @@ let logo: Promise<string> | undefined;
 const pendingSyncs = new Map<number, number>();
 const expiries = new Map<number, number>();
 const chains = new Map<number, Promise<void>>();
+let syncingDuringSweep: Set<number> | undefined;
 
 function notify(userId: number) {
   publish("presence", JSON.stringify({ userId })).catch((e) => console.error("Discord presence notify:", e));
@@ -88,6 +87,7 @@ function sweepDeadlines() {
 
 // one API conversation per listener at a time, so a heartbeat cannot overwrite a fresher sync
 function enqueue(userId: number, job: () => Promise<void>) {
+  syncingDuringSweep?.add(userId);
   const prev = chains.get(userId) ?? Promise.resolve();
   const next = prev.then(job, job);
   chains.set(userId, next);
@@ -147,7 +147,11 @@ function logoImage(): Promise<string> {
 
 const activityText = (s: string, max = TEXT_LIMIT) => s.slice(0, max).toWellFormed();
 
-async function activityOf(p: NowPlaying, startedAt: number, prefs: PresencePreferences): Promise<api.Activity> {
+async function activityOf(
+  p: repo.PlayingLink["playing"],
+  startedAt: number,
+  prefs: PresencePreferences
+): Promise<api.Activity> {
   const a: api.Activity = {
     type: 2,
     name: APP_NAME,
@@ -206,21 +210,18 @@ async function dropSession(userId: number, link: repo.Link | null, session: Sess
 }
 
 /** Reconciles the headless session with what is playing now. `keepAlive` also refreshes an unchanged track. */
-async function sync(userId: number, keepAlive = false) {
-  const link = await repo.findLink(userId);
+async function sync(userId: number, keepAlive = false, snapshot?: repo.PlayingLink) {
+  const current = snapshot ?? (await repo.playingLinks(userId))[0];
   const stored = await tryGetJson<Session>(sessionKey(userId));
   if (!stored.ok && !stored.value) return;
   const session = stored.value;
-  if (!link || !link.on || link.broken || link.banned) {
-    if (session) await dropSession(userId, link, session);
-    return;
-  }
 
-  const playing = await nowPlaying(userId);
-  if (!playing) {
-    if (session) await dropSession(userId, link, session);
+  if (!current) {
+    scheduleExpiry(userId, 0);
+    if (session) await dropSession(userId, await repo.findLink(userId), session);
     return;
   }
+  const { link, playing } = current;
   // now-playing rows are rewritten while the same track keeps playing: anchor the timer to when it first appeared
   const sameTrack = !!session && session.trackId === playing.trackId;
   const startedAt = sameTrack ? session.startedAt : playing.startedAt;
@@ -232,6 +233,7 @@ async function sync(userId: number, keepAlive = false) {
     activityHash: digest(JSON.stringify(activity)),
   };
   if (next.endAt <= now()) {
+    scheduleExpiry(userId, 0);
     if (session) await dropSession(userId, link, session);
     return;
   }
@@ -348,6 +350,7 @@ export async function disconnect(userId: number): Promise<void> {
   const link = await repo.findLink(userId);
   const session = await takeJson<Session>(sessionKey(userId));
   await repo.dropLink(userId);
+  scheduleExpiry(userId, 0);
   notify(userId);
   if (!link) return;
   if (session) await dropSession(userId, link, session);
@@ -363,6 +366,30 @@ const g = globalThis as {
 };
 
 let running = false;
+
+async function sweep(keepAlive: boolean, run: object | undefined) {
+  if (syncingDuringSweep) return;
+  const busy = new Set(chains.keys());
+  syncingDuringSweep = busy;
+  try {
+    const rows = await repo.playingLinks();
+    if (g.__spinPresenceRun !== run) return;
+    const idle = new Set(expiries.keys());
+    for (const row of rows) {
+      const { userId } = row.link;
+      idle.delete(userId);
+      // A sync that ran while the query was in flight may have changed playback or credentials.
+      const snapshot = busy.has(userId) ? undefined : row;
+      enqueue(userId, () => sync(userId, keepAlive, snapshot));
+    }
+    for (const userId of idle) enqueue(userId, () => sync(userId));
+  } catch (e) {
+    console.error("Discord presence sweep:", e);
+  } finally {
+    syncingDuringSweep = undefined;
+  }
+}
+
 async function hold() {
   if (running || !enabled()) return;
   running = true;
@@ -372,18 +399,11 @@ async function hold() {
     await exclusive("discord-rich-presence", 60_000, async () => {
       if (g.__spinPresenceRun !== run) return;
       active = true;
-      const sweep = (keepAlive: boolean) =>
-        repo.workingLinks().then(
-          (links) => {
-            for (const l of links) enqueue(l.userId, () => sync(l.userId, keepAlive));
-          },
-          (e) => console.error("Discord presence sweep:", e)
-        );
-      const beat = setInterval(() => sweep(true), HEARTBEAT_EVERY);
+      const beat = setInterval(() => sweep(true, run), HEARTBEAT_EVERY);
       const deadlines = setInterval(sweepDeadlines, DEADLINE_SWEEP_EVERY);
       try {
         // resume whatever is playing right away, without waiting for the next play event
-        await sweep(false);
+        await sweep(false, run);
         while (g.__spinPresenceRun === run) await Bun.sleep(1000);
       } finally {
         active = false;
