@@ -98,10 +98,10 @@ test("deletes a conditionally unused row before deleting the returned storage ke
     "begin",
     "lock",
     "delete-row",
-    "delete:img/image-a.webp",
-    "delete:img/image-a-s.webp",
     "release",
     "commit",
+    "delete:img/image-a.webp",
+    "delete:img/image-a-s.webp",
   ]);
   expect(state.refQueries).toBe(4);
   const candidate = state.queries.find(({ sql }) => sql.startsWith('select "id" from "images"'))!;
@@ -118,7 +118,7 @@ test("deletes a conditionally unused row before deleting the returned storage ke
 
 const id = (n: number) => n.toString(16).padStart(32, "0");
 
-test("text references are collected once per batch and keep linked pictures from deletion", async () => {
+test("text references are collected per sweep and keep linked pictures from deletion", async () => {
   const first = id(1);
   const second = id(2);
   state.candidates = [
@@ -132,7 +132,7 @@ test("text references are collected once per batch and keep linked pictures from
   await run();
 
   expect(state.events).toEqual(["select", "begin", "lock", "delete-row", "commit"]);
-  // one pass over each text source for the candidates plus one recheck inside the batch
+  // one pass over each text source for the candidates plus one recheck inside the transaction
   expect(state.refQueries).toBe(4);
   const candidate = state.queries.find(({ sql }) => sql.startsWith('select "id" from "images"'))!;
   expect(candidate.sql).toContain("not in");
@@ -165,25 +165,21 @@ test("a removed row without a storage key needs no object deletion", async () =>
   expect(state.events).toEqual(["select", "begin", "lock", "delete-row", "release", "commit"]);
 });
 
-test("batches row deletes and releases the total bytes once per batch", async () => {
+test("deletes all rows in one transaction and releases their total bytes once", async () => {
   state.candidates = Array.from({ length: 9 }, (_, i) => ({ id: `image-${i}`, key: null }));
-  state.deleteResults = [Array.from({ length: 8 }, () => ({ key: null, size: 10 })), [{ key: null, size: 20 }]];
+  state.deleteResults = [Array.from({ length: 9 }, () => ({ key: null, size: 10 }))];
 
   await run();
 
   const deletes = state.queries.filter(({ sql }) => sql.startsWith('delete from "images"'));
-  expect(deletes.map(({ params }) => params.slice(0, -1))).toEqual([
-    state.candidates.slice(0, 8).map(({ id }) => id),
-    ["image-8"],
-  ]);
+  expect(deletes).toHaveLength(1);
+  expect(deletes[0]!.params.slice(0, 9)).toEqual(state.candidates.map(({ id }) => id));
   const releases = state.queries.filter(({ sql }) => sql.startsWith('update "site_storage"'));
-  expect(releases.map(({ params }) => params)).toEqual([
-    [80, 1],
-    [20, 1],
-  ]);
+  expect(releases.map(({ params }) => params)).toEqual([[90, 1]]);
+  expect(state.events.filter((event) => event === "commit")).toHaveLength(1);
 });
 
-test("a partial storage failure rolls back the batch after its storage calls settle", async () => {
+test("a storage failure after commit still leaves the rows deleted", async () => {
   state.candidates = [
     { id: "image-a", key: "img/image-a" },
     { id: "image-b", key: "img/image-b" },
@@ -204,16 +200,17 @@ test("a partial storage failure rolls back the batch after its storage calls set
     "begin",
     "lock",
     "delete-row",
+    "release",
+    "commit",
     "delete:img/image-a.webp",
     "delete:img/image-a-s.webp",
     "delete:img/image-b.webp",
     "delete:img/image-b-s.webp",
-    "rollback",
   ]);
   expect(state.queries.filter(({ sql }) => sql.startsWith('delete from "images"'))).toHaveLength(1);
 });
 
-test("starts storage deletes concurrently and waits for pending deletes before rollback", async () => {
+test("commits before storage deletes and waits for pending deletes", async () => {
   state.candidates = [
     { id: "image-a", key: null },
     { id: "image-b", key: null },
@@ -232,8 +229,31 @@ test("starts storage deletes concurrently and waits for pending deletes before r
     await pending.promise;
   });
   await started.promise;
+  expect(state.events).toContain("commit");
   expect(state.events).not.toContain("rollback");
   pending.resolve();
   await expect(sweep).rejects.toThrow("delete failed");
-  expect(state.events.at(-1)).toBe("rollback");
+  expect(state.events).not.toContain("rollback");
+});
+
+test("deletes object files with bounded concurrency", async () => {
+  state.candidates = [{ id: "image-a", key: null }];
+  state.deleteResults = [Array.from({ length: 6 }, (_, i) => ({ key: `k${i}`, size: 1 }))];
+  const gate = Promise.withResolvers<void>();
+  let active = 0;
+  let started = 0;
+  let most = 0;
+  const sweep = sweepUnused(conn as unknown as Conn, async () => {
+    active++;
+    most = Math.max(most, active);
+    started++;
+    if (started === 4) gate.resolve();
+    await gate.promise;
+    active--;
+  });
+  await gate.promise;
+  expect(started).toBe(4);
+  gate.resolve();
+  await sweep;
+  expect(most).toBe(4);
 });

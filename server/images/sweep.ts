@@ -34,8 +34,17 @@ const unused = (db: Conn) =>
     )})`
   );
 
-const BATCH_SIZE = 8;
 const SWEEP_LIMIT = 200;
+const DELETE_CONCURRENCY = 4;
+
+async function deleteObjects(keys: string[], deleteFiles: (key: string) => Promise<void>): Promise<void> {
+  let failed: unknown;
+  for (let offset = 0; offset < keys.length; offset += DELETE_CONCURRENCY) {
+    const results = await Promise.allSettled(keys.slice(offset, offset + DELETE_CONCURRENCY).map(deleteFiles));
+    for (const result of results) if (result.status === "rejected" && failed === undefined) failed = result.reason;
+  }
+  if (failed !== undefined) throw failed;
+}
 
 // pictures younger than an hour are left alone: one just uploaded is not attached yet
 export async function sweepUnused(db: Conn, deleteFiles: (key: string) => Promise<void>): Promise<void> {
@@ -47,44 +56,53 @@ export async function sweepUnused(db: Conn, deleteFiles: (key: string) => Promis
     .where(and(unused(db), linked.size ? notInArray(images.id, [...linked]) : undefined, lt(images.createdAt, cutoff)))
     .orderBy(images.id)
     .limit(SWEEP_LIMIT);
-  for (let offset = 0; offset < rows.length; offset += BATCH_SIZE) {
-    const ids = rows.slice(offset, offset + BATCH_SIZE).map(({ id }) => id);
-    await db.transaction(async (tx) => {
-      // Lock before rechecking references so an FK attachment cannot slip between the check and delete.
-      const locked = await tx
-        .select({ id: images.id })
-        .from(images)
-        .where(and(inArray(images.id, ids), lt(images.createdAt, cutoff)))
-        .orderBy(images.id)
-        .for("update", { skipLocked: true });
-      if (!locked.length) return;
+  if (!rows.length) return;
 
-      const linked = await referencedIds(tx);
-      const removed = await tx
-        .delete(images)
-        .where(
-          and(
-            inArray(
-              images.id,
-              locked.map(({ id }) => id)
-            ),
-            linked.size ? notInArray(images.id, [...linked]) : undefined,
-            unused(tx)
-          )
+  const removed = await db.transaction(async (tx) => {
+    // Lock before rechecking references so an FK attachment cannot slip between the check and delete.
+    const locked = await tx
+      .select({ id: images.id })
+      .from(images)
+      .where(
+        and(
+          inArray(
+            images.id,
+            rows.map(({ id }) => id)
+          ),
+          lt(images.createdAt, cutoff)
         )
-        .returning({ key: images.key, size: images.size });
-      if (!removed.length) return;
+      )
+      .orderBy(images.id)
+      .for("update", { skipLocked: true });
+    if (!locked.length) return [];
 
-      // Keep the row locks until all storage calls settle, even when one fails.
-      const results = await Promise.allSettled(removed.flatMap(({ key }) => (key ? [deleteFiles(key)] : [])));
-      const failed = results.find((result) => result.status === "rejected");
-      if (failed) throw failed.reason;
+    const linked = await referencedIds(tx);
+    const deleted = await tx
+      .delete(images)
+      .where(
+        and(
+          inArray(
+            images.id,
+            locked.map(({ id }) => id)
+          ),
+          linked.size ? notInArray(images.id, [...linked]) : undefined,
+          unused(tx)
+        )
+      )
+      .returning({ key: images.key, size: images.size });
+    if (!deleted.length) return [];
 
-      const bytes = removed.reduce((sum, row) => sum + row.size, 0);
-      await tx
-        .update(siteStorage)
-        .set({ used: sql`${siteStorage.used} - ${bytes}` })
-        .where(eq(siteStorage.id, 1));
-    });
-  }
+    const bytes = deleted.reduce((sum, row) => sum + row.size, 0);
+    await tx
+      .update(siteStorage)
+      .set({ used: sql`${siteStorage.used} - ${bytes}` })
+      .where(eq(siteStorage.id, 1));
+    return deleted;
+  });
+
+  // Rows are gone first, so a failed object delete leaves an orphan rather than a row without files.
+  await deleteObjects(
+    removed.flatMap(({ key }) => (key ? [key] : [])),
+    deleteFiles
+  );
 }
