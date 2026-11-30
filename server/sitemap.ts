@@ -94,6 +94,8 @@ const sources = {
   },
 };
 
+const kinds = Object.keys(sources) as (keyof typeof sources)[];
+
 const xml = (root: "urlset" | "sitemapindex", entry: "url" | "sitemap", paths: string[]) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<${root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...new Set(paths)].map((path) => `<${entry}><loc>${escape(absolute(path))}</loc></${entry}>`).join("\n")}\n</${root}>`;
 
@@ -103,29 +105,44 @@ const xmlResponse = (body: string) =>
   });
 
 const filename = (kind: string, page: number) => `/sitemaps/${kind}-${page}.xml`;
+const sitemapFile = /^\/sitemaps\/([a-z]+)-(\d{1,6})\.xml$/;
+const pagesSitemap = xml("urlset", "url", Object.keys(landing));
+const robots = `User-agent: *\nAllow: /\nSitemap: ${absolute("/sitemap.xml")}\n`;
 
 async function indexPaths() {
-  const paths = await Promise.all(
-    Object.entries(sources).map(async ([kind, { table }]) => {
-      // Seek to the first ID past each bucket, skipping gaps without scanning the bucket's rows.
-      const rows = await db.execute<{ page: number }>(sql`
-        WITH RECURSIVE buckets(page) AS (
+  const buckets = kinds.map((kind, index) => {
+    const { table } = sources[kind];
+    const cte = sql.raw(`buckets_${index}`);
+    // Seek to the first ID past each bucket, skipping gaps without scanning the bucket's rows.
+    return {
+      cte,
+      definition: sql`
+        ${cte}(page) AS (
           (SELECT (${table.id} - 1) / ${size}::int FROM ${table}
            WHERE ${table.id} > 0 ORDER BY ${table.id} LIMIT 1)
           UNION ALL
-          SELECT next.page FROM buckets
+          SELECT next.page FROM ${cte}
           CROSS JOIN LATERAL (
             SELECT (${table.id} - 1) / ${size}::int AS page FROM ${table}
-            WHERE ${table.id} > (buckets.page + 1)::bigint * ${size}::int
+            WHERE ${table.id} > (${cte}.page + 1)::bigint * ${size}::int
             ORDER BY ${table.id} LIMIT 1
           ) AS next
         )
-        SELECT page FROM buckets ORDER BY page
-      `);
-      return rows.map(({ page }) => filename(kind, page));
-    })
-  );
-  return ["/sitemaps/pages.xml", ...paths.flat()];
+      `,
+    };
+  });
+  const rows = await db.execute<{ kind: number; page: number }>(sql`
+    WITH RECURSIVE ${sql.join(
+      buckets.map(({ definition }) => definition),
+      sql`, `
+    )}
+    ${sql.join(
+      buckets.map(({ cte }, index) => sql`SELECT ${index}::int AS kind, page FROM ${cte}`),
+      sql` UNION ALL `
+    )}
+    ORDER BY kind, page
+  `);
+  return ["/sitemaps/pages.xml", ...rows.map(({ kind, page }) => filename(kinds[kind]!, page))];
 }
 
 let index: Promise<string> | undefined;
@@ -133,7 +150,7 @@ let indexExpiresAt = 0;
 
 export const crawlerRoutes = {
   "/robots.txt": () =>
-    new Response(`User-agent: *\nAllow: /\nSitemap: ${absolute("/sitemap.xml")}\n`, {
+    new Response(robots, {
       headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" },
     }),
   "/sitemap.xml": async () => {
@@ -151,9 +168,9 @@ export const crawlerRoutes = {
     }
     return xmlResponse(await index);
   },
-  "/sitemaps/pages.xml": () => xmlResponse(xml("urlset", "url", Object.keys(landing))),
+  "/sitemaps/pages.xml": () => xmlResponse(pagesSitemap),
   "/sitemaps/*": async (req: Request) => {
-    const [, kind, page] = /^\/sitemaps\/([a-z]+)-(\d{1,6})\.xml$/.exec(new URL(req.url).pathname) ?? [];
+    const [, kind, page] = sitemapFile.exec(new URL(req.url).pathname) ?? [];
     if (!kind || !Object.hasOwn(sources, kind)) return new Response("Not found", { status: 404 });
     const { table, paths } = sources[kind as keyof typeof sources];
     const first = Number(page) * size;
