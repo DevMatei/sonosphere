@@ -19,6 +19,9 @@ const state = {
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: state.counts.shift() ?? 0 }] };
+  if (query.includes('from "dm_messages"') && query.includes('group by "dm_messages"."thread_id"')) {
+    return { rows: state.rows };
+  }
   if (query.includes('from "reports"')) return { rows: [[state.reported]] };
   if (query.includes("select count(*) from")) return { rows: [[state.counts.shift() ?? 0]] };
   return { rows: state.rows };
@@ -150,8 +153,8 @@ test("threadCountsFor groups messages, deletions and open reports in one query",
 
   const query = state.queries[0]!;
   expect(query.sql).toContain('from "dm_messages"');
-  expect(query.sql).toContain('left join "reports"');
-  expect(query.sql).toContain("count(distinct");
+  expect(query.sql).toContain('"reported"');
+  expect(query.sql).toContain("count(*) filter (where");
   expect(query.sql).toContain('group by "dm_messages"."thread_id"');
   expect(await repo.threadCountsFor([])).toEqual(new Map());
 });

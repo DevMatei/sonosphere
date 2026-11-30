@@ -55,20 +55,21 @@ export async function threadCountsFor(
   ids: number[]
 ): Promise<Map<number, { messages: number; deleted: number; reports: number }>> {
   if (!ids.length) return new Map();
+  const reported = db
+    .select({ targetId: reports.targetId, n: count().as("n") })
+    .from(reports)
+    .where(and(eq(reports.targetType, "dm"), eq(reports.status, "open")))
+    .groupBy(reports.targetId)
+    .as("reported");
   const rows = await db
     .select({
       threadId: dmMessages.threadId,
-      messages: sql<number>`count(distinct ${dmMessages.id})`.mapWith(Number),
-      deleted: sql<number>`count(distinct ${dmMessages.id}) filter (where ${dmMessages.deletedAt} is not null)`.mapWith(
-        Number
-      ),
-      reports: sql<number>`count(distinct ${reports.id})`.mapWith(Number),
+      messages: count(),
+      deleted: sql<number>`count(*) filter (where ${dmMessages.deletedAt} is not null)`.mapWith(Number),
+      reports: sql<number>`coalesce(sum(${reported.n}), 0)`.mapWith(Number),
     })
     .from(dmMessages)
-    .leftJoin(
-      reports,
-      and(eq(reports.targetType, "dm"), eq(reports.targetId, dmMessages.id), eq(reports.status, "open"))
-    )
+    .leftJoin(reported, eq(reported.targetId, dmMessages.id))
     .where(inArray(dmMessages.threadId, ids))
     .groupBy(dmMessages.threadId);
   return new Map(rows.map((r) => [r.threadId, { messages: r.messages, deleted: r.deleted, reports: r.reports }]));
