@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, type SQL } from "drizzle-orm";
+import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, journals, modNotes, sessions, shouts, users } from "../db/schema";
 import { digest } from "../util";
@@ -51,8 +51,11 @@ export async function setPasswordHash(
   });
 }
 // Personal data goes by cascade; catalogue contributions stay. `onlyIf` is an extra condition the row must still meet.
-export async function deleteAccount(userId: number, onlyIf?: SQL): Promise<boolean> {
+export async function deleteAccount(userId: number, onlyIf?: SQL, timeoutMs?: number): Promise<boolean> {
   return db.transaction(async (tx) => {
+    if (timeoutMs !== undefined) {
+      await tx.execute(sql`select set_config('transaction_timeout', ${`${timeoutMs}ms`}, true)`);
+    }
     const [row] = await tx
       .select({ id: users.id })
       .from(users)

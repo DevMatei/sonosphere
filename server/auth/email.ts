@@ -253,25 +253,38 @@ export async function warnUnverified(): Promise<void> {
   if (queued) wakeDelivery();
 }
 
+const PURGE_BATCH_SIZE = 10;
+const PURGE_TIMEOUT_MS = 15_000;
+
 // Imported profiles have placeholder addresses (@x.invalid) that can never be confirmed, so they are kept.
 // Nobody is deleted until a day after their last warning.
 export async function purgeUnverified(): Promise<void> {
+  const at = now();
+  const eligible = and(
+    unconfirmed(),
+    lt(users.registeredAt, at - UNVERIFIED_DAYS * DAY),
+    gte(users.purgeWarnedAt, sql`${users.registeredAt} + ${FINAL_WARNING}`),
+    lte(users.purgeWarnedAt, at - DAY)
+  );
   const due = await db
     .select({ id: users.id })
     .from(users)
-    .where(
-      and(
-        unconfirmed(),
-        lt(users.registeredAt, now() - UNVERIFIED_DAYS * DAY),
-        gte(users.purgeWarnedAt, sql`${users.registeredAt} + ${FINAL_WARNING}`),
-        lte(users.purgeWarnedAt, now() - DAY)
-      )
-    )
-    .limit(200);
+    .where(eligible)
+    .orderBy(asc(users.registeredAt), asc(users.id))
+    .limit(PURGE_BATCH_SIZE);
+  if (!due.length) return;
+
+  console.log(`purging up to ${due.length} unconfirmed account(s)`);
   let purged = 0;
+  let failed = 0;
   for (const u of due) {
-    // the condition re-checks in case they confirmed just now
-    if (await deleteAccount(u.id, isNull(users.emailVerifiedAt))) purged++;
+    try {
+      if (await deleteAccount(u.id, eligible, PURGE_TIMEOUT_MS)) purged++;
+    } catch (e) {
+      failed++;
+      console.error(`purge unconfirmed (user ${u.id}):`, e);
+      Sentry.captureException(e);
+    }
   }
-  if (purged) console.log(`purged ${purged} unconfirmed account(s)`);
+  console.log(`unconfirmed account purge: ${purged} purged, ${due.length - purged - failed} skipped, ${failed} failed`);
 }
