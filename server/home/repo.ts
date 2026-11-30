@@ -427,8 +427,16 @@ async function standings(period: LeaderPeriod): Promise<Standings> {
   return result;
 }
 
+const WARM_CONCURRENCY = 2;
+
 export async function warmStandings() {
-  for (const period of LEADER_PERIODS) await prepareStandings(period);
+  let next = 0;
+  const worker = async () => {
+    while (next < LEADER_PERIODS.length) {
+      await prepareStandings(LEADER_PERIODS[next++]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(WARM_CONCURRENCY, LEADER_PERIODS.length) }, worker));
 }
 
 export async function leaderboard(period: LeaderPeriod): Promise<Leaderboard> {
