@@ -104,7 +104,19 @@ const artistOf = async (p: Params) =>
   (await findArtist(text(p.artist))) ?? fail(6, "The artist you supplied could not be found");
 const trackOf = async (p: Params) => (await findTrack(text(p.artist), text(p.track))) ?? fail(6, "Track not found");
 const albumOf = async (p: Params) => (await findAlbum(text(p.artist), text(p.album))) ?? fail(6, "Album not found");
-const tagOf = async (p: Params) => (await findTag(text(p.tag))) ?? fail(6, "Tag not found");
+type FoundTag = NonNullable<Awaited<ReturnType<typeof findTag>>>;
+const foundTags = new Map<string, { tag: FoundTag | null; until: number }>();
+
+async function tagOf(p: Params): Promise<FoundTag> {
+  const name = text(p.tag);
+  const key = norm(name);
+  const hit = foundTags.get(key);
+  if (hit && hit.until > Date.now()) return hit.tag ?? fail(6, "Tag not found");
+  const tag = await findTag(name);
+  if (foundTags.size >= 500) foundTags.clear();
+  foundTags.set(key, { tag, until: Date.now() + SHAPE_TTL });
+  return tag ?? fail(6, "Tag not found");
+}
 
 async function userOf(name: unknown, fallback?: User): Promise<User> {
   const u = name ? await findByName(text(name)) : fallback;
@@ -918,7 +930,11 @@ const methods: Record<string, Method> = {
   },
   "tag.gettopartists": async (c) => {
     const g = await tagOf(c.p);
-    const rows = await repo.tagTopArtists(g.id, c.pg.limit, c.pg.offset);
+    const rows = await cached(
+      `compat:tag-topartists:${g.id}:${c.pg.limit}:${c.pg.offset}`,
+      () => repo.tagTopArtists(g.id, c.pg.limit, c.pg.offset),
+      SHAPE_TTL
+    );
     const artist = rows.map((a) => artistShape(c)({ name: a.name, image: a.image }));
     return { topartists: { artist: ranked(artist, c.pg), "@attr": { tag: g.name } } };
   },

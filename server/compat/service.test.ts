@@ -325,7 +325,10 @@ mock.module("./repo", () => ({
     return state.top.items;
   },
   albumTrackList: async () => state.personal.artists,
-  tagTopArtists: async () => state.tagArtists,
+  tagTopArtists: async (tagId: number, limit: number, offset: number) => {
+    state.calls.push(`tagTopArtists:${tagId}:${limit}:${offset}`);
+    return state.tagArtists;
+  },
   chartTopTags: async () => state.chartTags,
   tagCount: async () => 30,
   userArtistTagCounts: async (userId: number, limit: number, offset: number) => {
@@ -667,6 +670,19 @@ test("tag info, charts and similar tags are shaped", async () => {
   });
 
   await expect(api({ method: "tag.getinfo", tag: "missing" })).rejects.toMatchObject({ code: 6 });
+});
+
+test("tag top artists reuse the resolved tag and its cached page", async () => {
+  const name = `slowcore-${Date.now()}`;
+  state.tag = { id: 15, name };
+  state.tagArtists = [{ name: "Glass Harbor", image: "pic" }];
+
+  const first = await api({ method: "tag.gettopartists", tag: name, limit: 10, page: 2 });
+  const second = await api({ method: "tag.gettopartists", tag: name, limit: 10, page: 2 });
+
+  expect(second).toEqual(first);
+  expect(state.calls.filter((call) => call === `findTag:${name}`)).toHaveLength(1);
+  expect(state.calls.filter((call) => call === "tagTopArtists:15:10:10")).toHaveLength(1);
 });
 
 test("geo charts validate the country and page in SQL", async () => {
