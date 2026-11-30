@@ -40,10 +40,15 @@ const DEV_DIR = join(env.DATA_DIR || "data", "mail");
 type Message = { to: string; subject: string; text: string; html: string };
 export type Mail = Message & { token: string };
 
-export async function enqueue(tx: Tx, { token, ...m }: Mail): Promise<void> {
+export async function enqueueMany(tx: Tx, messages: Mail[]): Promise<void> {
+  if (!messages.length) return;
   const at = now();
-  await tx.insert(outbox).values({ ...m, token, nextAt: at, createdAt: at });
-  await tx.insert(mailLog).values({ token, to: m.to, subject: m.subject, queuedAt: at });
+  await tx.insert(outbox).values(messages.map((m) => ({ ...m, nextAt: at, createdAt: at })));
+  await tx.insert(mailLog).values(messages.map(({ token, to, subject }) => ({ token, to, subject, queuedAt: at })));
+}
+
+export function enqueue(tx: Tx, message: Mail): Promise<void> {
+  return enqueueMany(tx, [message]);
 }
 
 export async function send(mail: Mail): Promise<void> {

@@ -8,12 +8,11 @@ import { deleteAccount } from "../account/repo";
 import { bad, fail } from "../http";
 import { userLocale } from "../i18n";
 import { isLocale, type Locale } from "../../shared/i18n/core";
-import { enqueue, send, wakeDelivery } from "../mail";
+import { enqueue, enqueueMany, send, wakeDelivery } from "../mail";
 import * as mail from "../mail/templates";
 import { findById, type User } from "../users/repo";
 import { digest, first, now, rid } from "../util";
 import { emailTaken } from "./repo";
-import * as Sentry from "@sentry/bun";
 
 type Kind = "verify" | "change-confirm" | "change-approve" | "reset";
 const LIFE: Record<Kind, number> = {
@@ -200,8 +199,6 @@ const FINAL_WARNING = (UNVERIFIED_DAYS - 1) * DAY;
 const unconfirmed = () =>
   and(isNull(users.emailVerifiedAt), eq(users.isAdmin, false), notLike(users.email, "%.invalid"));
 
-const warningsBy = (at: number, deadline: number) => WARN_DAYS.filter((d) => at >= deadline - d * DAY).length;
-
 // a warning is owed when one of the thresholds has passed since the last one sent
 const owed = (at: number) =>
   or(
@@ -215,42 +212,45 @@ const owed = (at: number) =>
   );
 
 export async function warnUnverified(): Promise<void> {
-  const due = await db
-    .select()
-    .from(users)
-    .where(and(unconfirmed(), lte(users.registeredAt, now() - (UNVERIFIED_DAYS - WARN_DAYS[0]!) * DAY), owed(now())))
-    .orderBy(asc(users.registeredAt), asc(users.id))
-    .limit(200);
-  for (const u of due) {
-    const deadline = u.registeredAt + UNVERIFIED_DAYS * DAY;
-    const sent = u.purgeWarnedAt ? warningsBy(u.purgeWarnedAt, deadline) : 0;
-    if (warningsBy(now(), deadline) <= sent) continue;
+  const queued = await db.transaction(async (tx) => {
     const at = now();
-    const [claimed] = await db
-      .update(users)
-      .set({ purgeWarnedAt: at })
-      .where(
-        and(
-          eq(users.id, u.id),
-          isNull(users.emailVerifiedAt),
-          u.purgeWarnedAt ? eq(users.purgeWarnedAt, u.purgeWarnedAt) : isNull(users.purgeWarnedAt)
-        )
-      )
-      .returning({ id: users.id });
-    if (!claimed) continue;
-    const days = Math.max(1, Math.ceil((deadline - now()) / DAY));
-    try {
-      await send(mail.purgeWarningMail(userLocale(u), u.email, u.username, days, await issue(u.id, "verify", u.email)));
-    } catch (e) {
-      // a warning that never reached the outbox must not count towards deletion
-      await db
-        .update(users)
-        .set({ purgeWarnedAt: u.purgeWarnedAt })
-        .where(and(eq(users.id, u.id), eq(users.purgeWarnedAt, at)));
-      console.error(`purge warning (user ${u.id}):`, e);
-      Sentry.captureException(e);
-    }
-  }
+    const due = await tx
+      .select()
+      .from(users)
+      .where(and(unconfirmed(), lte(users.registeredAt, at - (UNVERIFIED_DAYS - WARN_DAYS[0]!) * DAY), owed(at)))
+      .orderBy(asc(users.registeredAt), asc(users.id))
+      .limit(200)
+      .for("update", { skipLocked: true });
+    if (!due.length) return false;
+
+    const warnings = due.map((u) => {
+      const token = rid(32);
+      const deadline = u.registeredAt + UNVERIFIED_DAYS * DAY;
+      const days = Math.max(1, Math.ceil((deadline - at) / DAY));
+      return {
+        message: mail.purgeWarningMail(userLocale(u), u.email, u.username, days, token),
+        verification: {
+          hash: digest(token),
+          userId: u.id,
+          kind: "verify",
+          email: u.email,
+          createdAt: at,
+          expiresAt: at + LIFE.verify,
+        },
+      };
+    });
+
+    const ids = due.map((u) => u.id);
+    await tx.delete(emailTokens).where(and(inArray(emailTokens.userId, ids), eq(emailTokens.kind, "verify")));
+    await tx.insert(emailTokens).values(warnings.map((warning) => warning.verification));
+    await enqueueMany(
+      tx,
+      warnings.map((warning) => warning.message)
+    );
+    await tx.update(users).set({ purgeWarnedAt: at }).where(inArray(users.id, ids));
+    return true;
+  });
+  if (queued) wakeDelivery();
 }
 
 // Imported profiles have placeholder addresses (@x.invalid) that can never be confirmed, so they are kept.
