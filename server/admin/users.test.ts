@@ -66,6 +66,9 @@ const state = {
   deleteEntry: null as Record<string, unknown> | null,
 };
 
+mock.module("../jellyfin/service", () => ({
+  forgetToken: () => {},
+}));
 mock.module("../auth/session", () => ({
   viewerOf: async () => ({ user: state.user, actor: state.actor }),
   impersonating: (user: Viewer | null, actor: Viewer | null) => !!user && !!actor && user.id !== actor.id,

@@ -3,6 +3,10 @@ import { afterAll, expect, mock, test } from "bun:test";
 mock.module("./db/client", () => ({
   db: {},
   pg: {},
+  importDb: {},
+  importPg: {},
+  housekeepingDb: {},
+  housekeepingPg: {},
   databaseUrl: "postgres://unused",
   preflight: false,
   transact: async () => {
@@ -12,6 +16,15 @@ mock.module("./db/client", () => ({
     throw new Error("unexpected query");
   },
   transactRetry: async () => {
+    throw new Error("unexpected transaction");
+  },
+  importTransact: async () => {
+    throw new Error("unexpected transaction");
+  },
+  importTransactRetry: async () => {
+    throw new Error("unexpected transaction");
+  },
+  housekeepingTransactRetry: async () => {
     throw new Error("unexpected transaction");
   },
 }));

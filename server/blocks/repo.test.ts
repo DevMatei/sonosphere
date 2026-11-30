@@ -31,6 +31,7 @@ mock.module("../db/client", () => ({
 }));
 mock.module("../users/appearance", () => ({
   styleCols: {},
+  appearanceCols: {},
   userAppearance: () => ({}),
   withCosmetics: <T>(rows: T[]) => rows.map((row) => ({ ...row, cosmetics: [] })),
 }));
