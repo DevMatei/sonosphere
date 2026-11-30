@@ -189,7 +189,7 @@ test("artistNames and artistsWithCounts use the artist table", async () => {
 
   state.rows = [[3, "Artist", 50, 2, 1]];
   expect(await repo.artistsWithCounts([3])).toEqual([{ id: 3, name: "Artist", scrobbles: 50, tracks: 2, albums: 1 }]);
-  expect(state.queries[1]!.params).toEqual([[3]]);
+  expect(state.queries[1]!.params).toEqual([3, 3, 3, 3]);
 });
 
 test("artistMove reports the target of a previous merge", async () => {
