@@ -301,6 +301,25 @@ test("a failed overview is not cached and is retried", async () => {
   expect(retried.status).toBe(200);
 });
 
+test("the overview cache evicts the least recently used entry", async () => {
+  state.user = null;
+  state.actor = null;
+  const call = (n: number) => request(`/api/charts/overview?from=${40_000 + n}&limit=7`);
+
+  for (let i = 0; i < 500; i++) await call(i);
+  await call(600);
+  await call(1);
+  await call(601);
+
+  let before = state.calls.length;
+  await call(1);
+  expect(state.calls).toHaveLength(before);
+
+  before = state.calls.length;
+  await call(2);
+  expect(state.calls.length).toBeGreaterThan(before);
+});
+
 test("the friends feed puts now-playing listeners first, then recent plays", async () => {
   state.openFollowees = [
     { id: 2, username: "older" },

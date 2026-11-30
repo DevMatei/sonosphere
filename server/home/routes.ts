@@ -62,6 +62,7 @@ router.get<Charts>("/api/charts", async (c) => {
 });
 
 const OVERVIEW_TTL = 30_000;
+const OVERVIEWS = 500;
 const overviews = new Map<string, { at: number; value: Promise<ChartsOverview> }>();
 
 function loadOverview(
@@ -94,16 +95,28 @@ function overview(
   viewerId: number | undefined
 ): Promise<ChartsOverview> {
   const key = `${from ?? ""}:${to ?? ""}:${pg.limit}:${pg.offset}:${viewerId ?? 0}`;
+  return cachedOverview(key, () => loadOverview(from, to, pg, viewerId));
+}
+
+function cachedOverview(key: string, load: () => Promise<ChartsOverview>): Promise<ChartsOverview> {
   const hit = overviews.get(key);
-  if (hit && Date.now() - hit.at < OVERVIEW_TTL) return hit.value;
-  if (overviews.size > 500) overviews.clear();
-  const value = loadOverview(from, to, pg, viewerId);
-  const entry = { at: Date.now(), value };
+  if (hit && Date.now() - hit.at < OVERVIEW_TTL) {
+    overviews.delete(key);
+    overviews.set(key, hit);
+    return hit.value;
+  }
+  overviews.delete(key);
+  const entry = { at: Date.now(), value: load() };
   overviews.set(key, entry);
-  value.catch(() => {
+  while (overviews.size > OVERVIEWS) {
+    const oldest = overviews.keys().next().value;
+    if (oldest === undefined) break;
+    overviews.delete(oldest);
+  }
+  entry.value.catch(() => {
     if (overviews.get(key) === entry) overviews.delete(key);
   });
-  return value;
+  return entry.value;
 }
 
 router.get<ChartsOverview>(
