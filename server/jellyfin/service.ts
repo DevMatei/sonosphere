@@ -107,13 +107,14 @@ async function tokenFor(link: repo.Link, force = false): Promise<string> {
 }
 
 async function request(link: repo.Link, path: string): Promise<Response> {
-  await requireReachable(link.url);
+  const resolved = await requireReachable(link.url);
   const attempt = async (token: string) => {
     try {
       return await pinnedFetch(`${link.url}${path}`, {
         headers: { "X-Emby-Token": token },
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
+        resolved,
       });
     } catch (e) {
       if (e instanceof HttpError) throw e;
@@ -170,11 +171,16 @@ export async function source(link: repo.Link, artist: string, track: string): Pr
 }
 
 export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
-  await requireReachable(link.url);
+  const resolved = await requireReachable(link.url);
   const play = async (token: string) => {
     const query = new URLSearchParams({ static: "true", api_key: token });
     try {
-      return await fetchStream(`${link.url}/Audio/${encodeURIComponent(id)}/stream?${query}`, range);
+      return await fetchStream(
+        `${link.url}/Audio/${encodeURIComponent(id)}/stream?${query}`,
+        range,
+        pinnedFetch,
+        resolved
+      );
     } catch (e) {
       if (e instanceof HttpError) throw e;
       return fail(502, "musicServerUnreachable");

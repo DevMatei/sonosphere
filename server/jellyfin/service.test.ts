@@ -3,7 +3,7 @@ import type { Viewer } from "../http";
 
 const state = {
   fetch: [] as (Response | Error)[],
-  fetchCalls: [] as { url: string; init?: RequestInit }[],
+  fetchCalls: [] as { url: string; init?: RequestInit & { resolved?: unknown } }[],
   reach: [] as string[],
   reachError: null as Error | null,
   saved: [] as { userId: number; fields: Record<string, unknown> }[],
@@ -11,7 +11,7 @@ const state = {
   removed: [] as number[],
   removedError: null as Error | null,
   stream: [] as (Response | Error)[],
-  streamCalls: [] as { url: string; range: string | null }[],
+  streamCalls: [] as { url: string; range: string | null; resolved?: unknown }[],
   attempt: true,
   matches: new Map<string, unknown[]>(),
   forgotten: [] as string[],
@@ -41,10 +41,13 @@ mock.module("../seal", () => ({
   seal: (value: string) => `sealed:${value}`,
   unseal: (value: string) => (value.startsWith("sealed:") ? value.slice(7) : null),
 }));
+const reached = { state: "ok" as const, addresses: [{ address: "203.0.113.4", family: 4 as const }] };
+
 mock.module("../music/reach", () => ({
   requireReachable: async (url: string) => {
     state.reach.push(url);
     if (state.reachError) throw state.reachError;
+    return reached;
   },
 }));
 mock.module("../music/pinned", () => ({
@@ -78,8 +81,8 @@ mock.module("./repo", () => ({
   },
 }));
 mock.module("./stream", () => ({
-  fetchStream: async (url: string, range: string | null) => {
-    state.streamCalls.push({ url, range });
+  fetchStream: async (url: string, range: string | null, _send?: unknown, resolved?: unknown) => {
+    state.streamCalls.push({ url, range, resolved });
     const next = state.stream.shift();
     if (!next) throw new Error("no queued stream response");
     if (next instanceof Error) throw next;
@@ -272,6 +275,7 @@ test("a source search returns our proxy and the album page", async () => {
     albumUrl: "https://jellyfin.test/web/index.html#!/details?id=album-1",
   });
   const search = state.fetchCalls.at(-1)!;
+  expect(search.init?.resolved).toBe(reached);
   expect(search.url).toContain("https://jellyfin.test/Items?");
   expect(search.url).toContain("searchTerm=Artist+Song");
   expect(search.url).toContain("includeItemTypes=Audio");
@@ -369,6 +373,7 @@ test("streaming passes through partial audio and the source metadata", async () 
   expect(state.streamCalls[0]).toEqual({
     url: expect.stringContaining("/Audio/id%20with%20space/stream?"),
     range: "bytes=0-4",
+    resolved: reached,
   });
 });
 
@@ -404,6 +409,7 @@ test("a 416 stream response is passed through", async () => {
 
   expect(response.status).toBe(416);
   expect(response.headers.get("content-range")).toBe("bytes */10");
+  expect(state.streamCalls[0]!.resolved).toBe(reached);
 });
 
 test("an expired stream token is refreshed once", async () => {
