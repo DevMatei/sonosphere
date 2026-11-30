@@ -29,6 +29,7 @@ const STATE_LIFE = 10 * 60;
 const SESSION_LIFE = 20 * 60_000;
 const HEARTBEAT_EVERY = 15 * 60_000;
 const SYNC_DEBOUNCE = 1500;
+const DEADLINE_SWEEP_EVERY = 250;
 const MAX_RETRIES = 3;
 const REFRESH_BUFFER = 3600;
 const APP_NAME = "Sonosphere";
@@ -42,8 +43,8 @@ type Session = { token: string; trackId: number; startedAt: number; endAt: numbe
 let active = false;
 let cooldownUntil = 0;
 let logo: Promise<string> | undefined;
-const timers = new Map<number, ReturnType<typeof setTimeout>>();
-const expiries = new Map<number, ReturnType<typeof setTimeout>>();
+const pendingSyncs = new Map<number, number>();
+const expiries = new Map<number, number>();
 const chains = new Map<number, Promise<void>>();
 
 function notify(userId: number) {
@@ -62,28 +63,27 @@ onListeningChange((userId) => {
 });
 
 function schedule(userId: number) {
-  clearTimeout(timers.get(userId));
-  timers.set(
-    userId,
-    setTimeout(() => {
-      timers.delete(userId);
-      enqueue(userId, () => sync(userId));
-    }, SYNC_DEBOUNCE)
-  );
+  pendingSyncs.set(userId, performance.now() + SYNC_DEBOUNCE);
 }
 
 function scheduleExpiry(userId: number, endAt: number) {
-  clearTimeout(expiries.get(userId));
+  const remaining = endAt * 1000 - Date.now();
+  if (active && remaining > 0) {
+    expiries.set(userId, performance.now() + remaining);
+    return;
+  }
   expiries.delete(userId);
-  const delay = Math.min(Math.max(0, (endAt - now()) * 1000), 2_147_000_000);
-  if (!delay) return;
-  expiries.set(
-    userId,
-    setTimeout(() => {
-      expiries.delete(userId);
+}
+
+function sweepDeadlines() {
+  const time = performance.now();
+  for (const deadlines of [pendingSyncs, expiries]) {
+    for (const [userId, deadline] of deadlines) {
+      if (deadline > time) continue;
+      deadlines.delete(userId);
       enqueue(userId, () => sync(userId));
-    }, delay)
-  );
+    }
+  }
 }
 
 // one API conversation per listener at a time, so a heartbeat cannot overwrite a fresher sync
@@ -133,7 +133,6 @@ async function accessToken(link: repo.Link): Promise<string> {
 }
 
 async function markBroken(userId: number) {
-  clearTimeout(expiries.get(userId));
   expiries.delete(userId);
   await repo.updateLink(userId, { broken: true });
   console.warn(`Discord presence: user ${userId} needs to connect again`);
@@ -193,9 +192,7 @@ async function activityOf(p: NowPlaying, startedAt: number, prefs: PresencePrefe
 }
 
 async function dropSession(userId: number, link: repo.Link | null, session: Session) {
-  clearTimeout(timers.get(userId));
-  timers.delete(userId);
-  clearTimeout(expiries.get(userId));
+  pendingSyncs.delete(userId);
   expiries.delete(userId);
   await takeJson(sessionKey(userId));
   // without a working grant there is no way to delete; the session expires on its own
@@ -246,7 +243,6 @@ async function sync(userId: number, keepAlive = false) {
     access = await accessToken(link);
   } catch (e) {
     if (e instanceof api.Revoked) {
-      clearTimeout(expiries.get(userId));
       expiries.delete(userId);
       await takeJson(sessionKey(userId));
       await markBroken(userId);
@@ -384,15 +380,18 @@ async function hold() {
           (e) => console.error("Discord presence sweep:", e)
         );
       const beat = setInterval(() => sweep(true), HEARTBEAT_EVERY);
-      // resume whatever is playing right away, without waiting for the next play event
-      await sweep(false);
-      while (g.__spinPresenceRun === run) await Bun.sleep(1000);
-      active = false;
-      clearInterval(beat);
-      for (const t of timers.values()) clearTimeout(t);
-      timers.clear();
-      for (const t of expiries.values()) clearTimeout(t);
-      expiries.clear();
+      const deadlines = setInterval(sweepDeadlines, DEADLINE_SWEEP_EVERY);
+      try {
+        // resume whatever is playing right away, without waiting for the next play event
+        await sweep(false);
+        while (g.__spinPresenceRun === run) await Bun.sleep(1000);
+      } finally {
+        active = false;
+        clearInterval(beat);
+        clearInterval(deadlines);
+        pendingSyncs.clear();
+        expiries.clear();
+      }
     });
   } catch (e) {
     console.error("Discord presence:", e);
