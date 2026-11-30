@@ -827,6 +827,13 @@
       "when": 1796060016754,
       "tag": "0117_tricky_secret_warriors",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1796060056237,
+      "tag": "0118_tricky_luckman",
+      "breakpoints": true
     }
   ]
 }

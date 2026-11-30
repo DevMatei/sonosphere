@@ -62,7 +62,7 @@ mock.module("../dm/service", () => ({
 const repo = await import("./messages.repo");
 
 const actor = { id: 1, username: "admin" };
-const threadRow = [4, 9, 10, "active", 9, 100, 200, 0, 0, 0, 0];
+const threadRow = [4, 9, 10, "active", 9, 100, 200, 0, 0, 0, 0, 0];
 
 beforeEach(() => {
   state.rows = [];
@@ -99,6 +99,7 @@ test("listThreads joins both people and applies user, text and status filters", 
       requesterId: 9,
       createdAt: 100,
       lastAt: 200,
+      lastMessageId: 0,
       loRead: 0,
       hiRead: 0,
       loCleared: 0,

@@ -1287,6 +1287,7 @@ export const dmThreads = pgTable(
     requesterId: integer("requester_id").notNull(),
     createdAt: integer("created_at").notNull(),
     lastAt: integer("last_at").notNull(),
+    lastMessageId: integer("last_message_id").default(0).notNull(),
     loRead: integer("lo_read").default(0).notNull(),
     hiRead: integer("hi_read").default(0).notNull(),
     loCleared: integer("lo_cleared").default(0).notNull(),

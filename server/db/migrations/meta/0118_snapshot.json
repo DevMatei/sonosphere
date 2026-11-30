@@ -1,5 +1,5 @@
 {
-  "id": "808ee64f-1c9c-4aa8-9e42-db9cff07d071",
+  "id": "a7891b93-7e42-4c2a-9ba0-505670b6e6e8",
   "prevId": "68b48c7a-8917-4a86-ab9e-081fad46e443",
   "version": "7",
   "dialect": "postgresql",
@@ -2846,6 +2846,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "last_message_id": {
+          "name": "last_message_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "lo_read": {
           "name": "lo_read",

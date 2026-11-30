@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 
 type Query = { sql: string; params: unknown[] };
 
-type ThreadRow = [number, number, number, string, number, number, number, number, number, number, number];
+type ThreadRow = [number, number, number, string, number, number, number, number, number, number, number, number];
 type MessageRow = [number, number, number, string, number, number | null, number | null];
 
 const thread = (
@@ -12,7 +12,14 @@ const thread = (
   hi: number,
   status = "active",
   requester = lo,
-  overrides: Partial<{ lastAt: number; loRead: number; hiRead: number; loCleared: number; hiCleared: number }> = {}
+  overrides: Partial<{
+    lastAt: number;
+    lastMessageId: number;
+    loRead: number;
+    hiRead: number;
+    loCleared: number;
+    hiCleared: number;
+  }> = {}
 ): ThreadRow => [
   id,
   lo,
@@ -21,6 +28,7 @@ const thread = (
   requester,
   1_700_000_000,
   overrides.lastAt ?? 1_700_000_100,
+  overrides.lastMessageId ?? 1_700_000_200,
   overrides.loRead ?? 0,
   overrides.hiRead ?? 0,
   overrides.loCleared ?? 0,
@@ -43,10 +51,11 @@ const asThread = (row: ThreadRow) => ({
   requesterId: row[4]!,
   createdAt: row[5]!,
   lastAt: row[6]!,
-  loRead: row[7]!,
-  hiRead: row[8]!,
-  loCleared: row[9]!,
-  hiCleared: row[10]!,
+  lastMessageId: row[7]!,
+  loRead: row[8]!,
+  hiRead: row[9]!,
+  loCleared: row[10]!,
+  hiCleared: row[11]!,
 });
 
 const state = {
@@ -239,21 +248,22 @@ test("listThreads filters by box, clearing and cursor", async () => {
   expect(await repo.listThreads(7, "requests", 500, 20)).toHaveLength(2);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('"t"."status" =');
-  expect(query!.sql).toContain('"t"."requester_id" <>');
-  expect(query!.sql).toContain('exists (select 1 from "dm_messages" "m"');
-  expect(query!.sql).toContain('"t"."last_at" <');
-  expect(query!.sql).toContain('order by "t"."last_at" desc');
-  expect(query!.params).toEqual([7, 7, "request", 7, 7, 7, 500, 20]);
+  expect(query!.sql).toContain('"dm_threads"."status" =');
+  expect(query!.sql).toContain('"dm_threads"."requester_id" <>');
+  expect(query!.sql).toContain('"dm_threads"."last_message_id" > case');
+  expect(query!.sql).not.toContain("dm_messages");
+  expect(query!.sql).toContain('"dm_threads"."last_at" <');
+  expect(query!.sql).toContain('order by "dm_threads"."last_at" desc');
+  expect(query!.params).toEqual([7, 7, "request", 7, 7, 500, 20]);
 });
 
 test("listThreads shows the inbox an accepted thread or one you started", async () => {
   await repo.listThreads(7, "inbox", 500, 20);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('"t"."status" =');
-  expect(query!.sql).not.toContain('"t"."requester_id" <>');
-  expect(query!.params).toEqual([7, 7, "active", 7, 7, 7, 500, 20]);
+  expect(query!.sql).toContain('"dm_threads"."status" =');
+  expect(query!.sql).not.toContain('"dm_threads"."requester_id" <>');
+  expect(query!.params).toEqual([7, 7, "active", 7, 7, 500, 20]);
 });
 
 test("unreadCounts separates accepted unread threads from incoming requests", async () => {
@@ -557,7 +567,7 @@ test("addMessageTx marks the thread read for the sending side and moves it up", 
   });
 
   expect(state.queries[1]!.sql).toContain('update "dm_threads"');
-  expect(state.queries[1]!.params).toEqual([100, 9, 3]);
+  expect(state.queries[1]!.params).toEqual([100, 9, 9, 3]);
 });
 
 test("addMessageTx marks the high side read when the high user sends", async () => {
@@ -566,7 +576,7 @@ test("addMessageTx marks the high side read when the high user sends", async () 
 
   await repo.addMessageTx(db as never, asThread(thread(3, 7, 8)), 8, "Hi", 100);
 
-  expect(state.queries[1]!.params).toEqual([100, 9, 3]);
+  expect(state.queries[1]!.params).toEqual([100, 9, 9, 3]);
 });
 
 test("raiseFlag skips accounts that already have an open flag of the kind", async () => {

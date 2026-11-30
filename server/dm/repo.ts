@@ -138,32 +138,31 @@ export const activeThreadFor = (id: number, userId: number): Promise<Thread | nu
   );
 
 // Threads someone cleared that have had nothing since are left out.
+const clearedBy = (userId: number) =>
+  sql`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.loCleared} else ${dmThreads.hiCleared} end`;
+
 export function listThreads(
   userId: number,
   box: "inbox" | "requests",
   before: number,
   limit: number
 ): Promise<Thread[]> {
-  const t = alias(dmThreads, "t");
-  const m = alias(dmMessages, "m");
   const which =
     box === "requests"
-      ? and(eq(t.status, "request"), ne(t.requesterId, userId))
-      : or(eq(t.status, "active"), eq(t.requesterId, userId));
-  const kept = db
-    .select({ one: sql`1` })
-    .from(m)
-    .where(
-      and(
-        eq(m.threadId, t.id),
-        or(and(eq(t.userLo, userId), gt(m.id, t.loCleared)), and(ne(t.userLo, userId), gt(m.id, t.hiCleared)))
-      )
-    );
+      ? and(eq(dmThreads.status, "request"), ne(dmThreads.requesterId, userId))
+      : or(eq(dmThreads.status, "active"), eq(dmThreads.requesterId, userId));
   return db
     .select()
-    .from(t)
-    .where(and(or(eq(t.userLo, userId), eq(t.userHi, userId)), which, exists(kept), lt(t.lastAt, before)))
-    .orderBy(desc(t.lastAt))
+    .from(dmThreads)
+    .where(
+      and(
+        or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)),
+        which,
+        gt(dmThreads.lastMessageId, clearedBy(userId)),
+        lt(dmThreads.lastAt, before)
+      )
+    )
+    .orderBy(desc(dmThreads.lastAt))
     .limit(limit);
 }
 
@@ -255,8 +254,6 @@ export const clearFor = async (threadId: number, side: Side, messageId: number):
   await db.update(dmThreads).set(set).where(eq(dmThreads.id, threadId));
 };
 
-const clearedBy = (userId: number) =>
-  sql`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.loCleared} else ${dmThreads.hiCleared} end`;
 const seenBy = (userId: number) =>
   sql`case when ${dmThreads.userLo} = ${userId} then greatest(${dmThreads.loRead}, ${dmThreads.loCleared}) else greatest(${dmThreads.hiRead}, ${dmThreads.hiCleared}) end`;
 
@@ -509,7 +506,7 @@ export async function addMessageTx(
   const read = thread.userLo === senderId ? { loRead: message.id } : { hiRead: message.id };
   const [updated] = await tx
     .update(dmThreads)
-    .set({ lastAt: at, ...read })
+    .set({ lastAt: at, lastMessageId: message.id, ...read })
     .where(eq(dmThreads.id, thread.id))
     .returning();
   return { message, thread: updated };
