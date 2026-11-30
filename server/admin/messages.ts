@@ -4,7 +4,7 @@ import { bad, missing, oneOf, Router } from "../http";
 import { adminOnly, staff } from "../guards";
 import { isAdmin, roleOf } from "../site/roles";
 import { audit } from "../site/audit";
-import { findById, findByName } from "../users/repo";
+import { findById, findByIds, findByName } from "../users/repo";
 import { like, norm, now } from "../util";
 import { canAct, note, paging } from "./common";
 import { requireUser } from "../users/service";
@@ -42,29 +42,33 @@ async function pairLabel(t: { userLo: number; userHi: number }): Promise<string>
   return `Conversation between ${lo} and ${hi}`;
 }
 
-async function person(id: number): Promise<DmPerson> {
-  const u = await findById(id);
-  if (!u) return { id, username: null };
-  return {
-    id: u.id,
-    username: u.username,
-    image: u.imageId,
-    role: roleOf(u),
-    suspended: u.suspended,
-    banned: u.banned,
-    dmMuted: u.dmMuted,
+async function threadHeads(threads: repo.Thread[]): Promise<DmThreadHead[]> {
+  const ids = [...new Set(threads.flatMap((t) => [t.requesterId, t.userLo, t.userHi]))];
+  const [users, counts] = await Promise.all([findByIds(ids), repo.threadCountsFor(threads.map((t) => t.id))]);
+  const byId = new Map(users.map((u) => [u.id, u]));
+  const person = (id: number): DmPerson => {
+    const u = byId.get(id);
+    if (!u) return { id, username: null };
+    return {
+      id: u.id,
+      username: u.username,
+      image: u.imageId,
+      role: roleOf(u),
+      suspended: u.suspended,
+      banned: u.banned,
+      dmMuted: u.dmMuted,
+    };
   };
+  return threads.map((t) => ({
+    id: t.id,
+    status: t.status,
+    requester: byId.get(t.requesterId)?.username ?? null,
+    createdAt: t.createdAt,
+    lastAt: t.lastAt,
+    users: [person(t.userLo), person(t.userHi)],
+    ...(counts.get(t.id) ?? { messages: 0, deleted: 0, reports: 0 }),
+  }));
 }
-
-const threadHead = async (t: repo.Thread): Promise<DmThreadHead> => ({
-  id: t.id,
-  status: t.status,
-  requester: await nameOf(t.requesterId),
-  createdAt: t.createdAt,
-  lastAt: t.lastAt,
-  users: [await person(t.userLo), await person(t.userHi)],
-  ...(await repo.threadCounts(t.id)),
-});
 
 router.get<DmSummary>("/api/admin/dm/summary", async (c) => {
   staff(c);
@@ -84,15 +88,13 @@ router.get<DmThreadList>("/api/admin/dm/threads", async (c) => {
     status: oneOf(c.q.get("status"), DM_STATUSES),
   };
   const { rows, total } = await repo.listThreads(filter, pg.limit, pg.offset);
-  const items: DmThreadHead[] = [];
-  for (const t of rows) items.push(await threadHead(t));
-  return { items, total, user: who ? (u?.username ?? who) : null, ...pg };
+  return { items: await threadHeads(rows), total, user: who ? (u?.username ?? who) : null, ...pg };
 });
 
 router.get<DmTranscript>("/api/admin/dm/threads/:id", async (c) => {
   const me = adminOnly(c);
   const t = await threadOr404(Number(c.params[0]));
-  const head = await threadHead(t);
+  const head = (await threadHeads([t]))[0]!;
   const read = await repo.recentRead(me.id, t.id, now() - READ_WINDOW);
   if (!read) return { thread: head, locked: true, window: READ_WINDOW };
   const rows = await repo.transcript(t.id, Number(c.q.get("before")) || 2 ** 31 - 1, 51);

@@ -98,6 +98,14 @@ mock.module("../users/repo", () => ({
     state.calls.push(["findById", ...args]);
     return state.users.get(Number(args[0])) ?? null;
   },
+  findByIds: async (...args: unknown[]) => {
+    state.calls.push(["findByIds", ...args]);
+    const ids = args[0] as number[];
+    return ids.flatMap((id) => {
+      const u = state.users.get(id);
+      return u ? [u] : [];
+    });
+  },
   findByName: async (...args: unknown[]) => {
     state.calls.push(["findByName", ...args]);
     return state.byName.get(String(args[0])) ?? null;
@@ -125,7 +133,11 @@ mock.module("./messages.repo", () => ({
     state.calls.push(["findThread", ...args]);
     return state.thread;
   },
-  threadCounts: async () => state.counts,
+  threadCountsFor: async (...args: unknown[]) => {
+    state.calls.push(["threadCountsFor", ...args]);
+    const ids = args[0] as number[];
+    return new Map(ids.map((id) => [id, state.counts]));
+  },
   recentRead: async (...args: unknown[]) => {
     state.calls.push(["recentRead", ...args]);
     return state.read;

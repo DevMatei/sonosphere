@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { auditLog, dmFlags, dmMessages, dmThreads, reports, users } from "../db/schema";
@@ -51,19 +51,27 @@ export async function listThreads(
 export const findThread = (id: number): Promise<Thread | null> =>
   first(db.select().from(dmThreads).where(eq(dmThreads.id, id)).limit(1));
 
-export async function threadCounts(id: number): Promise<{ messages: number; deleted: number; reports: number }> {
-  const reported = await first(
-    db
-      .select({ c: count() })
-      .from(reports)
-      .innerJoin(dmMessages, eq(dmMessages.id, reports.targetId))
-      .where(and(eq(reports.targetType, "dm"), eq(reports.status, "open"), eq(dmMessages.threadId, id)))
-  );
-  return {
-    messages: await db.$count(dmMessages, eq(dmMessages.threadId, id)),
-    deleted: await db.$count(dmMessages, and(eq(dmMessages.threadId, id), isNotNull(dmMessages.deletedAt))),
-    reports: reported?.c ?? 0,
-  };
+export async function threadCountsFor(
+  ids: number[]
+): Promise<Map<number, { messages: number; deleted: number; reports: number }>> {
+  if (!ids.length) return new Map();
+  const rows = await db
+    .select({
+      threadId: dmMessages.threadId,
+      messages: sql<number>`count(distinct ${dmMessages.id})`.mapWith(Number),
+      deleted: sql<number>`count(distinct ${dmMessages.id}) filter (where ${dmMessages.deletedAt} is not null)`.mapWith(
+        Number
+      ),
+      reports: sql<number>`count(distinct ${reports.id})`.mapWith(Number),
+    })
+    .from(dmMessages)
+    .leftJoin(
+      reports,
+      and(eq(reports.targetType, "dm"), eq(reports.targetId, dmMessages.id), eq(reports.status, "open"))
+    )
+    .where(inArray(dmMessages.threadId, ids))
+    .groupBy(dmMessages.threadId);
+  return new Map(rows.map((r) => [r.threadId, { messages: r.messages, deleted: r.deleted, reports: r.reports }]));
 }
 
 // The newest "dm.read" entry this admin wrote for the conversation since `since`: their permission to read it.

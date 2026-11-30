@@ -135,16 +135,25 @@ test("findThread returns one row or null", async () => {
   expect(await repo.findThread(99)).toBeNull();
 });
 
-test("threadCounts reports messages, deletions and open reports", async () => {
-  state.reported = 2;
-  state.counts = [3, 1];
+test("threadCountsFor groups messages, deletions and open reports in one query", async () => {
+  state.rows = [
+    [4, 3, 1, 2],
+    [5, 2, 0, 0],
+  ];
 
-  expect(await repo.threadCounts(4)).toEqual({ messages: 3, deleted: 1, reports: 2 });
+  expect(await repo.threadCountsFor([4, 5])).toEqual(
+    new Map([
+      [4, { messages: 3, deleted: 1, reports: 2 }],
+      [5, { messages: 2, deleted: 0, reports: 0 }],
+    ])
+  );
 
-  const report = state.queries[0]!;
-  expect(report.sql).toContain('from "reports"');
-  expect(report.sql).toContain('inner join "dm_messages"');
-  expect(report.sql).toContain('"dm_messages"."thread_id" =');
+  const query = state.queries[0]!;
+  expect(query.sql).toContain('from "dm_messages"');
+  expect(query.sql).toContain('left join "reports"');
+  expect(query.sql).toContain("count(distinct");
+  expect(query.sql).toContain('group by "dm_messages"."thread_id"');
+  expect(await repo.threadCountsFor([])).toEqual(new Map());
 });
 
 test("recentRead finds the admin's latest read entry for the thread", async () => {
