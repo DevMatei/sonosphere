@@ -49,7 +49,7 @@ test("a successful Auto-translate follow-up passes its own SHA to the same publi
     uses: "./.github/workflows/publish.yml",
     with: { ref: "${{ needs.translate.outputs.sha }}" },
   });
-  expect(translate.jobs.publish.if).toBeUndefined();
+  expect(translate.jobs.publish.if).toBe("needs.translate.outputs.sha != ''");
   expect(translate.jobs.translate.outputs?.sha).toBe("${{ steps.sync.outputs.sha }}");
 
   const sync = translate.jobs.translate.steps?.find((step) => step.id === "sync");

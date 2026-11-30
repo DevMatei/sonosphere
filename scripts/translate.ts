@@ -35,6 +35,8 @@ const TARGET: Record<Exclude<Locale, "en">, string> = {
 
 const CONCURRENCY = 3;
 const RETRIES = 3;
+const unavailable = new AbortController();
+let unavailableResponses = 0;
 
 type Job = { locale: Exclude<Locale, "en">; ns: string; key: string; form?: string; text: string };
 
@@ -51,12 +53,18 @@ async function translate(text: string, target: string): Promise<string> {
   const masked = text.replace(/\{[^}]+\}/g, (m) => `<x${tokens.push(m) - 1}>`);
   let lastError: unknown;
   for (let attempt = 0; attempt < RETRIES; attempt++) {
+    unavailable.signal.throwIfAborted();
     try {
       const res = await fetch(API, {
+        signal: unavailable.signal,
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
         body: JSON.stringify({ sourceLang: "EN", targetLang: target, text: masked }),
       });
+      if (res.status === 503 && ++unavailableResponses >= 3) {
+        unavailable.abort(new Error("Translation service returned HTTP 503 three times"));
+      }
+      unavailable.signal.throwIfAborted();
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       if (json.code !== 200 || typeof json.data !== "string") throw new Error(JSON.stringify(json));
@@ -64,6 +72,7 @@ async function translate(text: string, target: string): Promise<string> {
       if (placeholders(out) !== placeholders(text)) throw new Error(`placeholders lost: ${out}`);
       return out;
     } catch (err) {
+      unavailable.signal.throwIfAborted();
       lastError = err;
       await Bun.sleep(500 * (attempt + 1));
     }
@@ -101,10 +110,11 @@ async function prune(path: string, unused: Set<string>) {
   const { default: actual } = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
   const expected = Object.fromEntries(Object.entries(original).filter(([key]) => !unused.has(key)));
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`Unexpected catalog changes: ${path}`);
-  if (!preview) await Bun.write(path, updated);
+  return updated;
 }
 
 async function main() {
+  const pruned = new Map<string, string>();
   const namespaces: [string, Namespace][] = [];
   const words = await referencedWords();
   for (const file of readdirSync(`${DIR}/en`)) {
@@ -120,7 +130,9 @@ async function main() {
     if (unused.size) {
       for (const locale of LOCALES) {
         const path = `${DIR}/${locale}/${file}`;
-        if (await Bun.file(path).exists()) await prune(path, unused);
+        if (!(await Bun.file(path).exists())) continue;
+        const updated = await prune(path, unused);
+        if (updated !== undefined) pruned.set(path, updated);
       }
     }
     for (const key of unused) delete source[key];
@@ -147,17 +159,25 @@ async function main() {
   const done = new Map<Job, string>();
   let next = 0;
   async function worker() {
-    while (next < jobs.length) {
+    while (!unavailable.signal.aborted && next < jobs.length) {
       const job = jobs[next++];
       try {
         done.set(job, await translate(job.text, TARGET[job.locale]));
       } catch (err) {
+        if (unavailable.signal.aborted) return;
         console.error(`failed ${job.locale}/${job.ns}.${job.key}${job.form ? `.${job.form}` : ""}:`, err);
       }
       await Bun.sleep(250);
     }
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+
+  if (unavailable.signal.aborted) {
+    console.warn("Translation skipped after three HTTP 503 responses; no locale files changed.");
+    process.exitCode = 75;
+    return;
+  }
+  for (const [path, text] of pruned) await Bun.write(path, text);
 
   const byFile = new Map<string, Map<string, Entry>>();
   for (const job of jobs) {
