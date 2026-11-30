@@ -148,6 +148,46 @@ export async function bump(key: string, by: number, ttlMs: number): Promise<numb
   return (await tryBump(key, by, ttlMs)) ?? bumpLocal(key, by, ttlMs);
 }
 
+type CounterLimit = { key: string; ttlMs: number; limit: number };
+
+const RESERVE = `
+local size, totals = tonumber(ARGV[1]), {}
+for i, key in ipairs(KEYS) do
+  local used = tonumber(redis.call('GET', key)) or 0
+  local limit = tonumber(ARGV[2 * i])
+  if limit >= 0 then size = math.min(size, limit - used) end
+  totals[i] = used
+end
+if size <= 0 then return {0} end
+for i, key in ipairs(KEYS) do
+  redis.call('INCRBY', key, size)
+  if redis.call('PTTL', key) < 0 then redis.call('PEXPIRE', key, ARGV[2 * i + 1]) end
+end
+table.insert(totals, 1, size)
+return totals`;
+
+/** Reserves up to `size` units in every counter together. Returns the reserved size and previous counts. */
+export async function reserveCounters(counters: CounterLimit[], size: number): Promise<number[]> {
+  if (client) {
+    if (ready) await ready;
+    const keys = counters.map(({ key }) => PREFIX + "n:" + key);
+    const limits = counters.flatMap(({ limit, ttlMs }) => [String(Number.isFinite(limit) ? limit : -1), String(ttlMs)]);
+    try {
+      const result = await client.send("EVAL", [RESERVE, String(keys.length), ...keys, String(size), ...limits]);
+      if (Array.isArray(result)) return result.map(Number);
+    } catch (e) {
+      warn(e);
+    }
+    return [0];
+  }
+
+  const counts = counters.map(({ key, ttlMs }) => bumpLocal(key, 0, ttlMs));
+  const reserved = Math.min(size, ...counters.map(({ limit }, i) => limit - counts[i]!));
+  if (reserved <= 0) return [0];
+  for (const { key, ttlMs } of counters) bumpLocal(key, reserved, ttlMs);
+  return [reserved, ...counts];
+}
+
 /** Fixed window. Returns 0 while within `max`, otherwise the seconds until the window resets. */
 export const hits = (key: string, max: number, seconds: number) => charge(key, 1, max, seconds);
 

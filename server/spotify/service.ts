@@ -7,7 +7,7 @@ import * as Sentry from "@sentry/bun";
 import * as repo from "./repo";
 import { clearNowPlaying } from "../listening/repo";
 import { seal, unseal } from "../seal";
-import { allowed, groupOf, pace, refused, spent, type Group } from "./quota";
+import { groupOf, pace, refused, reserve, spent, type Group } from "./quota";
 import {
   invalidatePlayback,
   isPlaybackCurrent,
@@ -45,6 +45,7 @@ class Stale extends Error {}
 
 // rate limits apply per Spotify app and endpoint group, so each is paused separately
 const pauseKey = (clientId: string, group: Group) => `spotify-pause:${group}:${clientId}`;
+const pausing = new Map<string, number>();
 const restingUntil = (clientId: string, group: Group) => getJson<number>(pauseKey(clientId, group));
 const strikeKey = (clientId: string) => `spotify-strikes:${clientId}`;
 const activeKey = (userId: number) => `spotify-active:${userId}`;
@@ -278,17 +279,33 @@ const authorized = async (link: repo.Link, force = false) => ({
 /** Holds back while the app is resting or near a learned ceiling, and learns from every answer. */
 async function request(link: repo.Link, path: string, method: SpotifyMethod = "GET"): Promise<Response> {
   const group = groupOf(path);
-  if ((await restingUntil(link.clientId, group)) !== null || !(await allowed(link.clientId, group))) throw new Slowed();
-  let res = await spotifyFetch(`${API}${path}`, method, (force) => authorized(link, force));
+  const key = pauseKey(link.clientId, group);
+  if (pausing.has(key) || (await restingUntil(link.clientId, group)) !== null) throw new Slowed();
+  let reservation: Awaited<ReturnType<typeof reserve>> = null;
+  const res = await spotifyFetch(`${API}${path}`, method, async (force) => {
+    const init = await authorized(link, force);
+    if (force && (await restingUntil(link.clientId, group)) !== null) throw new Slowed();
+    reservation = await reserve(link.clientId, group);
+    if (!reservation || pausing.has(key)) throw new Slowed();
+    return init;
+  });
+  if (!reservation) throw new Slowed();
   if (res.status !== 429) {
-    await spent(link.clientId, group);
+    await spent(group, reservation);
     return res;
   }
-  const body = asObject(await res.json().catch(() => null));
-  const reason = str(asObject(body?.error)?.reason) || str(body?.reason);
-  const asked = Number(res.headers.get("retry-after")) || 0;
-  await refused(link.clientId, group, asked, reason);
-  await slowDown(link.clientId, group, asked, reason, path);
+  pausing.set(key, (pausing.get(key) ?? 0) + 1);
+  try {
+    const body = asObject(await res.json().catch(() => null));
+    const reason = str(asObject(body?.error)?.reason) || str(body?.reason);
+    const asked = Number(res.headers.get("retry-after")) || 0;
+    await slowDown(link.clientId, group, asked, reason, path);
+    await refused(link.clientId, group, asked, reason, reservation);
+  } finally {
+    const pending = pausing.get(key)! - 1;
+    if (pending) pausing.set(key, pending);
+    else pausing.delete(key);
+  }
   throw new Slowed();
 }
 

@@ -1,7 +1,7 @@
 // Spotify doesn't publish its limits and changes them without notice, so they are learned from every connected app at
 // once: a 429 lowers the shared ceiling for that window to below where the app was refused, and apps working up against
 // a ceiling for a while without one raise it again.
-import { bump, exclusive, getJson, setJson } from "../kv";
+import { bump, exclusive, getJson, reserveCounters, setJson, tryBump, tryGetJson } from "../kv";
 import { now } from "../util";
 
 export type Group = "player" | "catalogue";
@@ -22,6 +22,8 @@ const HEADROOM = 0.9;
 const BELOW = 0.8;
 const RAISE = 1.25;
 const MAX_PACE = 15;
+const BATCH = 4;
+const CACHE_MS = 3_000;
 
 export const groupOf = (path: string): Group => (path.startsWith("/me/player") ? "player" : "catalogue");
 
@@ -32,29 +34,82 @@ const model = async (): Promise<Model> =>
     catalogue: { burst: blank(), day: blank() },
   };
 
-const count = (clientId: string, group: Group, w: Window, by: number) =>
-  bump(`spotify-q:${group}:${w}:${clientId}:${Math.floor(now() / LENGTH[w])}`, by, (LENGTH[w] + 60) * 1000);
+const counter = (clientId: string, group: Group, w: Window, at: number) => ({
+  key: `spotify-q:${group}:${w}:${clientId}:${Math.floor(at / LENGTH[w])}`,
+  ttlMs: (LENGTH[w] + 60) * 1000,
+});
 
 const cap = (c: Ceiling) => (c.limit === null ? Infinity : Math.floor(c.limit * HEADROOM));
 
-/** False while this app is close to a learned ceiling. */
-export async function allowed(clientId: string, group: Group): Promise<boolean> {
-  const m = (await model())[group];
-  for (const w of WINDOWS) {
-    if (m[w].limit !== null && (await count(clientId, group, w, 0)) >= cap(m[w])) return false;
-  }
-  return true;
+type Usage = Record<Window, number>;
+type Batch = { left: number; used: Usage; ceilings: Model[Group] };
+type Reservation = { used: Usage; ceilings: Model[Group] };
+type CachedBatch = { until: number; ready: Promise<Batch | null> };
+const batches = new Map<string, CachedBatch>();
+const batchKey = (clientId: string, group: Group) => `${group}:${clientId}`;
+
+async function reserveBatch(clientId: string, group: Group, at: number): Promise<Batch | null> {
+  const { value, ok } = await tryGetJson<Model>(MODEL);
+  if (!ok) return null;
+  const ceilings = value?.[group] ?? { burst: blank(), day: blank() };
+  const counters = WINDOWS.map((w) => ({ ...counter(clientId, group, w, at), limit: cap(ceilings[w]) }));
+  const [left, burst, day] = await reserveCounters(counters, BATCH);
+  if (!left || burst === undefined || day === undefined) return null;
+  return { left, used: { burst, day }, ceilings };
 }
 
-/** Counts a request Spotify answered, and tries a ceiling higher once it has held for a while. */
-export async function spent(clientId: string, group: Group): Promise<void> {
-  const used = { burst: await count(clientId, group, "burst", 1), day: await count(clientId, group, "day", 1) };
-  await exclusive("spotify-quota", 5_000, async () => {
+async function releaseUnused(clientId: string, group: Group, at: number, entry: CachedBatch): Promise<void> {
+  const key = batchKey(clientId, group);
+  if (batches.get(key) === entry) batches.delete(key);
+  const batch = await entry.ready;
+  if (!batch?.left) return;
+  await Promise.all(
+    WINDOWS.map((w) => {
+      const { key, ttlMs } = counter(clientId, group, w, at);
+      if (now() - at < LENGTH[w]) return tryBump(key, -batch.left, ttlMs);
+    })
+  );
+}
+
+/** Takes one prepaid slot. A batch never crosses a counter window boundary. */
+export async function reserve(clientId: string, group: Group): Promise<Reservation | null> {
+  const key = batchKey(clientId, group);
+  for (;;) {
+    let cached = batches.get(key);
+    if (!cached || cached.until <= Date.now()) {
+      const at = now();
+      const boundary = (Math.floor(at / LENGTH.burst) + 1) * LENGTH.burst * 1000;
+      cached = { until: Math.min(Date.now() + CACHE_MS, boundary), ready: reserveBatch(clientId, group, at) };
+      const entry = cached;
+      batches.set(key, entry);
+      setTimeout(() => void releaseUnused(clientId, group, at, entry), entry.until - Date.now()).unref();
+    }
+    const batch = await cached.ready;
+    if (!batch || cached.until <= Date.now()) return null;
+    if (!batch.left) {
+      if (batches.get(key) === cached) batches.delete(key);
+      continue;
+    }
+    if (batches.get(key) !== cached) return null;
+    batch.left--;
+    batch.used.burst++;
+    batch.used.day++;
+    return { used: { ...batch.used }, ceilings: batch.ceilings };
+  }
+}
+
+const canRaise = (c: Ceiling, w: Window, used: number) =>
+  c.limit !== null && used >= cap(c) && now() - Math.max(c.strikeAt, c.raisedAt) >= PROVEN[w];
+
+/** Tries a ceiling higher once it has held for a while. */
+export async function spent(group: Group, { used, ceilings }: Reservation): Promise<void> {
+  if (!WINDOWS.some((w) => canRaise(ceilings[w], w, used[w]))) return;
+  await exclusive(MODEL, 5_000, async () => {
     const m = await model();
     let changed = false;
     for (const w of WINDOWS) {
       const c = m[group][w];
-      if (c.limit === null || used[w] < cap(c) || now() - Math.max(c.strikeAt, c.raisedAt) < PROVEN[w]) continue;
+      if (c.limit === null || !canRaise(c, w, used[w])) continue;
       c.limit = Math.ceil(c.limit * RAISE);
       c.raisedAt = now();
       changed = true;
@@ -65,10 +120,17 @@ export async function spent(clientId: string, group: Group): Promise<void> {
 }
 
 /** Learns from a 429: the ceiling for the window it hit drops below where this app was refused. */
-export async function refused(clientId: string, group: Group, retryAfter: number, reason: string): Promise<void> {
+export async function refused(
+  clientId: string,
+  group: Group,
+  retryAfter: number,
+  reason: string,
+  { used }: Reservation
+): Promise<void> {
+  batches.delete(batchKey(clientId, group));
   const w: Window = reason === "QUOTA_EXCEEDED" || retryAfter > QUOTA_WAIT ? "day" : "burst";
-  const reached = await count(clientId, group, w, 1);
-  await exclusive("spotify-quota", 5_000, async () => {
+  const reached = used[w];
+  await exclusive(MODEL, 5_000, async () => {
     const m = await model();
     const c = m[group][w];
     const below = Math.max(FLOOR[w], Math.floor(reached * BELOW));
@@ -85,7 +147,8 @@ export async function refused(clientId: string, group: Group, retryAfter: number
 export async function pace(clientId: string, group: Group): Promise<number> {
   const day = (await model())[group].day;
   if (day.limit === null) return 1;
-  const used = await count(clientId, group, "day", 0);
+  const { key, ttlMs } = counter(clientId, group, "day", now());
+  const used = await bump(key, 0, ttlMs);
   const left = cap(day) - used;
   if (left <= 0) return MAX_PACE;
   const elapsed = Math.max(60, now() % LENGTH.day);
