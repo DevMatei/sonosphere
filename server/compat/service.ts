@@ -676,10 +676,13 @@ const methods: Record<string, Method> = {
   },
   "artist.search": async (c) => {
     const pattern = searchFor(c.p.artist);
-    const rows = await repo.searchArtists(pattern, c.pg.limit, c.pg.offset);
+    const [rows, total] = await Promise.all([
+      repo.searchArtists(pattern, c.pg.limit, c.pg.offset),
+      repo.countArtists(pattern),
+    ]);
     return {
       results: searchResults(c.p.artist, {
-        "opensearch:totalResults": String(await repo.countArtists(pattern)),
+        "opensearch:totalResults": String(total),
         "opensearch:startIndex": String(c.pg.offset),
         "opensearch:itemsPerPage": String(c.pg.limit),
         artistmatches: { artist: rows.map(artistShape(c)) },
@@ -689,9 +692,12 @@ const methods: Record<string, Method> = {
 
   "album.getinfo": async (c) => {
     const al = await albumOf(c.p);
-    const n = await counts({ albumId: al.id });
-    const wiki = await latestWiki("album", al.id);
-    const list = await repo.albumTrackList(al.id);
+    const [n, wiki, list, tags] = await Promise.all([
+      counts({ albumId: al.id }),
+      latestWiki("album", al.id),
+      repo.albumTrackList(al.id),
+      tagsShape(c, "album", al.id),
+    ]);
     const track = list.map((t) => ({
       name: t.title,
       duration: t.duration,
@@ -709,7 +715,7 @@ const methods: Record<string, Method> = {
         listeners: String(n.listeners),
         playcount: String(n.playcount),
         tracks: { track },
-        tags: await tagsShape(c, "album", al.id),
+        tags,
         wiki: wikiShape(wiki),
       },
     };
@@ -724,7 +730,10 @@ const methods: Record<string, Method> = {
   },
   "album.search": async (c) => {
     const pattern = searchFor(c.p.album);
-    const rows = await repo.searchAlbums(pattern, c.pg.limit, c.pg.offset);
+    const [rows, total] = await Promise.all([
+      repo.searchAlbums(pattern, c.pg.limit, c.pg.offset),
+      repo.countAlbums(pattern),
+    ]);
     const album = rows.map((a) => ({
       name: a.title,
       artist: a.artist,
@@ -733,7 +742,7 @@ const methods: Record<string, Method> = {
     }));
     return {
       results: searchResults(c.p.album, {
-        "opensearch:totalResults": String(await repo.countAlbums(pattern)),
+        "opensearch:totalResults": String(total),
         albummatches: { album },
       }),
     };
