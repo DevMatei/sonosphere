@@ -30,9 +30,13 @@ router.get<ShoutList>("/api/shouts", async (c) => {
     if (!parent || parent.targetType !== it.type || parent.targetId !== it.row.id) return missing("postNotFound");
     if (await blockedEither(parent.authorId, viewerId)) return missing("postNotFound");
   }
+  const [items, total] = await Promise.all([
+    repo.listShouts(it.type, it.row.id, viewerId, pg.limit, pg.offset, parentId),
+    repo.visibleCount(it.type, it.row.id, viewerId, parentId),
+  ]);
   return {
-    items: await repo.listShouts(it.type, it.row.id, viewerId, pg.limit, pg.offset, parentId),
-    total: await repo.visibleCount(it.type, it.row.id, viewerId, parentId),
+    items,
+    total,
     ...pg,
     enabled: wallOpen(it),
     canModerate: !!c.user && (c.user.isAdmin || ownerOf(it) === c.user.id),

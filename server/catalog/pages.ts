@@ -2,7 +2,7 @@ import { mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { count as imageCount } from "../images/gallery";
 import { counts, series, topTracks, type Scope } from "../listening/repo";
 import { similarArtists, similarTracks } from "../recommend/service";
-import { shoutCount } from "../shouts/repo";
+import { catalogShoutCount } from "../shouts/repo";
 import { myTags, topTags } from "../tags/repo";
 import { now } from "../util";
 import { latestWiki } from "../wiki/repo";
@@ -49,7 +49,7 @@ export async function artistPage(a: repo.Artist, viewerId: number | undefined): 
     latestWiki("artist", a.id),
     similarArtists(a.id, 6),
     repo.eventsWithArtist(a.id, now() - 86400, viewerId ?? 0, 4),
-    shoutCount("artist", a.id),
+    catalogShoutCount("artist", a.id),
   ]);
   return {
     id: a.id,
@@ -114,7 +114,7 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
     repo.otherAlbums(al.artistId, al.id, 6),
     trend({ albumId: al.id }),
     repo.topListeners("album", al.id, 8),
-    shoutCount("album", al.id),
+    catalogShoutCount("album", al.id),
   ]);
   const artistImage = artist?.imageId ?? null;
   const tracks = trackRows.map((t) => ({
@@ -185,7 +185,7 @@ export async function trackPage(t: repo.TrackWithArtist, viewerId: number): Prom
     similarTracks(t.id, t.artistId, viewerId, 10),
     trend({ trackId: t.id }),
     repo.topListeners("track", t.id, 8),
-    shoutCount("track", t.id),
+    catalogShoutCount("track", t.id),
   ]);
   return {
     id: t.id,

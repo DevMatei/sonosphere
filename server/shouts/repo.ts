@@ -14,8 +14,13 @@ function blockedBy(viewerId: number) {
   return db.select({ id: blocks.blockedId }).from(blocks).where(eq(blocks.blockerId, viewerId));
 }
 
-function visible(type: string, id: number, viewerId: number) {
-  return and(eq(shouts.targetType, type), eq(shouts.targetId, id), notInArray(shouts.authorId, blockedBy(viewerId)));
+function visible(type: string, id: number, viewerId: number, parentId: number | null) {
+  return and(
+    eq(shouts.targetType, type),
+    eq(shouts.targetId, id),
+    notInArray(shouts.authorId, blockedBy(viewerId)),
+    parentId === null ? isNull(shouts.parentId) : eq(shouts.parentId, parentId)
+  );
 }
 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
@@ -52,9 +57,7 @@ export async function listShouts(
       })
       .from(shouts)
       .innerJoin(users, eq(users.id, shouts.authorId))
-      .where(
-        and(visible(type, id, viewerId), parentId === null ? isNull(shouts.parentId) : eq(shouts.parentId, parentId))
-      )
+      .where(visible(type, id, viewerId, parentId))
       .orderBy(
         parentId === null ? desc(shouts.createdAt) : asc(shouts.createdAt),
         parentId === null ? desc(shouts.id) : asc(shouts.id)
@@ -89,10 +92,9 @@ export const visibleCount = (
     db
       .select({ c: count() })
       .from(shouts)
-      .where(
-        and(visible(type, id, viewerId), parentId === null ? isNull(shouts.parentId) : eq(shouts.parentId, parentId))
-      )
+      .where(visible(type, id, viewerId, parentId))
   );
+
 export const shoutCount = (type: string, id: number): Promise<number> =>
   single(
     db
@@ -100,6 +102,27 @@ export const shoutCount = (type: string, id: number): Promise<number> =>
       .from(shouts)
       .where(and(eq(shouts.targetType, type), eq(shouts.targetId, id)))
   );
+
+const COUNT_TTL_MS = 60_000;
+const MAX_CACHED_COUNTS = 4096;
+const catalogCounts = new Map<string, { total: number; expiresAt: number }>();
+
+export async function catalogShoutCount(type: "artist" | "album" | "track", id: number): Promise<number> {
+  const key = `${type}:${id}`;
+  const startedAt = Date.now();
+  const cached = catalogCounts.get(key);
+  if (cached && cached.expiresAt > startedAt) return cached.total;
+
+  const total = await shoutCount(type, id);
+  const expiresAt = startedAt + COUNT_TTL_MS;
+  if ((catalogCounts.get(key)?.expiresAt ?? 0) < expiresAt) {
+    if (catalogCounts.size >= MAX_CACHED_COUNTS && !catalogCounts.has(key)) {
+      catalogCounts.delete(catalogCounts.keys().next().value!);
+    }
+    catalogCounts.set(key, { total, expiresAt });
+  }
+  return total;
+}
 
 export const findShout = (id: number): Promise<ShoutRow | null> =>
   first(db.select().from(shouts).where(eq(shouts.id, id)).limit(1));
