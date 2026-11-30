@@ -73,19 +73,8 @@ test("shouts are paged newest first with author and report counts", async () => 
   expect(query.sql).toContain('"shouts"."body" LIKE');
   expect(query.sql).toContain('"open_reports"');
   expect(query.sql).toContain('order by "content_page"."created_at" desc');
+  expect(query.sql).toContain("count(*) over ()");
   expect(query.params).toEqual(["alice", "%hello%", 10, 20, "shout"]);
-});
-
-test("shout counts use the same filters without paging", async () => {
-  state.rows = [[4]];
-
-  expect(await repo.shoutCount({ author: "", term: "spam" })).toBe(4);
-
-  const query = state.queries[0]!;
-  expect(query.sql).toContain("select count(*)");
-  expect(query.sql).toContain('inner join "users"');
-  expect(query.sql).toContain('"shouts"."body" LIKE');
-  expect(query.params).toEqual(["%spam%"]);
 });
 
 test("journals count comments and open reports", async () => {
@@ -97,11 +86,6 @@ test("journals count comments and open reports", async () => {
   expect(query.sql).toContain('"shouts"."target_type" =');
   expect(query.sql).toContain('"reports"."status" =');
   expect(query.params).toEqual([5, "journal", "journal"]);
-});
-
-test("journal counts return zero when there are no rows", async () => {
-  expect(await repo.journalCount({ author: "", term: "" })).toBe(0);
-  expect(state.queries[0]!.sql).toContain('from "journals"');
 });
 
 test("wiki rows use a lateral latest-version join and expose lock state", async () => {
@@ -116,18 +100,6 @@ test("wiki rows use a lateral latest-version join and expose lock state", async 
   expect(query.params).toContain("alice");
   expect(query.params).toContain("%word%");
   expect(query.params).toContain(281);
-});
-
-test("wiki counts apply the author, term and locked filters", async () => {
-  state.rows = [[2]];
-
-  expect(await repo.wikiCount({ author: "", term: "spam", locked: true })).toBe(2);
-
-  const query = state.queries[0]!;
-  expect(query.sql).toContain('left join "users"');
-  expect(query.sql).toContain('left join "wiki_locks"');
-  expect(query.sql).toContain('"wiki_locks"."item_id" is not null');
-  expect(query.params).toEqual(["%spam%"]);
 });
 
 test("removing content deletes it, closes reports and audits in one transaction", async () => {

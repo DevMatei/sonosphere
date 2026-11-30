@@ -18,11 +18,12 @@ const openReports = (type: string, ids: SQLWrapper) =>
     .where(and(sql`${reports.status} = 'open'`, eq(reports.targetType, type), inArray(reports.targetId, ids)))
     .groupBy(reports.targetId)
     .as("open_reports");
-const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
+const withoutTotal = <T extends { total: number }>(rows: T[]): Omit<T, "total">[] =>
+  rows.map(({ total: _total, ...row }) => row);
 
 const shoutWhere = (f: ContentFilter) => and(byAuthor(f), f.term ? contains(shouts.body, f.term) : undefined);
 
-export function shoutRows(f: ContentFilter, pg: Page) {
+export async function shoutRows(f: ContentFilter, pg: Page) {
   const page = db.$with("content_page").as(
     db
       .select({
@@ -32,6 +33,7 @@ export function shoutRows(f: ContentFilter, pg: Page) {
         createdAt: shouts.createdAt,
         targetType: shouts.targetType,
         targetId: shouts.targetId,
+        total: sql<number>`count(*) over ()`.as("total"),
       })
       .from(shouts)
       .innerJoin(users, eq(users.id, shouts.authorId))
@@ -41,21 +43,19 @@ export function shoutRows(f: ContentFilter, pg: Page) {
       .offset(pg.offset)
   );
   const reportCounts = openReports("shout", db.select({ id: page.id }).from(page));
-  return db
+  const rows = await db
     .with(page)
     .select({ ...page._.selectedFields, reports: sql<number>`coalesce(${reportCounts.total}, 0)` })
     .from(page)
     .leftJoin(reportCounts, eq(reportCounts.id, page.id))
     .orderBy(desc(page.createdAt), desc(page.id));
+  return { rows: withoutTotal(rows), total: rows[0]?.total ?? 0 };
 }
-
-export const shoutCount = (f: ContentFilter) =>
-  total(db.select({ c: count() }).from(shouts).innerJoin(users, eq(users.id, shouts.authorId)).where(shoutWhere(f)));
 
 const journalWhere = (f: ContentFilter) =>
   and(byAuthor(f), f.term ? or(contains(journals.title, f.term), contains(journals.body, f.term)) : undefined);
 
-export function journalRows(f: ContentFilter, pg: Page) {
+export async function journalRows(f: ContentFilter, pg: Page) {
   const page = db.$with("content_page").as(
     db
       .select({
@@ -65,6 +65,7 @@ export function journalRows(f: ContentFilter, pg: Page) {
         author: users.username,
         createdAt: journals.createdAt,
         updatedAt: journals.updatedAt,
+        total: sql<number>`count(*) over ()`.as("total"),
       })
       .from(journals)
       .innerJoin(users, eq(users.id, journals.userId))
@@ -81,7 +82,7 @@ export function journalRows(f: ContentFilter, pg: Page) {
     .where(and(eq(shouts.targetType, "journal"), inArray(shouts.targetId, ids)))
     .groupBy(shouts.targetId)
     .as("journal_comments");
-  return db
+  const rows = await db
     .with(page)
     .select({
       ...page._.selectedFields,
@@ -92,12 +93,8 @@ export function journalRows(f: ContentFilter, pg: Page) {
     .leftJoin(commentCounts, eq(commentCounts.id, page.id))
     .leftJoin(reportCounts, eq(reportCounts.id, page.id))
     .orderBy(desc(page.createdAt), desc(page.id));
+  return { rows: withoutTotal(rows), total: rows[0]?.total ?? 0 };
 }
-
-export const journalCount = (f: ContentFilter) =>
-  total(
-    db.select({ c: count() }).from(journals).innerJoin(users, eq(users.id, journals.userId)).where(journalWhere(f))
-  );
 
 const wikiLockJoin = and(eq(wikiLocks.itemType, wikis.itemType), eq(wikiLocks.itemId, wikis.itemId));
 
@@ -108,7 +105,7 @@ const wikiWhere = (f: ContentFilter) =>
     f.locked ? isNotNull(wikiLocks.itemId) : undefined
   );
 
-export function wikiRows(f: ContentFilter, pg: Page, excerptLength: number) {
+export async function wikiRows(f: ContentFilter, pg: Page, excerptLength: number) {
   const page = db.$with("wiki_page").as(
     db
       .select({
@@ -120,6 +117,7 @@ export function wikiRows(f: ContentFilter, pg: Page, excerptLength: number) {
         author: users.username,
         createdAt: wikis.createdAt,
         locked: sql<boolean>`${wikiLocks.itemId} is not null`.as("locked"),
+        total: sql<number>`count(*) over ()`.as("total"),
       })
       .from(wikis)
       .leftJoin(users, eq(users.id, wikis.authorId))
@@ -155,7 +153,7 @@ export function wikiRows(f: ContentFilter, pg: Page, excerptLength: number) {
       .groupBy(reports.targetId)
   );
 
-  return db
+  const rows = await db
     .with(page, latest, reportCounts)
     .select({
       id: page.id,
@@ -168,22 +166,14 @@ export function wikiRows(f: ContentFilter, pg: Page, excerptLength: number) {
       latest: sql<boolean>`${page.version} = ${latest.version}`,
       locked: page.locked,
       reports: sql<number>`coalesce(${reportCounts.total}, 0)`.mapWith(Number),
+      total: page.total,
     })
     .from(page)
     .innerJoin(latest, and(eq(page.itemType, latest.itemType), eq(page.itemId, latest.itemId)))
     .leftJoin(reportCounts, eq(page.id, reportCounts.targetId))
     .orderBy(desc(page.createdAt), desc(page.id));
+  return { rows: withoutTotal(rows), total: rows[0]?.total ?? 0 };
 }
-
-export const wikiCount = (f: ContentFilter) =>
-  total(
-    db
-      .select({ c: count() })
-      .from(wikis)
-      .leftJoin(users, eq(users.id, wikis.authorId))
-      .leftJoin(wikiLocks, wikiLockJoin)
-      .where(wikiWhere(f))
-  );
 
 export async function removeContent(
   kind: string,

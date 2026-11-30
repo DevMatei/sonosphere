@@ -33,7 +33,7 @@ router.get<ContentList>("/api/admin/content", async (c) => {
     locked: c.q.get("locked") === "1",
   };
   if (kind === "shouts") {
-    const [rows, total] = await Promise.all([repo.shoutRows(filter, pg), repo.shoutCount(filter)]);
+    const { rows, total } = await repo.shoutRows(filter, pg);
     const items: ShoutItem[] = [];
     for (const s of rows) {
       items.push({
@@ -49,7 +49,7 @@ router.get<ContentList>("/api/admin/content", async (c) => {
     return { items, total, ...pg };
   }
   if (kind === "journals") {
-    const [rows, total] = await Promise.all([repo.journalRows(filter, pg), repo.journalCount(filter)]);
+    const { rows, total } = await repo.journalRows(filter, pg);
     const items: JournalItem[] = [];
     for (const j of rows) {
       items.push({
@@ -67,7 +67,7 @@ router.get<ContentList>("/api/admin/content", async (c) => {
     return { items, total, ...pg };
   }
   if (kind === "wikis") {
-    const [rows, total] = await Promise.all([repo.wikiRows(filter, pg, EXCERPT_LENGTH), repo.wikiCount(filter)]);
+    const { rows, total } = await repo.wikiRows(filter, pg, EXCERPT_LENGTH);
     const items: WikiItem[] = [];
     for (const w of rows) {
       items.push({

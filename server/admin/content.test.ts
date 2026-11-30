@@ -74,19 +74,16 @@ mock.module("../moderation/repo", () => ({
 mock.module("./content.repo", () => ({
   shoutRows: async (...args: unknown[]) => {
     state.calls.push(["shoutRows", ...args]);
-    return state.rows;
+    return { rows: state.rows, total: state.count };
   },
-  shoutCount: async () => state.count,
   journalRows: async (...args: unknown[]) => {
     state.calls.push(["journalRows", ...args]);
-    return state.rows;
+    return { rows: state.rows, total: state.count };
   },
-  journalCount: async () => state.count,
   wikiRows: async (...args: unknown[]) => {
     state.calls.push(["wikiRows", ...args]);
-    return state.rows;
+    return { rows: state.rows, total: state.count };
   },
-  wikiCount: async () => state.count,
   removeContent: async (...args: unknown[]) => {
     state.calls.push(["remove", ...args]);
     const entry = args[4] as (closed: number) => Record<string, unknown>;
