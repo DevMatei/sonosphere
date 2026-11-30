@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, notInArray, notLike, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, notInArray, notLike, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { notifications, users } from "../db/schema";
@@ -139,26 +139,27 @@ const DIGEST_BUDGET_MS = 20_000;
 export async function sendDigests(): Promise<void> {
   const deadline = performance.now() + DIGEST_BUDGET_MS;
   const t = now();
-  const isDue = or(
-    isNull(users.digestAt),
-    and(eq(users.emailNotify, "daily"), lte(users.digestAt, t - PERIOD.daily)),
-    and(eq(users.emailNotify, "weekly"), lte(users.digestAt, t - PERIOD.weekly))
-  );
-  const due = await db
-    .select()
-    .from(users)
-    .where(
-      and(
-        inArray(users.emailNotify, ["daily", "weekly"]),
-        isNotNull(users.emailVerifiedAt),
-        eq(users.banned, false),
-        notLike(users.email, "%.invalid"),
-        isDue
+  const due = (kind: "daily" | "weekly", period: number) =>
+    db
+      .select()
+      .from(users)
+      .where(
+        and(
+          eq(users.emailNotify, kind),
+          isNotNull(users.emailVerifiedAt),
+          eq(users.banned, false),
+          notLike(users.email, "%.invalid"),
+          or(isNull(users.digestAt), lte(users.digestAt, t - period))
+        )
       )
-    )
-    .orderBy(asc(users.digestAt), asc(users.id))
-    .limit(200);
-  const pending = due.values();
+      .orderBy(asc(users.digestAt), asc(users.id))
+      .limit(200);
+  const [daily, weekly] = await Promise.all([due("daily", PERIOD.daily), due("weekly", PERIOD.weekly)]);
+  const dueAt = (u: User) => u.digestAt ?? Number.MAX_SAFE_INTEGER;
+  const pending = [...daily, ...weekly]
+    .sort((a, b) => dueAt(a) - dueAt(b) || a.id - b.id)
+    .slice(0, 200)
+    .values();
   const work = async () => {
     // Finish in-flight digests, but leave unstarted users due for the next run.
     while (performance.now() < deadline) {

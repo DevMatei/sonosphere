@@ -113,6 +113,11 @@ export const users = pgTable(
     index("users_username_trgm").using("gin", table.usernameNorm.op("gin_trgm_ops")),
     index("users_realname_trgm").using("gin", sql`lower(${table.realname}) gin_trgm_ops`),
     index("users_about_trgm").using("gin", table.about.op("gin_trgm_ops")),
+    index("users_digest_due")
+      .on(table.digestAt, table.id)
+      .where(
+        sql`${table.emailNotify} in ('daily', 'weekly') and ${table.emailVerifiedAt} is not null and ${table.banned} = false and ${table.email} not like '%.invalid'`
+      ),
   ]
 );
 

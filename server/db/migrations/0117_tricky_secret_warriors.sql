@@ -1,0 +1,1 @@
+CREATE INDEX "users_digest_due" ON "users" USING btree ("digest_at","id") WHERE "users"."email_notify" in ('daily', 'weekly') and "users"."email_verified_at" is not null and "users"."banned" = false and "users"."email" not like '%.invalid';
