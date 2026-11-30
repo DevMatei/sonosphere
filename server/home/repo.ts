@@ -321,13 +321,13 @@ function devotionTotals(from: number, ids: number[]) {
   }
 
   const trackPlays = db
-    .select({ userId: userTracks.userId, plays: sql<number>`SUM(${userTracks.plays})`.as("plays") })
+    .select({ userId: userTracks.userId, plays: sql<number>`SUM(${userTracks.plays})`.as("track_total") })
     .from(userTracks)
     .where(inArray(userTracks.userId, ids))
     .groupBy(userTracks.userId)
     .as("track_plays");
   const artistPlays = db
-    .select({ userId: userArtists.userId, plays: sql<number>`SUM(${userArtists.plays})`.as("plays") })
+    .select({ userId: userArtists.userId, plays: sql<number>`SUM(${userArtists.plays})`.as("artist_total") })
     .from(userArtists)
     .where(inArray(userArtists.userId, ids))
     .groupBy(userArtists.userId)

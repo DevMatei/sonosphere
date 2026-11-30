@@ -173,16 +173,13 @@ describe.skipIf(!database && !valkey)("database load", () => {
     const start = performance.now();
     const feed = await request<Friends>(home, "/api/home/friends", true);
     expect(statements.some(coversQuery)).toBe(false);
-    report("friends feed", start, 1_500, statements, 68);
+    report("friends feed", start, 1_500, statements, 6);
     expect(feed.items).toHaveLength(followees);
     expect(feed.items[0]).toMatchObject({ user: { id: 2 }, nowPlaying: true });
     expect(feed.items[1]).toMatchObject({ user: { id: 3 }, nowPlaying: false });
     expect(feed.items.some(({ user }) => user.id === followees + 2)).toBe(false);
-    const playing = statements.flatMap((q, index) => (q.text.includes('from "now_playing"') ? [index] : []));
-    expect(playing).toHaveLength(followees);
-    const recent = (q: Query) => timelineQuery(q);
-    expect(statements.filter(recent)).toHaveLength(followees - 1);
-    expect(statements.slice(0, playing[20]).filter(recent)).toHaveLength(19);
+    expect(statements.filter((q) => q.text.includes('from "now_playing"'))).toHaveLength(1);
+    expect(statements.filter(timelineQuery)).toHaveLength(1);
   }, 8_000);
 
   test("large listener timeline pages and counts without scanning the play log", async () => {

@@ -366,7 +366,7 @@ integration(
     const rejected = results.find((result) => result.status === "rejected");
     expect(rejected?.reason).toMatchObject({ status: 503, key: "pictureUploadsPausedNow" });
     expect(await images.bytesBy(1)).toBe(bytes.length);
-    const [storage] = await fresh`SELECT used::int AS used FROM site_storage`;
+    const [storage] = await fresh`SELECT sum(used)::int AS used FROM site_storage`;
     expect(storage).toEqual({ used: bytes.length });
   },
   15_000

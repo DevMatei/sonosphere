@@ -113,7 +113,7 @@ export async function searchCatalogRows(kinds: readonly CatalogKind[], q: Query)
   const pattern = like(q.term);
   const tail = sql`ORDER BY exact DESC, sim DESC, listeners DESC, id LIMIT ${q.limit} OFFSET ${q.offset}`;
   const branches = kinds.map((kind) => catalogBranch(kind, q.term, matching(kind, pattern), tail));
-  const rows = await db.execute<Row>(sql`${sql.join(branches, sql` UNION ALL `)}
+  const rows = await db.execute<Row>(sql`SELECT * FROM (${sql.join(branches, sql` UNION ALL `)}) AS hits
     ORDER BY kind, exact DESC, sim DESC, listeners DESC, id`);
   return toCatalog(rows);
 }

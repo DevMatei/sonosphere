@@ -346,21 +346,22 @@ suite("catalog, image and search integration", () => {
     const { router } = await import("../search/routes");
     const name = `Search ${rid()}`;
     const id = await metadata.addArtist(name);
-    const lookup = async () => {
-      const query = new URLSearchParams({ q: name, type: "artists" });
+    // Results are cached per term and page size, so each case asks for a different size.
+    const lookup = async (limit: number) => {
+      const query = new URLSearchParams({ q: name, type: "artists", limit: String(limit) });
       const response = await router.handle(new Request(`http://localhost/api/search?${query}`));
       expect(response.status).toBe(200);
       return ((await response.json()) as { artists: { id: number }[] }).artists.map((artist) => artist.id);
     };
 
     searchResponses = [{ status: 404 }, { status: 200 }];
-    expect(await lookup()).toEqual([id]);
+    expect(await lookup(10)).toEqual([id]);
     searchResponses = [{ status: 200, hits: { hits: [{ _id: String(id), _source: {} }] } }, { status: 404 }];
-    expect(await lookup()).toEqual([id]);
+    expect(await lookup(11)).toEqual([id]);
     searchResponses = [{ status: 200, hits: { hits: [] } }, { status: 404 }];
-    expect(await lookup()).toEqual([]);
+    expect(await lookup(12)).toEqual([]);
     searchStatus = 503;
-    expect(await lookup()).toEqual([id]);
+    expect(await lookup(13)).toEqual([id]);
   });
 
   test("notifications index inserts, renames and deletes and failed bulk items are retried", async () => {
