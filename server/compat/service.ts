@@ -209,8 +209,27 @@ const playShape = (c: Call, t: PlayRow, when: Reply) => ({
   ...when,
 });
 
+const GEO_TTL = 15 * 60_000;
+const SHAPE_TTL = 60_000;
+
+async function cached<T>(key: string, load: () => Promise<T>, ttl = GEO_TTL): Promise<T> {
+  const hit = await getJson<T>(key);
+  if (hit) return hit;
+  const fresh = await load();
+  await setJson(key, fresh, ttl);
+  return fresh;
+}
+
+type CountScope = { userId?: number; artistId?: number; albumId?: number; trackId?: number };
+
+const countKey = (s: CountScope) => [s.userId, s.artistId, s.albumId, s.trackId].map((v) => v ?? "").join(":");
+
+function countsFor(s: CountScope) {
+  return cached(`compat:counts:${countKey(s)}`, () => counts(s), SHAPE_TTL);
+}
+
 async function tagsShape(c: Call, type: string, id: number) {
-  const rows = await topTags(type, id, 50);
+  const rows = await cached(`compat:tags:${type}:${id}`, () => topTags(type, id, 50), SHAPE_TTL);
   return { tag: rows.map((t) => ({ name: t.name, count: t.count, url: tagUrl(c, t.name) })) };
 }
 
@@ -273,24 +292,14 @@ function countryOf(p: Params): string {
   return countryName(raw) || fail(6, "country param invalid");
 }
 
-const GEO_TTL = 15 * 60_000;
-
-async function cached<T>(key: string, load: () => Promise<T>, ttl = GEO_TTL): Promise<T> {
-  const hit = await getJson<T>(key);
-  if (hit) return hit;
-  const fresh = await load();
-  await setJson(key, fresh, ttl);
-  return fresh;
-}
-
 function artistInfo(artistId: number) {
   return cached(
     `compat:artist-info:${artistId}`,
     async () => {
-      const [totals, wiki] = await Promise.all([counts({ artistId }), latestWiki("artist", artistId)]);
+      const [totals, wiki] = await Promise.all([countsFor({ artistId }), latestWiki("artist", artistId)]);
       return { totals, wiki };
     },
-    60_000
+    SHAPE_TTL
   );
 }
 
@@ -298,7 +307,7 @@ async function artistUserStats(username: unknown, artistId: number, me: number |
   if (!username) return {};
   const listener = await userOf(username);
   if (!listeningOpen(listener, me)) return {};
-  const theirs = await counts({ artistId, userId: listener.id });
+  const theirs = await countsFor({ artistId, userId: listener.id });
   return { userplaycount: String(theirs.playcount) };
 }
 
@@ -432,7 +441,7 @@ const methods: Record<string, Method> = {
     const me = c.p.sk ? await session(c) : undefined;
     const u = await userOf(c.p.user, me);
     const hidden = u.privateListening && u.id !== me;
-    const n = hidden ? { playcount: 0, artists: 0, albums: 0, tracks: 0 } : await counts({ userId: u.id });
+    const n = hidden ? { playcount: 0, artists: 0, albums: 0, tracks: 0 } : await countsFor({ userId: u.id });
     return {
       user: {
         name: u.username,
@@ -710,7 +719,7 @@ const methods: Record<string, Method> = {
   "album.getinfo": async (c) => {
     const al = await albumOf(c.p);
     const [n, wiki, list, tags] = await Promise.all([
-      counts({ albumId: al.id }),
+      countsFor({ albumId: al.id }),
       latestWiki("album", al.id),
       repo.albumTrackList(al.id),
       tagsShape(c, "album", al.id),
@@ -793,16 +802,22 @@ const methods: Record<string, Method> = {
   "track.getinfo": async (c) => {
     const me = c.p.sk ? await session(c) : undefined;
     const t = await trackOf(c.p);
-    const n = await counts({ trackId: t.id });
-    const wiki = await latestWiki("track", t.id);
-    const al = t.albumId ? await findItem("album", t.albumId) : null;
-    const listener = c.p.username ? await userOf(c.p.username) : null;
+    const [n, wiki, al, listener, tags] = await Promise.all([
+      countsFor({ trackId: t.id }),
+      latestWiki("track", t.id),
+      t.albumId ? findItem("album", t.albumId) : null,
+      c.p.username ? userOf(c.p.username) : null,
+      tagsShape(c, "track", t.id),
+    ]);
     let mine = {};
     if (listener && listeningOpen(listener, me)) {
-      const theirs = await counts({ trackId: t.id, userId: listener.id });
+      const [theirs, loved] = await Promise.all([
+        countsFor({ trackId: t.id, userId: listener.id }),
+        hasLoved(listener.id, t.id),
+      ]);
       mine = {
         userplaycount: String(theirs.playcount),
-        userloved: (await hasLoved(listener.id, t.id)) ? "1" : "0",
+        userloved: loved ? "1" : "0",
       };
     }
     return {
@@ -816,7 +831,7 @@ const methods: Record<string, Method> = {
         artist: { name: t.artist, url: artistUrl(c, t.artist) },
         album: al ? { artist: t.artist, title: al.title, image: img(al.imageId, c.origin) } : undefined,
         ...mine,
-        toptags: await tagsShape(c, "track", t.id),
+        toptags: tags,
         wiki: wikiShape(wiki),
       },
     };
@@ -850,13 +865,13 @@ const methods: Record<string, Method> = {
 
   "tag.getinfo": async (c) => {
     const g = await tagOf(c.p);
-    const wiki = await latestWiki("tag", g.id);
+    const [wiki, total, reach] = await Promise.all([latestWiki("tag", g.id), taggingCount(g.id), taggerCount(g.id)]);
     const content = wiki?.content || "";
     return {
       tag: {
         name: g.name,
-        total: await taggingCount(g.id),
-        reach: await taggerCount(g.id),
+        total,
+        reach,
         wiki: { summary: content.slice(0, 300), content },
       },
     };
