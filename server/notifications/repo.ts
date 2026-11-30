@@ -70,7 +70,7 @@ export async function notify(
     unread: await unreadCount(userId),
   };
   push(userId, event);
-  await mailNotice(userId, type, notice.username, notice.owner, data);
+  void mailNotice(userId, type, notice.username, notice.owner, data);
 }
 
 export const notifiedSince = async (userId: number, type: string, actorId: number, since: number): Promise<boolean> =>
