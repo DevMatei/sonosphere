@@ -34,8 +34,10 @@ router.get<DmList>("/api/dm", async (c) => {
   const box = c.q.get("box") === "requests" ? "requests" : "inbox";
   const cursor = Number(c.q.get("before"));
   const from = Number.isSafeInteger(cursor) && cursor > 0 ? cursor : 2 ** 31 - 1;
-  const threads = await dm.list(me, box, from, LIST_PAGE + 1);
-  const gs = box === "inbox" ? await groups.list(me, from, LIST_PAGE + 1) : [];
+  const [threads, gs] = await Promise.all([
+    dm.list(me, box, from, LIST_PAGE + 1),
+    box === "inbox" ? groups.list(me, from, LIST_PAGE + 1) : [],
+  ]);
   const ats = [...threads.items, ...gs].map((x) => x.at).sort((a, b) => b - a);
   // everything at the boundary second goes on this page, so the next one can start strictly before it
   const last = ats.length > LIST_PAGE ? ats[LIST_PAGE - 1]! : 0;
