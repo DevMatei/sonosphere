@@ -224,10 +224,9 @@ async function shapeAll(threads: Thread[], userId: number): Promise<DmThread[]> 
   if (!threads.length) return [];
   const ids = threads.map((t) => t.id);
   const outgoingRequestIds = threads.filter((t) => t.status !== "active" && t.requesterId === userId).map((t) => t.id);
-  const [people, lasts, unread, sentById] = await Promise.all([
+  const [people, lasts, sentById] = await Promise.all([
     repo.people(threads.map((t) => otherId(t, userId))),
     repo.lastMessages(ids, userId),
-    repo.unreadByThread(ids, userId),
     repo.sentByThread(outgoingRequestIds, userId),
   ]);
   const personById = new Map(people.map((p) => [p.id, p]));
@@ -237,7 +236,8 @@ async function shapeAll(threads: Thread[], userId: number): Promise<DmThread[]> 
     const user = personById.get(otherId(t, userId));
     if (!user) continue;
     const sent = t.status !== "active" && t.requesterId === userId ? (sentById.get(t.id) ?? 0) : undefined;
-    out.push(threadDto(t, userId, { user, last: lastById.get(t.id) ?? null, unread: unread.get(t.id) ?? 0, sent }));
+    const unread = t.userLo === userId ? t.loUnread : t.hiUnread;
+    out.push(threadDto(t, userId, { user, last: lastById.get(t.id) ?? null, unread, sent }));
   }
   return out;
 }
@@ -378,8 +378,9 @@ export async function list(
   before: number,
   limit: number
 ): Promise<Omit<DmList, "groups" | "more">> {
-  const items = await shapeAll(await repo.listThreads(me.id, box, before, limit), me.id);
-  return { items, counts: await dmCounts(me.id), policy: policyOf(me) };
+  const [threads, counts] = await Promise.all([repo.listThreads(me.id, box, before, limit), dmCounts(me.id)]);
+  const items = await shapeAll(threads, me.id);
+  return { items, counts, policy: policyOf(me) };
 }
 
 // A first message to a stranger needs the robot check.

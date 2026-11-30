@@ -22,10 +22,13 @@ type Thread = {
   requesterId: number;
   createdAt: number;
   lastAt: number;
+  lastMessageId: number;
   loRead: number;
   hiRead: number;
   loCleared: number;
   hiCleared: number;
+  loUnread: number;
+  hiUnread: number;
 };
 
 type Message = {
@@ -74,10 +77,13 @@ const thread = (overrides: Partial<Thread> = {}): Thread => ({
   requesterId: 7,
   createdAt: 100,
   lastAt: 200,
+  lastMessageId: 10,
   loRead: 0,
   hiRead: 0,
   loCleared: 0,
   hiCleared: 0,
+  loUnread: 0,
+  hiUnread: 0,
   ...overrides,
 });
 
@@ -743,12 +749,11 @@ test("relayTyping only reaches the other person in an active, unblocked thread",
 });
 
 test("list shapes active and pending threads with their unread counts", async () => {
-  const active = thread({ id: 3, lastAt: 300 });
+  const active = thread({ id: 3, lastAt: 300, loUnread: 2 });
   const outgoing = thread({ id: 4, userHi: 9, status: "request", requesterId: 7, lastAt: 200 });
   state.people.set(9, person(9, "third"));
   state.listThreads = [active, outgoing];
   state.lastMessages = [message({ id: 10, threadId: 3, senderId: 8, body: "Hi" })];
-  state.unreadByThread = new Map([[3, 2]]);
   state.sentByThread = new Map([[4, 1]]);
 
   const result = await service.list(me, "inbox", 500, 100);
