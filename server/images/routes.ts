@@ -80,10 +80,28 @@ async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<
 
 const CACHE_BYTES = 32_000_000;
 const CACHE_ENTRY_BYTES = 2_000_000;
+const FAILURE_MS = 10 * 60_000;
+const FAILURE_LIMIT = 10_000;
 type CachedPicture = Picture & { etag: string };
 const cache = new Map<string, CachedPicture>();
 const inFlight = new Map<string, Promise<CachedPicture | null>>();
+const failures = new Map<string, number>();
 let cached = 0;
+
+function failedRecently(key: string): boolean {
+  const until = failures.get(key);
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  failures.delete(key);
+  return false;
+}
+
+function rememberFailure(key: string): void {
+  failures.delete(key);
+  failures.set(key, Date.now() + FAILURE_MS);
+  const oldest = failures.keys().next();
+  if (failures.size > FAILURE_LIMIT && !oldest.done) failures.delete(oldest.value);
+}
 
 function remember(key: string, pic: CachedPicture): CachedPicture {
   if (pic.data.length > CACHE_ENTRY_BYTES) return pic;
@@ -176,10 +194,18 @@ export async function picture(id: string, small: boolean): Promise<CachedPicture
   const key = small ? `${id}-s` : id;
   const hit = recall(key);
   if (hit) return hit;
+  if (failedRecently(key)) return null;
   const running = inFlight.get(key);
   if (running) return running;
   const pending = load(id, small)
-    .then((pic) => pic && remember(key, { ...pic, etag: contentEtag(pic.data, pic.mime) }))
+    .then((pic) => {
+      if (!pic) {
+        rememberFailure(key);
+        return null;
+      }
+      failures.delete(key);
+      return remember(key, { ...pic, etag: contentEtag(pic.data, pic.mime) });
+    })
     .finally(() => inFlight.delete(key));
   inFlight.set(key, pending);
   return pending;

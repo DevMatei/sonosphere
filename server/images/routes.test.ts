@@ -1,4 +1,4 @@
-import { beforeEach, expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, setSystemTime, test } from "bun:test";
 import type { Viewer } from "../http";
 
 const member = {
@@ -634,6 +634,30 @@ test("clearing a user picture or banner requires a session and a known type", as
 
   state.user = null;
   expect((await request("/api/image", "DELETE")).status).toBe(401);
+});
+
+test("a failed remote picture is not fetched again while its negative result lasts", async () => {
+  try {
+    state.foundImage = { url: "https://i.scdn.co/image/broken" };
+    state.remote = null;
+
+    const first = await request(`/api/image/${id(10)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.210" });
+    expect(first.status).toBe(404);
+    const calls = state.remoteCalls.length;
+    expect(calls).toBeGreaterThan(0);
+
+    const second = await request(`/api/image/${id(10)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.210" });
+    expect(second.status).toBe(404);
+    expect(state.remoteCalls).toHaveLength(calls);
+
+    setSystemTime(new Date(Date.now() + 11 * 60_000));
+    state.remote = { mime: "image/png", data: bytes("recovered") };
+    const third = await request(`/api/image/${id(10)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.210" });
+    expect(third.status).toBe(200);
+    expect(state.remoteCalls.length).toBeGreaterThan(calls);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("a picture request for an oversized remote picture has no body", async () => {
