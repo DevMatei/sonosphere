@@ -275,12 +275,31 @@ function countryOf(p: Params): string {
 
 const GEO_TTL = 15 * 60_000;
 
-async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+async function cached<T>(key: string, load: () => Promise<T>, ttl = GEO_TTL): Promise<T> {
   const hit = await getJson<T>(key);
   if (hit) return hit;
   const fresh = await load();
-  await setJson(key, fresh, GEO_TTL);
+  await setJson(key, fresh, ttl);
   return fresh;
+}
+
+function artistInfo(artistId: number) {
+  return cached(
+    `compat:artist-info:${artistId}`,
+    async () => {
+      const [totals, wiki] = await Promise.all([counts({ artistId }), latestWiki("artist", artistId)]);
+      return { totals, wiki };
+    },
+    60_000
+  );
+}
+
+async function artistUserStats(username: unknown, artistId: number, me: number | undefined) {
+  if (!username) return {};
+  const listener = await userOf(username);
+  if (!listeningOpen(listener, me)) return {};
+  const theirs = await counts({ artistId, userId: listener.id });
+  return { userplaycount: String(theirs.playcount) };
 }
 
 const tagsOpen = async (c: Call, u: User) => listeningOpen(u, c.p.sk ? await session(c) : undefined);
@@ -619,15 +638,13 @@ const methods: Record<string, Method> = {
   "artist.getinfo": async (c) => {
     const me = c.p.sk ? await session(c) : undefined;
     const a = await artistOf(c.p);
-    const n = await counts({ artistId: a.id });
-    const wiki = await latestWiki("artist", a.id);
-    const listener = c.p.username ? await userOf(c.p.username) : null;
-    let mine = {};
-    if (listener && listeningOpen(listener, me)) {
-      const theirs = await counts({ artistId: a.id, userId: listener.id });
-      mine = { userplaycount: String(theirs.playcount) };
-    }
-    const similar = (await similarArtists(a.id, 5)).map((s) => ({
+    const [{ totals, wiki }, mine, related, tags] = await Promise.all([
+      artistInfo(a.id),
+      artistUserStats(c.p.username, a.id, me),
+      similarArtists(a.id, 5),
+      tagsShape(c, "artist", a.id),
+    ]);
+    const similar = related.map((s) => ({
       name: s.name,
       url: artistUrl(c, s.name),
       image: img(s.image, c.origin),
@@ -641,9 +658,9 @@ const methods: Record<string, Method> = {
         image: img(a.imageId, c.origin),
         streamable: "0",
         ontour: "0",
-        stats: { listeners: String(n.listeners), playcount: String(n.playcount), ...mine },
+        stats: { listeners: String(totals.listeners), playcount: String(totals.playcount), ...mine },
         similar: { artist: similar },
-        tags: await tagsShape(c, "artist", a.id),
+        tags,
         bio: { published: wiki ? longDate(wiki.createdAt) : "", summary: content.slice(0, 300), content },
       },
     };
