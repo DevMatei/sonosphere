@@ -125,6 +125,17 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect((await tallies(user.id)).track.map((row) => row.plays).sort()).toEqual([1, 2]);
   });
 
+  test("returns ranked recommendation albums for an artist with listens", async () => {
+    const user = await listener("album-recs");
+    const artist = `Album recommendations ${runId}`;
+    await json(await user.request("/api/scrobble", "POST", { ...song, artist, timestamp: AT }));
+    const { items } = await repo.topArtists({ userId: user.id });
+    const [seed] = items;
+    expect(seed?.name).toBe(artist);
+    const albums = await repo.topAlbumsByArtist([seed!.id], 1);
+    expect(albums.get(seed!.id)).toEqual([expect.objectContaining({ title: song.album, artist, image: null })]);
+  });
+
   test("keeps all listens at a cursor's boundary second in either direction", async () => {
     const { listens } = await import("../listenbrainz/repo");
     const user = await listener("listen-pages");
