@@ -48,15 +48,16 @@ export async function queueChanged(): Promise<number> {
     const mark = (await tx.select({ value: meta.value }).from(meta).where(eq(meta.key, WATERMARK)))[0];
     const last = (await tx.select({ id: maxScrobbleId }).from(scrobbles))[0]?.id ?? 0;
     const at = now();
-    const queuedAt = sql<number>`${at}::integer`.as("queued_at");
-    const artistKind = sql<string>`'artist'`.as("kind");
-    const userKind = sql<string>`'user'`.as("kind");
     if (!mark) {
       // first run: everything with any listening is due
-      const artistRows = tx.selectDistinct({ kind: artistKind, id: userArtists.artistId, queuedAt }).from(userArtists);
-      const userRows = tx.selectDistinct({ kind: userKind, id: userArtists.userId, queuedAt }).from(userArtists);
-      await tx.insert(tasteQueue).select(artistRows).onConflictDoNothing();
-      await tx.insert(tasteQueue).select(userRows).onConflictDoNothing();
+      await tx.execute(sql`
+        INSERT INTO ${tasteQueue} (kind, id, queued_at)
+        SELECT CASE GROUPING(${userArtists.artistId}) WHEN 0 THEN 'artist' ELSE 'user' END,
+               COALESCE(${userArtists.artistId}, ${userArtists.userId}), ${at}::integer
+        FROM ${userArtists}
+        GROUP BY GROUPING SETS ((${userArtists.artistId}), (${userArtists.userId}))
+        ON CONFLICT DO NOTHING
+      `);
     } else {
       const from = Number(mark.value) || 0;
       if (last <= from) return 0;

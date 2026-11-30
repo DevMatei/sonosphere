@@ -58,6 +58,17 @@ test("artistOverlap reports no fans when there is no overlap", async () => {
   expect(await repo.artistOverlap(1, 200, 400)).toEqual({ own: 0, fans: 0, others: [] });
 });
 
+test("queueChanged fills the first queue in one scan", async () => {
+  state.rows = [[], [], [[0]]];
+
+  expect(await repo.queueChanged()).toBe(0);
+
+  const queues = state.queries.filter((q) => q.sql.toLowerCase().includes('insert into "taste_queue"'));
+  expect(queues).toHaveLength(1);
+  expect(queues[0]!.sql).toContain("GROUPING SETS");
+  expect(queues[0]!.params).toEqual([expect.any(Number)]);
+});
+
 test("saveSimilar stores each computed match once in canonical order", async () => {
   await repo.saveSimilar(5, [
     { id: 2, score: 0.4 },
