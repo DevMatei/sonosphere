@@ -301,6 +301,12 @@ test("a cold leaderboard build ranks listeners, fans and loves and caches them",
   expect(board.devoted[0]).toMatchObject({ id: 1, artist: "Artist 1", value: 500, share: 0.1 });
   expect(board.loves[0]).toMatchObject({ id: 1, value: 50 });
   expect(state.writes.at(-1)).toMatchObject({ key: "leaderboards:v2:overall", ttl: 600_000 });
+
+  const totals = state.queries.find((query) => query.sql.includes('"track_plays"'))!;
+  expect(totals.sql).toContain('"artist_plays"');
+  expect(totals.sql).toContain("left join");
+  expect(totals.sql.match(/group by/gi)).toHaveLength(2);
+  expect(totals.params).toContain(1);
 });
 
 test("a cold leaderboard without the build lock reports that it is warming", async () => {

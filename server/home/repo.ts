@@ -321,16 +321,25 @@ function devotionTotals(from: number, ids: number[]) {
   }
 
   const trackPlays = db
-    .select({ plays: sql`SUM(${userTracks.plays})` })
+    .select({ userId: userTracks.userId, plays: sql<number>`SUM(${userTracks.plays})`.as("plays") })
     .from(userTracks)
-    .where(eq(userTracks.userId, users.id));
+    .where(inArray(userTracks.userId, ids))
+    .groupBy(userTracks.userId)
+    .as("track_plays");
   const artistPlays = db
-    .select({ plays: sql`SUM(${userArtists.plays})` })
+    .select({ userId: userArtists.userId, plays: sql<number>`SUM(${userArtists.plays})`.as("plays") })
     .from(userArtists)
-    .where(eq(userArtists.userId, users.id));
+    .where(inArray(userArtists.userId, ids))
+    .groupBy(userArtists.userId)
+    .as("artist_plays");
   return db
-    .select({ userId: users.id, plays: sql<number>`COALESCE((${trackPlays}), (${artistPlays}), 0)`.mapWith(Number) })
+    .select({
+      userId: users.id,
+      plays: sql<number>`COALESCE(${trackPlays.plays}, ${artistPlays.plays}, 0)`.mapWith(Number),
+    })
     .from(users)
+    .leftJoin(trackPlays, eq(trackPlays.userId, users.id))
+    .leftJoin(artistPlays, eq(artistPlays.userId, users.id))
     .where(inArray(users.id, ids));
 }
 
