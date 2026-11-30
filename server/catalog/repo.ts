@@ -1018,6 +1018,7 @@ export async function albumsWithTrack(trackId: number, artist: string, limit = 2
     .from(albumTracks)
     .innerJoin(albums, eq(albums.id, albumTracks.albumId))
     .where(eq(albumTracks.trackId, trackId))
+    .orderBy(sql`${albums.releaseDate} desc nulls last`, desc(albums.id))
     .limit(limit);
   return rows.map((r) => ({ ...r, artist }));
 }

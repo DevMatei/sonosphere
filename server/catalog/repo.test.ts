@@ -351,6 +351,7 @@ test("albumsWithTrack returns each album with the artist label", async () => {
     { id: 6, title: "Single", image: null, artist: "Artist" },
   ]);
   expect(state.queries[0]!.sql).toContain('from "album_tracks"');
+  expect(state.queries[0]!.sql).toContain("nulls last");
   expect(state.queries[0]!.sql).toContain("limit");
   expect(state.queries[0]!.params).toEqual([11, 24]);
 });
