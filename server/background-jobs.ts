@@ -63,7 +63,6 @@ export function startBackgroundJobs({ housekeeping, corrections, expirePlaying, 
     };
     const budget = setTimeout(() => {
       timers.delete(budget);
-      release();
       if (!stopped) report(new Error(`${job.name} exceeded its ${job.budget} ms budget`));
     }, job.budget);
     timers.add(budget);

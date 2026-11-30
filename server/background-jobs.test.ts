@@ -129,7 +129,7 @@ test("bounds concurrency and lets only one job in a lane run at a time", async (
   }
 });
 
-test("releases a slot when a job overruns its budget but keeps its lane", async () => {
+test("keeps a slot when a job overruns its budget and starts the next job after it settles", async () => {
   const clock = fakeTimers();
   try {
     const stuck = deferred();
@@ -170,7 +170,7 @@ test("releases a slot when a job overruns its budget but keeps its lane", async 
     expect(events).toEqual(["stuck", "blocker"]);
     clock.fire(5_000);
     await flush();
-    expect(events).toEqual(["stuck", "blocker", "freed"]);
+    expect(events).toEqual(["stuck", "blocker"]);
     expect(String(errors[0])).toBe("Error: stuck exceeded its 5000 ms budget");
     stuck.resolve();
     await flush();
