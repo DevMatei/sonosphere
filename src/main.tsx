@@ -33,6 +33,7 @@ import {
   dec,
   invalidateAll,
   liveConnect,
+  canPrefetch,
   prefetch,
   qs,
   refreshListening,
@@ -819,6 +820,7 @@ function LookAhead() {
       timer = setTimeout(() => {
         timer = undefined;
         pending = "";
+        if (!canPrefetch()) return;
         const chunk = chunkFor(a.pathname);
         if (chunk) chunk().catch(() => {});
         const path = apiFor(a.pathname);

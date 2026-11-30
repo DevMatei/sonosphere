@@ -116,24 +116,45 @@ function retainIdle(path: string, entry: Entry) {
   evictIdle();
 }
 
-// Preloads the pictures a prefetched reply refers to, so the page arrives with its artwork.
-const seen = new Set<string>();
-function pictures(data: unknown, budget = { left: 24 }) {
-  if (!data || typeof data !== "object") return;
-  for (const [k, v] of Object.entries(data)) {
-    if (budget.left <= 0) return;
-    if (typeof v === "string" && /image$/i.test(k) && /^[0-9a-f]{32}$/.test(v)) {
-      if (seen.has(v)) continue;
-      seen.add(v);
-      budget.left--;
-      new Image().src = imageUrl(v, "small");
-    } else if (v && typeof v === "object") {
-      pictures(v, budget);
-    }
-  }
+export function canPrefetch() {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } };
+  return !connection?.saveData && connection?.effectiveType !== "2g" && connection?.effectiveType !== "slow-2g";
 }
 
-function load(path: string, preloadPictures = false): Entry {
+const recentArtwork = new Set<string>();
+const artworkLimit = 128;
+
+function prefetchCover(path: string, data: unknown) {
+  const endpoint = path.split("?", 1)[0];
+  if (endpoint !== "/artist" && endpoint !== "/album" && endpoint !== "/track") return;
+  if (!canPrefetch() || !data || typeof data !== "object") return;
+
+  const { image, artistImage } = data as { image?: unknown; artistImage?: unknown };
+  const id = image ?? (endpoint !== "/artist" ? artistImage : undefined);
+  if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) return;
+
+  const cached = recentArtwork.delete(id);
+  recentArtwork.add(id);
+  if (cached) return;
+  if (recentArtwork.size > artworkLimit) {
+    const oldest = recentArtwork.values().next();
+    if (!oldest.done) recentArtwork.delete(oldest.value);
+  }
+
+  const link = document.createElement("link");
+  link.rel = "preload";
+  link.as = "image";
+  link.fetchPriority = "low";
+  link.href = imageUrl(id);
+  link.onload = () => link.remove();
+  link.onerror = () => {
+    recentArtwork.delete(id);
+    link.remove();
+  };
+  document.head.append(link);
+}
+
+function load(path: string, preloadArtwork = false): Entry {
   let entry = cache.get(path);
   if (!entry) {
     entry = { at: 0, gen: 0, subs: new Set() };
@@ -150,7 +171,7 @@ function load(path: string, preloadPictures = false): Entry {
     changed = !Object.is(e.data, data) || e.error !== undefined;
     e.data = data;
     e.error = undefined;
-    if (preloadPictures && !e.subs.size) pictures(data);
+    if (preloadArtwork && !e.subs.size) prefetchCover(path, data);
   };
   // a failed refresh keeps what is on screen
   const onError = (error: ApiError) => {
@@ -194,6 +215,7 @@ function stale(e: Entry) {
 }
 
 export const prefetch = (path: string, options?: { artwork?: boolean }) => {
+  if (!canPrefetch()) return;
   const e = cache.get(path);
   if (!e || (!e.promise && Date.now() - e.at > 30000)) load(path, options?.artwork);
   else retainIdle(path, e);
