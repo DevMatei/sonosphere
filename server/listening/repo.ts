@@ -2089,32 +2089,77 @@ export async function loveTracks(
 }
 
 const EXPORT_BATCH = 5000;
+type ExportNames = { track: string; artist: string; album: string | null };
+
+async function loadTrackNames(ids: number[], into: Map<number, ExportNames>): Promise<void> {
+  for (const part of batches(ids.filter((id) => !into.has(id)))) {
+    const rows = await db
+      .select({ id: tracks.id, track: tracks.title, artist: artists.name, album: albums.title })
+      .from(tracks)
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .leftJoin(albums, eq(albums.id, tracks.albumId))
+      .where(inArray(tracks.id, part));
+    for (const row of rows) into.set(row.id, { track: row.track, artist: row.artist, album: row.album });
+  }
+}
 
 // Histories can be millions of rows, so exports are read in batches, newest first, by (time, id).
 export async function* exportScrobbles(userId: number): AsyncGenerator<ExportRow[]> {
   let after: { at: number; id: number } | null = null;
+  const titles = new Map<number, string>();
+  const artistNames = new Map<number, string>();
+  const albumNames = new Map<number, string | null>();
   for (;;) {
-    const rows: (ExportRow & { id: number })[] = await db
-      .select({
-        artist: artists.name,
-        album: albums.title,
-        track: tracks.title,
-        timestamp: scrobbles.playedAt,
-        id: scrobbles.id,
-      })
-      .from(scrobbles)
-      .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
-      .innerJoin(artists, eq(artists.id, scrobbles.artistId))
-      .leftJoin(albums, eq(albums.id, scrobbles.albumId))
-      .where(
-        and(
-          eq(scrobbles.userId, userId),
-          after ? sql`(${scrobbles.playedAt}, ${scrobbles.id}) < (${after.at}, ${after.id})` : undefined
+    const rows: { trackId: number; artistId: number; albumId: number | null; timestamp: number; id: number }[] =
+      await db
+        .select({
+          trackId: scrobbles.trackId,
+          artistId: scrobbles.artistId,
+          albumId: scrobbles.albumId,
+          timestamp: scrobbles.playedAt,
+          id: scrobbles.id,
+        })
+        .from(scrobbles)
+        .where(
+          and(
+            eq(scrobbles.userId, userId),
+            after ? sql`(${scrobbles.playedAt}, ${scrobbles.id}) < (${after.at}, ${after.id})` : undefined
+          )
         )
-      )
-      .orderBy(desc(scrobbles.playedAt), desc(scrobbles.id))
-      .limit(EXPORT_BATCH);
-    if (rows.length) yield rows.map(({ id: _, ...r }) => r);
+        .orderBy(desc(scrobbles.playedAt), desc(scrobbles.id))
+        .limit(EXPORT_BATCH);
+    if (rows.length) {
+      for (const part of batches([...new Set(rows.map((r) => r.trackId))].filter((id) => !titles.has(id)))) {
+        const found = await db
+          .select({ id: tracks.id, title: tracks.title })
+          .from(tracks)
+          .where(inArray(tracks.id, part));
+        for (const row of found) titles.set(row.id, row.title);
+      }
+      for (const part of batches([...new Set(rows.map((r) => r.artistId))].filter((id) => !artistNames.has(id)))) {
+        const found = await db
+          .select({ id: artists.id, name: artists.name })
+          .from(artists)
+          .where(inArray(artists.id, part));
+        for (const row of found) artistNames.set(row.id, row.name);
+      }
+      const albumIds = [...new Set(rows.map((r) => r.albumId))].filter(
+        (id): id is number => id !== null && !albumNames.has(id)
+      );
+      for (const part of batches(albumIds)) {
+        const found = await db
+          .select({ id: albums.id, title: albums.title })
+          .from(albums)
+          .where(inArray(albums.id, part));
+        for (const row of found) albumNames.set(row.id, row.title);
+      }
+      yield rows.map(({ trackId, artistId, albumId, timestamp }) => ({
+        artist: artistNames.get(artistId) ?? "",
+        album: albumId === null ? null : (albumNames.get(albumId) ?? null),
+        track: titles.get(trackId) ?? "",
+        timestamp,
+      }));
+    }
     if (rows.length < EXPORT_BATCH) return;
     const last = rows.at(-1)!;
     after = { at: last.timestamp, id: last.id };
@@ -2123,19 +2168,11 @@ export async function* exportScrobbles(userId: number): AsyncGenerator<ExportRow
 
 export async function* exportLoved(userId: number): AsyncGenerator<ExportRow[]> {
   let after: { at: number; id: number } | null = null;
+  const names = new Map<number, ExportNames>();
   for (;;) {
-    const rows: (ExportRow & { id: number })[] = await db
-      .select({
-        artist: artists.name,
-        album: albums.title,
-        track: tracks.title,
-        timestamp: lovedTracks.createdAt,
-        id: lovedTracks.trackId,
-      })
+    const rows: { trackId: number; timestamp: number }[] = await db
+      .select({ trackId: lovedTracks.trackId, timestamp: lovedTracks.createdAt })
       .from(lovedTracks)
-      .innerJoin(tracks, eq(tracks.id, lovedTracks.trackId))
-      .innerJoin(artists, eq(artists.id, tracks.artistId))
-      .leftJoin(albums, eq(albums.id, tracks.albumId))
       .where(
         and(
           eq(lovedTracks.userId, userId),
@@ -2144,10 +2181,19 @@ export async function* exportLoved(userId: number): AsyncGenerator<ExportRow[]> 
       )
       .orderBy(desc(lovedTracks.createdAt), desc(lovedTracks.trackId))
       .limit(EXPORT_BATCH);
-    if (rows.length) yield rows.map(({ id: _, ...r }) => r);
+    if (rows.length) {
+      await loadTrackNames(
+        rows.map((r) => r.trackId),
+        names
+      );
+      yield rows.flatMap(({ trackId, timestamp }) => {
+        const name = names.get(trackId);
+        return name ? [{ ...name, timestamp }] : [];
+      });
+    }
     if (rows.length < EXPORT_BATCH) return;
     const last = rows.at(-1)!;
-    after = { at: last.timestamp, id: last.id };
+    after = { at: last.timestamp, id: last.trackId };
   }
 }
 
