@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/bun";
 import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { refuseBannedEmail } from "./ips";
 import { UNVERIFIED_DAYS } from "../../shared/auth";
