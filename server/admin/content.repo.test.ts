@@ -92,8 +92,9 @@ test("wiki rows use a lateral latest-version join and expose lock state", async 
   await repo.wikiRows({ author: "Alice", term: "word", locked: true }, { limit: 25, offset: 0 }, 280);
 
   const query = state.queries[0]!;
-  expect(query.sql).toContain("inner join lateral");
+  expect(query.sql).not.toContain("lateral");
   expect(query.sql).toContain('"wiki_page_latest"');
+  expect(query.sql).toContain('group by "wiki_items"."item_type", "wiki_items"."item_id"');
   expect(query.sql).toContain('left join "wiki_locks"');
   expect(query.sql).toContain('"wiki_locks"."item_id" is not null');
   expect(query.sql).toContain("left(");
