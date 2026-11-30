@@ -28,6 +28,7 @@ import type {
   ChartTag,
   FanEntry,
   FriendLove,
+  Home,
   Leader,
   LeaderBoard,
   Leaderboard,
@@ -40,6 +41,22 @@ import type { TagCount } from "../../shared/tags";
 import type { Paging, PublicUser } from "../../shared/users";
 
 const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
+
+export async function weekTotals(userId: number, since: number, previous: number): Promise<NonNullable<Home["week"]>> {
+  const key = `home:week:${userId}`;
+  const cached = await getJson<NonNullable<Home["week"]>>(key);
+  if (cached) return cached;
+
+  const [totals] = await db
+    .select({
+      now: sql`count(*) filter (where ${scrobbles.playedAt} >= ${since})`.mapWith(Number),
+      before: sql`count(*) filter (where ${scrobbles.playedAt} < ${since})`.mapWith(Number),
+    })
+    .from(scrobbles)
+    .where(and(eq(scrobbles.userId, userId), gte(scrobbles.playedAt, previous)));
+  await setJson(key, totals, 60_000);
+  return totals;
+}
 
 const applied = count().as("count");
 

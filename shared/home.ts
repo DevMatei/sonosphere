@@ -31,7 +31,6 @@ export type Home = {
   tags: TagCount[];
   events: EventSummary[];
   stats: SiteTotals;
-  friends?: FriendActivity[];
   friendLoves?: FriendLove[];
   week?: { now: number; before: number };
 };

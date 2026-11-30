@@ -104,23 +104,31 @@ function PlayRows() {
 
 const FRIENDS_EVERY = 30_000;
 
-function FriendsListening({ initial, me }: { initial: FriendActivity[]; me: string }) {
-  const [friends, setFriends] = useState(initial);
-  useEffect(() => setFriends(initial), [initial]);
+function FriendsListening({ me }: { me: string }) {
+  const [friends, setFriends] = useState<FriendActivity[]>([]);
   useEffect(() => {
-    const refresh = () => {
-      if (document.hidden) return;
-      api<Friends>("/home/friends")
-        .then((r) => setFriends(r.items))
+    const controller = new AbortController();
+    let pending = false;
+    const refresh = async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      await api<Friends>("/home/friends", { signal: controller.signal })
+        .then((r) => {
+          if (!controller.signal.aborted) setFriends(r.items);
+        })
         .catch(() => {});
+      pending = false;
     };
+    void refresh();
     const timer = setInterval(refresh, FRIENDS_EVERY);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      controller.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
+  if (!friends.length) return null;
   return (
     <Section title={t("music.friendsListening")} more={`${userUrl(me)}/following`} moreLabel={t("music.following")}>
       <ul className="feed">
@@ -260,7 +268,7 @@ function HomeContent({ name }: { name?: string }) {
                     <Suspense fallback={null}>
                       <HomeRecent name={name} />
                     </Suspense>
-                    {d.friends && d.friends.length > 0 && <FriendsListening key={name} initial={d.friends} me={name} />}
+                    <FriendsListening key={name} me={name} />
                   </>
                 )}
                 <Section title={week ? t("music.trendingArtists") : t("music.topArtists")} more="/charts">

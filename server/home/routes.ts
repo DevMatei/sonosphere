@@ -89,15 +89,12 @@ router.get<Home>(
       stats,
     };
     if (viewerId) {
-      const [friends, friendLoves, thisWeek, lastWeek] = await Promise.all([
-        friendActivity(viewerId),
+      const [friendLoves, weekTotals] = await Promise.all([
         repo.friendLoves(viewerId, 8).then((rows) => wantCovers(rows, (r) => r.id)),
-        counts({ userId: viewerId, from: since }),
-        counts({ userId: viewerId, from: since - WEEK, to: since }),
+        repo.weekTotals(viewerId, since, since - WEEK),
       ]);
-      out.friends = friends;
       out.friendLoves = friendLoves;
-      out.week = { now: thisWeek.playcount, before: lastWeek.playcount };
+      out.week = weekTotals;
     }
     return out;
   },
