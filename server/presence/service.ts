@@ -30,6 +30,7 @@ const STATE_LIFE = 10 * 60;
 const SESSION_LIFE = 20 * 60_000;
 const HEARTBEAT_EVERY = 15 * 60_000;
 const SYNC_DEBOUNCE = 1500;
+const SYNC_LEASE = 30_000;
 const DEADLINE_SWEEP_EVERY = 250;
 const MAX_RETRIES = 3;
 const REFRESH_BUFFER = 3600;
@@ -92,11 +93,13 @@ function sweepDeadlines() {
   }
 }
 
-// one API conversation per listener at a time, so a heartbeat cannot overwrite a fresher sync
+// one API conversation per listener at a time, so a heartbeat cannot overwrite a fresher sync;
+// the lease shards the same listener across replicas during handoffs and restarts
 function enqueue(userId: number, job: () => Promise<void>) {
   syncingDuringSweep?.add(userId);
   const prev = chains.get(userId) ?? Promise.resolve();
-  const next = prev.then(job, job);
+  const leased = () => exclusive(`presence-sync:${userId}`, SYNC_LEASE, job).then(() => {});
+  const next = prev.then(leased, leased);
   chains.set(userId, next);
   const done = () => {
     if (chains.get(userId) === next) chains.delete(userId);
@@ -371,6 +374,7 @@ export async function disconnect(userId: number): Promise<void> {
 const g = globalThis as {
   __spinPresence?: ReturnType<typeof setInterval>;
   __spinPresenceRun?: object;
+  __spinPresenceHold?: Promise<void>;
 };
 
 let running = false;
@@ -402,31 +406,28 @@ async function hold() {
   if (running || !enabled()) return;
   running = true;
   const run = g.__spinPresenceRun;
-  try {
-    // only one process may hold presence, or every session would be written twice
-    await exclusive("discord-rich-presence", 60_000, async () => {
-      if (g.__spinPresenceRun !== run) return;
-      active = true;
-      const beat = setInterval(() => sweep(true, run), HEARTBEAT_EVERY);
-      const deadlines = setInterval(sweepDeadlines, DEADLINE_SWEEP_EVERY);
-      try {
-        // resume whatever is playing right away, without waiting for the next play event
-        await sweep(false, run);
-        while (g.__spinPresenceRun === run) await Bun.sleep(1000);
-      } finally {
-        active = false;
-        clearInterval(beat);
-        clearInterval(deadlines);
-        pendingSyncs.clear();
-        expiries.clear();
-      }
-    });
-  } catch (e) {
-    log.error("Discord presence loop failed", { error: e });
-    Sentry.captureException(e);
-  } finally {
-    running = false;
-  }
+  active = true;
+  const beat = setInterval(() => sweep(true, run), HEARTBEAT_EVERY);
+  const deadlines = setInterval(sweepDeadlines, DEADLINE_SWEEP_EVERY);
+  const held = (async () => {
+    try {
+      // resume whatever is playing right away, without waiting for the next play event
+      await sweep(false, run);
+      while (g.__spinPresenceRun === run) await Bun.sleep(1000);
+    } catch (e) {
+      log.error("Discord presence loop failed", { error: e });
+      Sentry.captureException(e);
+    } finally {
+      active = false;
+      clearInterval(beat);
+      clearInterval(deadlines);
+      pendingSyncs.clear();
+      expiries.clear();
+      running = false;
+    }
+  })();
+  g.__spinPresenceHold = held;
+  await held;
 }
 
 export function startPresence() {
@@ -434,6 +435,6 @@ export function startPresence() {
   clearInterval(g.__spinPresence);
   // a new run token winds down the previous hold, including one left by a hot reload
   g.__spinPresenceRun = {};
-  hold();
-  g.__spinPresence = setInterval(hold, 15_000);
+  void hold();
+  g.__spinPresence = setInterval(() => void hold(), 15_000);
 }

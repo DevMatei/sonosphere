@@ -21,7 +21,6 @@ const state = {
   subscribers: [] as { channel: string; listener: (message: string) => void }[],
   listening: [] as ((userId: number) => void)[],
   exclusive: [] as { name: string; ttl: number }[],
-  hold: null as Promise<void> | null,
   done: null as (() => boolean) | null,
   link: null as Record<string, unknown> | null,
   playing: [] as { link: Record<string, unknown>; playing: Record<string, unknown> }[],
@@ -72,8 +71,7 @@ mock.module("../realtime", () => ({
 mock.module("../kv", () => ({
   exclusive: async (name: string, ttl: number, job: () => Promise<void>) => {
     state.exclusive.push({ name, ttl });
-    state.hold = job();
-    return state.hold;
+    return job();
   },
   publish: async (channel: string, message: string) => {
     state.published.push({ channel, message });
@@ -209,8 +207,9 @@ const waitFor = async (condition: () => boolean) => {
 };
 
 const finishHold = async () => {
-  (globalThis as { __spinPresenceRun?: object }).__spinPresenceRun = {};
-  await state.hold;
+  const g = globalThis as { __spinPresenceRun?: object; __spinPresenceHold?: Promise<void> };
+  g.__spinPresenceRun = {};
+  await g.__spinPresenceHold;
 };
 
 beforeEach(() => {
@@ -219,7 +218,6 @@ beforeEach(() => {
   state.sets = [];
   state.published = [];
   state.exclusive = [];
-  state.hold = null;
   state.done = null;
   state.link = null;
   state.playing = [];
@@ -508,7 +506,7 @@ test("startPresence creates a session for a new now-playing track", async () => 
   await waitFor(() => state.sets.length >= 1);
   await finishHold();
 
-  expect(state.exclusive).toEqual([{ name: "discord-rich-presence", ttl: 60_000 }]);
+  expect(state.exclusive).toEqual([{ name: "presence-sync:101", ttl: 30_000 }]);
   expect(state.creates).toHaveLength(1);
   const activity = state.creates[0]!.activity;
   expect(activity).toMatchObject({
