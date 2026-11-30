@@ -26,6 +26,8 @@ import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import { flag, localTimestamp, timeBucket, type Bucket } from "../db/dialect";
 import { getJson, setJson } from "../kv";
 import {
+  albumFolds,
+  albumTracks,
   albums,
   artists,
   lovedTracks,
@@ -42,6 +44,7 @@ import {
 } from "../db/schema";
 import {
   getOrCreateAlbumTx,
+  getOrCreateArtistIdsTx,
   getOrCreateArtistTx,
   getOrCreateTrackTx,
   resolveTrackTx,
@@ -49,7 +52,7 @@ import {
   type TrackNames,
   type TrackRef,
 } from "../catalog/repo";
-import { first, norm, now } from "../util";
+import { clean, first, norm, now } from "../util";
 import { FOREVER } from "./period";
 import { SCROBBLE_CHANGE_LOCK } from "./change-lock";
 import { listeningChanged } from "../realtime";
@@ -1034,14 +1037,244 @@ export async function firstPlayedAt(userId: number): Promise<number | null> {
   return row?.playedAt ?? null;
 }
 
-function scrobbleKey(play: NewScrobble): string {
-  return JSON.stringify([
-    norm(play.artist),
-    norm(play.track),
-    play.album ? norm(play.album) : null,
-    play.duration ?? 0,
-    play.artistMbid ?? null,
-  ]);
+const RESOLVE_BATCH = 1000;
+const pairKey = (first: number, second: string) => `${first}:${second}`;
+const artistKey = (play: NewScrobble) => `${norm(play.artist)}\n${play.artistMbid ?? ""}`;
+const trackKey = (artistId: number, title: string) => pairKey(artistId, norm(title));
+const albumKey = (artistId: number, title: string) => pairKey(artistId, norm(title));
+
+function batches<T>(list: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += RESOLVE_BATCH) out.push(list.slice(i, i + RESOLVE_BATCH));
+  return out;
+}
+
+const playSeconds = (duration?: number) => {
+  const n = Number(duration);
+  return Number.isFinite(n) && n > 0 && n <= 86_400 ? Math.round(n) : 0;
+};
+
+async function resolvePlayArtists(
+  tx: Tx,
+  plays: NewScrobble[],
+  evidence: Parameters<typeof resolveTrackTx>[2]
+): Promise<Map<string, number>> {
+  const byKey = new Map<string, number>();
+  const plain = new Map<string, string>();
+  const mbids = new Map<string, { name: string; mbid: string }>();
+  for (const play of plays) {
+    const key = artistKey(play);
+    if (play.artistMbid) mbids.set(key, { name: play.artist, mbid: play.artistMbid });
+    else plain.set(norm(play.artist), play.artist);
+  }
+  for (const part of batches([...plain])) {
+    const ids = await getOrCreateArtistIdsTx(
+      tx,
+      part.map(([, name]) => name)
+    );
+    part.forEach(([nameNorm], i) => byKey.set(`${nameNorm}\n`, ids[i]!));
+  }
+  for (const [key, { name, mbid }] of mbids) byKey.set(key, await getOrCreateArtistTx(tx, name, mbid, evidence));
+  return byKey;
+}
+
+type AlbumWant = { key: string; artistId: number; title: string; titleNorm: string };
+
+async function loadAlbums(tx: Tx, wants: AlbumWant[], byKey: Map<string, number>): Promise<void> {
+  for (const part of batches(wants)) {
+    const artistIds = [...new Set(part.map((w) => w.artistId))];
+    const titleNorms = [...new Set(part.map((w) => w.titleNorm))];
+    const wanted = new Set(part.map((w) => w.key));
+    const found = await tx
+      .select({ id: albums.id, artistId: albums.artistId, titleNorm: albums.titleNorm })
+      .from(albums)
+      .where(and(inArray(albums.artistId, artistIds), inArray(albums.titleNorm, titleNorms)));
+    const folded = await tx
+      .select({ albumId: albumFolds.albumId, artistId: albumFolds.artistId, titleNorm: albumFolds.titleNorm })
+      .from(albumFolds)
+      .where(and(inArray(albumFolds.artistId, artistIds), inArray(albumFolds.titleNorm, titleNorms)));
+    for (const row of found) {
+      const key = pairKey(row.artistId, row.titleNorm);
+      if (wanted.has(key)) byKey.set(key, row.id);
+    }
+    for (const row of folded) {
+      const key = pairKey(row.artistId, row.titleNorm);
+      if (wanted.has(key) && !byKey.has(key)) byKey.set(key, row.albumId);
+    }
+  }
+}
+
+async function resolvePlayAlbums(
+  tx: Tx,
+  wants: Map<string, AlbumWant>,
+  newAlbums: boolean
+): Promise<Map<string, number>> {
+  const byKey = new Map<string, number>();
+  const all = [...wants.values()];
+  await loadAlbums(tx, all, byKey);
+  let missing = all.filter((w) => !byKey.has(w.key));
+  if (newAlbums && missing.length) {
+    for (const part of batches(missing)) {
+      const rows = await tx
+        .insert(albums)
+        .values(
+          part.map((w) => ({
+            artistId: w.artistId,
+            title: clean(w.title),
+            titleNorm: w.titleNorm,
+            createdAt: now(),
+          }))
+        )
+        .onConflictDoNothing({ target: [albums.artistId, albums.titleNorm] })
+        .returning({ id: albums.id, artistId: albums.artistId, titleNorm: albums.titleNorm });
+      for (const row of rows) byKey.set(pairKey(row.artistId, row.titleNorm), row.id);
+    }
+    missing = missing.filter((w) => !byKey.has(w.key));
+    if (missing.length) await loadAlbums(tx, missing, byKey);
+  }
+  return byKey;
+}
+
+type TrackWant = {
+  key: string;
+  artistId: number;
+  title: string;
+  titleNorm: string;
+  duration: number;
+  albumId: number | null;
+};
+type TrackTotals = { id: number; albumId: number | null; duration: number };
+
+async function loadTracks(tx: Tx, wants: TrackWant[], byKey: Map<string, TrackTotals>): Promise<void> {
+  for (const part of batches(wants)) {
+    const artistIds = [...new Set(part.map((w) => w.artistId))];
+    const titleNorms = [...new Set(part.map((w) => w.titleNorm))];
+    const wanted = new Set(part.map((w) => w.key));
+    const rows = await tx
+      .select({
+        id: tracks.id,
+        artistId: tracks.artistId,
+        titleNorm: tracks.titleNorm,
+        albumId: tracks.albumId,
+        duration: tracks.duration,
+      })
+      .from(tracks)
+      .where(and(inArray(tracks.artistId, artistIds), inArray(tracks.titleNorm, titleNorms)));
+    for (const row of rows) {
+      const key = pairKey(row.artistId, row.titleNorm);
+      if (wanted.has(key)) byKey.set(key, { id: row.id, albumId: row.albumId, duration: row.duration });
+    }
+  }
+}
+
+async function resolvePlayTracks(tx: Tx, wants: Map<string, TrackWant>): Promise<Map<string, TrackTotals>> {
+  const byKey = new Map<string, TrackTotals>();
+  const all = [...wants.values()];
+  await loadTracks(tx, all, byKey);
+  let missing = all.filter((w) => !byKey.has(w.key));
+  if (missing.length) {
+    for (const part of batches(missing)) {
+      const rows = await tx
+        .insert(tracks)
+        .values(
+          part.map((w) => ({
+            artistId: w.artistId,
+            title: clean(w.title),
+            titleNorm: w.titleNorm,
+            duration: w.duration,
+            albumId: w.albumId,
+            createdAt: now(),
+          }))
+        )
+        .onConflictDoNothing({ target: [tracks.artistId, tracks.titleNorm] })
+        .returning({
+          id: tracks.id,
+          artistId: tracks.artistId,
+          titleNorm: tracks.titleNorm,
+          albumId: tracks.albumId,
+          duration: tracks.duration,
+        });
+      for (const row of rows) {
+        byKey.set(pairKey(row.artistId, row.titleNorm), {
+          id: row.id,
+          albumId: row.albumId,
+          duration: row.duration,
+        });
+      }
+    }
+    missing = missing.filter((w) => !byKey.has(w.key));
+    if (missing.length) await loadTracks(tx, missing, byKey);
+    if (missing.some((w) => !byKey.has(w.key))) throw new Error("Track disappeared after concurrent creation");
+  }
+  const updates = all.flatMap((w) => {
+    const row = byKey.get(w.key)!;
+    return row.duration === 0 && w.duration > 0 ? [{ id: row.id, duration: w.duration }] : [];
+  });
+  for (const part of batches(updates)) {
+    const values = sql.join(
+      part.map((u) => sql`(${u.id}::int, ${u.duration}::int)`),
+      sql`, `
+    );
+    await tx.execute(sql`
+      UPDATE ${tracks} SET duration = v.duration
+      FROM (VALUES ${values}) AS v(id, duration)
+      WHERE ${tracks.id} = v.id AND ${tracks.duration} = 0
+    `);
+  }
+  return byKey;
+}
+
+const knownAlbum = (row: { albumId: number | null }, albumId: number | null) => albumId ?? row.albumId;
+
+async function linkAlbums(tx: Tx, links: Map<string, { albumId: number; trackId: number }>): Promise<void> {
+  if (!links.size) return;
+  const all = [...links.values()];
+  for (const part of batches(all)) {
+    const values = sql.join(
+      part.map((l) => sql`(${l.trackId}::int, ${l.albumId}::int)`),
+      sql`, `
+    );
+    await tx.execute(sql`
+      UPDATE ${tracks} SET album_id = v.album_id
+      FROM (VALUES ${values}) AS v(track_id, album_id)
+      WHERE ${tracks.id} = v.track_id AND ${tracks.albumId} IS NULL
+    `);
+  }
+  const albumIds = [...new Set(all.map((l) => l.albumId))];
+  const trackIds = [...new Set(all.map((l) => l.trackId))];
+  const locked = new Set<number>();
+  for (const part of batches(albumIds)) {
+    const rows = await tx
+      .select({ id: albums.id, tracklistLocked: albums.tracklistLocked })
+      .from(albums)
+      .where(inArray(albums.id, part));
+    for (const row of rows) if (row.tracklistLocked) locked.add(row.id);
+  }
+  const listed = new Set<string>();
+  for (const part of batches(albumIds)) {
+    const rows = await tx
+      .select({ albumId: albumTracks.albumId, trackId: albumTracks.trackId })
+      .from(albumTracks)
+      .where(and(inArray(albumTracks.albumId, part), inArray(albumTracks.trackId, trackIds)));
+    for (const row of rows) listed.add(`${row.albumId}:${row.trackId}`);
+  }
+  const next = new Map<number, number>();
+  for (const part of batches(albumIds)) {
+    const rows = await tx
+      .select({ albumId: albumTracks.albumId, position: max(albumTracks.position) })
+      .from(albumTracks)
+      .where(inArray(albumTracks.albumId, part))
+      .groupBy(albumTracks.albumId);
+    for (const row of rows) next.set(row.albumId, Number(row.position ?? 0) + 1);
+  }
+  const rows: { albumId: number; trackId: number; position: number }[] = [];
+  for (const link of all.toSorted((a, b) => a.albumId - b.albumId || a.trackId - b.trackId)) {
+    if (locked.has(link.albumId) || listed.has(`${link.albumId}:${link.trackId}`)) continue;
+    const position = next.get(link.albumId) ?? 1;
+    next.set(link.albumId, position + 1);
+    rows.push({ albumId: link.albumId, trackId: link.trackId, position });
+  }
+  for (const part of batches(rows)) await tx.insert(albumTracks).values(part).onConflictDoNothing();
 }
 
 async function resolvePlays(
@@ -1050,29 +1283,82 @@ async function resolvePlays(
   evidence: Parameters<typeof resolveTrackTx>[2],
   newAlbums: boolean
 ): Promise<TrackRef[]> {
-  const refs: TrackRef[] = [];
-  const resolved = new Map<string, TrackRef>();
-  const loose = new Map<number, Set<string>>();
-  const cache = { artists: new Map<string, number>(), albums: new Map<string, number>() };
+  const artistIds = await resolvePlayArtists(tx, plays, evidence);
+
+  const albumWants = new Map<string, AlbumWant>();
+  const trackWants = new Map<string, TrackWant>();
   for (const play of plays) {
-    const key = scrobbleKey(play);
-    let ref = resolved.get(key);
-    if (!ref) {
-      ref = await resolveTrackTx(tx, play, evidence, cache, newAlbums);
-      resolved.set(key, ref);
-      if (play.album) {
-        // An explicit album can fill this track's missing one, so its album-less refs must resolve again.
-        for (const stale of loose.get(ref.trackId) ?? []) resolved.delete(stale);
-        loose.delete(ref.trackId);
-      } else {
-        const keys = loose.get(ref.trackId) ?? new Set<string>();
-        keys.add(key);
-        loose.set(ref.trackId, keys);
-      }
+    const artistId = artistIds.get(artistKey(play))!;
+    if (play.album) {
+      const key = albumKey(artistId, play.album);
+      albumWants.set(key, { key, artistId, title: play.album, titleNorm: norm(play.album) });
     }
-    refs.push(ref);
+    const keyOfTrack = trackKey(artistId, play.track);
+    const duration = playSeconds(play.duration);
+    const existing = trackWants.get(keyOfTrack);
+    if (!existing) {
+      trackWants.set(keyOfTrack, {
+        key: keyOfTrack,
+        artistId,
+        title: play.track,
+        titleNorm: norm(play.track),
+        duration,
+        albumId: null,
+      });
+    } else if (existing.duration === 0 && duration > 0) {
+      existing.duration = duration;
+    }
   }
-  return refs;
+  const resolvedAlbums = await resolvePlayAlbums(tx, albumWants, newAlbums);
+  const albumIdOf = (play: NewScrobble): number | null => {
+    const artistId = artistIds.get(artistKey(play))!;
+    return play.album ? (resolvedAlbums.get(albumKey(artistId, play.album)) ?? null) : null;
+  };
+  for (const play of plays) {
+    const artistId = artistIds.get(artistKey(play))!;
+    const want = trackWants.get(trackKey(artistId, play.track))!;
+    const albumId = albumIdOf(play);
+    if (albumId !== null && want.albumId === null) want.albumId = albumId;
+  }
+  const resolvedTracks = await resolvePlayTracks(tx, trackWants);
+
+  const links = new Map<string, { albumId: number; trackId: number }>();
+  for (const play of plays) {
+    const artistId = artistIds.get(artistKey(play))!;
+    const track = resolvedTracks.get(trackKey(artistId, play.track))!;
+    const albumId = albumIdOf(play);
+    if (albumId !== null) links.set(`${albumId}:${track.id}`, { albumId, trackId: track.id });
+  }
+  await linkAlbums(tx, links);
+
+  const guests = new Map<string, string>();
+  for (const play of plays) for (const guest of play.guests ?? []) guests.set(norm(guest), guest);
+  if (guests.size) {
+    const names = [...guests];
+    const ids = await getOrCreateArtistIdsTx(
+      tx,
+      names.map(([, name]) => name)
+    );
+    const byName = new Map(names.map(([key], i) => [key, ids[i]!]));
+    const credits = new Map<string, { trackId: number; artistId: number; position: number }>();
+    for (const play of plays) {
+      const lead = artistIds.get(artistKey(play))!;
+      const track = resolvedTracks.get(trackKey(lead, play.track))!;
+      (play.guests ?? []).forEach((guest, i) => {
+        const guestId = byName.get(norm(guest))!;
+        if (guestId !== lead) {
+          credits.set(`${track.id}:${guestId}`, { trackId: track.id, artistId: guestId, position: i + 1 });
+        }
+      });
+    }
+    for (const part of batches([...credits.values()])) await tx.insert(trackArtists).values(part).onConflictDoNothing();
+  }
+
+  return plays.map((play) => {
+    const artistId = artistIds.get(artistKey(play))!;
+    const track = resolvedTracks.get(trackKey(artistId, play.track))!;
+    return { artistId, trackId: track.id, albumId: knownAlbum(track, albumIdOf(play)) };
+  });
 }
 
 /** One entry per play, in order: where it was filed, or null when that play was already recorded. */
