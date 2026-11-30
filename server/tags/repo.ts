@@ -1,6 +1,6 @@
-import { and, count, countDistinct, desc, eq, ne, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, transact, type Tx } from "../db/client";
+import { db, transactRetry, type Tx } from "../db/client";
 import { artists, taggings, tags, userArtists } from "../db/schema";
 import { norm, now } from "../util";
 import type { TagCount, TaggedArtist } from "../../shared/tags";
@@ -43,14 +43,27 @@ export async function myTags(userId: number | undefined, type: string, id: numbe
 }
 
 export async function addTags(userId: number, type: string, id: number, names: string[]): Promise<void> {
-  await transact(async (tx) => {
-    for (const name of names) {
-      const tagId = await getOrCreateTagTx(tx, name);
-      await tx
-        .insert(taggings)
-        .values({ userId, tagId, itemType: type, itemId: id, createdAt: now() })
-        .onConflictDoNothing();
-    }
+  const normalized = [...new Set(names.map(norm))].sort();
+  if (!normalized.length) return;
+
+  await transactRetry(async (tx) => {
+    await tx
+      .insert(tags)
+      .values(normalized.map((name) => ({ name, nameNorm: name })))
+      .onConflictDoNothing({ target: tags.nameNorm });
+
+    // A separate statement can see tags inserted by concurrent transactions that won the conflict.
+    const rows = await tx
+      .select({ tagId: tags.id })
+      .from(tags)
+      .where(inArray(tags.nameNorm, normalized))
+      .orderBy(tags.id);
+
+    const createdAt = now();
+    await tx
+      .insert(taggings)
+      .values(rows.map(({ tagId }) => ({ userId, tagId, itemType: type, itemId: id, createdAt })))
+      .onConflictDoNothing();
   });
 }
 
