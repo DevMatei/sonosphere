@@ -106,8 +106,6 @@ export async function removeTag(userId: number, type: string, id: number, name: 
     );
 }
 
-const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
-
 export async function taggedArtists(tagId: number, limit: number): Promise<TaggedArtist[]> {
   // Keep weight ties at the cutoff so listener totals can still break them.
   return db.execute<TaggedArtist>(sql`
@@ -136,24 +134,28 @@ export async function taggedArtists(tagId: number, limit: number): Promise<Tagge
   `);
 }
 
-export const taggingCount = (tagId: number): Promise<number> =>
-  single(db.select({ c: count() }).from(taggings).where(eq(taggings.tagId, tagId)));
+export const tagTally = (tagId: number): Promise<{ taggings: number; taggers: number }> =>
+  db
+    .select({ taggings: count(), taggers: countDistinct(taggings.userId) })
+    .from(taggings)
+    .where(eq(taggings.tagId, tagId))
+    .then((rows) => rows[0] ?? { taggings: 0, taggers: 0 });
 
-export const taggerCount = (tagId: number): Promise<number> =>
-  single(
-    db
-      .select({ c: countDistinct(taggings.userId) })
-      .from(taggings)
-      .where(eq(taggings.tagId, tagId))
-  );
+export const taggingCount = (tagId: number): Promise<number> => tagTally(tagId).then((row) => row.taggings);
 
-// Tags most often found on the same items as this one.
+export const taggerCount = (tagId: number): Promise<number> => tagTally(tagId).then((row) => row.taggers);
+
+const RELATED_SOURCE_LIMIT = 200;
+
+// Tags most often found on the same items as this one, weighted by the busiest items.
 export async function relatedTags(tagId: number, limit: number): Promise<TagCount[]> {
   const items = db
     .select({ itemType: taggings.itemType, itemId: taggings.itemId, uses: count().as("source_uses") })
     .from(taggings)
     .where(eq(taggings.tagId, tagId))
     .groupBy(taggings.itemType, taggings.itemId)
+    .orderBy(desc(sql`count(*)`), taggings.itemType, taggings.itemId)
+    .limit(RELATED_SOURCE_LIMIT)
     .as("items");
 
   const neighbors = db

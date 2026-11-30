@@ -8,18 +8,28 @@ import * as repo from "./repo";
 import { wantBare } from "../metadata/wanted";
 
 export async function tagPage(tag: Tag, viewerId: number | undefined): Promise<TagPage> {
-  const artists = wantBare("artist", await repo.taggedArtists(tag.id, 60), (r) => r.id);
+  const [tagged, wiki, tally, related] = await Promise.all([
+    repo.taggedArtists(tag.id, 60),
+    latestWiki("tag", tag.id),
+    repo.tagTally(tag.id),
+    repo.relatedTags(tag.id, 12),
+  ]);
+  const artists = wantBare("artist", tagged, (r) => r.id);
   const artistIds = artists.map((a) => a.id);
+  const [albums, tracks] = await Promise.all([
+    topAlbums({ artistIds, alsoTagged: tag.id, global: true }, 24),
+    topTracks({ artistIds, alsoTagged: tag.id, viewerId, global: true }, 30),
+  ]);
   return {
     id: tag.id,
     name: tag.name,
-    wiki: await latestWiki("tag", tag.id),
-    taggings: await repo.taggingCount(tag.id),
-    taggers: await repo.taggerCount(tag.id),
+    wiki,
+    taggings: tally.taggings,
+    taggers: tally.taggers,
     artists,
-    albums: (await topAlbums({ artistIds, alsoTagged: tag.id, global: true }, 24)).items,
-    tracks: (await topTracks({ artistIds, alsoTagged: tag.id, viewerId, global: true }, 30)).items,
-    related: await repo.relatedTags(tag.id, 12),
+    albums: albums.items,
+    tracks: tracks.items,
+    related,
   };
 }
 
