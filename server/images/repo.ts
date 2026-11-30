@@ -21,7 +21,9 @@ async function putFiles(img: Converted, key: string): Promise<void> {
 
 async function deleteFiles(key: string): Promise<void> {
   await spendWrites(2);
-  await Promise.all([store.delete(fileOf(key, "large")), store.delete(fileOf(key, "small"))]);
+  const results = await Promise.allSettled([store.delete(fileOf(key, "large")), store.delete(fileOf(key, "small"))]);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 const totalSize = sql<number>`COALESCE(SUM(${images.size}), 0)::bigint`;

@@ -1,4 +1,4 @@
-import { and, eq, isNull, like, lt, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, lt, notExists, sql } from "drizzle-orm";
 import type { Conn } from "../db/client";
 import { albums, artists, catalogueImages, changelogPosts, images, siteStorage, users } from "../db/schema";
 import { now } from "../util";
@@ -26,28 +26,53 @@ const unused = (db: Conn) =>
     )})`
   );
 
+const BATCH_SIZE = 8;
+const SWEEP_LIMIT = 200;
+
 // pictures younger than an hour are left alone: one just uploaded is not attached yet
 export async function sweepUnused(db: Conn, deleteFiles: (key: string) => Promise<void>): Promise<void> {
-  const referenced = unused(db);
+  const cutoff = now() - 3600;
   const rows = await db
     .select({ id: images.id })
     .from(images)
-    .where(and(referenced, lt(images.createdAt, now() - 3600)))
+    .where(and(unused(db), lt(images.createdAt, cutoff)))
     .orderBy(images.id)
-    .limit(200);
-  for (const r of rows) {
-    // The conditional delete rechecks references; only its returned rows are safe to remove from storage.
-    // The row stays until its files are gone, so a failed storage delete is retried by the next sweep.
+    .limit(SWEEP_LIMIT);
+  for (let offset = 0; offset < rows.length; offset += BATCH_SIZE) {
+    const ids = rows.slice(offset, offset + BATCH_SIZE).map(({ id }) => id);
     await db.transaction(async (tx) => {
-      const [removed] = await tx
+      // Lock before rechecking references so an FK attachment cannot slip between the check and delete.
+      const locked = await tx
+        .select({ id: images.id })
+        .from(images)
+        .where(and(inArray(images.id, ids), lt(images.createdAt, cutoff)))
+        .orderBy(images.id)
+        .for("update", { skipLocked: true });
+      if (!locked.length) return;
+
+      const removed = await tx
         .delete(images)
-        .where(and(eq(images.id, r.id), unused(tx)))
+        .where(
+          and(
+            inArray(
+              images.id,
+              locked.map(({ id }) => id)
+            ),
+            unused(tx)
+          )
+        )
         .returning({ key: images.key, size: images.size });
-      if (!removed) return;
-      if (removed.key) await deleteFiles(removed.key);
+      if (!removed.length) return;
+
+      // Keep the row locks until all storage calls settle, even when one fails.
+      const results = await Promise.allSettled(removed.flatMap(({ key }) => (key ? [deleteFiles(key)] : [])));
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) throw failed.reason;
+
+      const bytes = removed.reduce((sum, row) => sum + row.size, 0);
       await tx
         .update(siteStorage)
-        .set({ used: sql`${siteStorage.used} - ${removed.size}` })
+        .set({ used: sql`${siteStorage.used} - ${bytes}` })
         .where(eq(siteStorage.id, 1));
     });
   }
