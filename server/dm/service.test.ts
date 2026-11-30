@@ -114,7 +114,6 @@ const state = {
   started: 0,
   copies: 0,
   lastMessages: [] as Message[],
-  unreadByThread: new Map<number, number>(),
   sentByThread: new Map<number, number>(),
   unreadCounts: { unread: 0, requests: 0 },
   unreadCountsFor: new Map<number, { unread: number; requests: number }>(),
@@ -152,8 +151,11 @@ const state = {
 const updatedThread = (t: Thread, senderId: number, at: number): Thread => ({
   ...t,
   lastAt: at,
+  lastMessageId: state.nextMessageId - 1,
   loRead: t.userLo === senderId ? state.nextMessageId - 1 : t.loRead,
   hiRead: t.userHi === senderId ? state.nextMessageId - 1 : t.hiRead,
+  loUnread: t.userLo === senderId ? t.loUnread : t.loUnread + 1,
+  hiUnread: t.userHi === senderId ? t.hiUnread : t.hiUnread + 1,
 });
 
 mock.module("../http", () => ({
@@ -249,7 +251,6 @@ mock.module("./repo", () => ({
   },
   people: async (ids: number[]) => ids.map((id) => state.people.get(id)).filter((p): p is DmUser => !!p),
   lastMessages: async () => state.lastMessages,
-  unreadByThread: async () => state.unreadByThread,
   sentByThread: async () => state.sentByThread,
   unreadCounts: async () => state.unreadCounts,
   unreadCountsFor: async (ids: number[]) =>
@@ -312,7 +313,6 @@ beforeEach(() => {
   state.started = 0;
   state.copies = 0;
   state.lastMessages = [];
-  state.unreadByThread = new Map();
   state.sentByThread = new Map();
   state.unreadCounts = { unread: 0, requests: 0 };
   state.unreadCountsFor = new Map();

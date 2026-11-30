@@ -303,16 +303,7 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
   }
   const { thread, accepted, sent } = out;
   const message = messageShape(out.message);
-  const [people, fromCounts, recipientData] = await Promise.all([
-    repo.people([from.id, to.id]),
-    dmCounts(from.id),
-    thread.status === "declined"
-      ? null
-      : Promise.all([dmCounts(to.id), repo.unreadByThread([thread.id], to.id)]).then(([counts, unread]) => ({
-          counts,
-          unread: unread.get(thread.id) ?? 0,
-        })),
-  ]);
+  const [people, counts] = await Promise.all([repo.people([from.id, to.id]), dmCountsFor([from.id, to.id])]);
   const personById = new Map(people.map((p) => [p.id, p]));
   const senderThread = threadDto(thread, from.id, {
     user: personById.get(to.id) ?? notFound(),
@@ -320,6 +311,13 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
     unread: 0,
     sent: sent + 1,
   });
+  const recipientData =
+    thread.status === "declined"
+      ? null
+      : {
+          counts: counts.get(to.id)!,
+          unread: thread.userLo === to.id ? thread.loUnread : thread.hiUnread,
+        };
   // a declined request is delivered nowhere
   const recipientDelivery = recipientData
     ? (async () => {
@@ -336,7 +334,7 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
         await mailMessage(to, from.username, thread.id, thread.status === "request", body);
       })()
     : null;
-  emit(from.id, { t: "dm", thread: senderThread, message, counts: fromCounts, accepted });
+  emit(from.id, { t: "dm", thread: senderThread, message, counts: counts.get(from.id)!, accepted });
   await recipientDelivery;
   return { message, thread: senderThread };
 }

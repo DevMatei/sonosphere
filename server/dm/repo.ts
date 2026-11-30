@@ -276,14 +276,6 @@ export const lastMessages = (threadIds: number[], userId: number): Promise<Messa
     .where(and(inArray(dmMessages.threadId, threadIds), gt(dmMessages.id, clearedBy(userId))))
     .orderBy(dmMessages.threadId, desc(dmMessages.id));
 
-export async function unreadByThread(threadIds: number[], userId: number): Promise<Map<number, number>> {
-  const rows = await db
-    .select({ id: dmThreads.id, c: unreadOf(userId) })
-    .from(dmThreads)
-    .where(inArray(dmThreads.id, threadIds));
-  return new Map(rows.map((r) => [r.id, r.c]));
-}
-
 export async function sentByThread(threadIds: number[], userId: number): Promise<Map<number, number>> {
   if (!threadIds.length) return new Map();
   const rows = await db

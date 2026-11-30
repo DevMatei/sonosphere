@@ -96,7 +96,6 @@ const state = {
   updated: [] as unknown[][],
   inserted: [] as unknown[][],
   executeRows: [] as unknown[],
-  unreadRows: [] as unknown[][],
   flagOpen: false,
 };
 
@@ -119,8 +118,6 @@ const db = drizzle(async (sql, params) => {
   if (query.includes('from "user_equipped"')) return { rows: state.equipped };
   if (query.includes('from "users"')) return { rows: state.people };
   if (query.includes('from "dm_threads" "t"')) return { rows: state.threads };
-  if (query.includes("case when") && query.includes('from "dm_threads"') && !query.includes("order by"))
-    return { rows: state.unreadRows };
   if (query.includes("distinct on")) return { rows: state.messages };
   if (query.includes('select "dm_messages"."id", "dm_messages"."thread_id", "dm_messages"."deleted_at"'))
     return { rows: state.softRow };
@@ -163,7 +160,6 @@ beforeEach(() => {
   state.updated = [];
   state.inserted = [];
   state.executeRows = [];
-  state.unreadRows = [];
   state.flagOpen = false;
 });
 
@@ -385,25 +381,6 @@ test("lastMessages picks the newest message per thread after the viewer cleared 
   expect(query!.sql).toContain('"dm_threads"."user_lo"');
   expect(query!.sql).toContain('"dm_messages"."id" desc');
   expect(query!.params).toEqual([3, 7]);
-});
-
-test("unreadByThread maps counts per thread", async () => {
-  state.unreadRows = [
-    [3, 2],
-    [4, 1],
-  ];
-
-  expect(await repo.unreadByThread([3, 4], 7)).toEqual(
-    new Map([
-      [3, 2],
-      [4, 1],
-    ])
-  );
-
-  const [query] = state.queries;
-  expect(query!.sql).toContain('"lo_unread"');
-  expect(query!.sql).not.toContain("dm_messages");
-  expect(query!.params).toEqual([7, 3, 4]);
 });
 
 test("sentByThread skips the query and returns an empty map without threads", async () => {
