@@ -8,6 +8,7 @@ type FakeData = {
   listening: Set<number>;
   listenVersion: number;
   resolved: Map<string, unknown>;
+  checkedAt: number;
   typedAt: number;
   msgs: number;
   windowAt: number;
@@ -107,6 +108,7 @@ const socket = (data: Partial<FakeData> = {}): FakeSocket => {
       listening: new Set(),
       listenVersion: 0,
       resolved: new Map(),
+      checkedAt: Date.now(),
       typedAt: 0,
       msgs: 0,
       windowAt: Date.now(),
@@ -256,6 +258,7 @@ test("hands connection metadata to Bun on a successful upgrade", async () => {
     listenVersion: 0,
     msgs: 0,
   });
+  expect(state.upgraded?.data.checkedAt).toBeLessThanOrEqual(Date.now());
 
   state.upgradeResult = false;
   const refused = await upgrade(request(), server as never);

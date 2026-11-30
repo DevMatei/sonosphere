@@ -18,6 +18,7 @@ export type SocketData = {
   listening: Set<number>;
   listenVersion: number;
   resolved: Map<string, User | null>;
+  checkedAt: number;
   typedAt: number;
   msgs: number;
   windowAt: number;
@@ -31,6 +32,7 @@ const anonymousByIp = new Map<string, number>();
 const MAX_PER_USER = 6;
 const UPGRADE_WINDOW_SECONDS = 60;
 const MAX_BLOCKED_IPS = 10_000;
+const SESSION_RECHECK_MS = 5 * 60_000;
 let blockedWindow = -1;
 const blockedIps = new Set<string>();
 /** Handlers must check every field other than `t`. */
@@ -91,6 +93,7 @@ export async function upgrade(req: Request, server: Server<SocketData>): Promise
     listening: new Set(),
     listenVersion: 0,
     resolved: new Map(),
+    checkedAt: Date.now() - Math.floor(Math.random() * SESSION_RECHECK_MS),
     typedAt: 0,
     msgs: 0,
     windowAt: Date.now(),
@@ -360,8 +363,18 @@ sweep.__spinSocketSweep = setInterval(async () => {
   if (sweeping) return;
   sweeping = true;
   try {
-    const authenticated = [...sockets.entries()].flatMap(([userId, set]) => (userId ? [...set] : []));
-    const byToken = Map.groupBy(authenticated, (ws) => ws.data.token);
+    const at = Date.now();
+    const byToken = new Map<string, Sock[]>();
+    for (const [userId, set] of sockets) {
+      if (!userId) continue;
+      for (const ws of set) {
+        if (at - ws.data.checkedAt < SESSION_RECHECK_MS) continue;
+        ws.data.checkedAt = at;
+        const group = byToken.get(ws.data.token);
+        if (group) group.push(ws);
+        else byToken.set(ws.data.token, [ws]);
+      }
+    }
     const tokens = [...byToken.keys()];
     const batchSize = 1000;
     for (let start = 0; start < tokens.length; start += batchSize) {
