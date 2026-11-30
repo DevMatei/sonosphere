@@ -159,10 +159,10 @@ jobs:
 
   postgres:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: sonosphere_test
           POSTGRES_PASSWORD: sonosphere_test
@@ -174,41 +174,8 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-        timeout-minutes: 3
-      - run: bun --no-env-file test --reporter=junit --reporter-outfile=junit.xml server/db/postgres.test.ts
-        timeout-minutes: 4
-        env:
-          SONOSPHERE_TEST_POSTGRES: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_test
-      - uses: ./.github/actions/test-report
-        if: ${{ !cancelled() }}
-
-  background-jobs:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: sonosphere_background_test
-          POSTGRES_USER: sonosphere_test
-          POSTGRES_PASSWORD: fixture
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U sonosphere_test -d sonosphere_background_test"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 15
       valkey:
-        image: valkey/valkey:8.1
+        image: valkey/valkey:8.1@sha256:5032c4dd7abe08d6fd9382054608183e2bf1f7e3895ef619b8784698454325f7
         ports:
           - 6379/tcp
         options: >-
@@ -220,93 +187,78 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun --no-env-file test --reporter=junit --reporter-outfile=junit.xml server/background-jobs.integration.test.ts
+      - name: Create isolated suite databases
+        id: fixtures
+        timeout-minutes: 1
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U sonosphere_test -d sonosphere_test <<'SQL'
+          CREATE DATABASE sonosphere_background_test;
+          CREATE DATABASE sonosphere_social_test;
+          CREATE DATABASE son283_test;
+          SQL
+
+      - name: PostgreSQL regressions
+        run: bun --no-env-file test --reporter=junit --reporter-outfile=postgres.xml server/db/postgres.test.ts
+        timeout-minutes: 4
+        env:
+          SONOSPHERE_TEST_POSTGRES: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_test
+      - uses: ./.github/actions/test-report
+        if: ${{ !cancelled() }}
+        with:
+          suite: postgres
+          path: postgres.xml
+
+      - name: Background jobs
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: bun --no-env-file test --reporter=junit --reporter-outfile=background-jobs.xml server/background-jobs.integration.test.ts
         timeout-minutes: 3
         env:
           SONOSPHERE_BACKGROUND_TEST: "1"
-          BACKGROUND_TEST_DATABASE_URL: postgres://sonosphere_test:fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_background_test
+          BACKGROUND_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_background_test
           BACKGROUND_TEST_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
+        with:
+          suite: background-jobs
+          path: background-jobs.xml
 
-  social-regressions:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: sonosphere
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: sonosphere_social_test
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd="pg_isready -U sonosphere -d sonosphere_social_test"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-        timeout-minutes: 3
-      - run: bun --no-env-file test --reporter=junit --reporter-outfile=junit.xml server/social.integration.test.ts
+      - name: Social regressions
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: bun --no-env-file test --reporter=junit --reporter-outfile=social-regressions.xml server/social.integration.test.ts
         timeout-minutes: 4
         env:
-          SONOSPHERE_SOCIAL_TEST_URL: postgres://sonosphere:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_social_test
+          SONOSPHERE_SOCIAL_TEST_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_social_test
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
+        with:
+          suite: social-regressions
+          path: social-regressions.xml
 
-  catalog-regressions:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: son283_test
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d son283_test"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-        timeout-minutes: 3
-      - run: bun --no-env-file test --reporter=junit --reporter-outfile=junit.xml server/catalog/catalog.integration.test.ts
+      - name: Catalog regressions
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        run: bun --no-env-file test --reporter=junit --reporter-outfile=catalog-regressions.xml server/catalog/catalog.integration.test.ts
         timeout-minutes: 3
         env:
-          CATALOG_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/son283_test
+          CATALOG_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/son283_test
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
+        with:
+          suite: catalog-regressions
+          path: catalog-regressions.xml
 
   database-load:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_DB: sonosphere_perf
           POSTGRES_PASSWORD: perf
@@ -318,7 +270,7 @@ jobs:
           --health-timeout 5s
           --health-retries 15
       valkey:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc
         ports:
           - 6379/tcp
         options: >-
