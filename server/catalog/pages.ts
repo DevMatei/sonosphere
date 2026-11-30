@@ -1,9 +1,10 @@
 import { mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { count as imageCount } from "../images/gallery";
+import { getJson, setJson } from "../kv";
 import { counts, series, topTracks, type Scope } from "../listening/repo";
 import { similarArtists, similarTracks } from "../recommend/service";
 import { catalogShoutCount } from "../shouts/repo";
-import { myTags, topTags } from "../tags/repo";
+import { myTags, topTagNamesByItem, topTags } from "../tags/repo";
 import { now } from "../util";
 import { latestWiki } from "../wiki/repo";
 import type { AlbumPage, ArtistPage, ArtistSimilar, TrackPage, TrendPoint } from "../../shared/catalog";
@@ -80,12 +81,19 @@ export async function artistPage(a: repo.Artist, viewerId: number | undefined): 
 }
 
 export async function similarWithTags(artistId: number): Promise<ArtistSimilar["items"]> {
-  const out: ArtistSimilar["items"] = [];
-  for (const s of await similarArtists(artistId, 40)) {
-    const tags = await topTags("artist", s.id, 3);
-    out.push({ ...s, tags: tags.map((t) => t.name) });
-  }
-  return out;
+  const key = `similar-artists-with-tags:${artistId}`;
+  const cached = await getJson<ArtistSimilar["items"]>(key);
+  if (cached) return cached;
+
+  const similar = await similarArtists(artistId, 40);
+  const tags = await topTagNamesByItem(
+    "artist",
+    similar.map((artist) => artist.id),
+    3
+  );
+  const items = similar.map((artist) => ({ ...artist, tags: tags.get(artist.id) ?? [] }));
+  await setJson(key, items, 60_000);
+  return items;
 }
 
 export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Promise<AlbumPage> {
