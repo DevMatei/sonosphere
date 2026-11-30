@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { IMPORT_CHUNK, type ImportJob, type ImportState } from "../../shared/imports";
+import { IMPORT_CHUNK, type ImportJob, type ImportRow, type ImportState } from "../../shared/imports";
 import { parseImportFile, SPOTIFY_MIN_SECONDS, type ImportFile } from "../file-import";
 import { Spinner } from "../icons";
 import { Button, Input, Select } from "../kit";
@@ -68,6 +68,48 @@ function importSource(job: ImportJob) {
 }
 
 const countOf = (loved: boolean, count: number) => t(loved ? "player.lovedCount" : "player.scrobbleCount", { count });
+
+async function uploadChunk(path: string, n: number, rows: ImportRow[]) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await api(path, { body: { n, rows } });
+      return;
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      const retryable = status === undefined || status === 408 || status === 429 || status >= 500;
+      if (attempt === 2 || !retryable) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+    }
+  }
+}
+
+async function uploadChunks(path: string, rows: ImportRow[], onProgress: (done: number) => void) {
+  const chunks = Math.ceil(rows.length / IMPORT_CHUNK);
+  let next = 0;
+  let done = 0;
+  let stopped = false;
+
+  async function worker() {
+    try {
+      while (!stopped && next < chunks) {
+        const n = next++;
+        const chunk = rows.slice(n * IMPORT_CHUNK, (n + 1) * IMPORT_CHUNK);
+        await uploadChunk(path, n, chunk);
+        done += chunk.length;
+        onProgress(done);
+      }
+    } catch (error) {
+      stopped = true;
+      throw error;
+    }
+  }
+
+  // Drain in-flight uploads before the caller cleans up a failed job.
+  const results = await Promise.allSettled(Array.from({ length: Math.min(3, chunks) }, worker));
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+  }
+}
 
 function ImportProgress({ job, onCancel }: { job: ImportJob; onCancel: () => void }) {
   const what = importSource(job);
@@ -212,14 +254,13 @@ export function ImportPage() {
   const runImport = () =>
     imp.run(async () => {
       const all = rows!;
+      setProgress("");
       const { job: created } = await api<ImportState>("/import", { body: { kind: what, total: all.length } });
       setJob(created);
       try {
-        for (let n = 0; n * IMPORT_CHUNK < all.length; n++) {
-          const end = (n + 1) * IMPORT_CHUNK;
-          setProgress(t("player.uploadingOf", { done: num(Math.min(end, all.length)), total: num(all.length) }));
-          await api(`/import/${created!.id}/chunk`, { body: { n, rows: all.slice(n * IMPORT_CHUNK, end) } });
-        }
+        await uploadChunks(`/import/${created!.id}/chunk`, all, (done) => {
+          setProgress(t("player.uploadingOf", { done: num(done), total: num(all.length) }));
+        });
         const started = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
         setJob(started.job);
         setParsed(null);
