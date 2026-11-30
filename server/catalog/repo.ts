@@ -1019,14 +1019,25 @@ export async function eventsWithArtist(
   viewerId: number,
   limit: number
 ): Promise<EventSummary[]> {
-  const answers = (status: string) => sql<number>`(
-    SELECT COUNT(*) FROM ${eventAttendance}
-    WHERE ${eventAttendance.eventId} = ${events.id} AND ${eventAttendance.status} = ${status}
-  )`;
-  const mine = sql<string | null>`(
-    SELECT ${eventAttendance.status} FROM ${eventAttendance}
-    WHERE ${eventAttendance.eventId} = ${events.id} AND ${eventAttendance.userId} = ${viewerId}
-  )`;
+  const answers = db
+    .select({
+      eventId: eventAttendance.eventId,
+      going: sql<number>`COUNT(*) FILTER (WHERE ${eventAttendance.status} = 'going')`.as("going"),
+      interested: sql<number>`COUNT(*) FILTER (WHERE ${eventAttendance.status} = 'interested')`.as("interested"),
+    })
+    .from(eventAttendance)
+    .innerJoin(eventArtists, eq(eventArtists.eventId, eventAttendance.eventId))
+    .innerJoin(events, eq(events.id, eventAttendance.eventId))
+    .where(and(eq(eventArtists.artistId, artistId), gt(events.startsAt, after)))
+    .groupBy(eventAttendance.eventId)
+    .as("answers");
+  const mine = db
+    .select({ eventId: eventAttendance.eventId, status: eventAttendance.status })
+    .from(eventAttendance)
+    .innerJoin(eventArtists, eq(eventArtists.eventId, eventAttendance.eventId))
+    .innerJoin(events, eq(events.id, eventAttendance.eventId))
+    .where(and(eq(eventAttendance.userId, viewerId), eq(eventArtists.artistId, artistId), gt(events.startsAt, after)))
+    .as("mine");
   const withArtist = db
     .select({ id: eventArtists.eventId })
     .from(eventArtists)
@@ -1045,12 +1056,14 @@ export async function eventsWithArtist(
       url: events.url,
       creator: users.username,
       source: events.source,
-      going: answers("going"),
-      interested: answers("interested"),
-      status: mine,
+      going: sql<number>`COALESCE(${answers.going}, 0)`.as("going"),
+      interested: sql<number>`COALESCE(${answers.interested}, 0)`.as("interested"),
+      status: mine.status,
     })
     .from(events)
     .leftJoin(users, eq(users.id, events.creatorId))
+    .leftJoin(answers, eq(answers.eventId, events.id))
+    .leftJoin(mine, eq(mine.eventId, events.id))
     .where(and(gt(events.startsAt, after), inArray(events.id, withArtist)))
     .orderBy(asc(events.startsAt))
     .limit(limit);
