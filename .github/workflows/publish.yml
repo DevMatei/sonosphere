@@ -84,12 +84,6 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      - uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-
-
       - name: Build the app
         id: meta
         env:
@@ -121,7 +115,7 @@ jobs:
           outputs: type=image,name=ghcr.io/sonosphere-fm/sonosphere,push-by-digest=true,push=true
           provenance: false
           cache-from: type=gha
-          cache-to: type=gha
+          cache-to: type=gha,mode=max
 
       # Tagging here instead of in a job that needs the gate skips this job's cleanup and a second runner.
       - name: Tag the image once the CI gate passes
