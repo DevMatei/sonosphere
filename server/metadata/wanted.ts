@@ -18,21 +18,34 @@ export function wantBare<T extends { image: string | null }>(kind: Wanted, rows:
   return rows;
 }
 
-/** Queues the tracks whose album has no cover of its own, though the artist's picture may stand in for it. */
-export function wantCovers<T>(rows: T[], id: (r: T) => number): T[] {
-  const ids = [...new Set(rows.map(id))];
-  if (ids.length) {
-    db.select({ id: tracks.id })
-      .from(tracks)
-      .leftJoin(albums, eq(albums.id, tracks.albumId))
-      .where(and(inArray(tracks.id, ids), isNull(albums.imageId)))
-      .then((found) =>
-        want(
-          "track",
-          found.map((r) => r.id)
-        )
+const COVER_FLUSH_MS = 100;
+const pending = new Set<number>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function flushCovers(): void {
+  timer = undefined;
+  if (!pending.size) return;
+  const ids = [...pending];
+  pending.clear();
+  db.select({ id: tracks.id })
+    .from(tracks)
+    .leftJoin(albums, eq(albums.id, tracks.albumId))
+    .where(and(inArray(tracks.id, ids), isNull(albums.imageId)))
+    .then((found) =>
+      want(
+        "track",
+        found.map((r) => r.id)
       )
-      .catch(() => {});
-  }
+    )
+    .catch(() => {});
+}
+
+/**
+ * Queues the tracks whose album has no cover of its own, though the artist's picture may stand in for it. Rows
+ * that already show a picture are skipped, and one query covers every page collected in the same burst.
+ */
+export function wantCovers<T extends { image?: string | null }>(rows: T[], id: (r: T) => number): T[] {
+  for (const row of rows) if (!row.image) pending.add(id(row));
+  if (pending.size && !timer) timer = setTimeout(flushCovers, COVER_FLUSH_MS);
   return rows;
 }
