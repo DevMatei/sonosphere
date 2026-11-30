@@ -544,6 +544,16 @@ export const scrobbles = pgTable(
   ]
 );
 
+export const userLastScrobbles = pgTable("user_last_scrobbles", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  scrobbleId: integer("scrobble_id").notNull(),
+  trackId: integer("track_id").notNull(),
+  artistId: integer("artist_id").notNull(),
+  playedAt: integer("played_at").notNull(),
+});
+
 export const nowPlaying = pgTable("now_playing", {
   userId: integer("user_id")
     .primaryKey()

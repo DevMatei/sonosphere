@@ -701,6 +701,13 @@
       "when": 1795992485408,
       "tag": "0099_tag_use_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796027516241,
+      "tag": "0100_user_last_scrobbles",
+      "breakpoints": true
     }
   ]
 }

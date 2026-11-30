@@ -146,6 +146,9 @@ integration(
 
     await applyMigrations(upgradeUrl);
     expect(await migrationCount(upgrade)).toBe(migrations.length);
+    expect([...(await upgrade`SELECT user_id, track_id, played_at FROM user_last_scrobbles`)]).toEqual([
+      { user_id: 1, track_id: 1, played_at: 10 },
+    ]);
     expect(await tally(upgrade)).toEqual(["album:1:1", "artist:1:1", "artist:2:1", "track:1:1"]);
     await upgrade`DELETE FROM track_artists WHERE track_id = 1 AND artist_id = 2`;
     expect(await tally(upgrade)).toEqual(["album:1:1", "artist:1:1", "track:1:1"]);
@@ -239,6 +242,29 @@ integration(
   },
   30_000
 );
+
+integration("people's latest tracks follow scrobble changes and current privacy", async () => {
+  const { lastTracks } = await import("../users/repo");
+  await fresh`INSERT INTO users (id, username, username_norm, email, password_hash, registered_at)
+    VALUES (2, 'another', 'another', 'another@example.invalid', '', 0)`;
+  await fresh`INSERT INTO scrobbles (id, user_id, track_id, artist_id, played_at)
+    VALUES (100, 2, 1, 1, 30), (101, 2, 2, 3, 30), (102, 2, 1, 1, 20)`;
+  expect((await lastTracks([2])).get(2)).toEqual({ title: "Corrected", artist: "Other", playedAt: 30 });
+
+  await fresh`UPDATE scrobbles SET played_at = 40 WHERE id = 102`;
+  expect((await lastTracks([2])).get(2)).toEqual({ title: "Original", artist: "Lead", playedAt: 40 });
+  await fresh`DELETE FROM scrobbles WHERE id IN (101, 102)`;
+  expect((await lastTracks([2])).get(2)).toEqual({ title: "Original", artist: "Lead", playedAt: 30 });
+
+  for (const field of ["private_listening", "hide_recent", "banned"]) {
+    await fresh`UPDATE users SET ${fresh(field)} = true WHERE id = 2`;
+    expect((await lastTracks([2])).has(2)).toBe(false);
+    await fresh`UPDATE users SET ${fresh(field)} = false WHERE id = 2`;
+  }
+  expect((await lastTracks([2])).has(2)).toBe(true);
+  await fresh`DELETE FROM scrobbles WHERE user_id = 2`;
+  expect((await lastTracks([2])).has(2)).toBe(false);
+});
 
 integration(
   "concurrent GIF uploads cannot overspend the site storage quota",

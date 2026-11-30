@@ -15,6 +15,7 @@ import {
   tags,
   trackArtists,
   tracks,
+  userLastScrobbles,
   userTracks,
   users,
 } from "../db/schema";
@@ -186,19 +187,12 @@ export async function privateAmong(ids: number[]): Promise<Set<number>> {
 type LastTrack = NonNullable<Person["lastTrack"]>;
 export async function lastTracks(ids: number[]): Promise<Map<number, LastTrack>> {
   if (!ids.length) return new Map();
-  const last = db
-    .select({ title: tracks.title, artist: artists.name, playedAt: scrobbles.playedAt })
-    .from(scrobbles)
-    .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
-    .innerJoin(artists, eq(artists.id, scrobbles.artistId))
-    .where(eq(scrobbles.userId, users.id))
-    .orderBy(desc(scrobbles.playedAt))
-    .limit(1)
-    .as("last");
   const rows = await db
-    .select({ id: users.id, title: last.title, artist: last.artist, playedAt: last.playedAt })
+    .select({ id: users.id, title: tracks.title, artist: artists.name, playedAt: userLastScrobbles.playedAt })
     .from(users)
-    .innerJoinLateral(last, sql`true`)
+    .innerJoin(userLastScrobbles, eq(userLastScrobbles.userId, users.id))
+    .innerJoin(tracks, eq(tracks.id, userLastScrobbles.trackId))
+    .innerJoin(artists, eq(artists.id, userLastScrobbles.artistId))
     .where(and(inArray(users.id, ids), openListener()));
   return new Map(rows.map(({ id, ...t }) => [id, t]));
 }
