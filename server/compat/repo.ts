@@ -167,10 +167,7 @@ export function userTopTags(userId: number, limit: number): Promise<{ name: stri
 // Patterns come from like() in server/util.ts.
 type ArtistHit = { name: string; image: string | null; listeners: number };
 export function searchArtists(pattern: string, limit: number, offset: number): Promise<ArtistHit[]> {
-  const listeners =
-    sql<number>`((SELECT COUNT(*) FROM ${userArtists} WHERE ${userArtists.artistId} = ${artists.id}) + ${artists.baseListeners})`.as(
-      "listeners"
-    );
+  const listeners = sql<number>`(${artists.baseListeners} + ${artists.localListeners})`.as("listeners");
   return db
     .select({ name: artists.name, image: artists.imageId, listeners })
     .from(artists)
@@ -203,10 +200,7 @@ export function searchTracks(
   limit: number,
   offset: number
 ): Promise<TrackHit[]> {
-  const listeners =
-    sql<number>`((SELECT COUNT(*) FROM ${userTracks} WHERE ${userTracks.trackId} = ${tracks.id}) + ${tracks.baseListeners})`.as(
-      "listeners"
-    );
+  const listeners = sql<number>`(${tracks.baseListeners} + ${tracks.localListeners})`.as("listeners");
   const byArtist = artistNorm === null ? undefined : eq(artists.nameNorm, artistNorm);
   return db
     .select({ title: tracks.title, duration: tracks.duration, artist: artists.name, image: trackImage(), listeners })

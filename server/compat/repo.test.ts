@@ -165,6 +165,9 @@ test("artist, album and track searches use the escaped pattern", async () => {
   expect(await repo.searchArtists("%glass%", 5, 0)).toEqual([{ name: "Glass Harbor", image: "pic", listeners: 10 }]);
   expect(state.queries[0]!.sql).toContain('"artists"."name_norm" ILIKE');
   expect(state.queries[0]!.sql).toContain("ESCAPE");
+  expect(state.queries[0]!.sql).toContain('"base_listeners"');
+  expect(state.queries[0]!.sql).toContain('"local_listeners"');
+  expect(state.queries[0]!.sql).not.toContain("SELECT COUNT(*)");
   expect(state.queries[0]!.params).toEqual(["%glass%", 5]);
 
   state.rows = [[[3]]];
@@ -184,6 +187,9 @@ test("artist, album and track searches use the escaped pattern", async () => {
   ]);
   const tracks = state.queries[4]!;
   expect(tracks.sql).toContain('"artists"."name_norm" =');
+  expect(tracks.sql).toContain('"base_listeners"');
+  expect(tracks.sql).toContain('"local_listeners"');
+  expect(tracks.sql).not.toContain("SELECT COUNT(*)");
   expect(tracks.params).toEqual(["%echoes%", "glass harbor", 5]);
 
   state.rows = [[]];
