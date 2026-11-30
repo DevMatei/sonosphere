@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/bun";
 import { and, asc, count, countDistinct, desc, eq, exists, gt, gte, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { alias } from "drizzle-orm/pg-core";
@@ -144,16 +145,42 @@ export async function upcomingEvents(
   return Promise.all(rows.map(async (e) => ({ ...e, artists: await lineupOf(e.id) })));
 }
 
-// whole-table counts are slow and only shown rounded down, so a few minutes old is fine
-export async function siteTotals(): Promise<SiteTotals> {
-  const cached = await getJson<SiteTotals>("site-totals");
-  if (cached) return cached;
-  const rows = (table: typeof scrobbles | typeof users | typeof artists | typeof tracks) =>
-    total(db.select({ c: count() }).from(table));
-  const [s, u, a, t] = await Promise.all([rows(scrobbles), rows(users), rows(artists), rows(tracks)]);
-  const totals = { scrobbles: s, users: u, artists: a, tracks: t };
-  await setJson("site-totals", totals, 300_000);
+const SITE_TOTALS_KEY = "site-totals:v2";
+const SITE_TOTALS_FRESH = 30 * 60_000;
+const SITE_TOTALS_TTL = 24 * 60 * 60_000;
+type CachedSiteTotals = { totals: SiteTotals; refreshedAt: number };
+let refreshingTotals: Promise<SiteTotals> | undefined;
+
+async function refreshSiteTotals(): Promise<SiteTotals> {
+  // A negative reltuples means the table has never been analyzed; count exactly until statistics exist.
+  const [totals] = await db.execute<SiteTotals>(sql`
+    SELECT
+      COALESCE(
+        (SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE oid = 'scrobbles'::regclass AND reltuples >= 0),
+        (SELECT count(*) FROM ${scrobbles})
+      ) AS scrobbles,
+      (SELECT count(*) FROM ${users}) AS users,
+      (SELECT count(*) FROM ${artists}) AS artists,
+      COALESCE(
+        (SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE oid = 'tracks'::regclass AND reltuples >= 0),
+        (SELECT count(*) FROM ${tracks})
+      ) AS tracks
+  `);
+  await setJson(SITE_TOTALS_KEY, { totals, refreshedAt: Date.now() }, SITE_TOTALS_TTL);
   return totals;
+}
+
+export async function siteTotals(): Promise<SiteTotals> {
+  const cached = await getJson<CachedSiteTotals>(SITE_TOTALS_KEY);
+  if (cached && Date.now() - cached.refreshedAt < SITE_TOTALS_FRESH) return cached.totals;
+
+  if (!refreshingTotals) {
+    refreshingTotals = refreshSiteTotals().finally(() => {
+      refreshingTotals = undefined;
+    });
+    if (cached) void refreshingTotals.catch((error) => Sentry.captureException(error));
+  }
+  return cached?.totals ?? refreshingTotals;
 }
 
 const LEADERS = 5;
