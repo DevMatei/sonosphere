@@ -1,4 +1,21 @@
-import { and, asc, count, desc, eq, gte, inArray, isNull, max, ne, notLike, or, sql, sum, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  ne,
+  notLike,
+  or,
+  sql,
+  sum,
+  type SQL,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { markBan, unmarkBan } from "../auth/ips";
@@ -26,6 +43,7 @@ import {
   spotifyLinks,
   taggings,
   userTracks,
+  userTrust,
   users,
   wikis,
 } from "../db/schema";
@@ -37,7 +55,7 @@ import { snapshotOf } from "../moderation/repo";
 import { auditRows } from "../site/repo";
 import { auditTx } from "../site/audit";
 import { handOffGroupsTx } from "../dm/groups.repo";
-import { probationFor, probationSql } from "../trust/repo";
+import { probationSql } from "../trust/repo";
 import type { AuditRow, ModNote, ReportBrief, StaffUserLink, StaffUserPage } from "../../shared/admin";
 
 const DAY = 86400;
@@ -178,26 +196,14 @@ export async function listUsers(q: UserQuery) {
     .limit(q.limit)
     .offset(q.offset)
     .as("page");
-  const pageId = sql`page.id`;
   const { sortValue: pageSort, total: pageTotal, ...columns } = page._.selectedFields;
   const sortedNumber = sql<number>`${pageSort}`.mapWith(Number);
-  const links = sql<StaffUserLink[]>`array_remove(ARRAY[
-    CASE WHEN EXISTS (SELECT 1 FROM ${spotifyLinks} WHERE ${spotifyLinks.userId} = ${pageId}) THEN 'spotify' END,
-    CASE WHEN EXISTS (SELECT 1 FROM ${oauthAccounts} WHERE ${oauthAccounts.userId} = ${pageId} AND ${oauthAccounts.provider} = 'discord') THEN 'discord' END,
-    CASE WHEN EXISTS (SELECT 1 FROM ${importJobs} WHERE ${importJobs.userId} = ${pageId} AND ${importJobs.kind} = 'lastfm' AND ${importJobs.status} = 'done') THEN 'lastfm' END
-  ], NULL)`;
   const rows = await db
-    .select({
-      ...columns,
-      sortValue: sortedNumber,
-      total: pageTotal,
-      probation: probationFor(sql`${page.isAdmin}`, pageId),
-      links,
-    })
+    .select({ ...columns, sortValue: sortedNumber, total: pageTotal })
     .from(page)
     .orderBy(order(pageSort), desc(page.id));
   const ids = rows.map((r) => r.id);
-  const [pagePlays, pageLogins, pageReportCounts] = ids.length
+  const [pagePlays, pageLogins, pageReportCounts, spotify, discord, lastfm, trusted] = ids.length
     ? await Promise.all([
         db
           .select({ userId: userTracks.userId, n: sum(userTracks.plays).mapWith(Number) })
@@ -214,16 +220,39 @@ export async function listUsers(q: UserQuery) {
           .from(reportPairs)
           .where(inArray(reportPairs.userId, ids))
           .groupBy(reportPairs.userId),
+        db.select({ userId: spotifyLinks.userId }).from(spotifyLinks).where(inArray(spotifyLinks.userId, ids)),
+        db
+          .select({ userId: oauthAccounts.userId })
+          .from(oauthAccounts)
+          .where(and(inArray(oauthAccounts.userId, ids), eq(oauthAccounts.provider, "discord"))),
+        db
+          .select({ userId: importJobs.userId })
+          .from(importJobs)
+          .where(and(inArray(importJobs.userId, ids), eq(importJobs.kind, "lastfm"), eq(importJobs.status, "done"))),
+        db
+          .select({ userId: userTrust.userId })
+          .from(userTrust)
+          .where(and(inArray(userTrust.userId, ids), or(eq(userTrust.held, true), isNotNull(userTrust.clearedAt)))),
       ])
-    : [[], [], []];
+    : [[], [], [], [], [], [], []];
   const playsOfId = new Map(pagePlays.map((r) => [r.userId, r.n]));
   const loginOfId = new Map(pageLogins.map((r) => [r.userId, r.last]));
   const reportsOfId = new Map(pageReportCounts.map((r) => [r.userId, Number(r.n)]));
+  const linksOfId = new Map<number, StaffUserLink[]>();
+  const addLink = (rows: { userId: number }[], link: StaffUserLink) => {
+    for (const { userId } of rows) linksOfId.set(userId, [...(linksOfId.get(userId) ?? []), link]);
+  };
+  addLink(spotify, "spotify");
+  addLink(discord, "discord");
+  addLink(lastfm, "lastfm");
+  const trustedOfId = new Set(trusted.map((r) => r.userId));
   const items = rows.map(({ sortValue, total: _total, ...row }) => ({
     ...row,
     scrobbles: q.sort === "scrobbles" ? Number(sortValue) : (playsOfId.get(row.id) ?? 0),
     openReports: q.sort === "reports" ? Number(sortValue) : (reportsOfId.get(row.id) ?? 0),
     lastLogin: q.sort === "login" ? (sortValue === null ? null : Number(sortValue)) : (loginOfId.get(row.id) ?? null),
+    probation: !row.isAdmin && !trustedOfId.has(row.id),
+    links: linksOfId.get(row.id) ?? [],
   }));
   const expiresAt = Date.now() + SUMMARY_TTL;
   for (const { id, scrobbles, lastLogin } of items) {

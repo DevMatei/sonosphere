@@ -13,6 +13,10 @@ const state = {
   plays: [] as unknown[][],
   logins: [] as unknown[][],
   reportCounts: [] as unknown[][],
+  spotify: [] as unknown[][],
+  discord: [] as unknown[][],
+  lastfm: [] as unknown[][],
+  trusted: [] as unknown[][],
   reportRows: [] as unknown[][],
   dmReportRows: [] as unknown[][],
   sessionRows: [] as unknown[][],
@@ -42,6 +46,10 @@ const tx = drizzle(async (query, params) => {
   if (query.includes('"report_pairs"')) {
     return { rows: state.reportCounts };
   }
+  if (query.includes('from "spotify_links"')) return { rows: state.spotify };
+  if (query.includes('from "oauth_accounts"')) return { rows: state.discord };
+  if (query.includes('from "import_jobs"')) return { rows: state.lastfm };
+  if (query.includes('from "user_trust"')) return { rows: state.trusted };
   if (query.includes('from "reports"') && query.includes('inner join "dm_messages"')) {
     return { rows: state.dmReportRows };
   }
@@ -146,6 +154,10 @@ beforeEach(() => {
   state.plays = [];
   state.logins = [];
   state.reportCounts = [];
+  state.spotify = [];
+  state.discord = [];
+  state.lastfm = [];
+  state.trusted = [];
   state.reportRows = [];
   state.dmReportRows = [];
   state.sessionRows = [];
@@ -165,31 +177,12 @@ beforeEach(() => {
 
 test("listUsers maps rows, applies the filter and caches summary values", async () => {
   state.rows = [
-    [
-      9,
-      "alice",
-      "Alice",
-      null,
-      null,
-      true,
-      100,
-      false,
-      "user",
-      false,
-      false,
-      true,
-      "sans",
-      "rose",
-      null,
-      "alice",
-      1,
-      false,
-      ["spotify"],
-    ],
+    [9, "alice", "Alice", null, null, true, 100, false, "user", false, false, true, "sans", "rose", null, "alice", 1],
   ];
   state.plays = [[9, 4]];
   state.logins = [[9, 42]];
   state.reportCounts = [[9, 2]];
+  state.spotify = [[9]];
 
   const result = await repo.listUsers({
     filter: "staff",
@@ -255,27 +248,7 @@ test("contentCounts returns scrobbles, shouts and journals", async () => {
 
 test("userSummary reads every count and uses the list cache when it is fresh", async () => {
   state.rows = [
-    [
-      9,
-      "alice",
-      "Alice",
-      null,
-      null,
-      false,
-      100,
-      false,
-      "user",
-      false,
-      false,
-      true,
-      null,
-      null,
-      null,
-      "alice",
-      1,
-      false,
-      [],
-    ],
+    [9, "alice", "Alice", null, null, false, 100, false, "user", false, false, true, null, null, null, "alice", 1],
   ];
   state.plays = [[9, 4]];
   state.logins = [[9, 42]];
