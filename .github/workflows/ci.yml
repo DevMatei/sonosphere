@@ -24,6 +24,23 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
+      - run: bun run typecheck
+        timeout-minutes: 3
+      - run: bun run check
+        timeout-minutes: 2
+
+  frontend-regressions:
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CHROME_FOR_TESTING_VERSION: "138.0.7204.183"
@@ -31,32 +48,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-
-      - name: Verify the requested revision was checked out
-        if: inputs.ref != ''
-        env:
-          EXPECTED_SHA: ${{ inputs.ref }}
-        run: |
-          if [ "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ]; then
-            echo "Reusable CI requires the full SHA of the commit it checks out."
-            exit 1
-          fi
-
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
-
-      - uses: actions/cache@v5
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-${{ runner.arch }}-bun-packages-${{ hashFiles('bun.lock') }}
-
+          expected-sha: ${{ inputs.ref }}
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
-      - run: bun run typecheck
-        timeout-minutes: 3
-      - run: bun run check
-        timeout-minutes: 2
       - run: bun run build
         timeout-minutes: 4
       - name: Cache Chrome for Testing and ChromeDriver
@@ -88,11 +84,36 @@ jobs:
           name: frontend-regression-results
           path: frontend-regression-results/
           if-no-files-found: ignore
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
       - run: bun run test:ci --reporter=junit --reporter-outfile=junit.xml
         timeout-minutes: 4
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
 
+  deployment-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
       - name: Deployment regressions
         timeout-minutes: 3
         run: |
@@ -100,6 +121,18 @@ jobs:
           bash deploy/tests/database.sh
           bun --no-env-file deploy/tests/replicas.ts
 
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
       - name: Migrations match the schema
         timeout-minutes: 2
         run: |
@@ -109,6 +142,18 @@ jobs:
             exit 1
           fi
 
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-ci
+        with:
+          expected-sha: ${{ inputs.ref }}
+      - run: bun install --frozen-lockfile
+        timeout-minutes: 3
       - run: bun audit --audit-level=high
         timeout-minutes: 2
 
