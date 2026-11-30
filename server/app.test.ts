@@ -23,6 +23,7 @@ const state = {
   foundUser: null as { username: string } | null,
   findError: null as Error | null,
   findCalls: [] as string[],
+  seoUsers: [] as (unknown | null | undefined)[],
   edgeCalls: [] as { headers: Headers; seconds: number }[],
   docCalls: [] as string[],
   commonCalls: [] as string[],
@@ -48,7 +49,10 @@ mock.module("./auth/service", () => ({
 }));
 mock.module("./seo", () => ({
   escape: escapeHtml,
-  pageSeo: async (_url: URL, _signedIn: boolean) => state.seo,
+  pageSeo: async (_url: URL, _signedIn: boolean, user?: unknown) => {
+    state.seoUsers.push(user);
+    return state.seo;
+  },
   seoContent: (seo: { title: string }) => `<main>content:${escapeHtml(seo.title)}</main>`,
   seoHead: (seo: { title: string }, nonce: string) =>
     `<title>${escapeHtml(seo.title)}</title><meta name="nonce" content="${nonce}">`,
@@ -132,6 +136,7 @@ beforeEach(() => {
   state.foundUser = null;
   state.findError = null;
   state.findCalls = [];
+  state.seoUsers = [];
   state.edgeCalls = [];
   state.docCalls = [];
 });
@@ -319,6 +324,7 @@ test("does not redirect when the name already matches", async () => {
   const response = await get("/user/Foo");
   expect(response.status).toBe(200);
   expect(await response.text()).toContain('window.__ME={"user":null}');
+  expect(state.seoUsers).toEqual([state.foundUser]);
 });
 
 test("survives an unknown user or malformed percent-encoding", async () => {

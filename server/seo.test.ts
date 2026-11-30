@@ -1,5 +1,6 @@
 import { beforeEach, expect, mock, test } from "bun:test";
-import { artistTitle, releaseTitle, searchTitle, tagTitle, TITLES } from "../shared/titles";
+import { artistTitle, releaseTitle, searchTitle, tagTitle, TITLES, userTitle } from "../shared/titles";
+import type { User } from "./users/repo";
 
 mock.module("./db/client", () => ({
   db: {},
@@ -361,6 +362,21 @@ test("catalog metadata is cached for anonymous requests", async () => {
   expect(catalog.calls).toEqual(["artist:Cache Artist"]);
   expect(second).toBe(first);
   expect(second.path).toBe("/music/Cache+Artist");
+});
+
+test("pageSeo reuses a profile row resolved by the app shell", async () => {
+  const listener = {
+    id: 1,
+    username: "Listener",
+    banned: false,
+    suspended: false,
+    hideRecent: false,
+    privateListening: false,
+  } as unknown as User;
+
+  const profile = await pageSeo(url("/user/Listener"), false, listener);
+  expect(profile.title).toBe(userTitle("Listener", ""));
+  expect(profile.path).toBe("/user/Listener");
 });
 
 test("catalogue metadata is shared between processes for fifteen minutes", async () => {

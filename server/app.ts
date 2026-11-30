@@ -11,7 +11,7 @@ import { localizeGuestHome, SHELL_LABELS } from "./home-shell";
 import { crawlerRoutes } from "./sitemap";
 import { ICONS } from "./icons";
 import { LOCALES, type Locale } from "../shared/i18n/core";
-import { findByName } from "./users/repo";
+import { findByName, type User } from "./users/repo";
 import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
 import { IMPORT_WORKER_PATH } from "../shared/import-worker";
@@ -119,6 +119,7 @@ export async function appRoutes() {
       return docResponse(req, doc);
     }
     const match = /^\/user\/([^/]+)/.exec(url.pathname);
+    let profile: User | null | undefined;
     if (match) {
       let name = "";
       try {
@@ -126,13 +127,13 @@ export async function appRoutes() {
       } catch (e) {
         log.debug("could not decode user path", { error: e });
       }
-      const user = name ? await findByName(name) : null;
-      const location = user ? usernameRedirect(url, user.username) : null;
+      profile = name ? await findByName(name) : null;
+      const location = profile ? usernameRedirect(url, profile.username) : null;
       if (location)
         return new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
     }
     const { user: viewer, actor } = await viewerOf(req).catch(() => ({ user: null, actor: null }));
-    const [found, user] = await Promise.all([pageSeo(url, !!viewer), viewer ? me(viewer, actor) : null]);
+    const [found, user] = await Promise.all([pageSeo(url, !!viewer, profile), viewer ? me(viewer, actor) : null]);
     const data = escapeScript(JSON.stringify({ user }));
     const scheme = viewer?.theme === "dark" || viewer?.theme === "light" ? ` data-scheme="${viewer.theme}"` : "";
     const home = /^\/+$/u.test(url.pathname);

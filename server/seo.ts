@@ -21,7 +21,7 @@ import { findJournal } from "./journals/repo";
 import { getJson, setJson } from "./kv";
 import { SITE_URL } from "./mail";
 import { findPlaylist } from "./playlists/repo";
-import { findByName } from "./users/repo";
+import { findByName, type User } from "./users/repo";
 import { canSee, canSeeCharts } from "./users/service";
 import { featureCatalog } from "../shared/i18n/features";
 
@@ -161,7 +161,7 @@ const unknownRoute: Page = { ...missing, status: undefined };
 const account = (title: string): Page => ({ title, description: "Log in to Sonosphere to use this feature." });
 const musicGroup = (name: string) => ({ "@type": "MusicGroup", name, url: absolute(artistUrl(name)) });
 
-async function lookup(url: URL): Promise<Page> {
+async function lookup(url: URL, resolvedUser?: User | null): Promise<Page> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const key = path.toLowerCase() === "/music" ? "/charts" : path.toLowerCase();
   if (own(landing, key)) {
@@ -337,7 +337,7 @@ async function lookup(url: URL): Promise<Page> {
         ))
     )
       return missing;
-    const user = await findByName(decodeURIComponent(first));
+    const user = resolvedUser === undefined ? await findByName(decodeURIComponent(first)) : resolvedUser;
     if (!user || user.banned) return missing;
     if (user.suspended || !canSee(user, null))
       return { title: TITLES.profile, description: "View this listener’s profile on Sonosphere." };
@@ -403,7 +403,7 @@ async function cachedPage(key: string): Promise<Page | undefined> {
   return page;
 }
 
-export async function pageSeo(url: URL, signedIn: boolean): Promise<Page> {
+export async function pageSeo(url: URL, signedIn: boolean, resolvedUser?: User | null): Promise<Page> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const catalog = /^\/(?:music|tag)\/[^/]+/i.test(path);
   if (catalog && signedIn) return defaultPage;
@@ -411,7 +411,7 @@ export async function pageSeo(url: URL, signedIn: boolean): Promise<Page> {
   const cached = await cachedPage(key);
   if (cached) return cached;
   try {
-    const page = await lookup(url);
+    const page = await lookup(url, resolvedUser);
     if (!page.index && page.path && /\/\+wiki\/*$/i.test(url.pathname)) page.sharePath = `${page.path}/+wiki`;
     if (!page.status) {
       const ttl = pageTtl(key);
