@@ -36,6 +36,7 @@ const state = {
   cache: new Map<string, unknown>(),
   sets: [] as { key: string; value: unknown; ttl: number }[],
   calls: [] as string[],
+  bases: [] as { l: number; p: number }[],
 };
 
 mock.module("../corrections/service", () => ({
@@ -63,8 +64,9 @@ mock.module("../kv", () => ({
   exclusive: async <T>(_name: string, _ttl: number, job: () => Promise<T>) => job(),
 }));
 mock.module("../listening/repo", () => ({
-  counts: async (scope: { userId?: number }) => {
+  counts: async (scope: { userId?: number }, knownBase?: { l: number; p: number }) => {
     state.calls.push(`counts:${scope.userId ?? "all"}`);
+    if (knownBase) state.bases.push(knownBase);
     return scope.userId ? state.viewerStats : state.stats;
   },
   series: async (scope: { from: number }, bucket: string) => {
@@ -179,6 +181,8 @@ const artist = {
   spotifyId: "spotify-artist",
   imageId: "artist-image",
   metaAt: null,
+  baseListeners: 100,
+  basePlaycount: 200,
 } as never;
 
 const album = {
@@ -190,6 +194,8 @@ const album = {
   releaseDate: "2020-01-01",
   imageId: null,
   artistImage: "artist-image",
+  baseListeners: 30,
+  basePlaycount: 40,
 } as never;
 
 const track = {
@@ -202,9 +208,12 @@ const track = {
   albumImage: "album-image",
   artistImage: "artist-image",
   albumId: 5,
+  baseListeners: 5,
+  basePlaycount: 6,
 } as never;
 
 beforeEach(() => {
+  state.bases = [];
   state.artistMbid = "corrected-artist";
   state.albumMbid = "";
   state.imageCount = 4;
@@ -264,6 +273,19 @@ test("artistPage gathers stats, albums, tags, events and a weekly trend", async 
   expect(state.calls).toContain("latest:3:Artist");
   expect(state.calls).toContain("want:album:1");
   expect(state.calls).toContain("want:album:2");
+});
+
+test("page builders pass the loaded base totals to counts", async () => {
+  await artistPage(artist, 7);
+  expect(state.bases).toEqual([{ l: 100, p: 200 }]);
+
+  state.bases = [];
+  await albumPage(album, 7);
+  expect(state.bases).toEqual([{ l: 30, p: 40 }]);
+
+  state.bases = [];
+  await trackPage(track, 7);
+  expect(state.bases).toEqual([{ l: 5, p: 6 }]);
 });
 
 test("artistPage starts every independent query in one wave", async () => {

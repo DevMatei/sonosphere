@@ -716,10 +716,11 @@ export function playcount(s: Scope): Promise<number> {
   return total(db.select({ c: count() }).from(scrobbles).where(within(s)));
 }
 
-export async function counts(s: Scope): Promise<Counts> {
+export async function counts(s: Scope, knownBase?: { l: number; p: number }): Promise<Counts> {
   if ((s.userId || s.artistId) && !s.albumId && !s.trackId && !s.artistIds && allTime(s)) {
     if (!s.artistId) return listenerCounts(s.userId!);
-    const [r, b] = await Promise.all([tallied(s, s.artistId), !s.userId ? baseOf.artist(s.artistId) : null]);
+    const base = !s.userId ? (knownBase ?? baseOf.artist(s.artistId)) : null;
+    const [r, b] = await Promise.all([tallied(s, s.artistId), base]);
     if (b) {
       r.listeners += b.l;
       r.playcount += b.p;
@@ -749,7 +750,7 @@ export async function counts(s: Scope): Promise<Counts> {
     SELECT totals.*, (SELECT count(*)::int FROM artist_ids) AS artists
     FROM totals
   `);
-  const base = !s.userId && !s.artistIds && allTime(s) ? baseFor(s) : null;
+  const base = !s.userId && !s.artistIds && allTime(s) ? (knownBase ?? baseFor(s)) : null;
   const [rows, b] = await Promise.all([row, base]);
   const totals = rows[0];
   const r: Counts = { ...(totals ?? EMPTY) };

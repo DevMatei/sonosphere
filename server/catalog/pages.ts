@@ -70,12 +70,12 @@ async function trend(scope: Scope, weeks = 26): Promise<TrendPoint[]> {
 }
 
 /** Page totals move slowly enough that a minute of reuse keeps bursts off the pool. */
-async function cachedCounts(scope: Scope): Promise<Counts> {
+async function cachedCounts(scope: Scope, knownBase?: { l: number; p: number }): Promise<Counts> {
   const key = `catalog-counts:${JSON.stringify(scope)}`;
   const cached = await getJson<Counts>(key);
   if (cached) return cached;
 
-  const value = await counts(scope);
+  const value = await counts(scope, knownBase);
   await setJson(key, value, COUNTS_TTL);
   return value;
 }
@@ -102,7 +102,7 @@ export async function artistPage(a: repo.Artist, viewerId: number | undefined): 
     events,
     shouts,
   ] = await Promise.all([
-    counts({ artistId: a.id }),
+    counts({ artistId: a.id }, { l: a.baseListeners, p: a.basePlaycount }),
     viewerId ? counts({ artistId: a.id, userId: viewerId }) : null,
     topTracks({ artistId: a.id, from: now() - 7 * 86400, global: true }, 1),
     topTracks({ artistId: a.id, viewerId, global: true }, 10),
@@ -189,7 +189,7 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
   const extras = pageExtras("album", al.id);
   const [stats, viewerStats, trackRows, tags, userTags, otherAlbums, trendPoints, listeners, shouts] =
     await Promise.all([
-      counts({ albumId: al.id }),
+      counts({ albumId: al.id }, { l: al.baseListeners, p: al.basePlaycount }),
       viewerId ? counts({ albumId: al.id, userId: viewerId }) : null,
       repo.trackList(al.id, viewerId),
       topTags("album", al.id, 8),
@@ -240,7 +240,7 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
 export async function trackPage(t: repo.TrackWithArtist, viewerId: number): Promise<TrackPage> {
   const [stats, guests, engagement, tags, mine, wiki, albums, similar, weekly, topListeners, shouts] =
     await Promise.all([
-      cachedCounts({ trackId: t.id }),
+      cachedCounts({ trackId: t.id }, { l: t.baseListeners, p: t.basePlaycount }),
       repo.guestsOn(t.id),
       repo.trackEngagement(t.id, viewerId),
       topTags("track", t.id, 8),
