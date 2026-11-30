@@ -25,6 +25,9 @@ import { WANTED } from "./wanted";
 
 const MONTH = 30 * 86400;
 const DAY = 86400_000;
+const LOOKUP_LEASE = 30_000;
+const REFRESH_COOLDOWN = 60_000;
+const IMPORT_WAIT = 5_000;
 
 const allowed = (u: Viewer | null): u is Viewer => !!u && !u.banned && (!!u.emailVerifiedAt || isStaff(u));
 const quota = (u: Viewer) => attempt(`meta-user:${u.id}`, 120, 3600_000, true);
@@ -360,12 +363,22 @@ export function refresh(
   row: Artist | AlbumWithArtist | TrackWithArtist
 ): void {
   if (!allowed(viewer) || (row.metaAt && row.metaAt > now() - MONTH)) return;
-  later(`${kind} ${row.id}`, async () => {
-    if (!(await quota(viewer)) || !(await repo.claim(kind, row.id, now() - MONTH))) return;
-    if (kind === "artist") await fillArtist(row.id);
-    else if (kind === "album") await fillAlbum(row.id, (row as AlbumWithArtist).artist);
-    else await fillTrack(row.id, (row as TrackWithArtist).artist);
-  });
+  const key = `meta-refresh:${kind}:${row.id}`;
+  later(`${kind} ${row.id}`, () =>
+    once(key, () =>
+      exclusive(key, LOOKUP_LEASE, async () => {
+        if (await getJson<number>(key)) return;
+        if (!(await quota(viewer)) || !(await repo.claim(kind, row.id, now() - MONTH))) return;
+        try {
+          if (kind === "artist") await fillArtist(row.id);
+          else if (kind === "album") await fillAlbum(row.id, (row as AlbumWithArtist).artist);
+          else await fillTrack(row.id, (row as TrackWithArtist).artist);
+        } finally {
+          await setJson(key, 1, REFRESH_COOLDOWN);
+        }
+      })
+    )
+  );
 }
 
 /** When the lookup ends in "not found" and the viewer may trigger lookups, tries to file the entry from outside. */
@@ -380,22 +393,43 @@ async function orImport<T>(
     return await lookup();
   } catch (e) {
     if (!(e instanceof HttpError) || e.status !== 404 || !allowed(viewer) || !key.replace(/\n/g, "").trim()) throw e;
-    if (await getJson<number>(missKey(kind, key))) throw e;
-    if (!(await quota(viewer))) throw e;
-    const found = await once(`${kind}:${key}`, async () => {
+    const imported = await once(`meta-import:${kind}:${key}`, () => importOnce(viewer, lookup, kind, key, fetch));
+    if (!imported) throw e;
+    return imported;
+  }
+}
+
+async function importOnce<T>(
+  viewer: Viewer,
+  lookup: () => Promise<T>,
+  kind: string,
+  key: string,
+  fetch: () => Promise<T | null>
+): Promise<T | null> {
+  const miss = missKey(kind, key);
+  const deadline = performance.now() + IMPORT_WAIT;
+  do {
+    if (await getJson<number>(miss)) return null;
+    const result = await exclusive(`meta-import:${kind}:${key}`, LOOKUP_LEASE, async () => {
       try {
-        const r = await fetch();
-        if (!r) await setJson(missKey(kind, key), 1, DAY);
-        return r;
-      } catch (err) {
-        // a failed lookup is just "not found"
-        quiet(`${kind} lookup`)(err);
-        return null;
+        return { found: await lookup() };
+      } catch (e) {
+        if (!(e instanceof HttpError) || e.status !== 404) throw e;
+      }
+      if ((await getJson<number>(miss)) || !(await quota(viewer))) return { found: null };
+      try {
+        const found = await fetch();
+        if (!found) await setJson(miss, 1, DAY);
+        return { found };
+      } catch (e) {
+        quiet(`${kind} lookup`)(e);
+        return { found: null };
       }
     });
-    if (!found) throw e;
-    return found;
-  }
+    if (result) return result.found;
+    await Bun.sleep(250);
+  } while (performance.now() < deadline);
+  return null;
 }
 
 const aliasReads = new Map<string, { result: Promise<string[] | null>; expires: number }>();
