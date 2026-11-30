@@ -233,6 +233,41 @@ integration("backfills image vote counts and maintains them through vote changes
   expect(await upgrade`SELECT entry_id FROM catalogue_image_votes`).toHaveLength(0);
 });
 
+integration("backfills track search totals and maintains them through tally changes", async () => {
+  const totals = async () => [
+    ...(await upgrade`SELECT local_listeners::int AS listeners, local_playcount::int AS plays FROM tracks ORDER BY id`),
+  ];
+  expect(await totals()).toEqual([
+    { listeners: 1, plays: 1 },
+    { listeners: 0, plays: 0 },
+  ]);
+
+  await upgrade`INSERT INTO user_tracks (user_id, track_id, plays) VALUES (1, 2, 3)`;
+  expect(await totals()).toEqual([
+    { listeners: 1, plays: 1 },
+    { listeners: 1, plays: 3 },
+  ]);
+
+  await upgrade`UPDATE user_tracks SET plays = 4 WHERE track_id = 2`;
+  expect(await totals()).toEqual([
+    { listeners: 1, plays: 1 },
+    { listeners: 1, plays: 4 },
+  ]);
+
+  await upgrade`DELETE FROM user_tracks WHERE track_id = 1`;
+  await upgrade`UPDATE user_tracks SET track_id = 1, plays = 5 WHERE track_id = 2`;
+  expect(await totals()).toEqual([
+    { listeners: 1, plays: 5 },
+    { listeners: 0, plays: 0 },
+  ]);
+
+  await upgrade`TRUNCATE user_tracks`;
+  expect(await totals()).toEqual([
+    { listeners: 0, plays: 0 },
+    { listeners: 0, plays: 0 },
+  ]);
+});
+
 integration(
   "serializes credit changes, repairs tallies alongside writes, and refiles conflicting scrobbles",
   async () => {

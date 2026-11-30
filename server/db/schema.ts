@@ -457,6 +457,8 @@ export const tracks = pgTable(
     albumId: integer("album_id").references(() => albums.id, { onDelete: "set null" }),
     createdAt: integer("created_at").notNull(),
     baseListeners: big("base_listeners").default(0).notNull(),
+    localListeners: big("local_listeners").default(0).notNull(),
+    localPlaycount: big("local_playcount").default(0).notNull(),
     basePlaycount: big("base_playcount").default(0).notNull(),
     metaAt: integer("meta_at"),
     spAt: integer("sp_at"),

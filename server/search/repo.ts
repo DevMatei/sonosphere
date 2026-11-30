@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { matches } from "../db/dialect";
-import { albums, artists, tags, tracks, userAlbums, userTracks, users } from "../db/schema";
+import { albums, artists, tags, tracks, userAlbums, users } from "../db/schema";
 import { playcounts, publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { like } from "../util";
@@ -59,13 +59,10 @@ export function searchAlbums({ term, limit, offset }: Query): Promise<FoundAlbum
     .offset(offset);
 }
 
-type RankedTrack = Omit<FoundTrack, "playcount" | "loved">;
 type PublicTrack = Omit<FoundTrack, "loved">;
 
 function trackRows() {
-  const listeners = sql<number>`(${tracks.baseListeners} + (
-    SELECT COUNT(*) FROM ${userTracks} WHERE ${userTracks.trackId} = ${tracks.id}
-  ))`.as("listeners");
+  const listeners = sql<number>`(${tracks.baseListeners} + ${tracks.localListeners})`.mapWith(Number).as("listeners");
   return db
     .select({
       id: tracks.id,
@@ -75,6 +72,7 @@ function trackRows() {
       album: albums.title,
       image: trackImage(),
       listeners,
+      playcount: sql<number>`(${tracks.basePlaycount} + ${tracks.localPlaycount})`.mapWith(Number),
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
@@ -83,30 +81,12 @@ function trackRows() {
 
 export const tracksById = async (ids: number[]) => inOrder(ids, await trackRows().where(inArray(tracks.id, ids)));
 
-export function searchTracks({ term, limit, offset }: Query): Promise<RankedTrack[]> {
+export function searchTracks({ term, limit, offset }: Query): Promise<PublicTrack[]> {
   return trackRows()
     .where(matches(tracks.titleNorm, like(term)))
     .orderBy(desc(eq(tracks.titleNorm, term)), sql`listeners DESC`, tracks.id)
     .limit(limit)
     .offset(offset);
-}
-
-export async function trackPlaycounts(page: RankedTrack[]): Promise<PublicTrack[]> {
-  const ids = page.filter((row) => row.id > 0).map((row) => row.id);
-  const plays = sql`(
-    SELECT SUM(${userTracks.plays}) FROM ${userTracks} WHERE ${userTracks.trackId} = ${tracks.id}
-  )`;
-  const rows = ids.length
-    ? await db
-        .select({
-          id: tracks.id,
-          playcount: sql<number>`(${tracks.basePlaycount} + COALESCE(${plays}, 0))`,
-        })
-        .from(tracks)
-        .where(inArray(tracks.id, ids))
-    : [];
-  const counts = new Map(rows.map((row) => [row.id, row.playcount]));
-  return page.map((row) => ({ ...row, playcount: counts.get(row.id) ?? 0 }));
 }
 
 export const withLoved = (page: PublicTrack[], viewerId?: number): Promise<FoundTrack[]> =>

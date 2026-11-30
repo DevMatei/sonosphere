@@ -39,7 +39,7 @@ router.get<SearchResults>("/api/search", async (c) => {
 
 type Query = { term: string; limit: number; offset: number };
 type CatalogResults = Omit<SearchResults, "users" | "more" | "tracks"> & {
-  tracks: Awaited<ReturnType<typeof repo.trackPlaycounts>>;
+  tracks: Awaited<ReturnType<typeof repo.searchTracks>>;
   more: Omit<NonNullable<SearchResults["more"]>, "users">;
 };
 const pending = new Map<string, Promise<CatalogResults>>();
@@ -133,6 +133,7 @@ async function searchCatalog(type: string, q: Query): Promise<CatalogResults> {
       image: null,
       duration: h.seconds,
       listeners: 0,
+      playcount: 0,
     }));
     return page(all);
   };
@@ -147,7 +148,7 @@ async function searchCatalog(type: string, q: Query): Promise<CatalogResults> {
   return {
     artists: shown(a),
     albums: shown(l),
-    tracks: await repo.trackPlaycounts(shown(t)),
+    tracks: shown(t),
     tags: shown(tags),
     more: {
       artists: a.length > q.limit,
