@@ -584,7 +584,7 @@ export const lovedTracks = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.trackId], name: "loved_tracks_user_id_track_id_pk" }),
-    index("loved_tracks_track_idx").on(table.trackId),
+    index("loved_tracks_track_time").on(table.trackId, table.createdAt),
     index("loved_tracks_user_created_track").on(table.userId, table.createdAt, table.trackId),
   ]
 );
