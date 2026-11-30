@@ -4,8 +4,7 @@ import { bad, fail, HttpError, limit } from "../http";
 import { seal, unseal } from "../seal";
 import * as repo from "./repo";
 import { parseServerUrl } from "../music/url";
-import { requireReachable } from "../music/reach";
-import { pinnedFetch } from "../music/pinned";
+import { PinnedAddressError, pinnedFetch } from "../music/pinned";
 import { cachedMatches, forgetMatches, rememberMatches } from "../music/matches";
 import { albumWebUrl, pickSongs } from "../../shared/subsonic";
 import type { MusicMatch } from "../../shared/music-match";
@@ -16,11 +15,15 @@ const CLIENT = "Sonosphere";
 const SEARCHES_PER_HOUR = 240;
 
 type Credentials = { url: string; username: string; password: string };
-type Attempt =
-  | { kind: "ok"; body: Record<string, unknown> }
-  | { kind: "auth" }
-  | { kind: "missing" }
-  | { kind: "failed" };
+type Attempt = { kind: "ok"; body: Record<string, unknown> } | { kind: "auth" } | { kind: "missing" };
+
+function checkRequestError(error: unknown): void {
+  if (error instanceof HttpError) throw error;
+  if (error instanceof PinnedAddressError) {
+    if (error.state === "private") fail(400, "musicServerPrivateAddress");
+    fail(502, "musicServerUnreachable");
+  }
+}
 
 function credentialsOf(link: repo.Link): Credentials {
   const password = unseal(link.password);
@@ -56,7 +59,6 @@ async function attemptJson(
   extra: Record<string, string>,
   token: boolean
 ): Promise<Attempt> {
-  await requireReachable(credentials.url);
   const query = authQuery(credentials, token);
   for (const [key, value] of Object.entries(extra)) query.set(key, value);
   let response: Response;
@@ -66,7 +68,7 @@ async function attemptJson(
       signal: AbortSignal.timeout(10_000),
     });
   } catch (e) {
-    if (e instanceof HttpError) throw e;
+    checkRequestError(e);
     return fail(502, "musicServerUnreachable");
   }
   const reply = asObject(asObject(await response.json().catch(() => null))?.["subsonic-response"]);
@@ -84,18 +86,17 @@ async function attemptJson(
 async function jsonCall(
   credentials: Credentials,
   method: string,
-  extra: Record<string, string> = {}
+  extra: Record<string, string> = {},
+  preferredToken = true
 ): Promise<{ body: Record<string, unknown>; token: boolean }> {
-  const first = await attemptJson(credentials, method, extra, true);
-  if (first.kind === "ok") return { body: first.body, token: true };
-  if (first.kind === "auth") {
-    const second = await attemptJson(credentials, method, extra, false);
-    if (second.kind === "ok") return { body: second.body, token: false };
-    if (second.kind === "auth") return fail(400, "musicServerAuthFailed");
-    if (second.kind === "missing") return { body: {}, token: false };
+  let token = preferredToken;
+  let result = await attemptJson(credentials, method, extra, token);
+  if (result.kind === "auth") {
+    token = !token;
+    result = await attemptJson(credentials, method, extra, token);
   }
-  if (first.kind === "missing") return { body: {}, token: true };
-  return fail(502, "musicServerRequestFailed");
+  if (result.kind === "auth") return fail(400, "musicServerAuthFailed");
+  return { body: result.kind === "ok" ? result.body : {}, token };
 }
 
 export async function verify(
@@ -156,12 +157,13 @@ async function search(link: repo.Link, artist: string, track: string): Promise<M
   const hit = cachedMatches("subsonic", link.userId, artist, track);
   if (hit) return hit;
   await limit(`music-search:${link.userId}`, SEARCHES_PER_HOUR, 3600);
-  const { body, token } = await jsonCall(credentialsOf(link), "search3", {
+  const options = {
     query: `${artist} ${track}`.slice(0, 500),
     artistCount: "0",
     albumCount: "0",
     songCount: "20",
-  });
+  };
+  const { body, token } = await jsonCall(credentialsOf(link), "search3", options, link.tokenAuth);
   if (token !== link.tokenAuth) await repo.setTokenAuth(link, token);
   const songs = pickSongs(asObject(body.searchResult3)?.song, artist, track);
   rememberMatches("subsonic", link.userId, artist, track, songs);
@@ -197,7 +199,7 @@ async function streamRequest(
     });
   } catch (e) {
     clearTimeout(timer);
-    if (e instanceof HttpError) throw e;
+    checkRequestError(e);
     return { kind: "failed" };
   }
   clearTimeout(timer);
@@ -227,7 +229,6 @@ async function errorCode(response: Response): Promise<number> {
 
 export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
   const credentials = credentialsOf(link);
-  await requireReachable(credentials.url);
   const deadline = Date.now() + 20_000;
   let token = link.tokenAuth;
   let result = await streamRequest(credentials, id, token, range, 15_000);
