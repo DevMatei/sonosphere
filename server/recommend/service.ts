@@ -13,16 +13,31 @@ import { wantBare, wantCovers } from "../metadata/wanted";
 export const similarArtists = async (artistId: number, limit = 12): Promise<SimilarArtist[]> =>
   wantBare("artist", await repo.similarArtistRows(artistId, limit), (r) => r.id);
 
+async function similarTrackCandidates(artistId: number): Promise<number[][]> {
+  const key = `similar-track-candidates:${artistId}`;
+  const cached = await getJson<number[][]>(key);
+  if (cached) return cached;
+
+  const close = await repo.similarIds(artistId, 6);
+  const sources = [artistId, ...close.map((s) => s.id)];
+  const candidates = await Promise.all(
+    sources.map(async (id, i) => {
+      const { items } = await topTracks({ artistId: id, global: true }, i === 0 ? 5 : 3);
+      return items.map((track) => track.id);
+    })
+  );
+  await setJson(key, candidates, 10 * 60_000);
+  return candidates;
+}
+
 /** More by the same artist, then the top tracks of the closest artists. */
 export async function similarTracks(trackId: number, artistId: number, viewerId = 0, limit = 10): Promise<TopTrack[]> {
-  const close = await repo.similarIds(artistId, 6);
-  const sources: [number, number][] = [[artistId, 4], ...close.map((s): [number, number] => [s.id, 2])];
-  const out: TopTrack[] = [];
-  for (const [id, take] of sources) {
-    const { items } = await topTracks({ artistId: id, viewerId, global: true }, take + 1);
-    out.push(...items.filter((t) => t.id !== trackId).slice(0, take));
-  }
-  return wantCovers(out.slice(0, limit), (t) => t.id);
+  const candidates = await similarTrackCandidates(artistId);
+  const ids = candidates.flatMap((group, i) => group.filter((id) => id !== trackId).slice(0, i === 0 ? 4 : 2));
+  const ranked = ids.slice(0, limit);
+  const cards = new Map((await repo.trackCards(ranked, viewerId)).map((card) => [card.id, card]));
+  const items = ranked.map((id) => cards.get(id)).filter((card): card is TopTrack => card !== undefined);
+  return wantCovers(items, (t) => t.id);
 }
 
 export async function neighbours(userId: number, limit = 20): Promise<Neighbour[]> {

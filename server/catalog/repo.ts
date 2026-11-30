@@ -55,7 +55,12 @@ type Album = typeof albums.$inferSelect;
 type Track = typeof tracks.$inferSelect;
 export type Tag = typeof tags.$inferSelect;
 export type AlbumWithArtist = Album & { artist: string };
-export type TrackWithArtist = Track & { artist: string };
+export type TrackWithArtist = Track & {
+  artist: string;
+  artistImage: Artist["imageId"];
+  albumTitle: Album["title"] | null;
+  albumImage: Album["imageId"];
+};
 export type ItemRows = {
   artist: Artist;
   album: Album;
@@ -88,9 +93,16 @@ export const findAlbum = (artist: string, title: string): Promise<AlbumWithArtis
 export const findTrack = (artist: string, title: string): Promise<TrackWithArtist | null> =>
   first(
     db
-      .select({ ...getTableColumns(tracks), artist: artists.name })
+      .select({
+        ...getTableColumns(tracks),
+        artist: artists.name,
+        artistImage: artists.imageId,
+        albumTitle: albums.title,
+        albumImage: albums.imageId,
+      })
       .from(tracks)
       .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .leftJoin(albums, eq(albums.id, tracks.albumId))
       .where(and(eq(artists.nameNorm, norm(artist)), eq(tracks.titleNorm, norm(title))))
       .limit(1)
   );
