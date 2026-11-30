@@ -328,12 +328,19 @@ export async function createTx(tx: Tx, ownerId: number, title: string, at: numbe
 }
 
 // The group row is locked so two adds at once can't both fit under the cap.
-export async function addMemberTx(tx: Tx, groupId: number, userId: number, at: number, cap: number): Promise<void> {
+export async function addMembersTx(tx: Tx, groupId: number, userIds: number[], at: number, cap: number): Promise<void> {
+  if (!userIds.length) return;
   await tx.select({ id: dmGroups.id }).from(dmGroups).where(eq(dmGroups.id, groupId)).for("update");
   const [row] = await tx.select({ n: count() }).from(dmGroupMembers).where(eq(dmGroupMembers.groupId, groupId));
-  if (row!.n >= cap) fail(400, "groupTooBig", { max: cap });
+  if (row!.n + userIds.length > cap) fail(400, "groupTooBig", { max: cap });
   const top = await topIn(tx, groupId);
-  await tx.insert(dmGroupMembers).values({ groupId, userId, joinedAt: at, readId: top, clearedId: top });
+  await tx
+    .insert(dmGroupMembers)
+    .values(userIds.map((userId) => ({ groupId, userId, joinedAt: at, readId: top, clearedId: top })));
+}
+
+export async function addMemberTx(tx: Tx, groupId: number, userId: number, at: number, cap: number): Promise<void> {
+  await addMembersTx(tx, groupId, [userId], at, cap);
 }
 
 export async function removeMemberTx(tx: Tx, groupId: number, userId: number): Promise<void> {

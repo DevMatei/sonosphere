@@ -276,6 +276,10 @@ mock.module("./groups.repo", () => ({
     if (state.addMemberFails) throw new HttpError(400, "groupTooBig", { max: 10 });
     state.inserted.push({ groupId, userId, at });
   },
+  addMembersTx: async (_tx: unknown, groupId: number, userIds: number[], at: number) => {
+    if (state.addMemberFails) throw new HttpError(400, "groupTooBig", { max: 10 });
+    for (const userId of userIds) state.inserted.push({ groupId, userId, at });
+  },
   removeMemberTx: async (_tx: unknown, groupId: number, userId: number) => {
     state.removedMembers.push({ groupId, userId });
   },

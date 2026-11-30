@@ -430,6 +430,17 @@ test("addMemberTx locks the group, checks the cap and starts the member at the t
   expect(state.queries[3]!.params).toEqual([3, 8, 200, 9, 9]);
 });
 
+test("addMembersTx inserts every member in one statement", async () => {
+  state.counts = [[2]];
+  state.top = 9;
+
+  await repo.addMembersTx(db as never, 3, [8, 9], 200, 10);
+
+  expect(state.queries[3]!.sql).toContain('insert into "dm_group_members"');
+  expect(state.queries[3]!.sql.match(/\(/g)!.length).toBeGreaterThan(1);
+  expect(state.queries[3]!.params).toEqual([3, 8, 200, 9, 9, 3, 9, 200, 9, 9]);
+});
+
 test("addMemberTx refuses a full group before inserting", async () => {
   state.counts = [[10]];
 

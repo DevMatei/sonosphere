@@ -223,7 +223,13 @@ export async function create(me: User, rawTitle: unknown, rawIds: unknown): Prom
       fail(429, "youveStartedLotGroupsToday");
     }
     const group = await repo.createTx(tx, me.id, title, t);
-    for (const p of people) await repo.addMemberTx(tx, group.id, p.id, t, GROUP.MAX_MEMBERS);
+    await repo.addMembersTx(
+      tx,
+      group.id,
+      people.map((p) => p.id),
+      t,
+      GROUP.MAX_MEMBERS
+    );
     const names = people.map((p) => p.username).join(", ");
     const line = `${me.username} started the group with ${names}`;
     return { groupId: group.id, id: await repo.addMessageTx(tx, group.id, me.id, line, "created", t) };
