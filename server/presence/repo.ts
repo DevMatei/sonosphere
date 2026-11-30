@@ -68,3 +68,5 @@ export function playingLinks(userId?: number) {
 }
 
 export type PlayingLink = Awaited<ReturnType<typeof playingLinks>>[number];
+
+export const playingLink = (userId: number) => playingLinks(userId).limit(1);

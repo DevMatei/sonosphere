@@ -239,6 +239,15 @@ test("playingLinks without a user scans every active listener", async () => {
   expect(query!.params).toEqual([T, true, false, false]);
 });
 
+test("playingLink reads only the first row for a user", async () => {
+  await repo.playingLink(7);
+
+  const [query] = state.queries;
+  expect(query!.sql).toContain('"now_playing"."user_id" =');
+  expect(query!.sql).toContain("limit");
+  expect(query!.params).toEqual([7, T, true, false, false, 1]);
+});
+
 test("the current track's album is preferred over its track album", () => {
   const query = repo.playingLinks(7).toSQL();
 

@@ -221,7 +221,7 @@ async function dropSession(userId: number, link: repo.Link | null, session: Sess
 
 /** Reconciles the headless session with what is playing now. `keepAlive` also refreshes an unchanged track. */
 async function sync(userId: number, keepAlive = false, snapshot?: repo.PlayingLink) {
-  const current = snapshot ?? (await repo.playingLinks(userId))[0];
+  const current = snapshot ?? (await repo.playingLink(userId))[0];
   const stored = await tryGetJson<Session>(sessionKey(userId));
   if (!stored.ok && !stored.value) return;
   const session = stored.value;
