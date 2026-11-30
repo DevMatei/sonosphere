@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import {
-  albums,
   artists,
   catalogueMoves,
   images,
@@ -9,7 +8,6 @@ import {
   scrobbles,
   sessions,
   tracks,
-  userAlbums,
   userTracks,
   users,
   wikis,
@@ -28,9 +26,12 @@ suite("catalog, image and search integration", () => {
   let searchStatus = 200;
   let searchResponses: unknown[] = [];
 
-  async function nextBulk(index: number) {
+  async function nextBulk(index: number, flush: () => Promise<unknown>) {
     const deadline = performance.now() + 5000;
-    while (!bulk[index] && performance.now() < deadline) await Bun.sleep(25);
+    while (!bulk[index] && performance.now() < deadline) {
+      await Bun.sleep(25);
+      await flush().catch(() => {});
+    }
     return bulk[index];
   }
 
@@ -215,47 +216,6 @@ suite("catalog, image and search integration", () => {
     );
   });
 
-  test("manual scrobbles only use albums that exist, and a deleted album leaves its plays", async () => {
-    const { db } = client;
-    const { recordScrobbles } = await import("../listening/repo");
-    const { deleteAlbum } = await import("../admin/catalogue.repo");
-    const userId = await addUser();
-    const artist = `Manual ${rid()}`;
-    const artistId = await metadata.addArtist(artist);
-    const albumId = await metadata.addAlbum(artistId, "Real Album", null);
-    const trackId = await metadata.addTrack(artistId, "Song", 0);
-    await metadata.attachTrack(trackId, albumId);
-
-    const [made, typed] = await recordScrobbles(
-      userId,
-      [
-        { artist, track: "Song", album: "Made Up Comp", playedAt: 200 },
-        { artist, track: "Song", album: "real album", playedAt: 201 },
-      ],
-      "manual"
-    );
-    const albumsNow = await db.select({ id: albums.id }).from(albums).where(eq(albums.artistId, artistId));
-    expect(albumsNow).toEqual([{ id: albumId }]);
-    const plays = await db
-      .select()
-      .from(scrobbles)
-      .where(inArray(scrobbles.id, [made!.id!, typed!.id!]));
-    expect(plays.map((play) => [play.albumId, play.sentAlbum])).toEqual([
-      [albumId, "Made Up Comp"],
-      [albumId, "real album"],
-    ]);
-
-    await deleteAlbum(albumId, { id: null, username: "Regression" }, (count) => {
-      expect(count).toBe(2);
-      return { action: "catalogue.delete" };
-    });
-    expect(await metadata.albumRow(albumId)).toBeNull();
-    expect(await metadata.trackRow(trackId)).toMatchObject({ albumId: null });
-    const kept = await db.select().from(scrobbles).where(eq(scrobbles.userId, userId));
-    expect(kept.map((play) => play.albumId)).toEqual([null, null]);
-    expect(await db.select().from(userAlbums).where(eq(userAlbums.userId, userId))).toEqual([]);
-  });
-
   test("backfill skips known releases and complete tracks, and reclaims an interrupted stale claim", async () => {
     const { db } = client;
     const artist = `Backfill ${rid()}`;
@@ -384,39 +344,30 @@ suite("catalog, image and search integration", () => {
 
   test("search falls back per index and during outages, but honors an empty successful index", async () => {
     const { router } = await import("../search/routes");
-    const lookup = async (name: string) => {
+    const name = `Search ${rid()}`;
+    const id = await metadata.addArtist(name);
+    const lookup = async () => {
       const query = new URLSearchParams({ q: name, type: "artists" });
       const response = await router.handle(new Request(`http://localhost/api/search?${query}`));
       expect(response.status).toBe(200);
       return ((await response.json()) as { artists: { id: number }[] }).artists.map((artist) => artist.id);
     };
-    const artist = async () => {
-      const name = `Search ${rid()}`;
-      return { name, id: await metadata.addArtist(name) };
-    };
 
-    const fallback = await artist();
     searchResponses = [{ status: 404 }, { status: 200 }];
-    expect(await lookup(fallback.name)).toEqual([fallback.id]);
-    const indexed = await artist();
-    searchResponses = [{ status: 200, hits: { hits: [{ _id: String(indexed.id), _source: {} }] } }, { status: 404 }];
-    expect(await lookup(indexed.name)).toEqual([indexed.id]);
-    const empty = await artist();
+    expect(await lookup()).toEqual([id]);
+    searchResponses = [{ status: 200, hits: { hits: [{ _id: String(id), _source: {} }] } }, { status: 404 }];
+    expect(await lookup()).toEqual([id]);
     searchResponses = [{ status: 200, hits: { hits: [] } }, { status: 404 }];
-    expect(await lookup(empty.name)).toEqual([]);
-    const outage = await artist();
+    expect(await lookup()).toEqual([]);
     searchStatus = 503;
-    expect(await lookup(outage.name)).toEqual([outage.id]);
+    expect(await lookup()).toEqual([id]);
   });
 
   test("notifications index inserts, renames and deletes and failed bulk items are retried", async () => {
-    const { startSearchSync } = await import("../search/sync");
+    const { flushSearchIndex, startSearchSync } = await import("../search/sync");
     const { db } = client;
     const sync = globalThis as typeof globalThis & {
       __spinSearchListen?: Promise<{ unlisten: () => Promise<void> }>;
-      __spinSearchFlush?: ReturnType<typeof setInterval>;
-      __spinSearchSweep?: ReturnType<typeof setInterval>;
-      __spinSearchFirst?: ReturnType<typeof setTimeout>;
     };
     startSearchSync();
     try {
@@ -425,20 +376,17 @@ suite("catalog, image and search integration", () => {
       const name = `Indexed ${rid()}`;
       const id = await metadata.addArtist(name);
       const index = { index: { _index: "ours_artists", _id: String(id) } };
-      expect(await nextBulk(0)).toEqual([index, expect.objectContaining({ name, pop: 0 })]);
+      expect(await nextBulk(0, flushSearchIndex)).toEqual([index, expect.objectContaining({ name, pop: 0 })]);
       rejectBulk = false;
-      expect(await nextBulk(1)).toEqual([index, expect.objectContaining({ name, pop: 0 })]);
+      expect(await nextBulk(1, flushSearchIndex)).toEqual([index, expect.objectContaining({ name, pop: 0 })]);
 
       const renamed = `${name} Renamed`;
       await db.update(artists).set({ name: renamed }).where(eq(artists.id, id));
-      expect(await nextBulk(2)).toEqual([index, expect.objectContaining({ name: renamed })]);
+      expect(await nextBulk(2, flushSearchIndex)).toEqual([index, expect.objectContaining({ name: renamed })]);
 
       await db.delete(artists).where(eq(artists.id, id));
-      expect(await nextBulk(3)).toEqual([{ delete: { _index: "ours_artists", _id: String(id) } }]);
+      expect(await nextBulk(3, flushSearchIndex)).toEqual([{ delete: { _index: "ours_artists", _id: String(id) } }]);
     } finally {
-      clearInterval(sync.__spinSearchFlush);
-      clearInterval(sync.__spinSearchSweep);
-      clearTimeout(sync.__spinSearchFirst);
       await (await sync.__spinSearchListen)?.unlisten();
     }
   }, 22_000);

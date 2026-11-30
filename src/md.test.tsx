@@ -1,0 +1,98 @@
+import { expect, test } from "bun:test";
+import { load } from "cheerio";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BARE_URL, Markdown, MdEditor, plainMd } from "./md";
+import { t } from "./i18n";
+
+function render(text: string, opts: { images?: boolean } = {}) {
+  return load(renderToStaticMarkup(<Markdown text={text} images={opts.images} />));
+}
+
+test("renders headings, paragraphs, quotes and lists", () => {
+  const $ = render("# One\n\nTwo\nlines\n\n> quoted\n\n- one\n- two\n\n1. first\n2. second");
+  expect($("h2").text()).toBe("One");
+  expect($("p").first().text()).toBe("Twolines");
+  expect($("p").first().find("br").length).toBe(1);
+  expect($("blockquote").text()).toBe("quoted");
+  expect(
+    $("ul li")
+      .map((_, li) => $(li).text())
+      .get()
+  ).toEqual(["one", "two"]);
+  expect(
+    $("ol li")
+      .map((_, li) => $(li).text())
+      .get()
+  ).toEqual(["first", "second"]);
+});
+
+test("maps heading levels onto h2 to h4", () => {
+  const $ = render("## Two\n\n### Three");
+  expect($("h3").text()).toBe("Two");
+  expect($("h4").text()).toBe("Three");
+  expect($("h1").length).toBe(0);
+});
+
+test("renders inline styles and safe external links", () => {
+  const $ = render("**bold** *italic* __under__ ~~gone~~ `code` [link](https://example.com) https://bare.example/a.");
+  expect($("strong").text()).toBe("bold");
+  expect($("em").text()).toBe("italic");
+  expect($("u").text()).toBe("under");
+  expect($("s").text()).toBe("gone");
+  expect($("code").text()).toBe("code");
+  const links = $("a");
+  expect(links.map((_, a) => $(a).attr("href")).get()).toEqual(["https://example.com", "https://bare.example/a"]);
+  expect(links.first().attr("target")).toBe("_blank");
+  expect(links.first().attr("rel")).toBe("nofollow noopener noreferrer");
+  expect(links.last().text()).toBe("bare.example/a");
+});
+
+test("leaves image markup inert unless images are enabled", () => {
+  const $ = render("before ![Alt](https://example.com/image.png) after");
+  expect($("img").length).toBe(0);
+  expect($.text()).toContain("!Alt");
+  expect($("a").attr("href")).toBe("https://example.com/image.png");
+});
+
+test("renders uploaded images and warns about external ones", () => {
+  const id = "a".repeat(32);
+  const internal = render(`before ![Alt](/api/image/${id}) after`, { images: true });
+  const image = internal("img");
+  expect(image.length).toBe(1);
+  expect(image.attr("src")).toBe(`/api/image/${id}`);
+  expect(image.attr("alt")).toBe("Alt");
+  expect(image.attr("loading")).toBe("lazy");
+  expect(image.attr("decoding")).toBe("async");
+  expect(image.attr("referrerpolicy")).toBe("no-referrer");
+  expect(internal.text()).toContain("before");
+  expect(internal.text()).toContain("after");
+
+  const external = render("![Remote](https://example.com/image.png)", { images: true });
+  expect(external("img").length).toBe(0);
+  expect(external.text()).toBe(t("common.mdUploadToDisplay", { alt: "Remote" }));
+});
+
+test("renders normal markdown alongside image parts", () => {
+  const $ = render("**bold** and ![Alt](/api/image/0123456789abcdef0123456789abcdef)", { images: true });
+  expect($("strong").text()).toBe("bold");
+  expect($("img").length).toBe(1);
+});
+
+test("plainMd removes markup for previews", () => {
+  expect(plainMd("Hello **world** and `code`")).toBe("Hello world and code");
+  expect(plainMd("[Link](https://example.com) https://bare.example")).toBe("Link https://bare.example");
+  expect(plainMd("# Heading\n> quote\n- item\n\nParagraph")).toBe("Heading\nquote\nitem\n\nParagraph");
+  expect(plainMd("**unclosed")).toBe("**unclosed");
+  expect(plainMd("")).toBe("");
+  expect(plainMd(undefined as never)).toBe("");
+});
+
+test("plainMd is stable across repeated calls", () => {
+  const text = "**bold** [link](https://example.com)";
+  expect(plainMd(text)).toBe(plainMd(text));
+});
+
+test("re-exports the bare URL matcher used by the editor", () => {
+  expect(BARE_URL.test("https://example.com")).toBe(true);
+  expect(MdEditor).toBeTypeOf("function");
+});

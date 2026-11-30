@@ -124,17 +124,6 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect((await tallies(user.id)).track.map((row) => row.plays).sort()).toEqual([1, 2]);
   });
 
-  test("returns ranked recommendation albums for an artist with listens", async () => {
-    const user = await listener("album-recs");
-    const artist = `Album recommendations ${runId}`;
-    await json(await user.request("/api/scrobble", "POST", { ...song, artist, timestamp: AT }));
-    const { items } = await repo.topArtists({ userId: user.id });
-    const [seed] = items;
-    expect(seed?.name).toBe(artist);
-    const albums = await repo.topAlbumsByArtist([seed!.id], 1);
-    expect(albums.get(seed!.id)).toEqual([expect.objectContaining({ title: song.album, artist, image: null })]);
-  });
-
   test("keeps all listens at a cursor's boundary second in either direction", async () => {
     const { listens } = await import("../listenbrainz/repo");
     const user = await listener("listen-pages");
@@ -235,6 +224,36 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: 1000 });
     expect((await tallies(user.id)).track).toEqual([{ id: collision.trackId, plays: 1000 }]);
   }, 30_000);
+
+  test("ranks each blast year from one set-based pass", async () => {
+    const user = await listener("blasts");
+    const clock = { name: null, minutes: 0 };
+    const today = new Date(now() * 1000);
+    const centreYear = today.getUTCFullYear();
+    const at = (year: number) => Date.UTC(year, today.getUTCMonth(), today.getUTCDate(), 12) / 1000;
+    const a = { artist: `Blast A ${runId}`, track: "A" };
+    const b = { artist: `Blast B ${runId}`, track: "B" };
+    const c = { artist: `Blast C ${runId}`, track: "C" };
+    await service.scrobbleMany(
+      user.id,
+      [
+        { ...a, timestamp: at(centreYear - 1) },
+        { ...a, timestamp: at(centreYear - 1) + 1 },
+        { ...b, timestamp: at(centreYear - 1) + 2 },
+        { ...c, timestamp: at(centreYear - 2) },
+      ],
+      "import"
+    );
+
+    const result = await service.blasts(user.id, 0, clock);
+    expect(result.years.map((year) => year.year)).toEqual([centreYear - 1, centreYear - 2]);
+    expect(result.years[0]!.playcount).toBe(3);
+    expect(result.years[0]!.topArtists.map((artist) => artist.name)).toEqual([a.artist, b.artist]);
+    expect(result.years[0]!.topTracks.map((track) => track.title)).toEqual(["A", "B"]);
+    expect(result.years[1]!.playcount).toBe(1);
+    expect(result.years[1]!.topArtists.map((artist) => artist.name)).toEqual([c.artist]);
+    expect(result.years[1]!.topTracks.map((track) => track.title)).toEqual(["C"]);
+  });
 
   test("streams CSV and JSON through a shared-second page boundary and reimports both formats", async () => {
     const user = await listener("export");

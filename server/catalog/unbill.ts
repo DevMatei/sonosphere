@@ -11,7 +11,7 @@ const log = logger("catalog-unbill");
 type Plan = { id: number; name: string; artist: string; guests: string[]; tracks: number };
 
 /** Artists named after a joint credit ("Toby Fox feat. Camellia", "Bladee & Ecco2K"), and who that credit really is. */
-async function plans(): Promise<Plan[]> {
+export async function plans(): Promise<Plan[]> {
   const shared = sql`${artists.name} ~* ${"\\s(feat\\.?|ft\\.?|featuring)\\s|[,;]|\\s(&|/|\\+|x|×|and|with|vs\\.?)\\s"}`;
   const rows = await db
     .select({ id: artists.id, name: artists.name, tracks: count(tracks.id) })
@@ -29,7 +29,7 @@ async function plans(): Promise<Plan[]> {
 }
 
 /** Folds the joint artist into the lead one and credits the others on each of its tracks. */
-function apply(p: Plan) {
+export function apply(p: Plan) {
   return transact(async (tx) => {
     const titles = await tx.select({ t: tracks.titleNorm }).from(tracks).where(eq(tracks.artistId, p.id));
     const lead = await getOrCreateArtistTx(tx, p.artist);

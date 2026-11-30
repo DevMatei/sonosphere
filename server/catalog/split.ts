@@ -15,7 +15,7 @@ type Plan = { artistId: number; name: string; mbid: string | null; keep: string;
  * Artists whose listened recordings MusicBrainz credits to more than one artist of their name. The one most of those
  * plays are of keeps the bare name; the tracks of each other one are to move to an artist of their own.
  */
-async function plans(): Promise<Plan[]> {
+export async function plans(): Promise<Plan[]> {
   const links = await db
     .select({
       recording: recordingMbids.mbid,
@@ -157,7 +157,7 @@ async function moveTracksTx(tx: Tx, from: number, to: number, ids: number[]) {
   return { tracks: moving, albums: moved };
 }
 
-async function apply(p: Plan) {
+export async function apply(p: Plan) {
   return withArtistEvidence((evidence) =>
     transact(async (tx) => {
       if (p.keep !== p.mbid) {
