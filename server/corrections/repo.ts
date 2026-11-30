@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
-import { transact, type Tx } from "../db/client";
+import { eq, sql } from "drizzle-orm";
+import { db, transact, type Tx } from "../db/client";
 import { albums, artists, meta, tracks } from "../db/schema";
 import { norm } from "../util";
 
@@ -123,6 +123,11 @@ async function moveTitles(tx: Tx, table: Table, rules: Move[]): Promise<Counted>
       (SELECT count(*) FROM rules WHERE present AND (blocked OR rank <> 1)) AS clashes
   `);
   return counted(result);
+}
+
+export async function applied(): Promise<string | null> {
+  const [row] = await db.select({ value: meta.value }).from(meta).where(eq(meta.key, STATUS)).limit(1);
+  return row?.value ?? null;
 }
 
 /**

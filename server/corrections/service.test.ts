@@ -24,6 +24,7 @@ const state = {
   sweepCalls: [] as unknown[],
   status: null as ((result: { fixed: number; renamed: number; clashes: number }) => string) | null,
   captures: [] as unknown[],
+  applied: null as string | null,
 };
 
 process.env.CORRECTIONS = "1";
@@ -47,9 +48,11 @@ mock.module("./store", () => ({
   },
 }));
 mock.module("./repo", () => ({
+  applied: async () => state.applied,
   sweep: async (renames: unknown, status: (result: { fixed: number; renamed: number; clashes: number }) => string) => {
     state.sweepCalls.push(renames);
     state.status = status;
+    state.applied = status(state.result);
     return state.result;
   },
 }));
@@ -69,6 +72,7 @@ beforeEach(() => {
   state.sweepCalls = [];
   state.status = null;
   state.captures = [];
+  state.applied = null;
 });
 
 test("without loaded data, names pass through unchanged", () => {
@@ -153,6 +157,16 @@ test("album redirects and artist renames are applied", async () => {
     track: "Track",
     album: "Other Album",
   });
+});
+
+test("an unchanged rule set skips the sweep", async () => {
+  state.saved = fullRaw({ artist: { "ac/dc": "AC/DC" } });
+
+  expect(await service.syncCorrections()).toEqual(state.result);
+  expect(state.sweepCalls).toHaveLength(1);
+
+  expect(await service.syncCorrections()).toEqual({ fixed: 0, renamed: 0, clashes: 0 });
+  expect(state.sweepCalls).toHaveLength(1);
 });
 
 test("an old saved copy is refreshed from the sources and saved", async () => {

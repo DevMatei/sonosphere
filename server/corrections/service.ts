@@ -144,6 +144,18 @@ async function sweep(): Promise<repo.SweepResult> {
     titles: [...titles.values()].reduce((s, t) => s + t.fix.size + t.move.size, 0),
     mbids: artistMbid.size + albumMbid.size,
   };
+  const prior = await repo.applied();
+  if (prior) {
+    try {
+      const saved = JSON.parse(prior) as { versions?: unknown; rules?: unknown };
+      if (
+        isObject(saved) &&
+        JSON.stringify(saved.versions) === JSON.stringify(versions) &&
+        JSON.stringify(saved.rules) === JSON.stringify(rules)
+      )
+        return { fixed: 0, renamed: 0, clashes: 0 };
+    } catch {}
+  }
   return repo.sweep({ artistCase, artistMove, titles }, (r) =>
     JSON.stringify({ at: now(), versions, fixed: r.fixed, renamed: r.renamed, clashes: r.clashes, rules })
   );
