@@ -360,18 +360,12 @@ export async function topLibraryArtists(userId: number, limit: number) {
     .limit(limit);
 }
 
-export async function knownArtistIds(userId: number, ids: number[], minPlays: number) {
-  if (!ids.length) return [];
+/** Every artist the user has played at least `minPlays` times. */
+export async function knownArtists(userId: number, minPlays: number) {
   return db
     .select({ id: userArtists.artistId })
     .from(userArtists)
-    .where(
-      and(
-        eq(userArtists.userId, userId),
-        gte(userArtists.plays, minPlays),
-        sql`${userArtists.artistId} = ANY(${sql.param(ids)}::int[])`
-      )
-    );
+    .where(and(eq(userArtists.userId, userId), gte(userArtists.plays, minPlays)));
 }
 
 export async function dislikes(userId: number) {

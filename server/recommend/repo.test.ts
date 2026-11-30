@@ -127,6 +127,17 @@ test("unplayedTopTracks skips the query without artists", async () => {
   expect(state.queries).toEqual([]);
 });
 
+test("knownArtists reads every artist past the play threshold in one query", async () => {
+  state.rows = [[[2], [5]]];
+
+  expect(await repo.knownArtists(7, 3)).toEqual([{ id: 2 }, { id: 5 }]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain('"user_artists"');
+  expect(query!.params).toEqual([7, 3]);
+});
+
 test("userSimilarity computes only the dot product and reads stored norms", async () => {
   state.rows = [[{ dot: 4 }]];
   state.norms = [

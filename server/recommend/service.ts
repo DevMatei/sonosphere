@@ -167,6 +167,15 @@ type Via = Recommendation["via"];
 // cheap enough to redo every few minutes, too slow to redo on every page view
 const RANKED_FOR = 10 * 60_000;
 
+async function knownArtists(userId: number): Promise<Set<number>> {
+  const key = `known-artists:${userId}`;
+  const cached = await getJson<number[]>(key);
+  if (cached) return new Set(cached);
+  const ids = (await repo.knownArtists(userId, KNOWN)).map((row) => row.id);
+  await setJson(key, ids, RANKED_FOR);
+  return new Set(ids);
+}
+
 async function rankArtists(userId: number, limit: number, fb: Feedback): Promise<Ranked> {
   const key = `recs:${userId}:${limit}:${fb.stamp}`;
   const cached = await getJson<Ranked>(key);
@@ -177,9 +186,10 @@ async function rankArtists(userId: number, limit: number, fb: Feedback): Promise
 }
 
 async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<Ranked> {
-  const [mine, recent] = await Promise.all([
+  const [mine, recent, known] = await Promise.all([
     repo.topLibraryArtists(userId, ALL_TIME_SEED_CANDIDATES),
     repo.recentWeights(userId, now() - 180 * DAY, 45 * DAY, 5000),
+    knownArtists(userId),
   ]);
   if (!mine.length) return { recommendations: [], seeds: [] };
   const seeds = seedsFor(mine, recent);
@@ -192,10 +202,6 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
   ]);
   const similar = similarity.filter((row) => seedById.has(row.from));
   const nearDisliked = similarity.filter((row) => fb.weight.has(row.from));
-  const candidates = new Set(learned?.model.ids);
-  for (const row of similar) candidates.add(row.id);
-  for (const row of nbRows) candidates.add(row.id);
-  const known = new Set((await repo.knownArtistIds(userId, [...candidates], KNOWN)).map((row) => row.id));
   const fresh = (id: number) => !known.has(id) && !fb.gone.has(id);
   const hold = new Map<number, number>();
   for (const m of nearDisliked) {
