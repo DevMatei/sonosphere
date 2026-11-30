@@ -841,6 +841,13 @@
       "when": 1796061244197,
       "tag": "0119_dashing_overlord",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1796061908168,
+      "tag": "0120_normal_domino",
+      "breakpoints": true
     }
   ]
 }

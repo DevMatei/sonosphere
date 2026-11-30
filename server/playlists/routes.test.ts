@@ -78,11 +78,7 @@ mock.module("../metadata/wanted", () => ({
 mock.module("./repo", () => ({
   playlistsOf: async (userId: number, limit: number, offset: number, search: string) => {
     state.calls.push(`playlists:${userId}:${limit}:${offset}:${search}`);
-    return state.cards;
-  },
-  playlistCount: async (userId: number, search: string) => {
-    state.calls.push(`count:${userId}:${search}`);
-    return state.total;
+    return { items: state.cards, total: state.total };
   },
   findPlaylist: async (id: number) => {
     state.calls.push(`find:${id}`);
@@ -165,7 +161,7 @@ test("lists a user's playlists with paging and a search term", async () => {
 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ items: state.cards, total: 1, limit: 10 });
-  expect(state.calls).toEqual(["visible:member:7", "playlists:7:10:10:road", "count:7:road"]);
+  expect(state.calls).toEqual(["visible:member:7", "playlists:7:10:10:road"]);
 });
 
 test("serves a playlist page and marks it as the viewer's own", async () => {

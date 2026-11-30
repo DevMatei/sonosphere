@@ -903,6 +903,7 @@ export const playlists = pgTable(
     title: text().notNull(),
     description: text().default("").notNull(),
     createdAt: integer("created_at").notNull(),
+    trackCount: integer("track_count").default(0).notNull(),
   },
   (table) => [index("playlists_user").on(table.userId, table.createdAt)]
 );

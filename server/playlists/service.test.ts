@@ -137,7 +137,7 @@ test("appendTrack refuses a body with neither a track id nor usable names", asyn
 });
 
 test("requireOwn returns the owner's playlist and rejects someone else's", async () => {
-  state.own = { id: 3, userId: 7, title: "Mix", description: "", createdAt: 1 };
+  state.own = { id: 3, userId: 7, title: "Mix", description: "", createdAt: 1, trackCount: 0 };
   expect(await service.requireOwn(3, 7)).toEqual(state.own);
 
   state.own = null;

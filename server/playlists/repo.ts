@@ -27,20 +27,22 @@ export async function playlistsOf(
   limit: number,
   offset: number,
   search: string
-): Promise<PlaylistCard[]> {
+): Promise<{ items: PlaylistCard[]; total: number }> {
   const rows = await db
     .select({
       id: playlists.id,
       title: playlists.title,
       description: playlists.description,
       createdAt: playlists.createdAt,
-      trackCount: db.$count(playlistTracks, eq(playlistTracks.playlistId, playlists.id)),
+      trackCount: playlists.trackCount,
+      total: sql<number>`count(*) over ()`.mapWith(Number),
     })
     .from(playlists)
     .where(playlistFilter(userId, search))
     .orderBy(desc(playlists.createdAt), desc(playlists.id))
     .limit(limit)
     .offset(offset);
+  const total = rows[0]?.total ?? (offset ? await playlistCount(userId, search) : 0);
   const ids = rows.map((row) => row.id);
   const covers = ids.length
     ? await db
@@ -56,7 +58,10 @@ export async function playlistsOf(
         .orderBy(playlistTracks.playlistId, asc(playlistTracks.position))
     : [];
   const imageById = new Map(covers.map((row) => [row.playlistId, row.image]));
-  return rows.map((row) => ({ ...row, image: imageById.get(row.id) ?? null }));
+  return {
+    items: rows.map(({ total: _total, ...row }) => ({ ...row, image: imageById.get(row.id) ?? null })),
+    total,
+  };
 }
 
 export const findPlaylist = (id: number): Promise<PlaylistWithOwner | null> =>

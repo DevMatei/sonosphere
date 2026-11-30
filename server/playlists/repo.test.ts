@@ -70,6 +70,40 @@ test("playlistCount applies a case-insensitive title search", async () => {
   expect(query!.params).toEqual([7, "%rock%"]);
 });
 
+test("playlistsOf reads the stored track count and folds the total into the page query", async () => {
+  state.responses = [[[12, "Mix", "", 1, 4, 9]], []];
+
+  expect(await repo.playlistsOf(7, 50, 0, "")).toEqual({
+    items: [{ id: 12, title: "Mix", description: "", createdAt: 1, trackCount: 4, image: null }],
+    total: 9,
+  });
+
+  expect(state.queries).toHaveLength(2);
+  const [page, covers] = state.queries;
+  expect(page!.sql).toContain('"track_count"');
+  expect(page!.sql).toContain("count(*) over ()");
+  expect(page!.sql).not.toContain('select count(*) from "playlist_tracks"');
+  expect(covers!.sql).toContain('"playlist_tracks"."playlist_id" in');
+});
+
+test("playlistsOf counts the filtered playlists when the requested page is past the end", async () => {
+  state.responses = [[], [[5]]];
+
+  expect(await repo.playlistsOf(7, 50, 50, "rock")).toEqual({ items: [], total: 5 });
+
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[0]!.params).toEqual([7, "%rock%", 50, 50]);
+  expect(state.queries[1]!.sql).toContain('select count(*) from "playlists"');
+});
+
+test("playlistsOf skips the count when the first page is empty", async () => {
+  state.responses = [[]];
+
+  expect(await repo.playlistsOf(7, 50, 0, "")).toEqual({ items: [], total: 0 });
+
+  expect(state.queries).toHaveLength(1);
+});
+
 test("createPlaylist inserts the owner, metadata and timestamp", async () => {
   state.responses = [[[41]]];
 
