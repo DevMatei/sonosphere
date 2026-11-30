@@ -12,7 +12,6 @@ const state = {
   gatherRequests: [] as unknown[],
   rateWait: 0,
   allowed: true,
-  userLockBusy: false,
   slotBusy: 0,
   pictureFails: false,
   pictures: [] as string[],
@@ -43,7 +42,6 @@ mock.module("../kv", () => ({
   exclusive: async (key: string, ttl: number, job: () => Promise<unknown>) => {
     state.calls.push(key);
     state.leases.push({ key, ttl });
-    if (key.startsWith("chart-user:") && state.userLockBusy) return null;
     if (key.startsWith("chart-slot:") && state.slotBusy > 0) {
       state.slotBusy--;
       return null;
@@ -156,7 +154,6 @@ beforeEach(() => {
   state.gatherRequests = [];
   state.rateWait = 0;
   state.allowed = true;
-  state.userLockBusy = false;
   state.slotBusy = 0;
   state.pictureFails = false;
   state.pictures = [];
@@ -353,18 +350,23 @@ test("a failed render process becomes a server error", async () => {
   }
 });
 
-test("chart limits and the per-user lock reject before gathering", async () => {
+test("chart limits reject before gathering", async () => {
   state.rateWait = 1;
-  let response = await request("/api/charts", "POST", chart());
+  const response = await request("/api/charts", "POST", chart());
   expect(response.status).toBe(429);
   expect(await response.json()).toEqual({ error: "You are going a bit fast. Wait a moment and try again." });
   expect(state.gatherRequests).toEqual([]);
+});
 
-  state.rateWait = 0;
-  state.userLockBusy = true;
-  response = await request("/api/charts", "POST", chart());
-  expect(response.status).toBe(429);
-  expect(state.gatherRequests).toEqual([]);
+test("consecutive chart requests are not held behind a per-user lease", async () => {
+  state.gatherResult = { status: "Hidden", amount: 0, extra: 0 };
+
+  const first = await request("/api/charts", "POST", chart());
+  const second = await request("/api/charts", "POST", chart());
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  expect(state.calls.filter((call) => call.startsWith("chart-user:"))).toEqual([]);
 });
 
 test("a busy render slot is retried on a backoff instead of blocking the request", async () => {

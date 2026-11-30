@@ -219,42 +219,38 @@ router.post<ChartReply>("/api/charts", async (c) => {
   const req = parse(c.body);
   if (!req.username) bad("userNotFound");
   const locale = requestLocale(c.req);
-  const reply = await exclusive(`chart-user:${user.id}`, 60_000, async () => {
-    await limitWindows(
-      { kind: "sliding", key: `chart:${user.id}`, max: 12, seconds: 600, message: "goingABitFast" },
-      { kind: "sliding", key: `chart-ip:${ipOf(c.req)}`, max: 30, seconds: 600, message: "tooManyRequestsFromHere" }
-    );
-    return slot(async (): Promise<ChartReply> => {
-      const found = await gather(req, user);
-      if (found.status !== "Ok") return found;
-      const size = cellSize(req.width, req.height);
-      const words = await music(locale);
-      const { drawn, jpeg } = await draw<{ drawn: number[]; jpeg: string }>(SCRIPT, {
-        width: req.width,
-        height: req.height,
-        cellSize: size,
-        titles: req.titles,
-        artistChart: req.kind === "artists",
-        rainbow: req.rainbow,
-        skipWithoutImage: req.skip || req.rainbow,
-        skipNsfw: req.sfw,
-        labels: { censored: format(locale, words.chartCensored!), noImage: format(locale, words.chartNoImage!) },
-        cells: await cells(found.items, req, size, locale),
-      });
-      // every item can be skipped for missing artwork or adult content, leaving a black image
-      if (!drawn.length) return { status: "NothingDrawn", amount: 0, extra: 0 };
-      return {
-        status: "Ok",
-        image: jpeg,
-        width: size * req.width,
-        height: size * req.height,
-        drawn: drawn.length,
-        names: drawn.map((i) => ({ artist: found.items[i]!.artist, album: found.items[i]!.album })),
-      };
+  await limitWindows(
+    { kind: "sliding", key: `chart:${user.id}`, max: 12, seconds: 600, message: "goingABitFast" },
+    { kind: "sliding", key: `chart-ip:${ipOf(c.req)}`, max: 30, seconds: 600, message: "tooManyRequestsFromHere" }
+  );
+  return slot(async (): Promise<ChartReply> => {
+    const found = await gather(req, user);
+    if (found.status !== "Ok") return found;
+    const size = cellSize(req.width, req.height);
+    const words = await music(locale);
+    const { drawn, jpeg } = await draw<{ drawn: number[]; jpeg: string }>(SCRIPT, {
+      width: req.width,
+      height: req.height,
+      cellSize: size,
+      titles: req.titles,
+      artistChart: req.kind === "artists",
+      rainbow: req.rainbow,
+      skipWithoutImage: req.skip || req.rainbow,
+      skipNsfw: req.sfw,
+      labels: { censored: format(locale, words.chartCensored!), noImage: format(locale, words.chartNoImage!) },
+      cells: await cells(found.items, req, size, locale),
     });
+    // every item can be skipped for missing artwork or adult content, leaving a black image
+    if (!drawn.length) return { status: "NothingDrawn", amount: 0, extra: 0 };
+    return {
+      status: "Ok",
+      image: jpeg,
+      width: size * req.width,
+      height: size * req.height,
+      drawn: drawn.length,
+      names: drawn.map((i) => ({ artist: found.items[i]!.artist, album: found.items[i]!.album })),
+    };
   });
-  if (!reply) throw new HttpError(429, "goingABitFast", 5);
-  return reply;
 });
 
 router.get("/api/user/year-card", async (c) => {
