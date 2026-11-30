@@ -107,8 +107,8 @@ export async function refuseBannedEmail(email: string) {
 }
 
 export async function refuseBannedSignup(email: string, ip: string) {
-  await refuseBannedEmail(email);
-  if ((await ipBannedSince(ip)) !== null) fail(403, "bannedFromService");
+  const [bannedByEmail, bannedByIp] = await Promise.all([emailBanned(email), ipBannedSince(ip)]);
+  if (bannedByEmail || bannedByIp !== null) fail(403, "bannedFromService");
 }
 
 // Accounts made before the ban keep working from that network, since it may be shared.

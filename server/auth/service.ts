@@ -102,11 +102,16 @@ export async function endSession(headers: Headers, token = ""): Promise<void> {
 
 export async function checkNewAccount(username: string, email: string, ip: string): Promise<void> {
   const open = await setting("registrationsOpen");
-  if (!open && !(await configAdminClaims()).has(norm(username))) fail(403, "registrationsClosedMoment");
   checkUsername(username);
   if (!validEmail(email)) bad("enterValidEmailAddress");
-  if (await usernameUnavailable(username)) bad("usernameTaken");
-  if (await repo.emailTaken(email)) bad("accountEmailAlreadyExists");
+  const [claimed, unavailable, taken] = await Promise.all([
+    open ? true : configAdminClaims().then((claims) => claims.has(norm(username))),
+    usernameUnavailable(username),
+    repo.emailTaken(email),
+  ]);
+  if (!claimed) fail(403, "registrationsClosedMoment");
+  if (unavailable) bad("usernameTaken");
+  if (taken) bad("accountEmailAlreadyExists");
   await refuseBannedSignup(email, ip);
 }
 // An empty passwordHash makes an account that signs in only through OAuth until a password is set.
