@@ -1,6 +1,6 @@
 import { mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { count as imageCount } from "../images/gallery";
-import { getJson, setJson } from "../kv";
+import { exclusive, getJson, setJson } from "../kv";
 import { counts, series, topTracks, type Scope } from "../listening/repo";
 import { similarArtists, similarTracks } from "../recommend/service";
 import { catalogShoutCount } from "../shouts/repo";
@@ -149,20 +149,40 @@ export async function artistPage(a: repo.Artist, viewerId: number | undefined): 
   };
 }
 
+const SIMILAR_TTL = 10 * 60_000;
+const similarPending = new Map<number, Promise<ArtistSimilar["items"]>>();
+
 export async function similarWithTags(artistId: number): Promise<ArtistSimilar["items"]> {
   const key = `similar-artists-with-tags:${artistId}`;
   const cached = await getJson<ArtistSimilar["items"]>(key);
   if (cached) return cached;
 
-  const similar = await similarArtists(artistId, 40);
-  const tags = await topTagNamesByItem(
-    "artist",
-    similar.map((artist) => artist.id),
-    3
-  );
-  const items = similar.map((artist) => ({ ...artist, tags: tags.get(artist.id) ?? [] }));
-  await setJson(key, items, 60_000);
-  return items;
+  const inflight = similarPending.get(artistId);
+  if (inflight) return inflight;
+
+  const load = (async () => {
+    const again = await getJson<ArtistSimilar["items"]>(key);
+    if (again) return again;
+
+    const refresh = async () => {
+      const similar = await similarArtists(artistId, 40);
+      const tags = await topTagNamesByItem(
+        "artist",
+        similar.map((artist) => artist.id),
+        3
+      );
+      const items = similar.map((artist) => ({ ...artist, tags: tags.get(artist.id) ?? [] }));
+      await setJson(key, items, SIMILAR_TTL);
+      return items;
+    };
+    return (await exclusive(`similar-tags:${artistId}`, 30_000, refresh)) ?? (await getJson(key)) ?? refresh();
+  })();
+  similarPending.set(artistId, load);
+  try {
+    return await load;
+  } finally {
+    similarPending.delete(artistId);
+  }
 }
 
 export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Promise<AlbumPage> {

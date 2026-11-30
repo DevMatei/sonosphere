@@ -60,6 +60,7 @@ mock.module("../kv", () => ({
     state.sets.push({ key, value, ttl });
     state.cache.set(key, value);
   },
+  exclusive: async <T>(_name: string, _ttl: number, job: () => Promise<T>) => job(),
 }));
 mock.module("../listening/repo", () => ({
   counts: async (scope: { userId?: number }) => {
@@ -439,6 +440,14 @@ test("similarWithTags returns a cached list without looking anything up", async 
   expect(state.calls).toEqual([]);
 });
 
+test("similarWithTags coalesces concurrent uncached lookups", async () => {
+  const [first, second] = await Promise.all([similarWithTags(3), similarWithTags(3)]);
+
+  expect(first).toEqual(second);
+  expect(state.calls.filter((call) => call === "similar-artists:3:40")).toHaveLength(1);
+  expect(state.calls.filter((call) => call.startsWith("tag-names:artist:")).length).toBeLessThanOrEqual(1);
+});
+
 test("similarWithTags adds up to three tags for every similar artist", async () => {
   state.tagNames = new Map([
     [11, ["rock", "shoegaze"]],
@@ -462,7 +471,7 @@ test("similarWithTags adds up to three tags for every similar artist", async () 
         { id: 11, name: "Near", image: null, tags: ["rock", "shoegaze"] },
         { id: 12, name: "Far", image: null, tags: [] },
       ],
-      ttl: 60_000,
+      ttl: 600_000,
     },
   ]);
 });
