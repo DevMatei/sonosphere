@@ -1,12 +1,18 @@
 import type { TrackLinks } from "../../shared/catalog";
 import { fail } from "../http";
 import { getJson, setJson } from "../kv";
-import { norm } from "../util";
+import { digest, norm } from "../util";
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 
 type Song = { artist: string; title: string; album?: string | null; duration: number };
+
+const songTitle = (title: string) => norm(title).replace(/\s+[([]feat\. .+[)\]]$/, "");
+const cacheKey = (song: Song) =>
+  `track-links:${digest(
+    JSON.stringify([norm(song.artist), songTitle(song.title), song.album ? norm(song.album) : null, song.duration])
+  )}`;
 
 const remoteJson = (url: string) =>
   fetch(url, {
@@ -16,7 +22,7 @@ const remoteJson = (url: string) =>
   }).catch(() => fail(502, "songLinksTemporarilyUnavailable"));
 
 export async function resolveTrackLinks(song: Song): Promise<TrackLinks> {
-  const key = `track-links:${JSON.stringify([song.artist, song.title, song.album, song.duration])}`;
+  const key = cacheKey(song);
   const cached = await getJson<TrackLinks>(key);
   if (cached) return cached;
 
@@ -41,7 +47,6 @@ export async function resolveTrackLinks(song: Song): Promise<TrackLinks> {
       collectionId?: number;
     }[];
   };
-  const songTitle = (title: string) => norm(title).replace(/\s+[([]feat\. .+[)\]]$/, "");
   const title = songTitle(song.title);
   const artist = norm(song.artist);
   const album = song.album ? norm(song.album) : undefined;

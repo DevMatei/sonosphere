@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { digest, norm } from "../util";
 
 class TestHttpError extends Error {
   constructor(
@@ -56,7 +57,15 @@ const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: Re
 const { resolveTrackLinks } = await import("./track-links");
 
 const song = { artist: "Artist", title: "Song", album: "Album", duration: 200 };
-const linkKey = (s: typeof song) => `track-links:${JSON.stringify([s.artist, s.title, s.album, s.duration])}`;
+const linkKey = (s: typeof song) =>
+  `track-links:${digest(
+    JSON.stringify([
+      norm(s.artist),
+      norm(s.title).replace(/\s+[([]feat\. .+[)\]]$/, ""),
+      s.album ? norm(s.album) : null,
+      s.duration,
+    ])
+  )}`;
 const result = (overrides: Record<string, unknown> = {}) => ({
   kind: "song",
   trackName: "Song",
@@ -108,6 +117,27 @@ test("a cached empty answer is not looked up again", async () => {
 
   expect(await resolveTrackLinks(song)).toEqual({});
   expect(state.fetches).toEqual([]);
+});
+
+test("casing, spacing and featured credits share a normalized cache key", async () => {
+  const cached = { appleMusic: "https://music.apple.com/us/album/1?i=2" };
+  state.cache.set(linkKey(song), cached);
+
+  expect(await resolveTrackLinks({ ...song, artist: "  ARTIST ", album: "ALBUM", title: "song" })).toEqual(cached);
+  expect(await resolveTrackLinks({ ...song, title: "Song (feat. Someone Else)" })).toEqual(cached);
+  expect(state.fetches).toEqual([]);
+});
+
+test("cache keys are short digests rather than raw spellings", async () => {
+  state.search = { body: { results: [] } };
+
+  await resolveTrackLinks({ ...song, artist: "A".repeat(200), title: "T".repeat(299) });
+
+  const key = state.sets[0]!.key;
+  expect(key.startsWith("track-links:")).toBe(true);
+  expect(key.length).toBeLessThan(80);
+  expect(key).not.toContain("aaaa");
+  expect(key).not.toContain("tttt");
 });
 
 test("a match returns the Apple link and every validated platform link", async () => {
