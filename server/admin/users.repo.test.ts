@@ -182,11 +182,11 @@ test("listUsers maps rows, applies the filter and caches summary values", async 
       "rose",
       null,
       "alice",
+      1,
       false,
       ["spotify"],
     ],
   ];
-  state.counts = [1];
   state.plays = [[9, 4]];
   state.logins = [[9, 42]];
   state.reportCounts = [[9, 2]];
@@ -271,14 +271,12 @@ test("userSummary reads every count and uses the list cache when it is fresh", a
       null,
       null,
       null,
-      4,
-      0,
-      42,
+      "alice",
+      1,
       false,
       [],
     ],
   ];
-  state.counts = [1];
   state.plays = [[9, 4]];
   state.logins = [[9, 42]];
   state.reportCounts = [[9, 0]];

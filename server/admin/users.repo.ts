@@ -165,6 +165,7 @@ export async function listUsers(q: UserQuery) {
       profileAccent: users.profileAccent,
       profileAccentEnd: users.profileAccentEnd,
       sortValue,
+      total: sql<number>`count(*) over ()`.mapWith(Number).as("total"),
     })
     .from(users)
     .$dynamic();
@@ -178,7 +179,7 @@ export async function listUsers(q: UserQuery) {
     .offset(q.offset)
     .as("page");
   const pageId = sql`page.id`;
-  const { sortValue: pageSort, ...columns } = page._.selectedFields;
+  const { sortValue: pageSort, total: pageTotal, ...columns } = page._.selectedFields;
   const sortedNumber = sql<number>`${pageSort}`.mapWith(Number);
   const links = sql<StaffUserLink[]>`array_remove(ARRAY[
     CASE WHEN EXISTS (SELECT 1 FROM ${spotifyLinks} WHERE ${spotifyLinks.userId} = ${pageId}) THEN 'spotify' END,
@@ -189,6 +190,7 @@ export async function listUsers(q: UserQuery) {
     .select({
       ...columns,
       sortValue: sortedNumber,
+      total: pageTotal,
       probation: probationFor(sql`${page.isAdmin}`, pageId),
       links,
     })
@@ -217,7 +219,7 @@ export async function listUsers(q: UserQuery) {
   const playsOfId = new Map(pagePlays.map((r) => [r.userId, r.n]));
   const loginOfId = new Map(pageLogins.map((r) => [r.userId, r.last]));
   const reportsOfId = new Map(pageReportCounts.map((r) => [r.userId, Number(r.n)]));
-  const items = rows.map(({ sortValue, ...row }) => ({
+  const items = rows.map(({ sortValue, total: _total, ...row }) => ({
     ...row,
     scrobbles: q.sort === "scrobbles" ? Number(sortValue) : (playsOfId.get(row.id) ?? 0),
     openReports: q.sort === "reports" ? Number(sortValue) : (reportsOfId.get(row.id) ?? 0),
@@ -235,10 +237,7 @@ export async function listUsers(q: UserQuery) {
     if (oldest.done) break;
     listSummaries.delete(oldest.value);
   }
-  return {
-    rows: items,
-    total: await db.$count(users, where),
-  };
+  return { rows: items, total: rows[0]?.total ?? 0 };
 }
 
 const contentCountColumns = (id: number, scrobbles: SQL<number>) => ({
