@@ -81,9 +81,10 @@ test("pushes and translation follow-ups check out the same revision for CI and f
   const meta = steps.find((step) => step.id === "meta");
   expect(meta?.run).toContain('echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"');
   const build = steps.find((step) => step.id === "build");
-  expect(build?.with?.["build-args"]).toBe("GIT_SHA=${{ steps.meta.outputs.sha }}");
-  expect(build?.with?.labels).toContain("org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}");
-  expect(build?.with?.outputs).toContain("sonosphere:unverified,");
+  expect(build?.env?.SHA).toBe("${{ steps.meta.outputs.sha }}");
+  expect(build?.run).toContain('--env "SENTRY_RELEASE=$SHA"');
+  expect(build?.run).toContain('--label "org.opencontainers.image.revision=$SHA"');
+  expect(build?.run).toContain('echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"');
 
   const tag = steps.at(-1);
   expect(tag?.env).toMatchObject({ SHA: chosenRef, DIGEST: "${{ steps.build.outputs.digest }}" });

@@ -5,15 +5,18 @@ WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.4.5-slim
+# CI pushes this stage on its own and appends the app files as one layer, so most commits skip Docker.
+FROM oven/bun:1.4.5-slim AS base
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data PORT=3000
-COPY package.json ./
 COPY --from=deps /app/node_modules node_modules
+USER bun
+CMD ["bun", "server/index.ts"]
+
+FROM base
+COPY --link package.json ./
 COPY --link shared shared
 COPY --link server server
 COPY --link dist dist
 ARG GIT_SHA
 ENV SENTRY_RELEASE=$GIT_SHA
-USER bun
-CMD ["bun", "server/index.ts"]

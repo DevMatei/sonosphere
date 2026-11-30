@@ -10,7 +10,7 @@ test("CI runs isolated tests on the Bun version used by every Docker stage", asy
   const versions = [...dockerfile.matchAll(/^FROM oven\/bun:(\d+\.\d+\.\d+)(?:-slim)?(?:\s|$)/gm)];
   const bunVersion = versions[0]?.[1];
   expect(bunVersion).toBeDefined();
-  expect(versions).toHaveLength(dockerfile.match(/^FROM /gm)?.length ?? 0);
+  expect(versions).toHaveLength(dockerfile.match(/^FROM (?!base$)/gm)?.length ?? 0);
   expect(new Set(versions.map((match) => match[1]))).toEqual(new Set([bunVersion]));
 
   expect(await workflow("ci")).toMatchObject({
@@ -39,7 +39,8 @@ test("publish checks the same revision it builds and waits for the CI gate", asy
             with: expect.objectContaining({ ref: revision }),
           }),
           expect.objectContaining({
-            with: expect.objectContaining({ "build-args": "GIT_SHA=${{ steps.meta.outputs.sha }}" }),
+            id: "build",
+            env: expect.objectContaining({ SHA: "${{ steps.meta.outputs.sha }}" }),
           }),
           expect.objectContaining({
             env: expect.objectContaining({ SHA: revision }),
