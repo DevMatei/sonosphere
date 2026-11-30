@@ -16,7 +16,16 @@ const state = {
   added: undefined as number | undefined,
   rejectBulk: false,
   deletes: 0,
+  writes: [] as string[],
+  scans: 0,
 };
+
+const artists = Array.from({ length: 30 }, (_, i) => ({
+  id: i + 1,
+  name: `Artist ${i + 1}`,
+  image: null,
+  listeners: 30 - i,
+}));
 
 const cursor = (pages: Row[][]) => ({
   async *[Symbol.asyncIterator]() {
@@ -50,6 +59,7 @@ mock.module("../kv", () => ({
   exclusive: async (_name: string, _ttl: number, job: () => Promise<unknown>) => job(),
   getJson: async (key: string) => state.json.get(key) ?? null,
   setJson: async (key: string, value: unknown) => {
+    state.writes.push(key);
     state.json.set(key, value);
   },
   setAdd: async (_key: string, members: string[], cap: number) => {
@@ -57,10 +67,15 @@ mock.module("../kv", () => ({
     return state.added ?? members.length;
   },
   setTake: async (_key: string, n: number) => state.queue.splice(0, n),
+  hitWindows: async () => 0,
+  rateWindows: async () => [],
+  attempt: async () => true,
+  hits: async () => 0,
 }));
 mock.module("./es", () => ({
   esOn: true,
   putTemplate: async () => {},
+  findAll: async () => [],
   es: async (_method: string, path: string, body?: unknown) => {
     if (path.startsWith("/_bulk")) {
       if (state.rejectBulk) throw new Error("bulk failed");
@@ -71,12 +86,42 @@ mock.module("./es", () => ({
   },
   EsUnavailable: class EsUnavailable extends Error {},
 }));
+mock.module("../auth/session", () => ({
+  viewerOf: async () => ({ user: null, actor: null }),
+  tokenOf: () => "",
+  impersonating: () => false,
+}));
+mock.module("../site/roles", () => ({ isStaff: () => false, isAdmin: () => false }));
+mock.module("../site/audit", () => ({ audit: async () => {} }));
+mock.module("../metadata/wanted", () => ({
+  wantBare: (_kind: string, rows: unknown[]) => rows,
+  wantCovers: (rows: unknown[]) => rows,
+}));
+mock.module("../metadata/mbdb", () => ({
+  mbdbOn: false,
+  artistHit: (d: unknown) => d,
+  titleHit: (d: unknown) => d,
+  searchArtists: async () => [],
+  searchAlbums: async () => [],
+  searchTracks: async () => [],
+}));
+mock.module("./repo", () => ({
+  searchCatalogRows: async (kinds: string[]) => {
+    state.scans++;
+    return { artists: kinds.includes("artists") ? artists : [], albums: [], tracks: [] };
+  },
+  catalogRowsByIds: async () => ({ artists: [], albums: [], tracks: [] }),
+  searchTags: async () => [],
+  searchUsers: async () => [],
+  withLoved: async (rows: unknown[]) => rows,
+}));
 mock.module("@sentry/bun", () => ({ captureException: () => {} }));
 mock.module("../../shared/log", () => ({
   logger: () => ({ debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }),
 }));
 
 const { flushSearchIndex, sweepSearchIndex } = await import("./sync");
+const { router } = await import("./routes");
 
 beforeEach(() => {
   state.queue = [];
@@ -91,6 +136,8 @@ beforeEach(() => {
   state.added = undefined;
   state.rejectBulk = false;
   state.deletes = 0;
+  state.writes = [];
+  state.scans = 0;
 });
 
 test("a rename writes the artist and all of its children in one bulk request", async () => {
@@ -185,4 +232,32 @@ test("a deleted document is removed in the same batch", async () => {
   await flushSearchIndex();
 
   expect(state.batches[0]).toEqual([{ delete: { _index: "ours_albums", _id: "7" } }]);
+});
+
+const lookup = async (page: number) => {
+  const response = await router.handle(
+    new Request(`http://localhost/api/search?q=artist&type=artists&limit=8&page=${page}`)
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as { artists: { id: number }[]; more: { artists: boolean } };
+};
+
+test("later pages slice the same ranked candidates without scanning again", async () => {
+  const first = await lookup(1);
+  const second = await lookup(2);
+
+  expect(first.artists.map((a) => a.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(second.artists.map((a) => a.id)).toEqual([9, 10, 11, 12, 13, 14, 15, 16]);
+  expect(first.more.artists).toBe(true);
+  expect(second.more.artists).toBe(true);
+  expect(state.scans).toBe(1);
+});
+
+test("the candidate cache is keyed by term and type, not by page", async () => {
+  await lookup(1);
+  await lookup(8);
+
+  const ranked = state.writes.filter((key) => key.startsWith("search:ranked:v1:"));
+  expect(ranked).toHaveLength(1);
+  expect(ranked[0]).toEndWith(":artists");
 });
