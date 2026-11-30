@@ -878,24 +878,27 @@ export async function discography(
   return { items: rows.map(({ total, ...row }) => row), total: rows[0]?.total ?? 0 };
 }
 
-export const latestAlbum = (artistId: number): Promise<LatestAlbum | null> =>
+export const latestAlbum = (artistId: number, artist: string): Promise<LatestAlbum | null> =>
   first(
     db
-      .select({ ...albumCard, releaseDate: albums.releaseDate, artist: artists.name })
+      .select({ ...albumCard, releaseDate: albums.releaseDate, artist: sql<string>`${artist}` })
       .from(albums)
-      .innerJoin(artists, eq(artists.id, albums.artistId))
       .where(and(eq(albums.artistId, artistId), isNotNull(albums.releaseDate)))
       .orderBy(desc(albums.releaseDate))
       .limit(1)
   );
 
-export async function otherAlbums(artistId: number, exceptAlbumId: number, limit: number): Promise<OtherAlbum[]> {
+export async function otherAlbums(
+  artistId: number,
+  exceptAlbumId: number,
+  limit: number,
+  artist: string
+): Promise<OtherAlbum[]> {
   const totals = albumTotals(artistId);
   const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
   return db
-    .select({ ...albumCard, artist: artists.name, listeners })
+    .select({ ...albumCard, artist: sql<string>`${artist}`, listeners })
     .from(albums)
-    .innerJoin(artists, eq(artists.id, albums.artistId))
     .leftJoin(totals, eq(totals.albumId, albums.id))
     .where(and(eq(albums.artistId, artistId), ne(albums.id, exceptAlbumId)))
     .orderBy(desc(listeners))

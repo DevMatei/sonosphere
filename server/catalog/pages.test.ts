@@ -131,8 +131,8 @@ mock.module("./repo", () => ({
     state.calls.push(`album-aggregates:${artistId}`);
     return { totals: {}, sizes: {} };
   },
-  latestAlbum: async (artistId: number) => {
-    state.calls.push(`latest:${artistId}`);
+  latestAlbum: async (artistId: number, artist: string) => {
+    state.calls.push(`latest:${artistId}:${artist}`);
     return state.latest;
   },
   albumCount: async (artistId: number, singles: boolean) => {
@@ -151,8 +151,8 @@ mock.module("./repo", () => ({
     state.calls.push(`track-list:${albumId}:${viewerId}`);
     return state.trackRows;
   },
-  otherAlbums: async (artistId: number, except: number, limit: number) => {
-    state.calls.push(`other:${artistId}:${except}:${limit}`);
+  otherAlbums: async (artistId: number, except: number, limit: number, artist: string) => {
+    state.calls.push(`other:${artistId}:${except}:${limit}:${artist}`);
     return state.other;
   },
   guestsOn: async (trackId: number) => {
@@ -260,6 +260,7 @@ test("artistPage gathers stats, albums, tags, events and a weekly trend", async 
   expect(state.calls).toContain(`top:${AT - 7 * 86400}:anon:1`);
   expect(state.calls).toContain("top:all:7:10");
   expect(state.calls).toContain(`events:3:${AT - 86400}:7:4`);
+  expect(state.calls).toContain("latest:3:Artist");
   expect(state.calls).toContain("want:album:1");
   expect(state.calls).toContain("want:album:2");
 });
@@ -342,7 +343,7 @@ test("albumPage maps the track list and totals its duration", async () => {
   expect(page.topListeners).toBe(state.listeners);
   expect(page.shoutCount).toBe(6);
   expect(state.calls).toContain("track-list:5:7");
-  expect(state.calls).toContain("other:3:5:6");
+  expect(state.calls).toContain("other:3:5:6:Artist");
   expect(state.calls).toContain("want:album:4");
 });
 

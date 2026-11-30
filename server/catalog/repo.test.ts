@@ -274,26 +274,28 @@ test("discography reports a zero total when the page is empty", async () => {
 test("latestAlbum returns the newest dated album or null", async () => {
   state.rows = [[[5, "Album", "cover", "2024-01-01", "Artist"]]];
 
-  expect((await repo.latestAlbum(3))?.id).toBe(5);
+  expect((await repo.latestAlbum(3, "Artist"))?.id).toBe(5);
   const [query] = state.queries;
   expect(query!.sql).toContain('"albums"."release_date" is not null');
   expect(query!.sql).toContain('"albums"."release_date" desc');
-  expect(query!.params).toEqual([3, 1]);
+  expect(query!.sql).not.toContain('inner join "artists"');
+  expect(query!.params).toEqual(["Artist", 3, 1]);
 
   state.rows = [];
-  expect(await repo.latestAlbum(3)).toBeNull();
+  expect(await repo.latestAlbum(3, "Artist")).toBeNull();
 });
 
 test("otherAlbums excludes the current album and orders by listeners", async () => {
   state.rows = [[[6, "Other", null, "Artist", 4]]];
 
-  const rows = await repo.otherAlbums(3, 5, 6);
+  const rows = await repo.otherAlbums(3, 5, 6, "Artist");
 
   expect(rows).toEqual([{ id: 6, title: "Other", image: null, artist: "Artist", listeners: 4 }]);
   const [query] = state.queries;
   expect(query!.sql).toContain('"albums"."id" <>');
   expect(query!.sql).toContain("album_totals");
-  expect(query!.params).toEqual([3, 3, 5, 6]);
+  expect(query!.sql).not.toContain('inner join "artists"');
+  expect(query!.params).toEqual(["Artist", 3, 3, 5, 6]);
 });
 
 test("albumCount and trackCount read a single count and default to zero", async () => {
