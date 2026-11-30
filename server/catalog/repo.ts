@@ -21,6 +21,7 @@ import {
   albumFolds,
   albums,
   albumTracks,
+  artistMbidConflicts,
   artists,
   eventArtists,
   eventAttendance,
@@ -180,6 +181,13 @@ export async function albumReleaseDates(ids: number[]): Promise<Map<number, stri
 const labelled = (name: string, disambig: string) => `${name} (${disambig})`;
 /** Whether a recording listened to as the artist's is credited to that id, or null when that can't be told. */
 async function heard(artistId: number, mbid: string): Promise<boolean | null> {
+  const [conflict] = await db
+    .select({ mbid: artistMbidConflicts.mbid })
+    .from(artistMbidConflicts)
+    .where(eq(artistMbidConflicts.artistId, artistId))
+    .limit(1);
+  if (conflict?.mbid === mbid) return false;
+
   const batchSize = 2000;
   let after: string | undefined;
   // The catalog and MusicBrainz use separate database connections.
@@ -191,16 +199,21 @@ async function heard(artistId: number, mbid: string): Promise<boolean | null> {
       .where(and(eq(tracks.artistId, artistId), after === undefined ? undefined : gt(recordingMbids.mbid, after)))
       .orderBy(asc(recordingMbids.mbid))
       .limit(batchSize);
-    if (!recordings.length) return false;
+    if (!recordings.length) break;
 
     const confirmed = await creditsAny(
       recordings.map((r) => r.mbid),
       mbid
     ).catch(() => null);
     if (confirmed !== false) return confirmed;
-    if (recordings.length < batchSize) return false;
+    if (recordings.length < batchSize) break;
     after = recordings[recordings.length - 1]!.mbid;
   }
+  await db
+    .insert(artistMbidConflicts)
+    .values({ artistId, mbid })
+    .onConflictDoUpdate({ target: artistMbidConflicts.artistId, set: { mbid } });
+  return false;
 }
 
 class ArtistEvidenceNeeded extends Error {

@@ -76,7 +76,7 @@ test("a conflicting MusicBrainz id asks for evidence instead of guessing", async
 });
 
 test("withArtistEvidence retries with the comment and creates the disambiguated artist", async () => {
-  state.rows = [[[3, "mbid-old"]], [], [["recording-a"]], [["recording-a"]], [[3, "mbid-old"]], [], [], [[9]]];
+  state.rows = [[[3, "mbid-old"]], [], [["recording-a"]], [], [["recording-a"]], [[3, "mbid-old"]], [], [], [[9]]];
 
   const id = await repo.withArtistEvidence((evidence) =>
     repo.getOrCreateArtistTx(conn as unknown as Tx, "ACE", "mbid-new", evidence)
@@ -84,8 +84,8 @@ test("withArtistEvidence retries with the comment and creates the disambiguated 
 
   expect(id).toBe(9);
   expect(state.creditAsks).toEqual([{ recordings: ["recording-a"], mbid: "mbid-old" }]);
-  expect(state.queries).toHaveLength(8);
-  const insert = state.queries[7]!;
+  expect(state.queries).toHaveLength(9);
+  const insert = state.queries[8]!;
   expect(insert.sql).toContain('insert into "artists"');
   expect(insert.params[0]).toBe("ACE (Japanese heavy metal band)");
   expect(insert.params[1]).toBe("ace (japanese heavy metal band)");
@@ -107,6 +107,39 @@ test("a taken comment reads the used disambiguations and takes the next number",
   const insert = state.queries[3]!;
   expect(insert.params[0]).toBe("ACE (3)");
   expect(insert.params[2]).toBe("3");
+});
+
+test("a recorded credit conflict skips the recording scan next time", async () => {
+  state.credits = false;
+  state.rows = [
+    [[3, "mbid-old"]],
+    [],
+    [["recording-a"]],
+    [],
+    [["recording-a"]],
+    [],
+    [[3, "mbid-old"]],
+    [],
+    [[3]],
+    [[3, "mbid-old"]],
+    [],
+    [["recording-a"]],
+    [["mbid-old"]],
+    [[3, "mbid-old"]],
+    [],
+    [[3]],
+  ];
+
+  const run = () =>
+    repo.withArtistEvidence((evidence) =>
+      repo.getOrCreateArtistTx(conn as unknown as Tx, "Artist", "mbid-new", evidence)
+    );
+
+  expect(await run()).toBe(3);
+  expect(await run()).toBe(3);
+
+  expect(state.creditAsks).toHaveLength(1);
+  expect(state.queries.some((query) => query.sql.includes('insert into "artist_mbid_conflicts"'))).toBe(true);
 });
 
 test("an unknown MusicBrainz answer keeps the existing artist", async () => {
