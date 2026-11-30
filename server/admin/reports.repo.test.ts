@@ -209,6 +209,10 @@ test("facet groups counts by type or reason", async () => {
   state.reportRows = [["spam", 3]];
   expect(await repo.facet("closed", "reason")).toEqual({ spam: 3 });
   expect(state.queries[1]!.sql).toContain('"reports"."status" =');
+
+  state.queries = [];
+  expect(await repo.facet("closed", "reason")).toEqual({ spam: 3 });
+  expect(state.queries).toHaveLength(0);
 });
 
 test("openCount counts open reports", async () => {

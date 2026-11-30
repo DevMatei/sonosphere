@@ -5,6 +5,7 @@ import { dmGroupMessages, dmMessages, reports, users } from "../db/schema";
 import { bad } from "../http";
 import { first, now } from "../util";
 import type { User } from "../users/repo";
+import { getJson, setJson } from "../kv";
 import { checkCanAct } from "./common";
 import { closeReportsTx, removeContentTx, reportTargetTx, snapshotOf } from "../moderation/repo";
 import { type AuditEntry, auditManyTx, auditTx } from "../site/audit";
@@ -46,10 +47,24 @@ export async function listReports(
   };
 }
 
+const FACET_TTL = 60_000;
+const facetCache = new Map<string, { at: number; value: Record<string, number> }>();
+
 export async function facet(status: ReportStatus, by: "type" | "reason"): Promise<Record<string, number>> {
+  const key = `admin:reports:facet:${status}:${by}`;
+  const local = facetCache.get(key);
+  if (local && Date.now() - local.at < FACET_TTL) return local.value;
+  const shared = await getJson<Record<string, number>>(key);
+  if (shared) {
+    facetCache.set(key, { at: Date.now(), value: shared });
+    return shared;
+  }
   const column = by === "type" ? reports.targetType : reports.reason;
   const rows = await db.select({ k: column, c: count() }).from(reports).where(inStatus(status)).groupBy(column);
-  return Object.fromEntries(rows.map((r) => [r.k, r.c]));
+  const value = Object.fromEntries(rows.map((r) => [r.k, r.c]));
+  facetCache.set(key, { at: Date.now(), value });
+  void setJson(key, value, FACET_TTL);
+  return value;
 }
 
 export const openCount = (): Promise<number> => db.$count(reports, eq(reports.status, "open"));
