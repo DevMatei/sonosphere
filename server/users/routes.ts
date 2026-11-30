@@ -163,7 +163,8 @@ router.get<UserTags>("/api/user/tags", async (c) => {
   const tag = c.q.get("tag");
   if (tag) {
     const t = await requireTag(tag);
-    return { items: await repo.taggedBy(u.id, t.id) };
+    const pg = paging(c.q);
+    return { ...(await repo.taggedBy(u.id, t.id, pg.limit, pg.offset)), ...pg, tagged: true };
   }
   const pg = paging(c.q);
   const total = await repo.tagsUsedCount(u.id);

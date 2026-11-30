@@ -301,10 +301,10 @@ function taggedUrl(i: TaggedItem) {
 export function UserTags({ name }: { name: string }) {
   const [tag, setTag] = useParam("tag");
   const [page] = useParam("page", "1");
-  const q = useApi<UserTagList>(`/user/tags${qs({ name, tag, page: tag ? undefined : Number(page) || 1 })}`);
+  const q = useApi<UserTagList>(`/user/tags${qs({ name, tag, page: Number(page) || 1 })}`);
 
   const body = (d: UserTagList) => {
-    if (!("total" in d)) {
+    if ("tagged" in d) {
       return (
         <>
           <div className="toolbar">
@@ -324,6 +324,7 @@ export function UserTags({ name }: { name: string }) {
               </li>
             ))}
           </ul>
+          <Pager total={d.total} limit={d.limit} />
         </>
       );
     }

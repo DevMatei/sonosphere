@@ -539,7 +539,7 @@ function userTabApi(p: string[], sp: URLSearchParams, name: string): string[] {
       return [`/user/neighbours${qs({ name })}`];
     case "tags": {
       const tag = sp.get("tag");
-      return [`/user/tags${qs({ name, tag, page: tag ? undefined : page })}`];
+      return [`/user/tags${qs({ name, tag, page })}`];
     }
     case "playlists":
     case "events":

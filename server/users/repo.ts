@@ -281,34 +281,27 @@ export function tagsUsedBy(userId: number, limit: number, offset: number): Promi
     .offset(offset);
 }
 
-export function taggedBy(userId: number, tagId: number): Promise<TaggedItem[]> {
-  const x = alias(taggings, "x");
-  const a = alias(artists, "a");
-  const artistName = db.select({ n: artists.name }).from(artists).where(eq(artists.id, x.itemId));
-  const albumTitle = db.select({ n: albums.title }).from(albums).where(eq(albums.id, x.itemId));
-  const trackTitle = db.select({ n: tracks.title }).from(tracks).where(eq(tracks.id, x.itemId));
-  const albumArtist = db
-    .select({ n: a.name })
-    .from(albums)
-    .innerJoin(a, eq(a.id, albums.artistId))
-    .where(eq(albums.id, x.itemId));
-  const trackArtist = db
-    .select({ n: a.name })
-    .from(tracks)
-    .innerJoin(a, eq(a.id, tracks.artistId))
-    .where(eq(tracks.id, x.itemId));
-  return db
+export async function taggedBy(userId: number, tagId: number, limit: number, offset: number) {
+  const filter = and(eq(taggings.userId, userId), eq(taggings.tagId, tagId));
+  const total = await db.$count(taggings, filter);
+  if (offset >= total) return { items: [], total };
+
+  const artist = alias(artists, "item_artist");
+  const items: TaggedItem[] = await db
     .select({
-      type: x.itemType,
-      id: x.itemId,
-      name: sql<
-        string | null
-      >`CASE ${x.itemType} WHEN 'artist' THEN ${artistName} WHEN 'album' THEN ${albumTitle} ELSE ${trackTitle} END`,
-      artist: sql<
-        string | null
-      >`CASE ${x.itemType} WHEN 'artist' THEN NULL WHEN 'album' THEN ${albumArtist} ELSE ${trackArtist} END`,
+      type: taggings.itemType,
+      id: taggings.itemId,
+      name: sql<string | null>`COALESCE(${artists.name}, ${albums.title}, ${tracks.title})`,
+      artist: artist.name,
     })
-    .from(x)
-    .where(and(eq(x.userId, userId), eq(x.tagId, tagId)))
-    .orderBy(desc(x.createdAt));
+    .from(taggings)
+    .leftJoin(artists, and(eq(taggings.itemType, "artist"), eq(artists.id, taggings.itemId)))
+    .leftJoin(albums, and(eq(taggings.itemType, "album"), eq(albums.id, taggings.itemId)))
+    .leftJoin(tracks, and(eq(taggings.itemType, "track"), eq(tracks.id, taggings.itemId)))
+    .leftJoin(artist, eq(artist.id, sql`COALESCE(${albums.artistId}, ${tracks.artistId})`))
+    .where(filter)
+    .orderBy(desc(taggings.createdAt), taggings.itemType, taggings.itemId)
+    .limit(limit)
+    .offset(offset);
+  return { items, total };
 }
