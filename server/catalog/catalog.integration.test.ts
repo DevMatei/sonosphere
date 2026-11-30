@@ -10,6 +10,7 @@ import {
   tracks,
   userTracks,
   users,
+  wikis,
 } from "../db/schema";
 import { digest, now, rid } from "../util";
 
@@ -130,15 +131,35 @@ suite("catalog, image and search integration", () => {
   test("artist merge deduplicates plays, retains tallies and records moves for colliding entities", async () => {
     const { db } = client;
     const { merge } = await import("../admin/catalogue.repo");
+    const gallery = await import("../images/gallery");
     const userId = await addUser();
     const source = await metadata.addArtist(`Source ${rid()}`);
     const target = await metadata.addArtist(`Target ${rid()}`);
     const sourceAlbum = await metadata.addAlbum(source, "Shared Album", null);
     const targetAlbum = await metadata.addAlbum(target, "Shared Album", null);
+    const targetImage = rid();
+    const otherImage = rid();
+    await db.insert(images).values([targetImage, otherImage].map((id) => ({ id, mime: "image/png", createdAt: 1 })));
+    const targetEntry = await gallery.add("album", targetAlbum, targetImage, userId, 2);
+    const duplicateEntry = await gallery.add("album", sourceAlbum, targetImage, userId, 2);
+    const otherEntry = await gallery.add("album", sourceAlbum, otherImage, userId, 1);
+    await gallery.vote(userId, targetEntry, 1);
+    await gallery.vote(userId, duplicateEntry, -1);
+    await gallery.vote(userId, otherEntry, 1);
     const sourceTrack = await metadata.addTrack(source, "Shared Track", 185);
     const targetTrack = await metadata.addTrack(target, "Shared Track", 0);
+    const sourceSecond = await metadata.addTrack(source, "Another Shared Track", 120);
+    const targetSecond = await metadata.addTrack(target, "Another Shared Track", 112);
     const uniqueTrack = await metadata.addTrack(source, "Unique Track", 55);
     await metadata.attachTrack(sourceTrack, sourceAlbum);
+    await db.insert(wikis).values(
+      [
+        { itemId: sourceTrack, version: 1, content: "source" },
+        { itemId: targetTrack, version: 1, content: "target original" },
+        { itemId: targetTrack, version: 2, content: "target current" },
+        { itemId: sourceSecond, version: 1, content: "second source" },
+      ].map((wiki) => ({ ...wiki, itemType: "track", createdAt: 1 }))
+    );
     await db.insert(scrobbles).values([
       { userId, trackId: sourceTrack, artistId: source, albumId: sourceAlbum, playedAt: 100 },
       { userId, trackId: sourceTrack, artistId: source, albumId: sourceAlbum, playedAt: 101 },
@@ -148,12 +169,29 @@ suite("catalog, image and search integration", () => {
     const result = await merge("artist", source, target, { id: null, username: "Regression" }, () => ({
       action: "catalogue.merge",
     }));
-    expect(result.detail).toEqual({ merged: 2, moved: 1 });
+    expect(result.detail).toEqual({ merged: 3, moved: 1 });
     expect(await metadata.artistRow(source)).toBeNull();
     expect(await metadata.albumRow(sourceAlbum)).toBeNull();
+    expect(await metadata.albumRow(targetAlbum)).toMatchObject({ imageId: targetImage });
+    const galleryItems = await gallery.list("album", targetAlbum, targetImage, userId);
+    expect(galleryItems.items.map(({ id, score }) => [id, score])).toEqual([
+      [targetEntry, 1],
+      [otherEntry, 1],
+    ]);
     expect(await metadata.trackRow(sourceTrack)).toBeNull();
     expect(await metadata.trackRow(targetTrack)).toMatchObject({ duration: 185, albumId: targetAlbum });
     expect(await metadata.trackRow(uniqueTrack)).toMatchObject({ artistId: target });
+    const history = await db
+      .select({ itemId: wikis.itemId, version: wikis.version, content: wikis.content })
+      .from(wikis)
+      .where(inArray(wikis.itemId, [sourceTrack, targetTrack, sourceSecond, targetSecond]))
+      .orderBy(wikis.itemId, wikis.version);
+    expect(history).toEqual([
+      { itemId: targetTrack, version: 1, content: "source" },
+      { itemId: targetTrack, version: 2, content: "target original" },
+      { itemId: targetTrack, version: 3, content: "target current" },
+      { itemId: targetSecond, version: 1, content: "second source" },
+    ]);
 
     const plays = await db.select().from(scrobbles).where(eq(scrobbles.userId, userId)).orderBy(scrobbles.playedAt);
     expect(plays.map((play) => [play.trackId, play.artistId, play.albumId, play.playedAt])).toEqual([

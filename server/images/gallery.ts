@@ -1,6 +1,7 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { movePairs, moveRefsTx } from "../catalog/moves";
 import { db, transact, type Conn, type Tx } from "../db/client";
-import { albums, artists, catalogueImages, catalogueImageVotes, images, users } from "../db/schema";
+import { albums, artists, catalogueImages, catalogueImageVotes, images, shouts, users } from "../db/schema";
 import { HttpError, bad, fail, missing, type Viewer } from "../http";
 import { auditTx } from "../site/audit";
 import { isStaff } from "../site/roles";
@@ -255,41 +256,36 @@ export async function remove(
   });
 }
 
-export async function moveEntriesTx(tx: Tx, kind: GalleryKind, src: number, dst: number): Promise<void> {
-  await tx.execute(sql`
-    UPDATE "catalogue_image_votes" v
-    SET "entry_id" = d."id"
-    FROM "catalogue_images" s, "catalogue_images" d
-    WHERE v."entry_id" = s."id"
-      AND s."item_type" = ${kind} AND s."item_id" = ${src}
-      AND d."item_type" = ${kind} AND d."item_id" = ${dst} AND d."image_id" = s."image_id"
-      AND NOT EXISTS (
-        SELECT 1 FROM "catalogue_image_votes" x WHERE x."entry_id" = d."id" AND x."user_id" = v."user_id"
-      )
+export async function moveEntriesTx(tx: Tx, kind: GalleryKind, pairs: SQL): Promise<void> {
+  const duplicates = await tx.execute<{ source: number; target: number }>(sql`
+    SELECT s.id AS source, d.id AS target
+    FROM ${pairs}
+    JOIN ${catalogueImages} s ON s.item_type = ${kind} AND s.item_id = move.source
+    JOIN ${catalogueImages} d ON d.item_type = s.item_type AND d.item_id = move.target AND d.image_id = s.image_id
   `);
+  if (duplicates.length) {
+    const entries = movePairs(duplicates);
+    await moveRefsTx(tx, entries, catalogueImageVotes.entryId, undefined, [catalogueImageVotes.userId]);
+    await moveRefsTx(tx, entries, shouts.targetId, sql`ref.target_type = 'image'`);
+    await tx.execute(sql`DELETE FROM ${catalogueImages} e USING ${entries} WHERE e.id = move.source`);
+  }
+  await moveRefsTx(tx, pairs, catalogueImages.itemId, sql`ref.item_type = ${kind}`);
+}
+
+export async function syncAlbumMainsTx(tx: Tx, pairs: SQL): Promise<void> {
   await tx.execute(sql`
-    DELETE FROM "catalogue_image_votes" v
-    USING "catalogue_images" s, "catalogue_images" d
-    WHERE v."entry_id" = s."id"
-      AND s."item_type" = ${kind} AND s."item_id" = ${src}
-      AND d."item_type" = ${kind} AND d."item_id" = ${dst} AND d."image_id" = s."image_id"
+    UPDATE ${albums} a SET image_id = chosen.image_id
+    FROM ${pairs}
+    JOIN ${albums} d ON d.id = move.target
+    LEFT JOIN LATERAL (
+      SELECT e.image_id
+      FROM ${catalogueImages} e
+      LEFT JOIN ${catalogueImageVotes} v ON v.entry_id = e.id
+      WHERE e.item_type = 'album' AND e.item_id = d.id
+      GROUP BY e.id
+      ORDER BY COALESCE(SUM(v.value), 0) DESC, (e.image_id = d.image_id) DESC, e.created_at, e.id
+      LIMIT 1
+    ) chosen ON true
+    WHERE a.id = d.id AND a.image_id IS DISTINCT FROM chosen.image_id
   `);
-  await tx.execute(sql`
-    UPDATE "shouts" sh
-    SET "target_id" = d."id"
-    FROM "catalogue_images" s, "catalogue_images" d
-    WHERE sh."target_type" = 'image' AND sh."target_id" = s."id"
-      AND s."item_type" = ${kind} AND s."item_id" = ${src}
-      AND d."item_type" = ${kind} AND d."item_id" = ${dst} AND d."image_id" = s."image_id"
-  `);
-  await tx.execute(sql`
-    DELETE FROM "catalogue_images" s
-    USING "catalogue_images" d
-    WHERE s."item_type" = ${kind} AND s."item_id" = ${src}
-      AND d."item_type" = ${kind} AND d."item_id" = ${dst} AND d."image_id" = s."image_id"
-  `);
-  await tx
-    .update(catalogueImages)
-    .set({ itemId: dst })
-    .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, src)));
 }
