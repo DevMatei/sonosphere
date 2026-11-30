@@ -55,14 +55,16 @@ const later = (what: string, job: () => Promise<unknown>) => {
   job().catch(quiet(what));
 };
 
-/** False when the archive has no cover, the gallery is full, or storage refused it. */
 async function storeCover(
   albumId: number,
   mbid: string,
   of: "release-group" | "release" = "release-group"
 ): Promise<boolean> {
   const bytes = await src.coverArt(mbid, of);
-  if (!bytes) return false;
+  return bytes ? saveCover(albumId, bytes) : false;
+}
+
+async function saveCover(albumId: number, bytes: Uint8Array): Promise<boolean> {
   try {
     const id = await saveImage(await convert(bytes), null);
     return await offer("album", albumId, id);
@@ -507,20 +509,31 @@ export async function trackOrImport(
 
 const namesFor = (rows: { artistId: number }[]) => repo.artistNames([...new Set(rows.map((r) => r.artistId))]);
 
+const COVER_TICK_MS = 20_000;
+const COVER_BATCH = 5;
+const COVER_BATCH_FAST = 8;
+let coverBatch = COVER_BATCH;
 let busy = false;
 async function tick() {
   if (busy) return;
   busy = true;
   try {
     await exclusive("metadata-covers", 5 * 60_000, async () => {
-      const rows = await repo.coverless(5);
+      const started = performance.now();
+      const limit = coverBatch;
+      coverBatch = COVER_BATCH;
+      const rows = await repo.coverless(limit);
       const names = await namesFor(rows);
-      for (const r of rows) {
-        const artist = names.get(r.artistId) ?? "";
-        const spotify = albumOnSpotify(r.id, r.spAt, artist, r.title);
-        const lastfm = albumOnLastfm(r.id, r.lfAt, artist, r.title);
-        await findCover(r.id, r.mbid, spotify, lastfm).catch(quiet(`cover ${r.id}`));
-      }
+      await inParallel(
+        3,
+        rows.map((r) => async () => {
+          const artist = names.get(r.artistId) ?? "";
+          const spotify = albumOnSpotify(r.id, r.spAt, artist, r.title);
+          const lastfm = albumOnLastfm(r.id, r.lfAt, artist, r.title);
+          await findCover(r.id, r.mbid, spotify, lastfm).catch(quiet(`cover ${r.id}`));
+        })
+      );
+      if (rows.length === limit && performance.now() - started < COVER_TICK_MS / 2) coverBatch = COVER_BATCH_FAST;
     });
   } catch (e) {
     quiet("cover loop")(e);
@@ -750,6 +763,6 @@ export function startMetadata() {
     lastfmBackfill();
     wikidataBackfill();
     singlesBackfill().catch(quiet("singles"));
-  }, 20_000);
+  }, COVER_TICK_MS);
   g.__spinCatalogueCopy = setInterval(catalogueCopyBackfill, 75_000);
 }
