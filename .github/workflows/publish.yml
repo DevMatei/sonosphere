@@ -149,6 +149,14 @@ jobs:
           SHA: ${{ inputs.ref || github.sha }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          repo=sonosphere-fm/sonosphere
+          registry=https://ghcr.io/v2/$repo/manifests
+          login() { curl -sf -u "$ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull,push" | jq -r .token; }
+          token=$(login)
+          curl -sf -D "$RUNNER_TEMP/headers" -o "$RUNNER_TEMP/manifest" -H "Authorization: Bearer $token" \
+            -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json" \
+            "$registry/$DIGEST"
+          type=$(grep -i '^content-type:' "$RUNNER_TEMP/headers" | cut -d' ' -f2 | tr -d '\r')
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
           for _ in $(seq 600); do
             state=$(gh api "$jobs" --jq '.jobs[] | select(.name | endswith("gate / check")) | .conclusion // "pending"')
@@ -159,12 +167,7 @@ jobs:
             esac
           done
           [ "$state" = success ]
-          repo=sonosphere-fm/sonosphere
-          registry=https://ghcr.io/v2/$repo/manifests
-          token=$(curl -sf -u "$ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull,push" | jq -r .token)
-          curl -sf -D "$RUNNER_TEMP/headers" -o "$RUNNER_TEMP/manifest" -H "Authorization: Bearer $token" \
-            -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json" \
-            "$registry/$DIGEST"
-          type=$(grep -i '^content-type:' "$RUNNER_TEMP/headers" | cut -d' ' -f2 | tr -d '\r')
+          # Registry tokens last five minutes, and a queued gate can take longer.
+          [ "$SECONDS" -lt 240 ] || token=$(login)
           curl -sf -X PUT -H "Authorization: Bearer $token" -H "Content-Type: $type" \
             --data-binary "@$RUNNER_TEMP/manifest" "$registry/$SHA"
