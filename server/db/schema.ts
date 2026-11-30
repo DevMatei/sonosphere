@@ -1190,6 +1190,10 @@ export const auditLog = pgTable(
   (table) => [
     index("audit_subject").on(table.subjectId, table.createdAt),
     index("audit_time").on(table.createdAt.desc(), table.id.desc()),
+    index("audit_actor_lower").on(sql`lower(${table.actorName})`),
+    index("audit_target_lower").on(sql`lower(${table.targetLabel})`),
+    index("audit_target_trgm").using("gin", sql`${table.targetLabel} gin_trgm_ops`),
+    index("audit_note_trgm").using("gin", sql`${table.note} gin_trgm_ops`),
   ]
 );
 
