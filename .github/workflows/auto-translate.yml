@@ -61,7 +61,7 @@ jobs:
       - id: sync
         if: steps.translation.outputs.skipped != 'true'
         run: |
-          if ! git diff --quiet -- shared/i18n; then
+          if [ -n "$(git status --porcelain -- shared/i18n)" ]; then
             git config user.name sonosphere-bot
             git config user.email sonosphere-bot@users.noreply.github.com
             git add shared/i18n

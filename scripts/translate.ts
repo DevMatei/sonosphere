@@ -118,7 +118,8 @@ async function prune(path: string, unused: Set<string>) {
 const skeleton = (ns: string) => `import type en from "../en/${ns}";
 import type { Translation } from "#locale-types";
 
-export default {} satisfies Translation<typeof en>;
+export default {
+} satisfies Translation<typeof en>;
 `;
 
 async function main() {
