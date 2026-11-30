@@ -540,7 +540,7 @@ export const scrobbles = pgTable(
     index("scrobbles_album").on(table.albumId, table.playedAt),
     index("scrobbles_track").on(table.trackId, table.playedAt),
     index("scrobbles_artist").on(table.artistId, table.playedAt),
-    index("scrobbles_user_time").on(table.userId, table.playedAt),
+    index("scrobbles_user_time").on(table.userId, table.playedAt, table.id),
     unique().on(table.userId, table.trackId, table.playedAt),
   ]
 );
