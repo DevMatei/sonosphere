@@ -4,6 +4,7 @@ import { billing } from "../catalog/billing";
 import { correct } from "../corrections/service";
 import { bad } from "../http";
 import { tr, type ErrorKey } from "../i18n";
+import { getJson, setJson } from "../kv";
 import type { Locale } from "../../shared/i18n/core";
 import { saveRecordingMbids, tracksOfRecordings } from "../listenbrainz/repo";
 import { clean, norm, now } from "../util";
@@ -24,7 +25,6 @@ import {
   type Report,
   type ReportType,
   type ScrobbleResult,
-  streaks,
 } from "../../shared/listening";
 
 /** Nothing about it has been checked yet. */
@@ -256,17 +256,13 @@ export async function report(userId: number, type: ReportType, offset: number, z
 /** Days in a row with a scrobble, up to today or yesterday in the viewer's time zone. */
 export async function currentStreak(userId: number, z: Zone): Promise<number> {
   const today = localDay(z).toISOString().slice(0, 10);
-  const first = await repo.firstScrobble(userId);
-  const oldestSpan = first ? Math.ceil((now() - first) / 86_400) + 2 : 64;
-  // most streaks are short, so look back a little and widen only while the run reaches the window's edge
-  for (let span = 64; ; span *= 4) {
-    const rows = await repo.series({ userId, from: now() - span * 86400 }, "day", await clockOf(z));
-    const dates = rows.map((r) => String(r.k));
-    const latest = dates.at(-1);
-    if (!latest || daysBetween(latest, today) > 1) return 0;
-    const { last } = streaks(dates);
-    if (last < span - 1 || span >= oldestSpan) return last;
-  }
+  const clock = await clockOf(z);
+  const key = `streak:${userId}:${clock}:${today}`;
+  const cached = await getJson<number>(key);
+  if (cached !== null) return cached;
+  const streak = await repo.currentStreak(userId, today, clock);
+  await setJson(key, streak, 3 * 60_000);
+  return streak;
 }
 
 /** Daily scrobbles for one calendar year plus all-time streaks, in the listener's time zone. */

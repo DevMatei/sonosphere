@@ -1052,6 +1052,33 @@ export async function streakSummary(userId: number, clock: string | number) {
   return summary!;
 }
 
+export async function currentStreak(userId: number, today: string, clock: string | number): Promise<number> {
+  const day = sql`(${timeBucket(scrobbles.playedAt, "day", clock)})::date`;
+  const latest = db
+    .select({ day: day.as("day") })
+    .from(scrobbles)
+    .where(eq(scrobbles.userId, userId))
+    .orderBy(desc(scrobbles.playedAt))
+    .limit(1);
+  // Bound each index probe in UTC, then check the local date to handle days with clock changes.
+  const [row] = await db.execute<{ count: number }>(sql`
+    WITH RECURSIVE streak(day) AS (
+      SELECT day FROM (${latest}) AS latest WHERE day >= ${today}::date - 1
+      UNION ALL
+      SELECT streak.day - 1 FROM streak
+      WHERE EXISTS (
+        SELECT 1 FROM ${scrobbles}
+        WHERE ${scrobbles.userId} = ${userId}
+          AND ${scrobbles.playedAt} >= EXTRACT(EPOCH FROM (streak.day - 2)::timestamp)::bigint
+          AND ${scrobbles.playedAt} < EXTRACT(EPOCH FROM (streak.day + 1)::timestamp)::bigint
+          AND ${day} = streak.day - 1
+      )
+    )
+    SELECT count(*)::integer AS count FROM streak
+  `);
+  return row?.count ?? 0;
+}
+
 export async function firstScrobble(userId: number): Promise<number | null> {
   const row = await first(
     db
