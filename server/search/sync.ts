@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/bun";
-import { pg } from "../db/client";
+import postgres from "postgres";
+import { databaseUrl } from "../db/client";
 import { exclusive, getJson, setAdd, setJson, setTake } from "../kv";
 import { now } from "../util";
 import { logger } from "../../shared/log";
@@ -34,11 +35,14 @@ const SELECT: Record<Kind, string> = {
 };
 const KINDS = Object.keys(SELECT) as Kind[];
 
-const byIds = (kind: Kind, ids: number[]) => pg.unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id = ANY($1::int[])`, [ids]);
-const after = (kind: Kind, id: number, n: number) =>
-  pg.unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id > $1 ORDER BY x.id LIMIT $2`, [id, n]);
+// Indexing gets a pool of its own so a sweep cannot queue behind live traffic for the main pool's connections.
+const gdb = globalThis as { __spinSearchPg?: ReturnType<typeof postgres> };
+const indexPg = () => (gdb.__spinSearchPg ??= postgres(databaseUrl, { max: 3, idle_timeout: 60, onnotice: () => {} }));
+
+const byIds = (kind: Kind, ids: number[]) =>
+  indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id = ANY($1::int[])`, [ids]);
 const byArtists = (kind: Kind, artistIds: number[], id: number, n: number) =>
-  pg.unsafe<Doc[]>(`${SELECT[kind]} WHERE x.artist_id = ANY($1::int[]) AND x.id > $2 ORDER BY x.id LIMIT $3`, [
+  indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.artist_id = ANY($1::int[]) AND x.id > $2 ORDER BY x.id LIMIT $3`, [
     artistIds,
     id,
     n,
@@ -107,15 +111,15 @@ async function flush() {
   }
 }
 
+const PAGE = 5000;
+const SWEEP_PAUSE = 100;
+
 async function sweep() {
   const started = now();
   for (const kind of KINDS) {
-    let last = 0;
-    for (;;) {
-      const docs = await after(kind, last, 5000);
-      if (!docs.length) break;
+    for await (const docs of indexPg().unsafe<Doc[]>(SELECT[kind]).cursor(PAGE)) {
       await write(kind, docs, []);
-      last = docs.at(-1)!.id;
+      await Bun.sleep(SWEEP_PAUSE);
     }
     const r = await es<{ timed_out?: boolean; failures?: unknown[] }>(
       "POST",
@@ -185,7 +189,7 @@ const g = globalThis as {
 export function startSearchSync() {
   if (!esOn) return;
   g.__spinSearchListen?.then((l) => l.unlisten()).catch(report);
-  g.__spinSearchListen = pg.listen("search", (msg) => {
+  g.__spinSearchListen = indexPg().listen("search", (msg) => {
     setAdd(QUEUE, [msg], QUEUE_CAP).catch(report);
   });
   g.__spinSearchListen.catch(report);
