@@ -13,7 +13,7 @@ const FlagCount = lazy(() => import("./messages").then((m) => ({ default: m.Flag
 const Messages = lazy(() => import("./messages").then((m) => ({ default: m.Messages })));
 const Transcript = lazy(() => import("./messages").then((m) => ({ default: m.Transcript })));
 const Users = lazy(() => import("./users").then((m) => ({ default: m.Users })));
-const UserDetail = lazy(() => import("./users").then((m) => ({ default: m.UserDetail })));
+const UserDetail = lazy(() => import("./user-detail").then((m) => ({ default: m.UserDetail })));
 const Content = lazy(() => import("./content").then((m) => ({ default: m.Content })));
 const Catalogue = lazy(() => import("./catalogue").then((m) => ({ default: m.Catalogue })));
 const Audit = lazy(() => import("./audit").then((m) => ({ default: m.Audit })));
