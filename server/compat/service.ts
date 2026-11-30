@@ -13,7 +13,7 @@ import { limit as trustLimit } from "../trust/service";
 import { findById, findByName, followingCount, lovedCount, type User } from "../users/repo";
 import { like, now, norm, rid } from "../util";
 import { canSeeCharts } from "../users/service";
-import { bump, getJson, setJson } from "../kv";
+import { bump, exclusive, getJson, setJson } from "../kv";
 import { loginKey, passwordMatches } from "../auth/service";
 import { loginBanned } from "../auth/ips";
 import { tr } from "../i18n";
@@ -212,12 +212,26 @@ const playShape = (c: Call, t: PlayRow, when: Reply) => ({
 const GEO_TTL = 15 * 60_000;
 const SHAPE_TTL = 60_000;
 
+const CACHE_WAIT = 250;
+const CACHE_POLL = 25;
+
 async function cached<T>(key: string, load: () => Promise<T>, ttl = GEO_TTL): Promise<T> {
   const hit = await getJson<T>(key);
   if (hit) return hit;
-  const fresh = await load();
-  await setJson(key, fresh, ttl);
-  return fresh;
+  const fresh = await exclusive(`compat:cache:${key}`, 5000, async () => {
+    const again = await getJson<T>(key);
+    if (again) return again;
+    const value = await load();
+    await setJson(key, value, ttl);
+    return value;
+  });
+  if (fresh !== null) return fresh;
+  for (let waited = 0; waited < CACHE_WAIT; waited += CACHE_POLL) {
+    await Bun.sleep(CACHE_POLL);
+    const value = await getJson<T>(key);
+    if (value) return value;
+  }
+  return load();
 }
 
 type CountScope = { userId?: number; artistId?: number; albumId?: number; trackId?: number };

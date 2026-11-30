@@ -83,6 +83,8 @@ const state = {
   limited: false,
   calls: [] as string[],
   scrobbleResults: [] as ({ accepted: boolean; reason?: string } | null)[],
+  countsCalls: 0,
+  cacheLocks: new Set<string>(),
   resolve: { trackId: 13 } as { trackId: number } | null,
   nowSaved: true as boolean | null,
   lovedCalls: [] as { userId: number; trackId: number; loved: boolean }[],
@@ -128,6 +130,8 @@ function reset() {
   state.limited = false;
   state.calls = [];
   state.scrobbleResults = [];
+  state.countsCalls = 0;
+  state.cacheLocks = new Set();
   state.resolve = { trackId: 13 };
   state.nowSaved = true;
   state.lovedCalls = [];
@@ -175,7 +179,10 @@ mock.module("../corrections/service", () => ({
     state.albumMbids.get(`${artistName}:${title}`.toLowerCase()) ?? "",
 }));
 mock.module("../listening/repo", () => ({
-  counts: async () => state.counts,
+  counts: async () => {
+    state.countsCalls++;
+    return state.counts;
+  },
   top: async (kind: string) => {
     state.calls.push(`top:${kind}`);
     return state.top;
@@ -255,6 +262,15 @@ mock.module("../kv", () => ({
   setJson: async (key: string, value: unknown, ttl: number) => {
     state.cache.set(key, value);
     state.cacheWrites.push({ key, ttl });
+  },
+  exclusive: async (name: string, _ttl: number, job: () => Promise<unknown>) => {
+    if (state.cacheLocks.has(name)) return null;
+    state.cacheLocks.add(name);
+    try {
+      return await job();
+    } finally {
+      state.cacheLocks.delete(name);
+    }
   },
   bump: async () => state.bump,
 }));
@@ -549,6 +565,14 @@ test("artist corrections and info use the shared correction tables", async () =>
   });
 
   await expect(api({ method: "artist.getinfo", artist: "Nobody" })).rejects.toMatchObject({ code: 6 });
+});
+
+test("concurrent cold shape reads load the counts once", async () => {
+  await Promise.all([
+    api({ method: "artist.getinfo", artist: "Glass Harbor" }),
+    api({ method: "artist.getinfo", artist: "Glass Harbor" }),
+  ]);
+  expect(state.countsCalls).toBe(1);
 });
 
 test("artist search escapes wildcards and one-letter searches match exactly", async () => {
