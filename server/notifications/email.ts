@@ -18,10 +18,9 @@ const muted = (u: User) => new Set(u.emailMuted.split(",").filter(Boolean));
 const reachable = (u: User) => !!u.emailVerifiedAt && !u.banned && !u.email.endsWith(".invalid");
 const wantsNow = (u: User, kind: EmailKind) => reachable(u) && u.emailNotify === "instant" && !muted(u).has(kind);
 
-/** The current name of the wall's or journal's owner a reply was posted under, if it names one. */
-async function ownerOf(data: Record<string, unknown>): Promise<string | null> {
+function ownerIdOf(data: Record<string, unknown>): number | null {
   const id = Number(data.ownerId);
-  return Number.isSafeInteger(id) && id > 0 ? ((await findById(id))?.username ?? null) : null;
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 function describe(
@@ -87,7 +86,9 @@ export async function mailNotice(
     const to = await findById(userId);
     if (!to || !wantsNow(to, type as EmailKind)) return;
     const actor = await findById(actorId);
-    const n = describe(to, type, actor?.username ?? null, data, await ownerOf(data));
+    const ownerId = ownerIdOf(data);
+    const owner = ownerId === null ? null : await findById(ownerId);
+    const n = describe(to, type, actor?.username ?? null, data, owner?.username ?? null);
     // at most 10 an hour; anything past that still shows in the inbox
     const slot = `mail-notice:${userId}`;
     if (n && (await attempt(slot, 10, 3600_000)))
@@ -133,6 +134,7 @@ export async function mailMessage(
 
 const PERIOD = { daily: 86400, weekly: 7 * 86400 };
 const MAX_LINES = 25;
+const DIGEST_CONCURRENCY = 5;
 
 export async function sendDigests(): Promise<void> {
   const t = now();
@@ -155,26 +157,32 @@ export async function sendDigests(): Promise<void> {
     )
     .orderBy(asc(users.digestAt))
     .limit(200);
-  for (const u of due) {
-    const since = u.digestAt;
-    try {
-      // First pass after picking a digest: start counting from now.
-      const mail = since === null ? null : await buildDigest(u, since, t);
-      const queued = await transact(async (tx) => {
-        const [claimed] = await tx
-          .update(users)
-          .set({ digestAt: t })
-          .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
-          .returning({ id: users.id });
-        if (!claimed || !mail) return false;
-        await enqueue(tx, mail);
-        return true;
-      });
-      if (queued) wakeDelivery();
-    } catch (e) {
-      console.error(`digest (user ${u.id}):`, e);
-      Sentry.captureException(e);
-    }
+  const remaining = due.values();
+  const workers = Array.from({ length: Math.min(due.length, DIGEST_CONCURRENCY) }, async () => {
+    for (const u of remaining) await queueDigest(u, t);
+  });
+  await Promise.all(workers);
+}
+
+async function queueDigest(u: User, t: number): Promise<void> {
+  const since = u.digestAt;
+  try {
+    // First pass after picking a digest: start counting from now.
+    const mail = since === null ? null : await buildDigest(u, since, t);
+    const queued = await transact(async (tx) => {
+      const [claimed] = await tx
+        .update(users)
+        .set({ digestAt: t })
+        .where(and(eq(users.id, u.id), since === null ? isNull(users.digestAt) : eq(users.digestAt, since)))
+        .returning({ id: users.id });
+      if (!claimed || !mail) return false;
+      await enqueue(tx, mail);
+      return true;
+    });
+    if (queued) wakeDelivery();
+  } catch (e) {
+    console.error(`digest (user ${u.id}):`, e);
+    Sentry.captureException(e);
   }
 }
 
@@ -198,12 +206,24 @@ async function buildDigest(u: User, since: number, until: number) {
   // only the newest rows are read, but the rest still count towards "more"
   const [all] = await db.select({ n: count() }).from(notifications).where(unread);
   const unlisted = Math.max(0, (all?.n ?? 0) - rows.length);
-  const described = await Promise.all(
-    rows.map(async (r) => {
-      const data = JSON.parse(r.data) as Record<string, unknown>;
-      return describe(u, r.type, r.actor, data, await ownerOf(data));
-    })
-  );
+  const ownerIds = new Set<number>();
+  const entries = rows.map(({ type, actor, data: raw }) => {
+    const data = JSON.parse(raw) as Record<string, unknown>;
+    const ownerId = ownerIdOf(data);
+    if (ownerId !== null) ownerIds.add(ownerId);
+    return { type, actor, data, ownerId };
+  });
+  const owners = ownerIds.size
+    ? await db
+        .select({ id: users.id, username: users.username })
+        .from(users)
+        .where(inArray(users.id, [...ownerIds]))
+    : [];
+  const ownerNames = new Map(owners.map(({ id, username }) => [id, username]));
+  const described = entries.map(({ type, actor, data, ownerId }) => {
+    const owner = ownerId === null ? null : (ownerNames.get(ownerId) ?? null);
+    return describe(u, type, actor, data, owner);
+  });
   const lines = described.filter((x) => x !== null);
   if (!off.includes("message")) {
     const direct = await unreadSince(u.id, since);
