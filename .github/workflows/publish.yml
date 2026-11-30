@@ -78,7 +78,7 @@ jobs:
       - name: Boot BuildKit while the app builds
         run: |
           docker buildx create --name ci --driver docker-container
-          (docker buildx inspect --bootstrap ci > "$RUNNER_TEMP/buildkit.log" 2>&1; touch "$RUNNER_TEMP/buildkit.ready") &
+          (docker buildx inspect --bootstrap ci > "$RUNNER_TEMP/buildkit.log" 2>&1; touch "$RUNNER_TEMP/buildkit.ready") > /dev/null 2>&1 &
 
       - uses: oven-sh/setup-bun@v2
         with:
