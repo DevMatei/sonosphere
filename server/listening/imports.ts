@@ -35,6 +35,7 @@ const LASTFM_BATCH_MS = 5000;
 
 type Row = ImportRow;
 type Job = typeof importJobs.$inferSelect;
+type Progress = Map<number, Pick<Job, "cursor" | "done" | "accepted" | "failures">>;
 
 const shown = (j: Job): ImportJob => ({
   id: j.id,
@@ -270,7 +271,7 @@ async function lastfmStep(j: Job) {
   }
 }
 
-async function fileStep(j: Job, size: number) {
+async function fileStep(j: Job, size: number, progress: Progress) {
   const n = Math.floor(j.cursor / IMPORT_CHUNK);
   const offset = j.cursor % IMPORT_CHUNK;
   const thisChunk = and(eq(importChunks.jobId, j.id), eq(importChunks.n, n));
@@ -285,6 +286,7 @@ async function fileStep(j: Job, size: number) {
     .from(importChunks)
     .where(thisChunk);
   if (!chunk) {
+    progress.delete(j.id);
     await advance(j.id, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" });
     return 0;
   }
@@ -321,22 +323,25 @@ async function fileStep(j: Job, size: number) {
     accepted: j.accepted + accepted,
     failures: 0,
   };
-  if (end)
+  if (end) {
     await importTransact(async (tx) => {
       await advance(j.id, next, tx);
       await tx.delete(importChunks).where(thisChunk);
     });
-  else await advance(j.id, next);
+    progress.delete(j.id);
+  } else {
+    progress.set(j.id, { cursor: next.cursor, done: next.done, accepted: next.accepted, failures: 0 });
+  }
   return slice.length;
 }
 
-async function step(j: Job, size: number) {
+async function step(j: Job, size: number, progress: Progress) {
   try {
     if (j.kind === "lastfm" || j.phase === "loved") {
       await lastfmStep(j);
       return 0;
     }
-    return await fileStep(j, size);
+    return await fileStep(j, size, progress);
   } catch (e) {
     if (e instanceof ImportMoved) return 0;
     // a lasting problem ends it; anything else (Last.fm busy, a name added by another process meanwhile) is tried again
@@ -347,11 +352,13 @@ async function step(j: Job, size: number) {
     }
     const failures = j.failures + 1;
     if (!lasting && failures < 30) {
-      await advance(j.id, { failures });
+      progress.delete(j.id);
+      await advance(j.id, { failures, cursor: j.cursor, done: j.done, accepted: j.accepted });
       return 0;
     }
     const error =
       e instanceof LastfmError ? e.message : "Something went wrong partway through. What was imported so far stays.";
+    progress.delete(j.id);
     await advance(j.id, { status: "failed", error });
     return 0;
   }
@@ -373,41 +380,51 @@ export async function runImportRound() {
   const until = performance.now() + ROUND_MS;
   const deferred: number[] = [];
   const msPerRow = new Map<number, number>();
-  do {
-    const jobs = await importDb
-      .select()
-      .from(importJobs)
-      .where(
-        and(
-          inArray(importJobs.status, ["queued", "running"]),
-          deferred.length ? notInArray(importJobs.id, deferred) : undefined
-        )
-      )
-      .orderBy(asc(importJobs.updatedAt), asc(importJobs.id))
-      .limit(ROUND_CONCURRENCY);
-    if (!jobs.length) return;
-    const started = performance.now();
-    const budget = Math.min(SLICE_MS, until - started);
-    if (budget <= 0) return;
+  const progress: Progress = new Map();
+  try {
+    do {
+      const jobs = (
+        await importDb
+          .select()
+          .from(importJobs)
+          .where(
+            and(
+              inArray(importJobs.status, ["queued", "running"]),
+              deferred.length ? notInArray(importJobs.id, deferred) : undefined
+            )
+          )
+          .orderBy(asc(importJobs.updatedAt), asc(importJobs.id))
+          .limit(ROUND_CONCURRENCY)
+      ).map((j) => {
+        const p = progress.get(j.id);
+        return p ? { ...j, ...p } : j;
+      });
+      if (!jobs.length) return;
+      const started = performance.now();
+      const budget = Math.min(SLICE_MS, until - started);
+      if (budget <= 0) return;
 
-    // Wait for every step before releasing the round lease, even if a progress write fails.
-    const results = await Promise.allSettled(
-      jobs.map(async (j) => {
-        const rate = msPerRow.get(j.id) ?? SLICE_MS / 250;
-        const size = Math.max(1, Math.min(IMPORT_SLICE, Math.floor(budget / rate)));
-        const rows = await step(j, size);
-        return { rows, elapsed: performance.now() - started };
-      })
-    );
-    for (const [i, result] of results.entries()) {
-      if (result.status === "rejected") throw result.reason;
-      const j = jobs[i]!;
-      const { rows, elapsed } = result.value;
-      // Remote pages, failed steps and file phase transitions wait for the next tick.
-      if (!rows || j.failures) deferred.push(j.id);
-      if (rows) msPerRow.set(j.id, Math.max(1, elapsed) / rows);
-    }
-  } while (performance.now() < until);
+      // Wait for every step before releasing the round lease, even if a progress write fails.
+      const results = await Promise.allSettled(
+        jobs.map(async (j) => {
+          const rate = msPerRow.get(j.id) ?? SLICE_MS / 250;
+          const size = Math.max(1, Math.min(IMPORT_SLICE, Math.floor(budget / rate)));
+          const rows = await step(j, size, progress);
+          return { rows, elapsed: performance.now() - started };
+        })
+      );
+      for (const [i, result] of results.entries()) {
+        if (result.status === "rejected") throw result.reason;
+        const j = jobs[i]!;
+        const { rows, elapsed } = result.value;
+        // Remote pages, failed steps and file phase transitions wait for the next tick.
+        if (!rows || j.failures) deferred.push(j.id);
+        if (rows) msPerRow.set(j.id, Math.max(1, elapsed) / rows);
+      }
+    } while (performance.now() < until);
+  } finally {
+    for (const [id, p] of progress) await advance(id, p);
+  }
 }
 
 export function startImports() {
