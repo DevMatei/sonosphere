@@ -1,4 +1,5 @@
 import { findItem, resolveTrack, type TrackNames, type TrackRef } from "../catalog/repo";
+import type { Tx } from "../db/client";
 import { clockOf, localDay, midnight, type Zone } from "../time";
 import { billing } from "../catalog/billing";
 import { correct } from "../corrections/service";
@@ -98,7 +99,8 @@ export async function scrobbleMany(
   userId: number,
   inputs: ScrobbleInput[],
   source = "web",
-  locale: Locale = "en"
+  locale: Locale = "en",
+  checkpoint?: Parameters<typeof repo.recordScrobbles>[3]
 ): Promise<ScrobbleResult[]> {
   const refused = (key: ErrorKey, trackId?: number) => ({
     accepted: false as const,
@@ -130,7 +132,8 @@ export async function scrobbleMany(
   const filed = await repo.recordScrobbles(
     userId,
     checked.filter((c) => "playedAt" in c),
-    source
+    source,
+    checkpoint
   );
   if (filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
   if (source !== "import") {
@@ -370,7 +373,7 @@ export async function editScrobbles(src: repo.Scrobble, scope: EditScope, input:
 }
 
 /** Returns how many were newly loved. */
-export async function importLoved(userId: number, list: unknown[]): Promise<number> {
+export async function importLoved(userId: number, list: unknown[], tx?: Tx): Promise<number> {
   const entries: { artist: string; track: string; lovedAt: number }[] = [];
   for (const item of list) {
     const t: { artist?: unknown; track?: unknown; timestamp?: unknown } =
@@ -382,7 +385,7 @@ export async function importLoved(userId: number, list: unknown[]): Promise<numb
     const fixed = correct(artist, track);
     entries.push({ artist: fixed.artist, track: fixed.track, lovedAt: ts > OLDEST && ts <= now() ? ts : now() });
   }
-  return repo.loveTracks(userId, entries);
+  return repo.loveTracks(userId, entries, tx);
 }
 
 export async function importListenBrainz(

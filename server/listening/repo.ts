@@ -1013,10 +1013,19 @@ async function resolvePlays(
 }
 
 /** One entry per play, in order: where it was filed, or null when that play was already recorded. */
-export async function recordScrobbles(userId: number, plays: NewScrobble[], source: string): Promise<Filed[]> {
-  if (!plays.length) return [];
+export async function recordScrobbles(
+  userId: number,
+  plays: NewScrobble[],
+  source: string,
+  checkpoint?: (tx: Tx, accepted: number) => Promise<void>
+): Promise<Filed[]> {
+  if (!plays.length && !checkpoint) return [];
   return withArtistEvidence((evidence) =>
     transactRetry(async (tx) => {
+      if (!plays.length) {
+        await checkpoint?.(tx, 0);
+        return [];
+      }
       const refs = await resolvePlays(tx, plays, evidence);
       await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
       const out: Filed[] = [];
@@ -1049,6 +1058,7 @@ export async function recordScrobbles(userId: number, plays: NewScrobble[], sour
       }
       // Scrobblers may file a play halfway through it, so recording it must not clear now-playing. The row's TTL
       // (or an explicit stop from the player) owns cleanup.
+      await checkpoint?.(tx, out.filter((r) => r.inserted).length);
       return out;
     })
   );
@@ -1494,9 +1504,10 @@ export async function loveTracksByIds(userId: number, list: LovedEntry[]): Promi
 /** Returns how many were not loved already. */
 export async function loveTracks(
   userId: number,
-  list: { artist: string; track: string; lovedAt: number }[]
+  list: { artist: string; track: string; lovedAt: number }[],
+  tx?: Tx
 ): Promise<number> {
-  return transact(async (tx) => {
+  const save = async (tx: Tx) => {
     const artists = new Map<string, number>();
     const tracks = new Map<string, number>();
     const entries: LovedEntry[] = [];
@@ -1516,7 +1527,8 @@ export async function loveTracks(
       entries.push({ trackId, lovedAt: t.lovedAt });
     }
     return insertLoves(tx, userId, entries);
-  });
+  };
+  return tx ? save(tx) : transact(save);
 }
 
 const EXPORT_BATCH = 5000;

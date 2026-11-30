@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { db, transact, type Conn } from "../db/client";
 import { importChunks, importJobs } from "../db/schema";
 import { need } from "../guards";
@@ -22,6 +22,8 @@ const ACTIVE = ["uploading", "queued", "running"];
 const ROUND_MS = 10_000;
 const SLICE_MS = 2_000;
 const ROUND_CONCURRENCY = 3;
+const LASTFM_BATCH_PAGES = 5;
+const LASTFM_BATCH_MS = 5000;
 
 type Row = ImportRow;
 type Job = typeof importJobs.$inferSelect;
@@ -150,52 +152,82 @@ function tracksOf(p: LfmPage | undefined) {
   return Array.isArray(p.track) ? p.track : [p.track];
 }
 
+class ImportMoved extends Error {}
+
+async function checkpointLastfm(j: Job, set: Partial<Job>, tx: Conn) {
+  const [updated] = await tx
+    .update(importJobs)
+    .set({ ...set, failures: 0, updatedAt: now() })
+    .where(
+      and(
+        eq(importJobs.id, j.id),
+        inArray(importJobs.status, ["queued", "running"]),
+        eq(importJobs.cursor, j.cursor),
+        j.phase === null ? isNull(importJobs.phase) : eq(importJobs.phase, j.phase)
+      )
+    )
+    .returning({ id: importJobs.id });
+  if (!updated) throw new ImportMoved();
+}
+
 async function lastfmStep(j: Job) {
   const user = j.lastfmUser!;
-  const page = String(j.cursor + 1);
-  if (j.phase === "scrobbles") {
-    const params = { method: "user.getrecenttracks", user, limit: "200", page, to: String(j.lastfmTo ?? now()) };
-    const { recenttracks: p } = await lastfm<{ recenttracks?: LfmPage }>(params);
-    const rows = tracksOf(p)
-      .filter((t) => t["@attr"]?.nowplaying !== "true" && t.date?.uts)
-      .map((t) => ({
-        artist: text(t.artist),
-        track: t.name ?? "",
-        album: text(t.album),
-        timestamp: Number(t.date!.uts),
-      }))
-      .slice(0, IMPORT_MAX - j.done);
-    const accepted = rows.length ? (await scrobbleMany(j.userId, rows, "import")).filter((r) => r.accepted).length : 0;
-    const pages = Number(p?.["@attr"]?.totalPages) || 0;
-    const total = Math.min(IMPORT_MAX, Number(p?.["@attr"]?.total) || j.total);
+  const scrobbles = j.phase === "scrobbles";
+  const lastfmTo = j.lastfmTo ?? now();
+  const params: Record<string, string> = scrobbles
+    ? { method: "user.getrecenttracks", limit: "200", to: String(lastfmTo) }
+    : { method: "user.getlovedtracks", limit: "500" };
+  const until = Date.now() + LASTFM_BATCH_MS;
+  const rows: Row[] = [];
+  let cursor = j.cursor;
+  let pages = j.pages;
+  let total = j.total;
+  let last = false;
+  do {
+    let result: { recenttracks?: LfmPage; lovedtracks?: LfmPage };
+    try {
+      result = await lastfm({ ...params, user, page: String(cursor + 1) });
+    } catch (error) {
+      // Save the pages already fetched; the next round retries the failed page.
+      if (cursor === j.cursor) throw error;
+      break;
+    }
+    const p = scrobbles ? result.recenttracks : result.lovedtracks;
+    let tracks = tracksOf(p);
+    if (scrobbles) {
+      tracks = tracks
+        .filter((t) => t["@attr"]?.nowplaying !== "true" && t.date?.uts)
+        .slice(0, IMPORT_MAX - j.done - rows.length);
+      total = Math.min(IMPORT_MAX, Number(p?.["@attr"]?.total) || total);
+    }
+    for (const t of tracks) {
+      rows.push({ artist: text(t.artist), track: t.name ?? "", album: text(t.album), timestamp: Number(t.date?.uts) });
+    }
+    pages = Number(p?.["@attr"]?.totalPages) || 0;
+    cursor++;
+    last = cursor >= pages || !tracks.length || (scrobbles && j.done + rows.length >= IMPORT_MAX);
+  } while (!last && cursor - j.cursor < LASTFM_BATCH_PAGES && Date.now() < until);
+
+  if (scrobbles) {
     const done = j.done + rows.length;
-    const last = j.cursor + 1 >= pages || !rows.length || done >= IMPORT_MAX;
-    const next = last ? { phase: "loved", cursor: 0, total: done } : { cursor: j.cursor + 1 };
-    await advance(j.id, {
+    const next: Partial<Job> = {
       status: "running",
       pages,
-      total,
+      lastfmTo,
+      total: last ? done : total,
       done,
-      accepted: j.accepted + accepted,
-      failures: 0,
-      ...next,
+      cursor: last ? 0 : cursor,
+      phase: last ? "loved" : "scrobbles",
+    };
+    await scrobbleMany(j.userId, rows, "import", "en", (tx, accepted) =>
+      checkpointLastfm(j, { ...next, accepted: j.accepted + accepted }, tx)
+    );
+  } else {
+    await transact(async (tx) => {
+      await checkpointLastfm(j, last ? { status: "done" } : { cursor }, tx);
+      if (rows.length) await importLoved(j.userId, rows, tx);
     });
-    return;
   }
-  const { lovedtracks: p } = await lastfm<{ lovedtracks?: LfmPage }>({
-    method: "user.getlovedtracks",
-    user,
-    limit: "500",
-    page,
-  });
-  const rows = tracksOf(p).map((t) => ({
-    artist: text(t.artist),
-    track: t.name ?? "",
-    timestamp: Number(t.date?.uts),
-  }));
-  if (rows.length) await importLoved(j.userId, rows);
-  const last = j.cursor + 1 >= (Number(p?.["@attr"]?.totalPages) || 0) || !rows.length;
-  await advance(j.id, last ? { status: "done", failures: 0 } : { cursor: j.cursor + 1, failures: 0 });
 }
 
 async function fileStep(j: Job, size: number) {
@@ -247,6 +279,7 @@ async function step(j: Job, size: number) {
     }
     return await fileStep(j, size);
   } catch (e) {
+    if (e instanceof ImportMoved) return 0;
     // a lasting problem ends it; anything else (Last.fm busy, a name added by another process meanwhile) is tried again
     const lasting = e instanceof LastfmError && e.lasting;
     if (!lasting) {
