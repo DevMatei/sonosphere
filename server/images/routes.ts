@@ -59,13 +59,15 @@ async function convertAndSave(c: Ctx, userId: number, preserveGif: boolean): Pro
   return repo.saveImage(img, userId);
 }
 
-const CACHE_BYTES = 64_000_000;
+const CACHE_BYTES = 8_000_000;
+const CACHE_ENTRY_BYTES = 128_000;
 type CachedPicture = Picture & { etag: string };
 const cache = new Map<string, CachedPicture>();
 const inFlight = new Map<string, Promise<CachedPicture | null>>();
 let cached = 0;
 
 function remember(key: string, pic: CachedPicture): CachedPicture {
+  if (pic.data.length > CACHE_ENTRY_BYTES) return pic;
   const old = cache.get(key);
   if (old) {
     cached -= old.data.length;
