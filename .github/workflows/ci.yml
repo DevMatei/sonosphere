@@ -51,9 +51,26 @@ jobs:
           bun-version: 1.4.5
 
       - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run check
-      - run: bun run test:ci
+
+      # Together these gate every deploy, so they share the runner's cores instead of queueing.
+      - name: Typecheck, lint and test
+        run: |
+          scripts="typecheck check test:ci"
+          for script in $scripts; do
+            (bun run "$script" > "$RUNNER_TEMP/$script.log" 2>&1 || touch "$RUNNER_TEMP/$script.failed") &
+          done
+          wait
+          status=0
+          for script in $scripts; do
+            if [ -e "$RUNNER_TEMP/$script.failed" ]; then
+              echo "::error::bun run $script failed"
+              status=1
+            fi
+            echo "::group::bun run $script"
+            cat "$RUNNER_TEMP/$script.log"
+            echo "::endgroup::"
+          done
+          exit $status
 
       - name: Migrations match the schema
         run: |

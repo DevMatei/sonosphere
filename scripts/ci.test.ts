@@ -18,7 +18,7 @@ test("CI runs isolated tests on the Bun version used by every Docker stage", asy
       check: {
         steps: expect.arrayContaining([
           { uses: "oven-sh/setup-bun@v2", with: { "bun-version": bunVersion } },
-          { run: "bun run test:ci" },
+          expect.objectContaining({ run: expect.stringContaining('scripts="typecheck check test:ci"') }),
         ]),
       },
     },
