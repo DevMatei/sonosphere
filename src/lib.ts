@@ -73,8 +73,12 @@ type Entry = {
   dirty?: boolean;
   at: number;
   subs: Set<() => void>;
+  listeningName?: string;
+  refreshOnNowPlaying?: boolean;
 };
 const cache = new Map<string, Entry>();
+const listeningPaths = /^\/user(?:\/recent|\/top|\/report|\/library\/artist)?$/;
+const listeningEntries = new Map<string, Map<string, Entry>>();
 const idleLimit = 128;
 const idleTtl = 5 * 60_000;
 const idle = new Map<string, number>();
@@ -95,6 +99,32 @@ function notify(entry: Entry) {
   });
 }
 
+function indexListening(path: string, entry: Entry) {
+  const url = new URL(path, location.origin);
+  if (!listeningPaths.test(url.pathname)) return;
+  const name = url.searchParams.get("name")?.toLowerCase();
+  if (!name) return;
+
+  entry.listeningName = name;
+  entry.refreshOnNowPlaying = url.pathname === "/user" || url.pathname === "/user/recent";
+  let entries = listeningEntries.get(name);
+  if (!entries) {
+    entries = new Map();
+    listeningEntries.set(name, entries);
+  }
+  entries.set(path, entry);
+}
+
+function dropCached(path: string) {
+  const name = cache.get(path)?.listeningName;
+  cache.delete(path);
+  idle.delete(path);
+  if (!name) return;
+  const entries = listeningEntries.get(name);
+  entries?.delete(path);
+  if (entries?.size === 0) listeningEntries.delete(name);
+}
+
 function evictIdle() {
   clearTimeout(evictionTimer);
   evictionTimer = undefined;
@@ -104,8 +134,7 @@ function evictIdle() {
       evictionTimer = setTimeout(evictIdle, until - now);
       break;
     }
-    idle.delete(path);
-    cache.delete(path);
+    dropCached(path);
   }
 }
 
@@ -158,6 +187,7 @@ function load(path: string, preloadArtwork = false): Entry {
   let entry = cache.get(path);
   if (!entry) {
     entry = { at: 0, gen: 0, subs: new Set() };
+    indexListening(path, entry);
     cache.set(path, entry);
   }
   const e = entry;
@@ -229,7 +259,7 @@ export function invalidateAll() {
     stale(e);
     e.data = undefined;
     e.error = undefined;
-    if (!e.subs.size) cache.delete(path);
+    if (!e.subs.size) dropCached(path);
   }
 }
 
@@ -239,10 +269,7 @@ export function invalidate(path: string) {
   if (!e) return;
   stale(e);
   if (e.subs.size) load(path);
-  else {
-    idle.delete(path);
-    cache.delete(path);
-  }
+  else dropCached(path);
 }
 
 /** Read a cached GET. `T` is the reply type from shared/. */
@@ -432,19 +459,19 @@ let liveTimer: ReturnType<typeof setTimeout> | undefined;
 let livePing: ReturnType<typeof setInterval> | undefined;
 let subscriptionTimer: ReturnType<typeof setTimeout> | undefined;
 let listeningNames: string[] = [];
-const listeningPaths = /^\/user(?:\/recent|\/top|\/report|\/library\/artist)?$/;
 
 function scheduleSubscriptions() {
   clearTimeout(subscriptionTimer);
   subscriptionTimer = setTimeout(() => {
-    const names = new Set<string>();
-    for (const [path, entry] of cache) {
-      if (!entry.subs.size) continue;
-      const url = new URL(path, location.origin);
-      const name = url.searchParams.get("name");
-      if (name && listeningPaths.test(url.pathname)) names.add(name.toLowerCase());
+    const names: string[] = [];
+    for (const [name, entries] of listeningEntries) {
+      for (const entry of entries.values()) {
+        if (!entry.subs.size) continue;
+        names.push(name);
+        break;
+      }
     }
-    const next = [...names].sort().slice(0, 8);
+    const next = names.sort().slice(0, 8);
     if (JSON.stringify(next) === JSON.stringify(listeningNames)) return;
     listeningNames = next;
     liveSend({ t: "listen", names: listeningNames });
@@ -454,6 +481,18 @@ function scheduleSubscriptions() {
 
 const pendingListening = new Map<string, ListeningEvent["change"]>();
 let listeningTimer: ReturnType<typeof setTimeout> | undefined;
+
+function refreshListeningEntries(name: string, change: ListeningEvent["change"]) {
+  const entries = listeningEntries.get(name);
+  if (!entries) return;
+  for (const [path, entry] of entries) {
+    if (change === "nowplaying" && !entry.refreshOnNowPlaying) continue;
+    if (!entry.subs.size) invalidate(path);
+    else if (entry.promise) entry.dirty = true;
+    else load(path);
+  }
+}
+
 export function refreshListening(name: string, change: ListeningEvent["change"] = "scrobbles") {
   const key = name.toLowerCase();
   if (pendingListening.get(key) !== "scrobbles") pendingListening.set(key, change);
@@ -462,15 +501,7 @@ export function refreshListening(name: string, change: ListeningEvent["change"] 
     listeningTimer = undefined;
     const changes = new Map(pendingListening);
     pendingListening.clear();
-    for (const [path, entry] of cache) {
-      const url = new URL(path, location.origin);
-      const change = changes.get((url.searchParams.get("name") ?? "").toLowerCase());
-      if (!change || !listeningPaths.test(url.pathname)) continue;
-      if (change === "nowplaying" && !["/user", "/user/recent"].includes(url.pathname)) continue;
-      if (!entry.subs.size) invalidate(path);
-      else if (entry.promise) entry.dirty = true;
-      else load(path);
-    }
+    for (const [name, change] of changes) refreshListeningEntries(name, change);
   }, 150);
 }
 
