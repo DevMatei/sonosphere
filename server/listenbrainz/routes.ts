@@ -6,8 +6,7 @@ import { eq } from "drizzle-orm";
 import { confirmed } from "../guards";
 import { bad, fail, HttpError, ipOf, limit } from "../http";
 import { bump } from "../kv";
-import { appIdByKey } from "../apps/repo";
-import { sessionUser } from "../compat/repo";
+import { sessionUserByAppKey } from "../compat/repo";
 import { siteTop, top, counts, nowPlaying, deleteScrobble, setLoved, type Scope } from "../listening/repo";
 import { names } from "../listening/service";
 import { canSee, canSeeCharts } from "../users/service";
@@ -100,15 +99,11 @@ async function body(req: Request): Promise<Json> {
 
 // --- who is asking ---
 
-let appId: number | null = null;
-
 async function tokenUser(req: Request, q: URLSearchParams): Promise<User | null> {
   const header = req.headers.get("authorization") ?? "";
   const token = header.replace(/^(token|bearer)\s+/i, "").trim() || q.get("token") || "";
   if (!token) return null;
-  appId ??= await appIdByKey("listenbrainz");
-  const id = appId && (await sessionUser(token, appId));
-  const u = id ? await users.findById(id) : null;
+  const u = await sessionUserByAppKey(token, "listenbrainz");
   return u && !u.banned ? u : fail(401, "invalidAuthorizationToken");
 }
 
