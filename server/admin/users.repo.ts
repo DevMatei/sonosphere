@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, max, ne, notLike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, max, ne, notLike, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { markBan, unmarkBan } from "../auth/ips";
@@ -37,7 +37,7 @@ import { snapshotOf } from "../moderation/repo";
 import { auditRows } from "../site/repo";
 import { auditTx } from "../site/audit";
 import { handOffGroupsTx } from "../dm/groups.repo";
-import { probationSql } from "../trust/repo";
+import { probationFor, probationSql } from "../trust/repo";
 import type { AuditRow, ModNote, ReportBrief, StaffUserLink, StaffUserPage } from "../../shared/admin";
 
 const DAY = 86400;
@@ -60,8 +60,8 @@ const loginOf = (id: SQL) =>
   sql<number | null>`(SELECT MAX(${sessions.createdAt}) FROM ${sessions} WHERE ${sessions.userId} = ${id})`.mapWith(
     Number
   );
-const lastLogin = loginOf(userId);
-const openReports = sql<number>`(SELECT COUNT(*) FROM ${reports} WHERE ${reports.status} = 'open' AND ${against(userId, username)})`;
+const openReportsOf = (id: SQL, name: SQL) =>
+  sql<number>`(SELECT COUNT(*) FROM ${reports} WHERE ${reports.status} = 'open' AND ${against(id, name)})`;
 
 const SUMMARY_TTL = 15_000;
 const MAX_SUMMARIES = 1_000;
@@ -86,7 +86,7 @@ const FILTERS: Record<UserFilter, SQL | undefined> = {
   moderators: and(eq(users.isAdmin, true), eq(users.role, "moderator"), notBanned),
   suspended: and(eq(users.suspended, true), notBanned),
   banned: eq(users.banned, true),
-  reported: gt(openReports, 0),
+  reported: sql`EXISTS (SELECT 1 FROM ${reports} WHERE ${reports.status} = 'open' AND ${against(userId, username)})`,
   unconfirmed: and(isNull(users.emailVerifiedAt), notLike(users.email, "%.invalid")),
   probation: and(probationSql, notBanned),
 };
@@ -99,16 +99,7 @@ type UserQuery = {
   limit: number;
   offset: number;
 };
-type UserListRow = User & {
-  scrobbles: number;
-  openReports: number;
-  lastLogin: number | null;
-  probation: boolean;
-  links: StaffUserLink[];
-};
-
-export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; total: number }> {
-  const played = playsOf(userId);
+export async function listUsers(q: UserQuery) {
   const p = q.pattern;
   const search =
     p === null
@@ -122,29 +113,64 @@ export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; to
   const sortKeys = {
     username: users.usernameNorm,
     registered: users.registeredAt,
-    scrobbles: played,
-    reports: openReports,
-    login: lastLogin,
+    scrobbles: playsOf(userId),
+    reports: openReportsOf(userId, username),
+    login: loginOf(userId),
   };
-  const key = sortKeys[q.sort];
+  const order = q.ascending ? asc : desc;
+  const sortValue = sql`${sortKeys[q.sort]}`.as("sort_value");
+  const page = db
+    .select({
+      id: users.id,
+      username: users.username,
+      realname: users.realname,
+      imageId: users.imageId,
+      email: q.searchEmail ? users.email : sql<null>`NULL`.as("email"),
+      unconfirmed: sql<boolean>`COALESCE(${users.emailVerifiedAt}, 0) = 0 AND ${users.email} NOT LIKE '%.invalid'`.as(
+        "unconfirmed"
+      ),
+      registeredAt: users.registeredAt,
+      isAdmin: users.isAdmin,
+      role: users.role,
+      suspended: users.suspended,
+      banned: users.banned,
+      showCosmetics: users.showCosmetics,
+      usernameFont: users.usernameFont,
+      profileAccent: users.profileAccent,
+      profileAccentEnd: users.profileAccentEnd,
+      sortValue,
+    })
+    .from(users)
+    .where(where)
+    .orderBy(order(sortValue), desc(users.id))
+    .limit(q.limit)
+    .offset(q.offset)
+    .as("page");
+  const pageId = sql`page.id`;
+  const { sortValue: pageSort, ...columns } = page._.selectedFields;
+  const sortedNumber = sql<number>`${pageSort}`.mapWith(Number);
   const links = sql<StaffUserLink[]>`array_remove(ARRAY[
-    CASE WHEN EXISTS (SELECT 1 FROM ${spotifyLinks} WHERE ${spotifyLinks.userId} = ${userId}) THEN 'spotify' END,
-    CASE WHEN EXISTS (SELECT 1 FROM ${oauthAccounts} WHERE ${oauthAccounts.userId} = ${userId} AND ${oauthAccounts.provider} = 'discord') THEN 'discord' END,
-    CASE WHEN EXISTS (SELECT 1 FROM ${importJobs} WHERE ${importJobs.userId} = ${userId} AND ${importJobs.kind} = 'lastfm' AND ${importJobs.status} = 'done') THEN 'lastfm' END
+    CASE WHEN EXISTS (SELECT 1 FROM ${spotifyLinks} WHERE ${spotifyLinks.userId} = ${pageId}) THEN 'spotify' END,
+    CASE WHEN EXISTS (SELECT 1 FROM ${oauthAccounts} WHERE ${oauthAccounts.userId} = ${pageId} AND ${oauthAccounts.provider} = 'discord') THEN 'discord' END,
+    CASE WHEN EXISTS (SELECT 1 FROM ${importJobs} WHERE ${importJobs.userId} = ${pageId} AND ${importJobs.kind} = 'lastfm' AND ${importJobs.status} = 'done') THEN 'lastfm' END
   ], NULL)`;
   const expiresAt = Date.now() + SUMMARY_TTL;
   const rows = await db
-    .select({ user: users, scrobbles: played, openReports, lastLogin, probation: probationSql, links })
-    .from(users)
-    .where(where)
-    .orderBy(q.ascending ? asc(key) : desc(key), desc(users.id))
-    .limit(q.limit)
-    .offset(q.offset);
-  for (const { user, scrobbles, lastLogin } of rows) {
-    const previous = listSummaries.get(user.id);
+    .select({
+      ...columns,
+      scrobbles: q.sort === "scrobbles" ? sortedNumber : playsOf(pageId),
+      openReports: q.sort === "reports" ? sortedNumber : openReportsOf(pageId, sql`page.username`),
+      lastLogin: q.sort === "login" ? sql<number | null>`${pageSort}`.mapWith(Number) : loginOf(pageId),
+      probation: probationFor(sql`${page.isAdmin}`, pageId),
+      links,
+    })
+    .from(page)
+    .orderBy(order(pageSort), desc(page.id));
+  for (const { id, scrobbles, lastLogin } of rows) {
+    const previous = listSummaries.get(id);
     if (previous && previous.expiresAt > expiresAt) continue;
-    listSummaries.delete(user.id);
-    listSummaries.set(user.id, { scrobbles, lastLogin, expiresAt });
+    listSummaries.delete(id);
+    listSummaries.set(id, { scrobbles, lastLogin, expiresAt });
   }
   while (listSummaries.size > MAX_SUMMARIES) {
     const oldest = listSummaries.keys().next();
@@ -152,14 +178,7 @@ export async function listUsers(q: UserQuery): Promise<{ rows: UserListRow[]; to
     listSummaries.delete(oldest.value);
   }
   return {
-    rows: rows.map((r) => ({
-      ...r.user,
-      scrobbles: r.scrobbles,
-      openReports: r.openReports,
-      lastLogin: r.lastLogin,
-      probation: r.probation,
-      links: r.links,
-    })),
+    rows,
     total: await db.$count(users, where),
   };
 }

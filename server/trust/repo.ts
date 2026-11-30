@@ -133,6 +133,8 @@ export async function reviewTrust(
     });
 }
 
-export const probationSql = sql<boolean>`NOT ${users.isAdmin} AND NOT EXISTS (
-  SELECT 1 FROM ${userTrust} WHERE ${userTrust.userId} = ${users.id}
+export const probationFor = (isAdmin: SQL, userId: SQL) => sql<boolean>`NOT ${isAdmin} AND NOT EXISTS (
+  SELECT 1 FROM ${userTrust} WHERE ${userTrust.userId} = ${userId}
     AND (${userTrust.held} OR ${userTrust.clearedAt} IS NOT NULL))`;
+
+export const probationSql = probationFor(sql`${users.isAdmin}`, sql`${users}.${sql.identifier("id")}`);
