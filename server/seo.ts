@@ -15,7 +15,6 @@ import {
   USER_TABS,
   userTitle,
 } from "../shared/titles";
-import { findItem } from "./catalog/repo";
 import { requireAlbum, requireArtist, requireTag, requireTrack } from "./catalog/service";
 import { listEvents } from "./events/repo";
 import { HttpError } from "./http";
@@ -175,21 +174,20 @@ async function lookup(url: URL): Promise<Page> {
     const name = (segment: string) => dec(decodeURIComponent(segment));
     if (second === "_" && third && (!fourth || fourth.toLowerCase() === "+wiki")) {
       const t = await requireTrack(name(first), name(third));
-      const album = t.albumId ? await findItem("album", t.albumId) : null;
-      const image = album?.imageId ?? (await findItem("artist", t.artistId))?.imageId;
+      const album = t.albumTitle;
       return {
         title: releaseTitle(t.title, t.artist, !!fourth),
-        description: `Discover “${t.title}” by ${t.artist}${album ? ` from ${album.title}` : ""}. See listening stats, tags, and similar tracks.`,
+        description: `Discover “${t.title}” by ${t.artist}${album !== null ? ` from ${album}` : ""}. See listening stats, tags, and similar tracks.`,
         path: trackUrl(t.artist, t.title),
         index: !fourth,
-        image,
-        artwork: album?.imageId ? `Cover art for ${album.title}` : `Image of ${t.artist}`,
+        image: t.albumImage ?? t.artistImage,
+        artwork: t.albumImage ? `Cover art for ${album}` : `Image of ${t.artist}`,
         schema: {
           "@type": "MusicRecording",
           name: t.title,
           byArtist: musicGroup(t.artist),
-          ...(album && {
-            inAlbum: { "@type": "MusicAlbum", name: album.title, url: absolute(albumUrl(t.artist, album.title)) },
+          ...(album !== null && {
+            inAlbum: { "@type": "MusicAlbum", name: album, url: absolute(albumUrl(t.artist, album)) },
           }),
         },
       };
@@ -221,7 +219,7 @@ async function lookup(url: URL): Promise<Page> {
         description: `Explore ${a.title} by ${a.artist}, including its tracklist, listening stats, and community tags.`,
         path: albumPhoto ? `${albumUrl(a.artist, a.title)}/+images/${fourth}` : albumUrl(a.artist, a.title),
         index: !third,
-        image: a.imageId ?? (await findItem("artist", a.artistId))?.imageId,
+        image: a.imageId ?? a.artistImage,
         artwork: a.imageId ? `Cover art for ${a.title}` : `Image of ${a.artist}`,
         schema: { "@type": "MusicAlbum", name: a.title, byArtist: musicGroup(a.artist) },
       };
