@@ -1,13 +1,13 @@
-import { and, count, desc, eq, ne, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, or, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, transact, type Tx } from "../db/client";
+import { db, transact, transactRetry, type Tx } from "../db/client";
 import { dmMessages, reports, users } from "../db/schema";
 import { bad } from "../http";
-import { first } from "../util";
+import { first, now } from "../util";
 import type { User } from "../users/repo";
 import { checkCanAct } from "./common";
 import { closeReportsTx, removeContentTx, reportTargetTx, snapshotOf } from "../moderation/repo";
-import { auditTx } from "../site/audit";
+import { type AuditEntry, auditManyTx, auditTx } from "../site/audit";
 import { announceRemoved } from "../dm/service";
 import type { Removed } from "../dm/repo";
 import type { GroupRemoved } from "../dm/groups.repo";
@@ -101,6 +101,7 @@ async function decideTx(
     .select({ id: reports.id })
     .from(reports)
     .where(and(eq(reports.targetType, r.targetType), eq(reports.targetId, r.targetId), eq(reports.status, "open")))
+    .orderBy(reports.id)
     .for("update");
   if (!open.some((o) => o.id === r.id)) return null;
   const t = await reportTargetTx(tx, r.targetType, r.targetId);
@@ -144,17 +145,28 @@ async function decideTx(
     if (gone) removed.push(gone);
   }
   const closed = await closeReportsTx(tx, r.targetType, r.targetId, OUTCOME[action], me.id, why);
+  await auditTx(tx, me, reportAudit(r, action, why, closed, t, author?.id ?? null));
+  return closed;
+}
+
+function reportAudit(
+  r: ReportRow,
+  action: Decision,
+  why: string,
+  closed: number,
+  t: Awaited<ReturnType<typeof reportTargetTx>>,
+  subjectId: number | null
+): AuditEntry {
   const where = t?.where ?? snapshotOf(r.snapshot).where ?? "";
-  await auditTx(tx, me, {
+  return {
     action: `report.${action}`,
     targetType: r.targetType,
     targetId: r.targetId,
     label: t?.author ? `${where} by ${t.author}` : where,
-    subjectId: author?.id ?? null,
+    subjectId,
     note: why,
     data: { report: r.id, closed, reason: r.reason },
-  });
-  return closed;
+  };
 }
 
 export async function resolve(
@@ -171,16 +183,72 @@ export async function resolve(
   return closed;
 }
 
+type Target = Pick<ReportRow, "targetType" | "targetId">;
+const targetKey = (r: Target) => `${r.targetType}:${r.targetId}`;
+const openTargets = (targets: Iterable<Target>) => {
+  const matches = Array.from(targets, (r) =>
+    and(eq(reports.targetType, r.targetType), eq(reports.targetId, r.targetId))
+  );
+  return and(eq(reports.status, "open"), or(...matches));
+};
+
 export async function dismissAll(me: User, ids: number[], why: string): Promise<number> {
-  return transact(async (tx) => {
-    let closed = 0;
+  if (!ids.length) return 0;
+  return transactRetry(async (tx) => {
+    const selected = await tx
+      .select()
+      .from(reports)
+      .where(and(inArray(reports.id, ids), eq(reports.status, "open")));
+    if (!selected.length) return 0;
+
+    const candidates = new Map(selected.map((r) => [targetKey(r), r]));
+    const locked = await tx
+      .select({ id: reports.id })
+      .from(reports)
+      .where(openTargets(candidates.values()))
+      .orderBy(reports.id)
+      .for("update");
+    const openIds = new Set(locked.map((r) => r.id));
+    const byId = new Map(selected.map((r) => [r.id, r]));
+    const targets = new Map<string, ReportRow>();
     for (const id of ids) {
-      const [r] = await tx
-        .select()
-        .from(reports)
-        .where(and(eq(reports.id, id), eq(reports.status, "open")));
-      if (r) closed += (await decideTx(tx, me, r, "dismiss", why, [], [])) ?? 0;
+      const r = byId.get(id);
+      if (!r || !openIds.has(id)) continue;
+      const key = targetKey(r);
+      if (!targets.has(key)) targets.set(key, r);
     }
-    return closed;
+    if (!targets.size) return 0;
+
+    const details = [];
+    for (const r of targets.values()) {
+      details.push({ r, target: await reportTargetTx(tx, r.targetType, r.targetId) });
+    }
+    const authorIds = details.flatMap(({ target }) => (target?.authorId ? [target.authorId] : []));
+    const authors = authorIds.length
+      ? await tx.select({ id: users.id }).from(users).where(inArray(users.id, authorIds))
+      : [];
+    const existingAuthors = new Set(authors.map(({ id }) => id));
+
+    const closed = await tx
+      .update(reports)
+      .set({ status: "closed", outcome: OUTCOME.dismiss, resolvedBy: me.id, resolvedAt: now(), resolutionNote: why })
+      .where(openTargets(targets.values()))
+      .returning({ targetType: reports.targetType, targetId: reports.targetId });
+    const counts = new Map<string, number>();
+    for (const r of closed) {
+      const key = targetKey(r);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+
+    await auditManyTx(
+      tx,
+      me,
+      details.map(({ r, target }) => {
+        const authorId = target?.authorId ?? null;
+        const subjectId = authorId && existingAuthors.has(authorId) ? authorId : null;
+        return reportAudit(r, "dismiss", why, counts.get(targetKey(r)) ?? 0, target, subjectId);
+      })
+    );
+    return closed.length;
   });
 }

@@ -30,3 +30,8 @@ const row = (actor: Actor, e: AuditEntry) => ({
 
 export const audit = (actor: Actor, e: AuditEntry): Promise<void> => insertAudit(row(actor, e));
 export const auditTx = (conn: Conn, actor: Actor, e: AuditEntry): Promise<void> => insertAuditTx(conn, row(actor, e));
+export const auditManyTx = (conn: Conn, actor: Actor, entries: AuditEntry[]): Promise<void> =>
+  insertAuditTx(
+    conn,
+    entries.map((e) => row(actor, e))
+  );
