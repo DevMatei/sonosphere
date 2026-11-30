@@ -324,23 +324,26 @@ async function fileAlbum(
   return id;
 }
 
-const albumCover = async (trackId: number) => {
-  const t = await repo.trackRow(trackId);
-  const album = t?.albumId ? await repo.albumRow(t.albumId) : null;
-  return { track: t, cover: album?.imageId ?? null };
+const coverTimers = globalThis as {
+  __spinNowPlayingCovers?: Map<number, ReturnType<typeof setTimeout>>;
 };
+const pendingCovers = (coverTimers.__spinNowPlayingCovers ??= new Map());
 
-/** What someone is playing gets its cover looked up straight away, ahead of the backlog, and their pages told when it lands. */
 export function coverNowPlaying(userId: number, trackId: number): void {
-  later(`now playing ${trackId}`, async () => {
-    const found = await once(`cover-now:${trackId}`, async () => {
-      const before = await albumCover(trackId);
-      if (!before.track || before.cover) return false;
-      await fillWanted("track", trackId, now() - MONTH);
-      return !!(await albumCover(trackId)).cover;
+  clearTimeout(pendingCovers.get(userId));
+  const timer = setTimeout(() => {
+    pendingCovers.delete(userId);
+    later(`now playing ${trackId}`, async () => {
+      const found = await once(`cover-now:${trackId}`, async () => {
+        const before = await repo.trackAlbumCover(trackId);
+        if (!before || before.imageId) return false;
+        await fillWanted("track", trackId, now() - MONTH);
+        return !!(await repo.trackAlbumCover(trackId))?.imageId;
+      });
+      if (found) listeningChanged(userId, "scrobbles");
     });
-    if (found) listeningChanged(userId, "scrobbles");
-  });
+  }, 1500);
+  pendingCovers.set(userId, timer);
 }
 
 /** Refreshes an entry in the background when the viewer may trigger lookups and it is due. */

@@ -91,6 +91,16 @@ export async function borrowBaseCover(id: number): Promise<boolean> {
   return found?.imageId ? offer("album", id, found.imageId) : false;
 }
 export const trackRow = (id: number) => first(db.select().from(tracks).where(eq(tracks.id, id)).limit(1));
+export const trackAlbumCover = (id: number) =>
+  first(
+    db
+      .select({ imageId: albums.imageId })
+      .from(tracks)
+      .leftJoin(albums, eq(albums.id, tracks.albumId))
+      .where(eq(tracks.id, id))
+      .limit(1)
+  );
+
 export const albumByMbid = (artistId: number, mbid: string) =>
   first(
     db
