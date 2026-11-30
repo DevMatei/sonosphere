@@ -1,4 +1,3 @@
-import { shoutCount } from "../shouts/repo";
 import { localDay, type Zone } from "../time";
 import type { Viewer } from "../http";
 import * as listening from "../listening/repo";
@@ -11,38 +10,61 @@ import * as repo from "./repo";
 import { appearanceFor } from "./appearance";
 import { canSee, canSeeCharts } from "./service";
 import type { Person, ProfileCore, ProfileDetails, PublicUser, UserArtistLibrary, WeekCount } from "../../shared/users";
+import type { UserAppearance } from "../../shared/username-fonts";
+
+const HEADER_CACHE_MS = 60_000;
+
+type ProfileHeader = Pick<
+  ProfileCore,
+  | "playcount"
+  | "artistCount"
+  | "albumCount"
+  | "trackCount"
+  | "lovedCount"
+  | "followers"
+  | "following"
+  | "shoutCount"
+  | "journalCount"
+> &
+  UserAppearance;
+
+async function profileHeader(u: repo.User, open: boolean): Promise<ProfileHeader> {
+  const key = `profile-header:${u.id}:${open ? "open" : "locked"}`;
+  const cached = await getJson<ProfileHeader>(key);
+  if (cached) return cached;
+  const [stats, counts, appearance] = await Promise.all([
+    open ? listening.counts({ userId: u.id }) : { playcount: 0, artists: 0, albums: 0, tracks: 0 },
+    repo.profileCounts(u.id),
+    appearanceFor(u.id),
+  ]);
+  const header: ProfileHeader = {
+    playcount: stats.playcount,
+    artistCount: stats.artists,
+    albumCount: stats.albums,
+    trackCount: stats.tracks,
+    lovedCount: open ? counts.loved : 0,
+    followers: counts.followers,
+    following: counts.following,
+    shoutCount: counts.shouts,
+    journalCount: counts.journals,
+    ...appearance,
+  };
+  await setJson(key, header, HEADER_CACHE_MS);
+  return header;
+}
 
 export async function profileCore(u: repo.User, viewer: Viewer | null): Promise<ProfileCore> {
   const visible = canSee(u, viewer);
   const open = canSeeCharts(u, viewer);
-  const [
-    stats,
-    lovedCount,
-    followers,
-    following,
-    isFollowing,
-    followsYou,
-    nowPlaying,
-    shouts,
-    journalCount,
-    blocked,
-    appearance,
-  ] = await Promise.all([
-    open ? listening.counts({ userId: u.id }) : { playcount: 0, artists: 0, albums: 0, tracks: 0 },
-    open ? repo.lovedCount(u.id) : 0,
-    repo.followerCount(u.id),
-    repo.followingCount(u.id),
-    !!viewer && repo.isFollowing(viewer.id, u.id),
-    !!viewer && repo.isFollowing(u.id, viewer.id),
+  const [header, follow, nowPlaying, blocked] = await Promise.all([
+    profileHeader(u, open),
+    viewer ? repo.followState(viewer.id, u.id) : undefined,
     visible ? listening.nowPlaying(u.id, viewer?.id) : null,
-    shoutCount("user", u.id),
-    repo.journalCount(u.id),
-    !!viewer && repo.hasBlocked(viewer.id, u.id),
-    appearanceFor(u.id),
+    viewer ? repo.hasBlocked(viewer.id, u.id) : false,
   ]);
   return {
     ...repo.publicUser(u),
-    ...appearance,
+    ...header,
     banner: u.bannerId,
     about: u.about,
     pronouns: u.pronouns,
@@ -51,18 +73,9 @@ export async function profileCore(u: repo.User, viewer: Viewer | null): Promise<
     hidden: !visible,
     locked: !open,
     shoutsEnabled: u.shoutsEnabled,
-    playcount: stats.playcount,
-    artistCount: stats.artists,
-    albumCount: stats.albums,
-    trackCount: stats.tracks,
-    lovedCount,
-    followers,
-    following,
-    isFollowing: !!isFollowing,
-    followsYou: !!followsYou,
+    isFollowing: !!follow?.following,
+    followsYou: !!follow?.followsYou,
     nowPlaying,
-    shoutCount: shouts,
-    journalCount,
     blocked: !!blocked,
     suspended: u.suspended,
     banned: u.banned,

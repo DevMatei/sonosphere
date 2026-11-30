@@ -11,6 +11,7 @@ import {
   journals,
   lovedTracks,
   scrobbles,
+  shouts,
   taggings,
   tags,
   trackArtists,
@@ -135,6 +136,46 @@ export const isFollowing = (followerId: number, followeeId: number): Promise<boo
       .where(and(eq(follows.followerId, followerId), eq(follows.followeeId, followeeId)))
       .limit(1)
   );
+
+export type FollowState = { following: boolean; followsYou: boolean };
+export async function followState(viewerId: number, userId: number): Promise<FollowState> {
+  const rows = await db
+    .select({ followerId: follows.followerId, followeeId: follows.followeeId })
+    .from(follows)
+    .where(
+      or(
+        and(eq(follows.followerId, viewerId), eq(follows.followeeId, userId)),
+        and(eq(follows.followerId, userId), eq(follows.followeeId, viewerId))
+      )
+    );
+  return {
+    following: rows.some((row) => row.followerId === viewerId && row.followeeId === userId),
+    followsYou: rows.some((row) => row.followerId === userId && row.followeeId === viewerId),
+  };
+}
+
+export type ProfileCounts = {
+  followers: number;
+  following: number;
+  shouts: number;
+  loved: number;
+  journals: number;
+};
+
+export async function profileCounts(userId: number): Promise<ProfileCounts> {
+  const [row] = await db.execute<ProfileCounts>(sql`
+    SELECT
+      (SELECT count(*) FROM ${follows} f JOIN ${users} u ON u.id = f.follower_id
+        WHERE f.followee_id = ${userId} AND u.banned = false)::int AS followers,
+      (SELECT count(*) FROM ${follows} f JOIN ${users} u ON u.id = f.followee_id
+        WHERE f.follower_id = ${userId} AND u.banned = false)::int AS following,
+      (SELECT count(*) FROM ${shouts}
+        WHERE target_type = 'user' AND target_id = ${userId})::int AS shouts,
+      (SELECT count(*) FROM ${lovedTracks} WHERE user_id = ${userId})::int AS loved,
+      (SELECT count(*) FROM ${journals} WHERE user_id = ${userId})::int AS journals
+  `);
+  return row ?? { followers: 0, following: 0, shouts: 0, loved: 0, journals: 0 };
+}
 export const hasBlocked = (blockerId: number, blockedId: number): Promise<boolean> =>
   found(
     db
