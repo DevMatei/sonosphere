@@ -61,6 +61,7 @@ async function translate(text: string, target: string): Promise<string> {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
         body: JSON.stringify({ sourceLang: "EN", targetLang: target, text: masked }),
+        signal: AbortSignal.timeout(20000),
       });
       if (res.status === 503 && ++unavailableResponses >= 3) {
         unavailable.abort(new Error("Translation service returned HTTP 503 three times"));
@@ -114,6 +115,12 @@ async function prune(path: string, unused: Set<string>) {
   return updated;
 }
 
+const skeleton = (ns: string) => `import type en from "../en/${ns}";
+import type { Translation } from "#locale-types";
+
+export default {} satisfies Translation<typeof en>;
+`;
+
 async function main() {
   const pruned = new Map<string, string>();
   const namespaces: [string, Namespace][] = [];
@@ -156,6 +163,14 @@ async function main() {
   if (preview || pruneOnly) {
     if (pruneOnly) for (const [path, text] of pruned) await Bun.write(path, text);
     return;
+  }
+
+  for (const locale of LOCALES) {
+    if (locale === "en") continue;
+    for (const [ns] of namespaces) {
+      const path = `${DIR}/${locale}/${ns}.ts`;
+      if (!(await Bun.file(path).exists())) await Bun.write(path, skeleton(ns));
+    }
   }
 
   const jobs: Job[] = [];
