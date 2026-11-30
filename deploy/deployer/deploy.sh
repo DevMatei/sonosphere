@@ -218,6 +218,9 @@ ship() {
     timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return $?
   fi
   timed "Cloudflare cache purge" purge_cloudflare || return $?
+}
+
+prune_images() {
   docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f
   docker image prune -f > /dev/null
 }
@@ -252,6 +255,7 @@ deploy() {
   fi
   notify 5763719 "Deployed $what in $(( $(date +%s) - started ))s"
   retire
+  prune_images
   # A container can't replace itself, so a throwaway one does it.
   $COMPOSE build -q deployer && docker run -d --rm -v /run/user/1001/docker.sock:/var/run/docker.sock -v $A:$A \
     sonosphere-deployer $COMPOSE up -d deployer > /dev/null
