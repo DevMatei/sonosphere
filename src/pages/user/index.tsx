@@ -1,6 +1,6 @@
 import { Arrow, Ico } from "../../icons";
 import { FeedLinks } from "../../ui/feed-links";
-import { lazy, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Button } from "../../kit";
 import { Markdown } from "../../md";
@@ -44,7 +44,7 @@ import type { BlockResult } from "../../../shared/blocks";
 import type { UserEvents as UserEventList } from "../../../shared/events";
 import { reportType, type TopAlbum, type TopArtist, type TopTrack } from "../../../shared/listening";
 import type { SuspendResult } from "../../../shared/reports";
-import type { Profile, UserRecent, UserTop } from "../../../shared/users";
+import type { ProfileCore as Profile, ProfileDetails, UserRecent, UserTop } from "../../../shared/users";
 import type { TasteLabel } from "../../../shared/recommend";
 
 const Journal = lazy(() => import("./journal").then((m) => ({ default: m.Journal })));
@@ -115,7 +115,23 @@ function profileTabs(u: Profile, base: string, locked: boolean) {
   return tabs.filter((t) => !listening.has(t[0]));
 }
 
-function ProfileStats({ u, base, locked }: { u: Profile; base: string; locked: boolean }) {
+function useProfileDetails(name: string, overview: boolean) {
+  const q = useApi<ProfileDetails>(`/user/details${qs({ name, overview: overview ? 1 : 0, ...clock() })}`);
+  return q.loading ? null : q.data;
+}
+
+function ProfileStreak({ name, base, overview }: { name: string; base: string; overview: boolean }) {
+  const streak = useProfileDetails(name, overview)?.streak ?? 0;
+  if (!streak) return null;
+  return (
+    <Stat
+      label={t("user.statStreak")}
+      value={<Link to={`${base}/listening-report/stats`}>{t("user.dayCount", { count: streak })}</Link>}
+    />
+  );
+}
+
+function ProfileStats({ u, base, locked, overview }: { u: Profile; base: string; locked: boolean; overview: boolean }) {
   const followers = (
     <Stat label={t("user.statFollowers")} value={<Link to={`${base}/followers`}>{num(u.followers)}</Link>} />
   );
@@ -125,12 +141,9 @@ function ProfileStats({ u, base, locked }: { u: Profile; base: string; locked: b
       <Stat label={t("user.statScrobbles")} value={<Link to={`${base}/library`}>{num(u.playcount)}</Link>} />
       <Stat label={t("user.statArtists")} value={<Link to={`${base}/library/artists`}>{num(u.artistCount)}</Link>} />
       <Stat label={t("user.statLovedTracks")} value={<Link to={`${base}/loved`}>{num(u.lovedCount)}</Link>} />
-      {u.streak > 0 && (
-        <Stat
-          label={t("user.statStreak")}
-          value={<Link to={`${base}/listening-report/stats`}>{t("user.dayCount", { count: u.streak })}</Link>}
-        />
-      )}
+      <Suspense fallback={null}>
+        <ProfileStreak name={u.username} base={base} overview={overview} />
+      </Suspense>
       {followers}
     </>
   );
@@ -172,7 +185,7 @@ export function UserPage({ tab }: { tab: Tab }) {
   const p = useParams();
   const name = p.name!;
   const base = userUrl(name);
-  const q = useApi<Profile>(`/user${qs({ name, ...clock() })}`);
+  const q = useApi<Profile>(`/user${qs({ name, core: 1 })}`);
   const { me } = useAuth();
   useTitle(q.error?.status === 404 ? TITLES.notFound : pageTitle(q.data?.username ?? name, tab));
   const location = useLocation();
@@ -218,7 +231,7 @@ export function UserPage({ tab }: { tab: Tab }) {
                 </span>
               }
               sub={sub}
-              stats={<ProfileStats u={u} base={base} locked={locked} />}
+              stats={<ProfileStats u={u} base={base} locked={locked} overview={tab === "overview"} />}
               actions={<ProfileActions u={u} mine={mine} onChange={q.reload} />}
             />
             <div className="wrap page">
@@ -358,7 +371,9 @@ function Overview({ u, mine, locked }: { u: Profile; mine: boolean; locked: bool
       </div>
       <aside className="side">
         <About u={u} />
-        <Earworm u={u} />
+        <Suspense fallback={null}>
+          <ProfileSidebarDetails name={u.username} locked />
+        </Suspense>
       </aside>
     </div>
   );
@@ -392,11 +407,21 @@ function About({ u }: { u: Profile }) {
   );
 }
 
-function Earworm({ u }: { u: Profile }) {
-  const o = u.obsession;
+function ProfileSidebarDetails({ name, locked }: { name: string; locked?: boolean }) {
+  const details = useProfileDetails(name, true);
+  if (!details) return null;
+  return (
+    <>
+      {!locked && details.taste && <Compatibility taste={details.taste} />}
+      <Earworm name={name} obsession={details.obsession} />
+    </>
+  );
+}
+
+function Earworm({ name, obsession: o }: { name: string; obsession: ProfileDetails["obsession"] }) {
   if (!o) return null;
   return (
-    <Section title={t("user.currentEarworm")} more={`${userUrl(u.username)}/earworms`} moreLabel={t("user.all")}>
+    <Section title={t("user.currentEarworm")} more={`${userUrl(name)}/earworms`} moreLabel={t("user.all")}>
       <div className="obsession">
         <Link to={trackUrl(o.artist, o.title)}>
           <Art image={o.image} />
@@ -427,7 +452,7 @@ function tasteLabel(label: TasteLabel) {
   return labels[label];
 }
 
-function Compatibility({ taste }: { taste: NonNullable<Profile["taste"]> }) {
+function Compatibility({ taste }: { taste: NonNullable<ProfileDetails["taste"]> }) {
   return (
     <Section title={t("user.yourCompatibility")}>
       <div className="taste">
@@ -541,8 +566,9 @@ function OpenOverview({ u, mine }: { u: Profile; mine: boolean }) {
       </div>
       <aside className="side">
         <About u={u} />
-        {u.taste && <Compatibility taste={u.taste} />}
-        <Earworm u={u} />
+        <Suspense fallback={null}>
+          <ProfileSidebarDetails name={u.username} />
+        </Suspense>
         <Section title={t("user.library")}>
           <ul className="plain">
             <li>

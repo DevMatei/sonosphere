@@ -7,7 +7,7 @@ import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
 import { notifiedSince, notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
-import { artistLibrary, people, profile } from "./profile";
+import { artistLibrary, people, profileCore, profileDetails } from "./profile";
 import * as repo from "./repo";
 import { canSee, canSeeCharts, hiddenFrom, requireUser, requireVisibleUser } from "./service";
 import { type Blasts, type ListeningStats, type Milestones, type Report, reportType } from "../../shared/listening";
@@ -16,6 +16,8 @@ import type {
   Neighbours,
   People,
   Profile,
+  ProfileCore,
+  ProfileDetails,
   UserArtistLibrary,
   UserLoved,
   UserRecent,
@@ -35,9 +37,16 @@ const KINDS = ["artists", "albums", "tracks"] as const;
 const MAX_LIBRARY_OFFSET = 10_000;
 const positiveId = (n: number | null): n is number => n !== null && n > 0 && n <= 2147483647;
 
-router.get<Profile>("/api/user", async (c) => {
+router.get<Profile | ProfileCore>("/api/user", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
-  return profile(u, c.user, zoneFrom(c.q));
+  if (c.q.get("core") === "1") return profileCore(u, c.user);
+  const [core, details] = await Promise.all([profileCore(u, c.user), profileDetails(u, c.user, zoneFrom(c.q), true)]);
+  return { ...core, ...details };
+});
+
+router.get<ProfileDetails>("/api/user/details", async (c) => {
+  const u = await requireVisibleUser(c.q.get("name"), c.user);
+  return profileDetails(u, c.user, zoneFrom(c.q), c.q.get("overview") === "1");
 });
 
 router.get<UserRecent>("/api/user/recent", async (c) => {

@@ -77,7 +77,7 @@ type Entry = {
   refreshOnNowPlaying?: boolean;
 };
 const cache = new Map<string, Entry>();
-const listeningPaths = /^\/user(?:\/recent|\/top|\/report|\/library\/artist)?$/;
+const listeningPaths = /^\/user(?:\/details|\/recent|\/top|\/report|\/library\/artist)?$/;
 const listeningEntries = new Map<string, Map<string, Entry>>();
 const idleLimit = 128;
 const idleTtl = 5 * 60_000;

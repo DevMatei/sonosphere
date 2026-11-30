@@ -15,7 +15,7 @@ export type PublicUser = UserAppearance & {
 
 export type Paging = { limit: number; page: number; offset: number };
 
-export type Profile = PublicUser & {
+export type ProfileCore = PublicUser & {
   banner: string | null;
   about: string;
   pronouns: string;
@@ -29,20 +29,25 @@ export type Profile = PublicUser & {
   albumCount: number;
   trackCount: number;
   lovedCount: number;
-  streak: number;
   followers: number;
   following: number;
   isFollowing: boolean;
   followsYou: boolean;
   nowPlaying: NowPlaying | null;
-  taste: Taste | null;
-  obsession: Obsession | null;
   shoutCount: number;
   journalCount: number;
   blocked: boolean;
   suspended: boolean;
   banned: boolean;
 };
+
+export type ProfileDetails = {
+  streak: number;
+  taste: Taste | null;
+  obsession: Obsession | null;
+};
+
+export type Profile = ProfileCore & ProfileDetails;
 
 export type UserRecent = Paging & { items: RecentTrack[]; total?: number; before?: string } & (
     | { hidden: true }

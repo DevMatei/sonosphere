@@ -61,8 +61,13 @@ function label(score: number): TasteLabel {
 }
 
 export async function taste(a: number, b: number): Promise<Taste> {
-  const score = await repo.userSimilarity(a, b);
-  return { score, label: label(score), artists: await repo.sharedArtists(a, b, 5) };
+  const key = `taste:${a}:${b}`;
+  const cached = await getJson<Taste>(key);
+  if (cached) return cached;
+  const [score, artists] = await Promise.all([repo.userSimilarity(a, b), repo.sharedArtists(a, b, 5)]);
+  const match = { score, label: label(score), artists };
+  await setJson(key, match, 3 * 60_000);
+  return match;
 }
 
 // Recommendations blend three sources (similar artists, neighbours' listening, the learned model), each weighted by

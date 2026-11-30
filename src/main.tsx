@@ -449,7 +449,7 @@ function apiFor(pathname: string): string | null {
     return `/artist${qs({ name: safeDec(p[1]) })}`;
   }
   if (p[0] === "tag" && p[1]) return `/tag${qs({ name: safeDec(p[1]) })}`;
-  if (p[0] === "user" && p[1]) return `/user${qs({ name: safeDec(p[1]) })}`;
+  if (p[0] === "user" && p[1]) return `/user${qs({ name: safeDec(p[1]), core: 1 })}`;
   if ((p[0] === "event" || p[0] === "playlist") && p[1]) return `/${p[0]}/${p[1]}`;
   return null;
 }

@@ -611,8 +611,28 @@ const baseOf = {
 };
 const EMPTY = { playcount: 0, listeners: 0, artists: 0 };
 
-/** All-time totals for a listener, an artist, or a listener's plays of one artist, from the running totals. */
-async function tallied(s: Scope): Promise<Counts> {
+async function listenerCounts(userId: number): Promise<Counts> {
+  // Track plays count each scrobble once, even when it credits multiple artists.
+  const [row] = await db.execute<Omit<Counts, "listeners">>(sql`
+    SELECT COALESCE(SUM(plays), 0) AS playcount,
+      count(*) AS tracks,
+      (SELECT count(*) FROM ${userAlbums} WHERE user_id = ${userId}) AS albums,
+      (SELECT count(*) FROM ${userArtists} WHERE user_id = ${userId}) AS artists
+    FROM ${userTracks}
+    WHERE user_id = ${userId}
+  `);
+  const artists = Number(row!.artists);
+  return {
+    playcount: Number(row!.playcount),
+    listeners: artists > 0 ? 1 : 0,
+    artists,
+    albums: Number(row!.albums),
+    tracks: Number(row!.tracks),
+  };
+}
+
+/** All-time totals for one artist, from the running totals. */
+async function tallied(s: Scope, artistId: number): Promise<Counts> {
   const mine = s.userId ? eq(userArtists.userId, s.userId) : undefined;
   const totals = first(
     db
@@ -622,44 +642,19 @@ async function tallied(s: Scope): Promise<Counts> {
         artists: countDistinct(userArtists.artistId),
       })
       .from(userArtists)
-      .where(and(mine, s.artistId ? eq(userArtists.artistId, s.artistId) : undefined))
+      .where(and(mine, eq(userArtists.artistId, artistId)))
   );
-  // credits push the artist tallies past the plays themselves
-  const credited = s.artistId
-    ? undefined
-    : total(
-        db
-          .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
-          .from(userTracks)
-          .where(eq(userTracks.userId, s.userId ?? 0))
-      );
-  const albumCount = !s.artistId
-    ? db
-        .select({ c: count() })
-        .from(userAlbums)
-        .where(eq(userAlbums.userId, s.userId ?? 0))
-    : db
-        .select({ c: countDistinct(userAlbums.albumId) })
-        .from(albums)
-        .innerJoin(userAlbums, eq(userAlbums.albumId, albums.id))
-        .where(and(eq(albums.artistId, s.artistId), s.userId ? eq(userAlbums.userId, s.userId) : undefined));
-  const trackCount = !s.artistId
-    ? db
-        .select({ c: count() })
-        .from(userTracks)
-        .where(eq(userTracks.userId, s.userId ?? 0))
-    : db
-        .select({ c: countDistinct(userTracks.trackId) })
-        .from(tracks)
-        .innerJoin(userTracks, eq(userTracks.trackId, tracks.id))
-        .where(and(eq(tracks.artistId, s.artistId), s.userId ? eq(userTracks.userId, s.userId) : undefined));
-  const [r, creditedPlays, albumTotal, trackTotal] = await Promise.all([
-    totals,
-    credited,
-    total(albumCount),
-    total(trackCount),
-  ]);
-  if (r && creditedPlays !== undefined) r.playcount = creditedPlays;
+  const albumCount = db
+    .select({ c: countDistinct(userAlbums.albumId) })
+    .from(albums)
+    .innerJoin(userAlbums, eq(userAlbums.albumId, albums.id))
+    .where(and(eq(albums.artistId, artistId), s.userId ? eq(userAlbums.userId, s.userId) : undefined));
+  const trackCount = db
+    .select({ c: countDistinct(userTracks.trackId) })
+    .from(tracks)
+    .innerJoin(userTracks, eq(userTracks.trackId, tracks.id))
+    .where(and(eq(tracks.artistId, artistId), s.userId ? eq(userTracks.userId, s.userId) : undefined));
+  const [r, albumTotal, trackTotal] = await Promise.all([totals, total(albumCount), total(trackCount)]);
   return { ...(r ?? EMPTY), albums: albumTotal, tracks: trackTotal };
 }
 
@@ -676,7 +671,8 @@ export function playcount(s: Scope): Promise<number> {
 
 export async function counts(s: Scope): Promise<Counts> {
   if ((s.userId || s.artistId) && !s.albumId && !s.trackId && !s.artistIds && allTime(s)) {
-    const [r, b] = await Promise.all([tallied(s), !s.userId && s.artistId ? baseOf.artist(s.artistId) : null]);
+    if (!s.artistId) return listenerCounts(s.userId!);
+    const [r, b] = await Promise.all([tallied(s, s.artistId), !s.userId ? baseOf.artist(s.artistId) : null]);
     if (b) {
       r.listeners += b.l;
       r.playcount += b.p;

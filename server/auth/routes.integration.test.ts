@@ -363,6 +363,8 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     const filter = eq(users.username, "privateuser");
     const recent = "/api/user/recent?name=privateuser";
     const top = "/api/user/top?name=privateuser&kind=tracks";
+    const profile = "/api/user?name=privateuser";
+    const profileDetails = "/api/user/details?name=privateuser&overview=1";
     const nowPlaying = publicPlayingRoutes["/api/user/nowplaying"]!;
     const playing = "/api/user/nowplaying?name=privateuser";
     const expectVisibility = async (path: string, hidden: boolean, cookie?: string) => {
@@ -374,6 +376,14 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     };
 
     await expectVisibility(recent, false);
+    const core = await call(`${profile}&core=1`);
+    expect(core.status).toBe(200);
+    const coreBody = await core.json();
+    expect(coreBody).toMatchObject({ playcount: 1, artistCount: 1, trackCount: 1 });
+    expect(coreBody).not.toHaveProperty("streak");
+    const full = await call(profile);
+    expect(full.status).toBe(200);
+    expect(await full.json()).toMatchObject({ playcount: 1, streak: 1, taste: null, obsession: null });
     expect((await nowPlaying(request(playing)))?.status).toBe(200);
     await db.update(users).set({ hideRecent: true }).where(filter);
     await expectVisibility(recent, true, other);
@@ -384,9 +394,16 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     await expectVisibility(top, true, other);
     await expectVisibility(recent, false, sid);
     await expectVisibility(top, false, sid);
+    const privateDetails = await call(profileDetails, undefined, other);
+    expect(privateDetails.status).toBe(200);
+    expect(await privateDetails.json()).toMatchObject({ streak: 0, taste: null });
+    const ownerDetails = await call(profileDetails, undefined, sid);
+    expect(ownerDetails.status).toBe(200);
+    expect(await ownerDetails.json()).toMatchObject({ streak: 1, taste: null });
     expect((await nowPlaying(request(playing, undefined, sid)))?.status).toBe(403);
 
     await db.update(users).set({ banned: true }).where(filter);
     expect((await call(recent, undefined, other)).status).toBe(404);
+    expect((await call(profileDetails, undefined, other)).status).toBe(404);
   });
 });
