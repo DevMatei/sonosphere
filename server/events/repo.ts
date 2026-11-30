@@ -2,18 +2,13 @@ import { and, asc, count, desc, eq, gte, inArray, lt, or, sql, type SQL } from "
 import { getOrCreateArtistTx } from "../catalog/repo";
 import { db, transact, type Tx } from "../db/client";
 import { matches } from "../db/dialect";
-import { artists, eventArtists, eventAttendance, events, shouts, userArtists, users } from "../db/schema";
+import { eventArtists, eventAttendance, events, shouts, userArtists, users } from "../db/schema";
 import { publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { like, now } from "../util";
-import {
-  canSuggestEventPlace,
-  type Attendance,
-  type EventArtist,
-  type EventPlace,
-  type EventSummary,
-} from "../../shared/events";
+import { canSuggestEventPlace, type Attendance, type EventPlace, type EventSummary } from "../../shared/events";
 import type { PublicUser } from "../../shared/users";
+import { eventLineups } from "./lineup";
 
 /** Every field narrows the list. */
 export type Filter = {
@@ -118,13 +113,8 @@ export async function listEvents(
   if (!rows.length) return [];
 
   const eventIds = rows.map((event) => event.id);
-  const [lineup, attendance] = await Promise.all([
-    db
-      .select({ eventId: eventArtists.eventId, name: artists.name, image: artists.imageId })
-      .from(eventArtists)
-      .innerJoin(artists, eq(artists.id, eventArtists.artistId))
-      .where(inArray(eventArtists.eventId, eventIds))
-      .orderBy(asc(eventArtists.eventId), asc(eventArtists.position)),
+  const [artistsByEvent, attendance] = await Promise.all([
+    eventLineups(eventIds),
     db
       .select({
         eventId: eventAttendance.eventId,
@@ -137,12 +127,6 @@ export async function listEvents(
       .groupBy(eventAttendance.eventId),
   ]);
 
-  const artistsByEvent = new Map<number, EventArtist[]>();
-  for (const { eventId, ...artist } of lineup) {
-    const eventLineup = artistsByEvent.get(eventId);
-    if (eventLineup) eventLineup.push(artist);
-    else artistsByEvent.set(eventId, [artist]);
-  }
   const attendanceByEvent = new Map(attendance.map((row) => [row.eventId, row]));
   return rows.map((event) => {
     const summary = attendanceByEvent.get(event.id);

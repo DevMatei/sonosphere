@@ -34,6 +34,7 @@ import {
   userTracks,
   users,
 } from "../db/schema";
+import { eventLineups } from "../events/lineup";
 import { artistComment, creditsAny, mbdbOn } from "../metadata/mbdb";
 import { artistIdByMbid, updateArtistMbid } from "./artist-mbid";
 import { openListener, publicCols } from "../users/repo";
@@ -773,15 +774,6 @@ export async function eventsWithArtist(
     .where(and(gt(events.startsAt, after), inArray(events.id, withArtist)))
     .orderBy(asc(events.startsAt))
     .limit(limit);
-  const out: EventSummary[] = [];
-  for (const e of rows) {
-    const lineup = await db
-      .select({ name: artists.name, image: artists.imageId })
-      .from(eventArtists)
-      .innerJoin(artists, eq(artists.id, eventArtists.artistId))
-      .where(eq(eventArtists.eventId, e.id))
-      .orderBy(eventArtists.position);
-    out.push({ ...e, artists: lineup });
-  }
-  return out;
+  const artistsByEvent = await eventLineups(rows.map((event) => event.id));
+  return rows.map((event) => ({ ...event, artists: artistsByEvent.get(event.id) ?? [] }));
 }
