@@ -28,24 +28,39 @@ async function trend(scope: Scope, weeks = 26): Promise<TrendPoint[]> {
 }
 
 export async function artistPage(a: repo.Artist, viewerId: number | undefined): Promise<ArtistPage> {
-  const [stats, viewerStats, weekTracks, top, trendPoints, listeners] = await Promise.all([
+  const albums = repo.albumAggregates(a.id);
+  const [
+    stats,
+    viewerStats,
+    weekTracks,
+    top,
+    trendPoints,
+    listeners,
+    popular,
+    singles,
+    latest,
+    albumTotal,
+    trackTotal,
+    images,
+    tags,
+    mine,
+    wiki,
+    similar,
+    events,
+    shouts,
+  ] = await Promise.all([
     counts({ artistId: a.id }),
     viewerId ? counts({ artistId: a.id, userId: viewerId }) : null,
     topTracks({ artistId: a.id, from: now() - 7 * 86400, global: true }, 1),
     topTracks({ artistId: a.id, viewerId, global: true }, 10),
     trend({ artistId: a.id }),
     repo.topListeners("artist", a.id, 8),
-  ]);
-  const albums = repo.albumAggregates(a.id);
-  const [popular, singles, latest, albumTotal, trackTotal, images] = await Promise.all([
     repo.popularAlbums(a.id, false, 8, albums),
     repo.popularAlbums(a.id, true, 4, albums),
     repo.latestAlbum(a.id),
     repo.albumCount(a.id, false),
     repo.trackCount(a.id),
     imageCount("artist", a.id),
-  ]);
-  const [tags, mine, wiki, similar, events, shouts] = await Promise.all([
     topTags("artist", a.id, 8),
     myTags(viewerId, "artist", a.id),
     latestWiki("artist", a.id),

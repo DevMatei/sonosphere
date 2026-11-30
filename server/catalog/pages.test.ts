@@ -272,6 +272,14 @@ test("artistPage gathers stats, albums, tags, events and a weekly trend", async 
   expect(state.calls).toContain("want:album:2");
 });
 
+test("artistPage starts every independent query in one wave", async () => {
+  const page = artistPage(artist, 7);
+
+  expect(state.calls).toHaveLength(19);
+  expect(state.calls).toContain("album-aggregates:3");
+  await page;
+});
+
 test("artistPage without a viewer counts only the whole audience", async () => {
   await artistPage(artist, undefined);
 
