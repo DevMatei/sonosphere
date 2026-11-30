@@ -299,9 +299,11 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true
   const mentioned = ids && inArray(artistId, ids);
   const playcount = sql<number>`SUM(${plays.plays})`.as("playcount");
   const heard = countDistinct(plays.userId).as("listeners");
-  const items = db
+  // The window counts the grouped set before LIMIT, so the page carries its own total instead of rescanning.
+  const windowed = sql<number>`count(*) OVER ()::int`.as("total");
+  const rows = await db
     .with(plays)
-    .select({ ...artistCols, playcount, listeners: heard })
+    .select({ ...artistCols, playcount, listeners: heard, total: windowed })
     .from(plays)
     .innerJoin(credits, sql`true`)
     .innerJoin(artists, eq(artists.id, artistId))
@@ -310,14 +312,24 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true
     .orderBy(...(s.global ? [desc(heard), desc(playcount)] : [desc(playcount), desc(heard)]), artists.name, artists.id)
     .limit(limit)
     .offset(offset);
-  const count_ = db
-    .with(plays)
-    .select({ c: countDistinct(artistId) })
-    .from(plays)
-    .innerJoin(credits, sql`true`)
-    .where(mentioned);
-  const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
-  return { items: rows, total: total_ };
+  const total_ = rows[0]?.total ?? 0;
+  return {
+    items: rows.map(({ total: _, ...row }) => row),
+    // A page past the end has no row to carry the window total.
+    total:
+      withTotal && !rows.length
+        ? await total(
+            db
+              .with(plays)
+              .select({ c: countDistinct(artistId) })
+              .from(plays)
+              .innerJoin(credits, sql`true`)
+              .where(mentioned)
+          )
+        : withTotal
+          ? total_
+          : 0,
+  };
 }
 
 async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<TopAlbum>> {
