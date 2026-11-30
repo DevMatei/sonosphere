@@ -66,25 +66,28 @@ const OVERVIEW_TTL = 30_000;
 const OVERVIEWS = 500;
 const overviews = new Map<string, { at: number; value: Promise<ChartsOverview> }>();
 
+const POPULAR_TAGS = 18;
+
 function loadOverview(
   from: number | undefined,
   to: number | undefined,
   pg: { limit: number; offset: number }
 ): Promise<ChartsOverview> {
+  const firstPage = pg.offset === 0;
   return Promise.all([
     siteTop("tracks", { from, to }, pg.limit, pg.offset),
     siteTop("artists", { from, to }, pg.limit, pg.offset),
     siteTop("albums", { from, to }, pg.limit, pg.offset),
-    repo.tagChart(pg.limit, pg.offset),
+    repo.tagChart(firstPage ? Math.max(pg.limit, POPULAR_TAGS) : pg.limit, pg.offset),
     repo.upcomingEvents(now(), undefined, 4),
-    repo.popularTags(18),
-  ]).then(([tracks, artists, albums, tags, events, popularTags]) => ({
+    firstPage ? null : repo.popularTags(POPULAR_TAGS),
+  ]).then(([tracks, artists, albums, chart, events, popular]) => ({
     tracks: tracks.items,
     artists: artists.items,
     albums: albums.items,
-    tags,
+    tags: chart.slice(0, pg.limit),
     events,
-    popularTags,
+    popularTags: popular ?? chart.slice(0, POPULAR_TAGS).map(({ name, count }) => ({ name, count })),
   }));
 }
 

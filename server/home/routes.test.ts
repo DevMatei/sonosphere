@@ -287,6 +287,8 @@ test("overview responses are cached per filters and support conditional requests
   const queries = state.calls.length;
   expect(state.calls).toContain(`top:tracks:${JSON.stringify({ from: 0, to: 4102444800 })}:11:0`);
   expect(state.calls).toContain(`top:artists:${JSON.stringify({ from: 0, to: 4102444800 })}:11:0`);
+  expect(state.calls).toContain("tagChart:18:0");
+  expect(state.calls).not.toContain("popularTags:18");
 
   const etag = first.headers.get("etag")!;
   const cached = await request("/api/charts/overview?limit=11");
@@ -299,6 +301,22 @@ test("overview responses are cached per filters and support conditional requests
   );
   expect(conditional.status).toBe(304);
   expect(state.calls).toHaveLength(queries);
+});
+
+test("later overview pages load the popular tag strip separately", async () => {
+  state.user = null;
+  state.actor = null;
+  state.tagChart = [{ name: "rock", count: 5, taggers: 2 }];
+  state.popularTags = [{ name: "pop", count: 9 }];
+
+  const response = await request("/api/charts/overview?from=50000&limit=10&page=2");
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.tags).toEqual(state.tagChart);
+  expect(body.popularTags).toEqual(state.popularTags);
+  expect(state.calls).toContain("tagChart:10:10");
+  expect(state.calls).toContain("popularTags:18");
 });
 
 test("signed-in overviews share the anonymous charts and add their own loves", async () => {
