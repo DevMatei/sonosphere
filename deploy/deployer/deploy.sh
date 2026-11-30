@@ -1,7 +1,7 @@
 #!/bin/sh
-# Polls GitHub's main every 10 seconds and deploys a new commit once CI has published its image to GHCR. The checkout
-# only supplies compose.yaml and deploy/. Fetches with /opt/spin/github.token (read-only). Posts progress to the
-# Discord webhook in /opt/spin/discord.webhook if there is one. Purges Cloudflare after a release when
+# Polls GitHub's main every 10 seconds (2 while waiting for an image) and deploys a new commit once CI has published
+# its image to GHCR. The checkout only supplies compose.yaml and deploy/. Fetches with /opt/spin/github.token
+# (read-only). Posts progress to the Discord webhook in /opt/spin/discord.webhook if there is one. Purges Cloudflare after a release when
 # /opt/spin/cloudflare.zone and /opt/spin/cloudflare.token are present.
 # Also deploys the Discord bot when its main changes, once its settings are in /opt/spin/bot.env.
 # Upgrade this deployer before the first app release that requires restored-database preflight.
@@ -141,6 +141,20 @@ apply_migrations() {
   $COMPOSE run --rm --no-deps -T app bun -e 'await import("/app/server/db/client.ts"); process.exit(0)'
 }
 
+# New replicas start beside the old ones (the app binds with reusePort), so the old ones only stop once the new are healthy.
+replace_services() {
+  $COMPOSE up -d --wait postgres valkey caddy backup || return 1
+  old=$($COMPOSE ps -q app)
+  if ! $COMPOSE up -d --wait --no-deps --no-recreate --scale app=$(($(echo $old | wc -w) + 2)) app; then
+    $COMPOSE ps -aq app | grep -vxF "$old" | xargs -r docker rm -f > /dev/null
+    return 1
+  fi
+  if [ -n "$old" ]; then
+    docker stop $old > /dev/null
+    docker rm -f $old > /dev/null
+  fi
+}
+
 ship() {
   set -e
   migrating=
@@ -163,7 +177,7 @@ ship() {
   previous=$(docker image inspect -f '{{.Id}}' sonosphere:live 2>/dev/null || true)
   docker tag "sonosphere:$1" sonosphere:live || return $?
   if { [ -n "$migrating" ] && ! timed "Migrations" apply_migrations; } ||
-    ! timed "Service replacement" $COMPOSE up -d --wait postgres valkey app caddy backup; then
+    ! timed "Service replacement" replace_services; then
     if [ -n "$previous" ]; then
       docker tag "$previous" sonosphere:live && echo "restored the previous live image"
     else

@@ -40,7 +40,9 @@ case "$*" in
     echo migrated >> "$fixture/trial.db"
     [ "$scenario" != preflight_failure ];;
   'inspect '*spin-preflight) echo false;;
-  'compose '*'up -d --wait postgres valkey app caddy backup') [ "$scenario" != unhealthy_replica ];;
+  'compose '*'ps -q app') printf 'old-a\nold-b\n';;
+  'compose '*'ps -aq app') printf 'old-a\nold-b\nnew-a\nnew-b\n';;
+  'compose '*'up -d --wait --no-deps --no-recreate --scale app=4 app') [ "$scenario" != unhealthy_replica ];;
   'tag sonosphere:candidate sonosphere:live') echo candidate > "$fixture/live";;
   'tag previous-image sonosphere:live') echo previous-image > "$fixture/live";;
   'run -d --rm '*sonosphere-deployer*'up -d deployer')
@@ -86,7 +88,9 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       test "$(grep -c '^rm -fv spin-preflight spin-preflight-db$' "$fixture/calls")" = 2
       no_call 'tag sonosphere:candidate sonosphere:live';;
     unhealthy_replica)
-      assert_call 'up -d --wait postgres valkey app caddy backup'
+      assert_call 'up -d --wait postgres valkey caddy backup'
+      assert_call 'rm -f new-a new-b'
+      no_call 'stop old-a'
       assert_call 'tag previous-image sonosphere:live'
       test "$(cat "$fixture/live")" = previous-image
       no_call 'caddy reload';;
@@ -105,6 +109,10 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       test ! -s "$fixture/calls";;
     same_sha) test ! -s "$fixture/calls";;
     no_migrations)
+      assert_call 'up -d --wait --no-deps --no-recreate --scale app=4 app'
+      test "$(grep -n 'stop old-a old-b' "$fixture/calls" | cut -d: -f1)" -gt \
+        "$(grep -n -- '--scale app=4' "$fixture/calls" | cut -d: -f1)"
+      assert_call 'rm -f old-a old-b'
       no_call '/deploy/backup.sh deploy'
       no_call 'run -d --name spin-preflight'
       no_call 'run --rm --no-deps -T app'
@@ -114,7 +122,7 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       assert_call '/deploy/backup.sh deploy'
       assert_call 'run -d --name spin-preflight'
       test "$(grep -n 'run --rm --no-deps -T app' "$fixture/calls" | cut -d: -f1)" -lt \
-        "$(grep -n 'up -d --wait' "$fixture/calls" | cut -d: -f1)"
+        "$(grep -m1 -n 'up -d --wait' "$fixture/calls" | cut -d: -f1)"
       test "$(cat "$fixture/live")" = candidate;;
   esac
   case "$scenario" in
