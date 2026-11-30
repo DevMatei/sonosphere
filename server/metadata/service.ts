@@ -700,15 +700,24 @@ async function wikidataBackfill() {
   }
 }
 
-// artists filed before the catalogue copy was loaded; one pass, which only reads our own database
+// One pass over artists filed before the catalogue copy was loaded.
 const COPY_AFTER = "catalogue-copy-after";
 async function catalogueCopyBackfill() {
   try {
     await exclusive(COPY_AFTER, 60_000, async () => {
       const after = (await getJson<number>(COPY_AFTER)) ?? 0;
       const rows = await repo.picturelessArtists(after, 100);
-      for (const a of rows) await fromCatalogueCopy(a, null);
-      if (rows.length) await setJson(COPY_AFTER, rows[rows.length - 1].id, 365 * DAY);
+      if (!rows.length) return;
+      let failed = false;
+      const jobs = rows.map((a) => async () => {
+        await fromCatalogueCopy(a, null).catch((e) => {
+          failed = true;
+          quiet(`catalogue copy artist ${a.id}`)(e);
+        });
+        await Bun.sleep(0);
+      });
+      await inParallel(2, jobs);
+      if (!failed) await setJson(COPY_AFTER, rows[rows.length - 1].id, 365 * DAY);
     });
   } catch (e) {
     quiet("catalogue copy")(e);
@@ -716,15 +725,19 @@ async function catalogueCopyBackfill() {
 }
 
 export function startMetadata() {
-  // on globalThis so hot reload replaces the interval instead of stacking
-  const g = globalThis as { __spinMetadata?: ReturnType<typeof setInterval> };
+  // on globalThis so hot reload replaces the intervals instead of stacking
+  const g = globalThis as {
+    __spinMetadata?: ReturnType<typeof setInterval>;
+    __spinCatalogueCopy?: ReturnType<typeof setInterval>;
+  };
   clearInterval(g.__spinMetadata);
+  clearInterval(g.__spinCatalogueCopy);
   g.__spinMetadata = setInterval(() => {
     src.inSpareTime(tick);
     backfill();
     lastfmBackfill();
     wikidataBackfill();
-    catalogueCopyBackfill();
     singlesBackfill().catch(quiet("singles"));
   }, 20_000);
+  g.__spinCatalogueCopy = setInterval(catalogueCopyBackfill, 75_000);
 }
