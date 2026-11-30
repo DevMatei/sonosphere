@@ -55,7 +55,7 @@ import {
 import { clean, first, norm, now } from "../util";
 import { FOREVER } from "./period";
 import { SCROBBLE_CHANGE_LOCK } from "./change-lock";
-import { listeningChanged } from "../realtime";
+import { listeningChanged, listeningChangedMany } from "../realtime";
 import type {
   Counts,
   EditScope,
@@ -2088,7 +2088,11 @@ export async function* exportLoved(userId: number): AsyncGenerator<ExportRow[]> 
 
 export async function dropExpiredNowPlaying(): Promise<void> {
   const expired = await db.delete(playing).where(lt(playing.expiresAt, now())).returning({ userId: playing.userId });
-  for (const { userId } of expired) listeningChanged(userId, "nowplaying");
+  if (expired.length)
+    listeningChangedMany(
+      expired.map((row) => row.userId),
+      "nowplaying"
+    );
 }
 
 export async function topArtists(s: Scope, limit = 50, offset = 0): Promise<TopList<TopArtist>> {

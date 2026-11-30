@@ -369,10 +369,16 @@ function flushListeningChanges() {
   send({ ls });
 }
 
-export function listeningChanged(userId: number, change: ListeningEvent["change"]) {
-  if (pendingListeningChanges.get(userId) !== "scrobbles") pendingListeningChanges.set(userId, change);
-  if (listeningFlush.__spinListeningTimer) return;
+export function listeningChangedMany(userIds: Iterable<number>, change: ListeningEvent["change"]) {
+  for (const userId of userIds) {
+    if (pendingListeningChanges.get(userId) !== "scrobbles") pendingListeningChanges.set(userId, change);
+  }
+  if (listeningFlush.__spinListeningTimer || !pendingListeningChanges.size) return;
   listeningFlush.__spinListeningTimer = setTimeout(flushListeningChanges, LISTENING_FLUSH_MS);
+}
+
+export function listeningChanged(userId: number, change: ListeningEvent["change"]) {
+  listeningChangedMany([userId], change);
 }
 
 export function listeningProfileChanged(userId: number) {
