@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, type Conn, type Tx } from "../db/client";
 import {
   albums,
@@ -95,6 +95,88 @@ async function pageOfTx(conn: Conn, type: string, id: number): Promise<PageRef |
     return page ? { label: `a picture of ${page.label}`, link: `${page.link}/+images/${g.imageId}` } : null;
   }
   return null;
+}
+
+export async function pagesOf(targets: { type: string; id: number }[]): Promise<Map<string, PageRef>> {
+  const out = new Map<string, PageRef>();
+  const grouped = new Map<string, Set<number>>();
+  for (const { type, id } of targets) {
+    if (type === "image") continue;
+    const ids = grouped.get(type) ?? new Set<number>();
+    ids.add(id);
+    grouped.set(type, ids);
+  }
+  const key = (type: string, id: number) => `${type}:${id}`;
+  for (const [type, ids] of grouped) {
+    const list = [...ids];
+    if (type === "user") {
+      for (const u of await db
+        .select({ id: users.id, name: users.username })
+        .from(users)
+        .where(inArray(users.id, list)))
+        out.set(key(type, u.id), { label: `${u.name}'s profile`, link: `/user/${encodeURIComponent(u.name)}` });
+    } else if (type === "artist") {
+      for (const a of await db
+        .select({ id: artists.id, name: artists.name })
+        .from(artists)
+        .where(inArray(artists.id, list)))
+        out.set(key(type, a.id), { label: a.name, link: `/music/${urlPart(a.name)}` });
+    } else if (type === "album") {
+      for (const a of await db
+        .select({ id: albums.id, title: albums.title, name: artists.name })
+        .from(albums)
+        .innerJoin(artists, eq(artists.id, albums.artistId))
+        .where(inArray(albums.id, list)))
+        out.set(key(type, a.id), {
+          label: `${a.title} by ${a.name}`,
+          link: `/music/${urlPart(a.name)}/${urlPart(a.title)}`,
+        });
+    } else if (type === "track") {
+      for (const t of await db
+        .select({ id: tracks.id, title: tracks.title, name: artists.name })
+        .from(tracks)
+        .innerJoin(artists, eq(artists.id, tracks.artistId))
+        .where(inArray(tracks.id, list)))
+        out.set(key(type, t.id), {
+          label: `${t.title} by ${t.name}`,
+          link: `/music/${urlPart(t.name)}/_/${urlPart(t.title)}`,
+        });
+    } else if (type === "tag") {
+      for (const g of await db.select({ id: tags.id, name: tags.name }).from(tags).where(inArray(tags.id, list)))
+        out.set(key(type, g.id), { label: `the ${g.name} tag`, link: `/tag/${urlPart(g.name)}` });
+    } else if (type === "event") {
+      for (const e of await db
+        .select({ id: events.id, title: events.title })
+        .from(events)
+        .where(inArray(events.id, list)))
+        out.set(key(type, e.id), { label: e.title, link: `/event/${e.id}` });
+    } else if (type === "playlist") {
+      for (const p of await db
+        .select({ id: playlists.id, title: playlists.title })
+        .from(playlists)
+        .where(inArray(playlists.id, list)))
+        out.set(key(type, p.id), { label: `“${p.title}”`, link: `/playlist/${p.id}` });
+    } else if (type === "journal") {
+      for (const j of await db
+        .select({ id: journals.id, title: journals.title, username: users.username })
+        .from(journals)
+        .innerJoin(users, eq(users.id, journals.userId))
+        .where(inArray(journals.id, list)))
+        out.set(key(type, j.id), {
+          label: `“${j.title}”`,
+          link: `/user/${encodeURIComponent(j.username)}/journal/${j.id}`,
+        });
+    }
+  }
+  await Promise.all(
+    targets
+      .filter(({ type }) => type === "image")
+      .map(async ({ type, id }) => {
+        const page = await pageOf(type, id);
+        if (page) out.set(key(type, id), page);
+      })
+  );
+  return out;
 }
 
 export const pageOf = (type: string, id: number): Promise<PageRef | null> => pageOfTx(db, type, id);

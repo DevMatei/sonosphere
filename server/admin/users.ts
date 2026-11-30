@@ -9,7 +9,7 @@ import { disconnect } from "../realtime";
 import { canAct, note, paging } from "./common";
 import { requireUser } from "../users/service";
 import type { User } from "../users/repo";
-import { pageOf } from "../moderation/repo";
+import { pagesOf } from "../moderation/repo";
 import * as repo from "./users.repo";
 import { setProbation, standing } from "../trust/service";
 import { me } from "../auth/service";
@@ -149,14 +149,13 @@ router.get<StaffUserPage>("/api/admin/users/:name", async (c) => {
   const u = await requireUser(c.params[0]!);
   const id = u.id;
   const shouts = await repo.recentShouts(id, 5);
-  const recentShouts = await Promise.all(
-    shouts.map(async (s) => ({
-      id: s.id,
-      body: s.body,
-      createdAt: s.createdAt,
-      where: await pageOf(s.targetType, s.targetId),
-    }))
-  );
+  const pages = await pagesOf(shouts.map((s) => ({ type: s.targetType, id: s.targetId })));
+  const recentShouts = shouts.map((s) => ({
+    id: s.id,
+    body: s.body,
+    createdAt: s.createdAt,
+    where: pages.get(`${s.targetType}:${s.targetId}`) ?? null,
+  }));
   return {
     user: {
       ...userAppearance(u),
