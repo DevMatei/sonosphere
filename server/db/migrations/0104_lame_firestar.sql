@@ -1,0 +1,1 @@
+CREATE INDEX "now_playing_expires" ON "now_playing" USING btree ("expires_at");

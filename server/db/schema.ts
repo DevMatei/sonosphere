@@ -555,17 +555,21 @@ export const userLastScrobbles = pgTable("user_last_scrobbles", {
   playedAt: integer("played_at").notNull(),
 });
 
-export const nowPlaying = pgTable("now_playing", {
-  userId: integer("user_id")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  trackId: integer("track_id")
-    .notNull()
-    .references(() => tracks.id, { onDelete: "cascade" }),
-  albumId: integer("album_id"),
-  startedAt: integer("started_at").notNull(),
-  expiresAt: integer("expires_at").notNull(),
-});
+export const nowPlaying = pgTable(
+  "now_playing",
+  {
+    userId: integer("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackId: integer("track_id")
+      .notNull()
+      .references(() => tracks.id, { onDelete: "cascade" }),
+    albumId: integer("album_id"),
+    startedAt: integer("started_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [index("now_playing_expires").on(table.expiresAt)]
+);
 
 export const lovedTracks = pgTable(
   "loved_tracks",
