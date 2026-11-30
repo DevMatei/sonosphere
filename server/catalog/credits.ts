@@ -5,6 +5,7 @@ import { bad, ipOf, oneOf, Router, throttle } from "../http";
 import { getJson, setJson } from "../kv";
 import { mbCredits } from "../metadata/sources";
 import { requireAlbum, requireArtist, requireTrack } from "./service";
+import { Busy } from "../metadata/sources";
 import type { Credits } from "../../shared/credits";
 
 export const router = new Router();
@@ -31,14 +32,21 @@ router.get<Credits>("/api/credits", async (c) => {
       const [recording] = await db.select().from(recordingMbids).where(eq(recordingMbids.trackId, item.id)).limit(1);
       mbid = recording?.mbid ?? "";
     }
-    const credits = await mbCredits(
-      kind,
-      mbid,
-      "name" in item ? item.name : item.artist,
-      "title" in item ? item.title : ""
-    );
-    await setJson(key, credits, (credits.items.length ? 7 * 86400 : 3600) * 1000);
-    return credits;
+    try {
+      const credits = await mbCredits(
+        kind,
+        mbid,
+        "name" in item ? item.name : item.artist,
+        "title" in item ? item.title : ""
+      );
+      await setJson(key, credits, (credits.items.length ? 7 * 86400 : 3600) * 1000);
+      return credits;
+    } catch (e) {
+      if (!(e instanceof Busy)) throw e;
+      const empty = { items: [], source: null };
+      await setJson(key, empty, 60_000);
+      return empty;
+    }
   })();
   pending.set(key, job);
   try {

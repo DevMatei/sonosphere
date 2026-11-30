@@ -60,6 +60,7 @@ mock.module("../kv", () => ({
 }));
 mock.module("../db/client", () => ({ db }));
 mock.module("../metadata/sources", () => ({
+  Busy: class extends Error {},
   mbCredits: async (kind: string, mbid: string, name: string, title: string) => {
     state.calls.push(`credits:${kind}:${mbid}:${name}:${title}`);
     if (state.gate) await state.gate;
@@ -209,6 +210,17 @@ test("an unknown item is reported without asking MusicBrainz", async () => {
   expect(response.status).toBe(404);
   expect(state.calls).toEqual(["album:Artist:Album"]);
   expect(state.sets).toEqual([]);
+});
+
+test("a busy MusicBrainz leaves a song page without credits", async () => {
+  const { Busy } = await import("../metadata/sources");
+  state.fail = new Busy("mb");
+
+  const response = await request("/api/credits?kind=artist&artist=Artist");
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ items: [], source: null });
+  expect(state.sets).toEqual([{ key: "credits:v2:artist:3", value: { items: [], source: null }, ttl: 60_000 }]);
 });
 
 test("a failed lookup is not kept pending and can be retried", async () => {
