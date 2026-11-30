@@ -395,23 +395,29 @@ test("sentByThread maps the outgoing request counts", async () => {
   expect(state.queries[0]!.params).toEqual([3, 7]);
 });
 
-test("pageCounts counts unread and, for a pending request, sent messages", async () => {
-  state.counts = [[2, 1]];
+test("pageCounts reads unread from the thread and counts sent for a pending request", async () => {
+  state.counts = [[1]];
 
-  expect(await repo.pageCounts(asThread(thread(3, 7, 8, "request", 7)), 7)).toEqual({ unread: 2, sent: 1 });
+  expect(await repo.pageCounts(asThread(thread(3, 7, 8, "request", 7, { loUnread: 2 })), 7)).toEqual({
+    unread: 2,
+    sent: 1,
+  });
 
   const [query] = state.queries;
-  expect(query!.sql).toContain("count(*) filter");
-  expect(query!.sql).toContain(" or ");
-  expect(query!.params).toEqual([0, 7, 7, 3, 0, 7, 7]);
+  expect(query!.sql).toContain("count(*)");
+  expect(query!.params).toEqual([3, 7]);
 });
 
-test("pageCounts omits the sent count for an accepted thread", async () => {
-  state.counts = [[2, 0]];
-
-  expect(await repo.pageCounts(asThread(thread(3, 7, 8)), 7)).toEqual({ unread: 2, sent: 0 });
-
-  expect(state.queries[0]!.sql).not.toContain(" or ");
+test("pageCounts skips the query for an accepted or incoming thread", async () => {
+  expect(await repo.pageCounts(asThread(thread(3, 7, 8, "active", 7, { loUnread: 2 })), 7)).toEqual({
+    unread: 2,
+    sent: 0,
+  });
+  expect(await repo.pageCounts(asThread(thread(3, 7, 8, "request", 8, { loUnread: 4 })), 7)).toEqual({
+    unread: 4,
+    sent: 0,
+  });
+  expect(state.queries).toEqual([]);
 });
 
 test("seenUpTo accepts only positive safe integers", () => {

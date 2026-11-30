@@ -286,21 +286,13 @@ export async function sentByThread(threadIds: number[], userId: number): Promise
   return new Map(rows.map((r) => [r.id, r.c]));
 }
 
-export function pageCounts(t: Thread, userId: number) {
-  const isLo = t.userLo === userId;
-  const seen = Math.max(isLo ? t.loRead : t.hiRead, isLo ? t.loCleared : t.hiCleared);
-  const unread = and(gt(dmMessages.id, seen), ne(dmMessages.senderId, userId), isNull(dmMessages.deletedAt));
-  const sent = eq(dmMessages.senderId, userId);
-  const countSent = t.status !== "active" && t.requesterId === userId;
-  return first(
-    db
-      .select({
-        unread: sql<number>`count(*) filter (where ${unread})`.mapWith(Number),
-        sent: sql<number>`count(*) filter (where ${sent})`.mapWith(Number),
-      })
-      .from(dmMessages)
-      .where(and(eq(dmMessages.threadId, t.id), countSent ? or(unread, sent) : unread))
-  );
+export const sentIn = async (threadId: number, userId: number): Promise<number> =>
+  (await db.select({ c: count() }).from(dmMessages).where(sentBy(threadId, userId)))[0]?.c ?? 0;
+
+export async function pageCounts(t: Thread, userId: number): Promise<{ unread: number; sent: number }> {
+  const unread = t.userLo === userId ? t.loUnread : t.hiUnread;
+  const sent = t.status !== "active" && t.requesterId === userId ? await sentIn(t.id, userId) : 0;
+  return { unread, sent };
 }
 
 /** The newest message id the client says it showed; anything else reads as nothing seen. */
