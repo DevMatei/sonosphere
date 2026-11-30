@@ -357,6 +357,9 @@ export async function getOrCreateAlbumTx(
   return existing.id;
 }
 
+const trackSeconds = (duration: number) =>
+  Number.isFinite(duration) && duration > 0 && duration <= 86_400 ? Math.round(duration) : 0;
+
 const nextPositions = new WeakMap<Tx, Map<number, number>>();
 // Appends in one transaction can continue from a position read once per album.
 function positionCache(tx: Tx): Map<number, number> {
@@ -377,7 +380,7 @@ async function ensureTrackTx(
   position?: number
 ): Promise<{ id: number; albumId: number | null }> {
   const n = norm(title);
-  const seconds = Number.isFinite(duration) && duration > 0 && duration <= 86_400 ? Math.round(duration) : 0;
+  const seconds = trackSeconds(duration);
   const [row] = await tx
     .select({
       id: tracks.id,
@@ -499,6 +502,167 @@ export async function getOrCreateTrackTx(
   position?: number
 ): Promise<number> {
   return (await ensureTrackTx(tx, artistId, title, duration, albumId, position)).id;
+}
+
+export type TrackInput = { artistId: number; title: string; duration?: number; albumId?: number | null };
+
+async function linkTracksTx(tx: Tx, links: Map<string, { albumId: number; trackId: number }>): Promise<void> {
+  if (!links.size) return;
+  const all = [...links.values()];
+  const albumIds = [...new Set(all.map((link) => link.albumId))];
+  const trackIds = [...new Set(all.map((link) => link.trackId))];
+
+  const locked = new Set<number>();
+  const albumRows = await tx
+    .select({ id: albums.id, tracklistLocked: albums.tracklistLocked })
+    .from(albums)
+    .where(inArray(albums.id, albumIds));
+  for (const row of albumRows) if (row.tracklistLocked) locked.add(row.id);
+
+  const listed = new Set<string>();
+  const listingRows = await tx
+    .select({ albumId: albumTracks.albumId, trackId: albumTracks.trackId })
+    .from(albumTracks)
+    .where(and(inArray(albumTracks.albumId, albumIds), inArray(albumTracks.trackId, trackIds)));
+  for (const row of listingRows) listed.add(`${row.albumId}:${row.trackId}`);
+
+  const next = positionCache(tx);
+  const maxRows = await tx
+    .select({ albumId: albumTracks.albumId, position: sql<number>`MAX(${albumTracks.position})` })
+    .from(albumTracks)
+    .where(inArray(albumTracks.albumId, albumIds))
+    .groupBy(albumTracks.albumId);
+  for (const row of maxRows) {
+    if (!next.has(row.albumId)) next.set(row.albumId, Number(row.position ?? 0) + 1);
+  }
+
+  const values: { albumId: number; trackId: number; position: number }[] = [];
+  for (const link of all) {
+    if (locked.has(link.albumId) || listed.has(`${link.albumId}:${link.trackId}`)) continue;
+    const position = next.get(link.albumId) ?? 1;
+    next.set(link.albumId, position + 1);
+    values.push({ albumId: link.albumId, trackId: link.trackId, position });
+  }
+  if (values.length) await tx.insert(albumTracks).values(values).onConflictDoNothing();
+}
+
+/** Resolves and files a batch of tracks with a few statements instead of one round trip per track. */
+export async function getOrCreateTracksTx(tx: Tx, inputs: TrackInput[]): Promise<number[]> {
+  if (!inputs.length) return [];
+  const wanted = inputs.map((input) => ({
+    artistId: input.artistId,
+    title: clean(input.title),
+    titleNorm: norm(input.title),
+    duration: trackSeconds(input.duration ?? 0),
+    albumId: input.albumId ?? null,
+  }));
+  const keyOf = (artistId: number, titleNorm: string) => `${artistId}\n${titleNorm}`;
+
+  const byKey = new Map<string, (typeof wanted)[number]>();
+  for (const row of wanted) {
+    const key = keyOf(row.artistId, row.titleNorm);
+    const found = byKey.get(key);
+    if (!found) byKey.set(key, { ...row });
+    else {
+      if (found.duration === 0) found.duration = row.duration;
+      if (found.albumId === null) found.albumId = row.albumId;
+    }
+  }
+
+  const known = new Map<string, { id: number; albumId: number | null; duration: number }>();
+  const load = async (rows: { artistId: number; titleNorm: string }[]) => {
+    const artistIds = [...new Set(rows.map((row) => row.artistId))];
+    const titleNorms = [...new Set(rows.map((row) => row.titleNorm))];
+    const found = await tx
+      .select({
+        id: tracks.id,
+        artistId: tracks.artistId,
+        titleNorm: tracks.titleNorm,
+        albumId: tracks.albumId,
+        duration: tracks.duration,
+      })
+      .from(tracks)
+      .where(and(inArray(tracks.artistId, artistIds), inArray(tracks.titleNorm, titleNorms)));
+    for (const row of found) {
+      const key = keyOf(row.artistId, row.titleNorm);
+      if (byKey.has(key)) known.set(key, row);
+    }
+  };
+
+  const all = [...byKey.values()];
+  await load(all);
+  const missing = all.filter((row) => !known.has(keyOf(row.artistId, row.titleNorm)));
+  if (missing.length) {
+    const created = await tx
+      .insert(tracks)
+      .values(
+        missing.map((row) => ({
+          artistId: row.artistId,
+          title: row.title,
+          titleNorm: row.titleNorm,
+          duration: row.duration,
+          albumId: row.albumId,
+          createdAt: now(),
+        }))
+      )
+      .onConflictDoNothing({ target: [tracks.artistId, tracks.titleNorm] })
+      .returning({
+        id: tracks.id,
+        artistId: tracks.artistId,
+        titleNorm: tracks.titleNorm,
+        albumId: tracks.albumId,
+        duration: tracks.duration,
+      });
+    for (const row of created) known.set(keyOf(row.artistId, row.titleNorm), row);
+
+    const raced = missing.filter((row) => !known.has(keyOf(row.artistId, row.titleNorm)));
+    if (raced.length) await load(raced);
+    if (raced.some((row) => !known.has(keyOf(row.artistId, row.titleNorm)))) {
+      throw new Error("Track disappeared after concurrent creation");
+    }
+  }
+
+  const durations = all.flatMap((row) => {
+    const found = known.get(keyOf(row.artistId, row.titleNorm))!;
+    return found.duration === 0 && row.duration > 0 ? [{ id: found.id, duration: row.duration }] : [];
+  });
+  if (durations.length) {
+    const values = sql.join(
+      durations.map((row) => sql`(${row.id}::int, ${row.duration}::int)`),
+      sql`, `
+    );
+    await tx.execute(sql`
+      UPDATE ${tracks} SET duration = v.duration
+      FROM (VALUES ${values}) AS v(id, duration)
+      WHERE ${tracks.id} = v.id AND ${tracks.duration} = 0
+    `);
+  }
+
+  const albumFills = all.flatMap((row) => {
+    const found = known.get(keyOf(row.artistId, row.titleNorm))!;
+    return found.albumId === null && row.albumId !== null ? [{ id: found.id, albumId: row.albumId }] : [];
+  });
+  if (albumFills.length) {
+    const values = sql.join(
+      albumFills.map((row) => sql`(${row.id}::int, ${row.albumId}::int)`),
+      sql`, `
+    );
+    await tx.execute(sql`
+      UPDATE ${tracks} SET album_id = v.album_id
+      FROM (VALUES ${values}) AS v(id, album_id)
+      WHERE ${tracks.id} = v.id AND ${tracks.albumId} IS NULL
+    `);
+  }
+
+  const links = new Map<string, { albumId: number; trackId: number }>();
+  for (const row of wanted) {
+    if (row.albumId === null) continue;
+    const trackId = known.get(keyOf(row.artistId, row.titleNorm))!.id;
+    links.set(`${row.albumId}:${trackId}`, { albumId: row.albumId, trackId });
+  }
+  await linkTracksTx(tx, links);
+
+  return wanted.map((row) => known.get(keyOf(row.artistId, row.titleNorm))!.id);
 }
 
 /** An empty or missing album means none was given. */

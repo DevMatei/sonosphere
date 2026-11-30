@@ -47,8 +47,10 @@ import {
   getOrCreateArtistIdsTx,
   getOrCreateArtistTx,
   getOrCreateTrackTx,
+  getOrCreateTracksTx,
   resolveTrackTx,
   withArtistEvidence,
+  type TrackInput,
   type TrackNames,
   type TrackRef,
 } from "../catalog/repo";
@@ -1946,19 +1948,26 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
 
       const winners = new Map<string, RefileTarget>();
       const losers: number[] = [];
+      const albumOf = new Map<number, number | null>();
+      const pending = new Map<string, TrackInput>();
       for (const r of rows) {
         let albumId = replaceAlbum ? replacement : r.albumId;
         if (!replaceAlbum && r.albumId !== null && r.albumArtistId === src.artistId && artistId !== src.artistId) {
           albumId = movedAlbums.get(r.albumId) ?? (await getOrCreateAlbumTx(tx, artistId, r.albumTitle ?? ""));
           movedAlbums.set(r.albumId, albumId);
         }
+        albumOf.set(r.id, albumId);
         const key = `${r.trackId}:${albumId}`;
-        let trackId = newTracks.get(key);
-        if (trackId === undefined) {
+        if (!newTracks.has(key)) {
           const title = edit.scope === "track" ? edit.track : r.title;
-          trackId = await getOrCreateTrackTx(tx, artistId, title, r.duration, albumId);
-          newTracks.set(key, trackId);
+          pending.set(key, { artistId, title, duration: r.duration, albumId });
         }
+      }
+      const ids = await getOrCreateTracksTx(tx, [...pending.values()]);
+      [...pending.keys()].forEach((key, index) => newTracks.set(key, ids[index]!));
+      for (const r of rows) {
+        const albumId = albumOf.get(r.id)!;
+        const trackId = newTracks.get(`${r.trackId}:${albumId}`)!;
         const play = `${trackId}:${r.playedAt}`;
         if (winners.has(play)) losers.push(r.id);
         else winners.set(play, { id: r.id, trackId, albumId, playedAt: r.playedAt });
