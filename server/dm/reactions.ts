@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQLWrapper } from "drizzle-orm";
 import { db, transact } from "../db/client";
 import { dmGroupReactions, dmReactions } from "../db/schema";
 import { fail } from "../http";
@@ -9,9 +9,9 @@ import { DM_REACTIONS, type DmReaction } from "../../shared/dm";
 const tables = { dm: dmReactions, group: dmGroupReactions };
 type Kind = keyof typeof tables;
 
-export async function reactionsOf(kind: Kind, ids: number[]): Promise<Map<number, DmReaction[]>> {
+export async function reactionsOf(kind: Kind, ids: number[] | SQLWrapper): Promise<Map<number, DmReaction[]>> {
   const out = new Map<number, DmReaction[]>();
-  if (!ids.length) return out;
+  if (Array.isArray(ids) && !ids.length) return out;
   const t = tables[kind];
   const rows = await db
     .select({ messageId: t.messageId, userId: t.userId, emoji: t.emoji })

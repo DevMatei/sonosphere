@@ -2,7 +2,7 @@ import { fail, HttpError } from "../http";
 import { tr } from "../i18n";
 import type { Locale } from "../../shared/i18n/core";
 import { push } from "../realtime";
-import { blockedAmong, blockedEither, findById, type User } from "../users/repo";
+import { blockedAmong, blockedEither, findById, findByIds, type User } from "../users/repo";
 import { now } from "../util";
 import { mailMessage } from "../notifications/email";
 import {
@@ -25,6 +25,7 @@ import { atomically, connection, followersAmong, lockSender, seenUpTo } from "./
 import type { Group, GroupMessage, Member } from "./groups.repo";
 import type {
   DmDone,
+  DmEvent,
   DmGroup,
   DmGroupCandidates,
   DmGroupMessage,
@@ -92,14 +93,15 @@ async function shapeAll(groups: Group[], userId: number): Promise<DmGroup[]> {
   const ids = groups.map((g) => g.id);
   const [members, lasts, unread] = await Promise.all([
     repo.membersOf(ids),
-    repo.lastMessages(ids, userId),
+    repo.lastMessages(ids, userId).then(async (rows) => {
+      const blocked = await blockedAmong([userId], [...new Set(rows.map((m) => m.senderId))]);
+      return rows.filter((m) => m.event || !blocked.has(m.senderId));
+    }),
     repo.unreadByGroup(ids, userId),
   ]);
   const lastById = new Map(lasts.map((m) => [m.groupId, m]));
-  const blocked = await blockedAmong([userId], [...new Set(lasts.map((m) => m.senderId))]);
   return groups.map((group) => {
-    const found = lastById.get(group.id);
-    const last = found && (found.event || !blocked.has(found.senderId)) ? found : undefined;
+    const last = lastById.get(group.id);
     return {
       id: group.id,
       title: group.title,
@@ -124,24 +126,57 @@ async function audience(groupId: number, userId: number): Promise<number[]> {
   return ids.filter((id) => !blocked.has(id));
 }
 
-// Sends the new line to everyone now in the group (or just `to`), and tells anyone who is no longer in it.
-async function announce(
-  groupId: number,
-  messageId: number,
-  gone: number[] = [],
-  to?: number[]
-): Promise<DmGroupMessage> {
-  const message = messageShape(await repo.messageById(messageId));
-  for (const uid of to ?? (await repo.memberIds(groupId))) {
-    push(uid, { t: "dm-group", group: await shapeFor(groupId, uid), message, counts: await dmCounts(uid) });
+async function announce(groupId: number, messageId: number, gone: number[] = []) {
+  const [row, recipients, profiles, group] = await Promise.all([
+    repo.messageById(messageId),
+    repo.messageAudience(groupId, messageId),
+    repo.membersOf([groupId]),
+    repo.findGroup(groupId),
+  ]);
+  const goneCounts = Promise.all(
+    gone.map(async (uid) => {
+      const counts = await dmCounts(uid);
+      push(uid, { t: "dm-group-gone", groupId, counts });
+      return counts;
+    })
+  );
+  if (!row || !group) {
+    await goneCounts;
+    return notFound();
   }
-  for (const uid of gone) push(uid, { t: "dm-group-gone", groupId, counts: await dmCounts(uid) });
-  return message;
+  const message = messageShape(row);
+  const members = profiles.map(({ groupId: _, ...person }) => person);
+  const blocked = message.event
+    ? new Set<number>()
+    : await blockedAmong(
+        [message.from],
+        recipients.map((r) => r.id)
+      );
+  const to = recipients.filter(({ id }) => !blocked.has(id));
+  const from = members.find((person) => person.id === message.from);
+  await Promise.all([
+    goneCounts,
+    ...to.map(async ({ id, unread }) => {
+      const event: DmEvent = { t: "dm-group", groupId, message, unread, counts: await dmCounts(id) };
+      if (message.event) event.group = { id: groupId, title: group.title, owner: group.ownerId, members };
+      else if (from && id !== from.id) {
+        const name =
+          group.title ||
+          members
+            .filter((m) => m.id !== id)
+            .map((m) => m.username)
+            .join(", ");
+        event.toast = { from, name };
+      }
+      push(id, event);
+    }),
+  ]);
+  return { message, to, goneCounts: await goneCounts };
 }
 
 async function announced(me: User, groupId: number, messageId: number, gone: number[] = []): Promise<DmGroupSent> {
-  const message = await announce(groupId, messageId, gone);
-  return { group: await shapeFor(groupId, me.id), message };
+  const [announcement, group] = await Promise.all([announce(groupId, messageId, gone), shapeFor(groupId, me.id)]);
+  return { group, message: announcement.message };
 }
 
 export async function list(me: User, before: number, limit: number): Promise<DmGroup[]> {
@@ -209,20 +244,26 @@ export async function sharesLink(me: User, groupId: unknown, url: string): Promi
 
 export async function page(locale: Locale, me: User, groupId: unknown, before: number): Promise<DmGroupPage> {
   const { group, member } = await mine(groupId, me.id);
-  const rows = (await repo.messagesBetween(group.id, member.clearedId, before, 51)).reverse();
-  const blocked = await blockedAmong([me.id], [...new Set(rows.map((m) => m.senderId))]);
-  const shown = rows.slice(-50).filter((m) => m.event || !blocked.has(m.senderId));
-  const reactions = await reactionsOf(
-    "group",
-    shown.map((m) => m.id)
-  );
+  const messages = repo.messagesBetween(group.id, member.clearedId, before, 51).then(async (rows) => {
+    const blocked = await blockedAmong([me.id], [...new Set(rows.map((m) => m.senderId))]);
+    const shown = rows
+      .slice(0, 50)
+      .reverse()
+      .filter((m) => m.event || !blocked.has(m.senderId));
+    return { shown, more: rows.length > 50 };
+  });
+  const [[summary], { shown, more }, reactions] = await Promise.all([
+    shapeAll([group], me.id),
+    messages,
+    reactionsOf("group", repo.messageIdsBetween(group.id, member.clearedId, before, 50)),
+  ]);
   let why = "";
   if (me.suspended) why = tr(locale, "errors.suspendedFromPostingNotice");
   else if (me.dmMuted) why = tr(locale, "errors.messagingOffNotice");
   return {
-    group: (await shapeAll([group], me.id))[0]!,
+    group: summary!,
     messages: shown.map((m) => messageShape(m, reactions.get(m.id))),
-    more: rows.length > 50,
+    more,
     can: !why,
     why,
     max: DM.MAX_LENGTH,
@@ -246,23 +287,22 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
     if ((await sentSinceTx(tx, me.id, t - 86400)) >= lim.perDay) fail(429, "youveReachedTodaysMessageLimit");
     return repo.addMessageTx(tx, group.id, me.id, body, null, t);
   });
-  const to = await audience(group.id, me.id);
-  const message = await announce(group.id, id, [], to);
-  for (const uid of to) {
-    const person = uid === me.id ? null : await findById(uid);
-    if (person) await mailMessage(person, me.username, `g${group.id}`, false, body);
+  const [{ message, to }, summary] = await Promise.all([announce(group.id, id), shapeFor(group.id, me.id)]);
+  for (const person of await findByIds(to.filter((r) => r.id !== me.id).map((r) => r.id))) {
+    await mailMessage(person, me.username, `g${group.id}`, false, body);
   }
-  return { group: await shapeFor(group.id, me.id), message };
+  return { group: summary, message };
 }
 
 export async function read(me: User, groupId: unknown, upTo: unknown): Promise<DmDone> {
   const { group, member } = await mine(groupId, me.id);
   const top = Math.min(seenUpTo(upTo), await repo.topMessageId(group.id));
   const read = await repo.markRead(group.id, me.id, top);
+  const counts = await dmCounts(me.id);
   if (read !== null && read > member.readId) {
-    push(me.id, { t: "dm-counts", counts: await dmCounts(me.id) });
+    push(me.id, { t: "dm-counts", counts });
   }
-  return { ok: true, counts: await dmCounts(me.id) };
+  return { ok: true, counts };
 }
 
 export async function rename(me: User, groupId: unknown, rawTitle: unknown): Promise<DmGroupSent> {
@@ -336,9 +376,13 @@ export async function leave(me: User, groupId: unknown): Promise<DmDone> {
     }
     return repo.addMessageTx(tx, group.id, me.id, line, "left", now());
   });
-  if (id === null) push(me.id, { t: "dm-group-gone", groupId: group.id, counts: await dmCounts(me.id) });
-  else await announce(group.id, id, [me.id]);
-  return { ok: true, counts: await dmCounts(me.id) };
+  if (id !== null) {
+    const { goneCounts } = await announce(group.id, id, [me.id]);
+    return { ok: true, counts: goneCounts[0]! };
+  }
+  const counts = await dmCounts(me.id);
+  push(me.id, { t: "dm-group-gone", groupId: group.id, counts });
+  return { ok: true, counts };
 }
 
 export async function unsend(me: User, messageId: unknown): Promise<DmUnsent> {

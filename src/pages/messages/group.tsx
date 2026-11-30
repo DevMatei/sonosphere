@@ -59,7 +59,7 @@ export function GroupConversation({ id }: { id: number }) {
       );
       setTyping((names) => (names.includes(name) ? names : [...names, name]));
     }
-    if (e.t === "dm-group" && e.group.id === id) stopTyping(e.message.name);
+    if (e.t === "dm-group" && e.groupId === id) stopTyping(e.message.name);
     if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
   });
 

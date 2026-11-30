@@ -63,6 +63,9 @@ export const findByName = async (name: string): Promise<User | null> =>
 export const findById = (id: number): Promise<User | null> =>
   first(db.select().from(users).where(eq(users.id, id)).limit(1));
 
+export const findByIds = (ids: number[]): Promise<User[]> =>
+  ids.length ? db.select().from(users).where(inArray(users.id, ids)) : Promise.resolve([]);
+
 export async function blockedEither(a: number, b: number): Promise<boolean> {
   const either = or(
     and(eq(blocks.blockerId, a), eq(blocks.blockedId, b)),
