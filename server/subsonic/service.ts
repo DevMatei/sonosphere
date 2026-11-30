@@ -242,7 +242,7 @@ function streamResponse(upstream: Response): Response {
 
 export async function streamById(link: repo.Link, id: string, range: string | null): Promise<Response> {
   const result = await streamRequest(credentialsOf(link), id, link.tokenAuth, range, 15_000);
-  if (result.kind === "auth") return fail(400, "musicServerAuthFailed");
+  if (result.kind === "auth") return fail(400, "musicServerReconnect");
   if (result.kind === "missing") return fail(404, "musicServerNoMatch");
   if (result.kind !== "audio") return fail(502, "musicServerRequestFailed");
   return streamResponse(result.response);

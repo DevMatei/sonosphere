@@ -302,6 +302,7 @@ export default {
   invalidMusicServerUrl: "Enter the address of your music server, like https://music.example.com",
   musicServerUnreachable: "Couldn't reach that music server. Check the address and try again.",
   musicServerAuthFailed: "That server didn't accept those credentials.",
+  musicServerReconnect: "That music server rejected the saved sign-in. Reconnect it in settings.",
   musicServerRequestFailed: "The music server couldn't complete that request.",
   musicServerPrivateAddress:
     "That address is on a private network. Local music servers must be allowed by the site owner.",
