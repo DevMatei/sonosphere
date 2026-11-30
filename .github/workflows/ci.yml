@@ -138,16 +138,27 @@ jobs:
       - uses: ./.github/actions/setup-ci
         with:
           expected-sha: ${{ inputs.ref }}
+      - name: Cache successful migration check
+        id: migration-check
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/migrations-verified
+          key: ${{ runner.os }}-${{ runner.arch }}-migrations-verified-${{ hashFiles('drizzle.config.ts', 'server/db/schema.ts', 'server/db/migrations/**', 'package.json', 'bun.lock', '.github/actions/setup-ci/action.yml', '.github/workflows/ci.yml') }}
       - run: bun install --frozen-lockfile
+        if: steps.migration-check.outputs.cache-hit != 'true'
         timeout-minutes: 3
       - name: Migrations match the schema
+        if: steps.migration-check.outputs.cache-hit != 'true'
         timeout-minutes: 2
+        env:
+          MIGRATIONS_VERIFIED: ${{ runner.temp }}/migrations-verified
         run: |
           bun run db:generate
           if [ -n "$(git status --porcelain -- server/db/migrations)" ]; then
             echo "server/db/schema.ts changed without a migration. Run bun run db:generate and commit it."
             exit 1
           fi
+          touch "$MIGRATIONS_VERIFIED"
 
   audit:
     runs-on: ubuntu-latest
