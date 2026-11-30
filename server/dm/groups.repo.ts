@@ -100,17 +100,24 @@ export const listGroups = (
     .limit(limit);
 
 // The people someone has an accepted conversation with, which is who they may add to a group.
-export async function contacts(userId: number): Promise<(DmUser & Pick<User, "banned" | "dmPolicy">)[]> {
+export async function contacts(
+  userId: number
+): Promise<(Pick<DmUser, "id" | "username" | "realname" | "image"> & Pick<User, "banned" | "dmPolicy">)[]> {
   const other = sql`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.userHi} else ${dmThreads.userLo} end`;
-  return withCosmetics(
-    await db
-      .select({ ...personColumns, banned: users.banned, dmPolicy: users.dmPolicy })
-      .from(dmThreads)
-      .innerJoin(users, eq(users.id, other))
-      .where(and(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)), eq(dmThreads.status, "active")))
-      .orderBy(desc(dmThreads.lastAt))
-      .limit(200)
-  );
+  return db
+    .select({
+      id: users.id,
+      username: users.username,
+      realname: users.realname,
+      image: users.imageId,
+      banned: users.banned,
+      dmPolicy: users.dmPolicy,
+    })
+    .from(dmThreads)
+    .innerJoin(users, eq(users.id, other))
+    .where(and(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)), eq(dmThreads.status, "active")))
+    .orderBy(desc(dmThreads.lastAt))
+    .limit(200);
 }
 
 export async function activeThreadPeers(userId: number, ids: number[]): Promise<Set<number>> {

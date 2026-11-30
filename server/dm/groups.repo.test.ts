@@ -236,15 +236,17 @@ test("listGroups pages a viewer's groups by the last message", async () => {
 });
 
 test("contacts are the people in accepted conversations only", async () => {
-  state.contacts = [[true, null, null, null, 8, "peer", "Peer", null, false, "everyone"]];
+  state.contacts = [[8, "peer", "Peer", null, false, "everyone"]];
 
   const contacts = await repo.contacts(7);
 
   expect(contacts[0]).toMatchObject({ id: 8, username: "peer", banned: false, dmPolicy: "everyone" });
   const [query] = state.queries;
   expect(query!.sql).toContain('"dm_threads"."status" =');
+  expect(query!.sql).toContain('"users"."image_id"');
   expect(query!.sql).toContain("limit");
   expect(query!.params).toEqual([7, 7, 7, "active", 200]);
+  expect(state.queries).toHaveLength(1);
 });
 
 test("activeThreadPeers returns the accepted counterparts", async () => {
