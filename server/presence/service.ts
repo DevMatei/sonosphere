@@ -29,6 +29,8 @@ const STATE_LIFE = 10 * 60;
 // Discord drops a headless session after 20 minutes without an update
 const SESSION_LIFE = 20 * 60_000;
 const HEARTBEAT_EVERY = 15 * 60_000;
+// an unchanged session only needs refreshing before Discord's 20 minute idle drop
+const KEEPALIVE_MAX_AGE = (SESSION_LIFE - HEARTBEAT_EVERY - 60_000) / 1000;
 const SYNC_DEBOUNCE = 1500;
 const SYNC_LEASE = 30_000;
 const DEADLINE_SWEEP_EVERY = 250;
@@ -40,7 +42,14 @@ const LOGO_URL = `${SITE_URL}/pwa/icon-512.png`;
 const TEXT_LIMIT = 128;
 
 const sessionKey = (userId: number) => `presence-session:${userId}`;
-type Session = { token: string; trackId: number; startedAt: number; endAt: number; activityHash: string };
+type Session = {
+  token: string;
+  trackId: number;
+  startedAt: number;
+  endAt: number;
+  activityHash: string;
+  refreshedAt: number;
+};
 type PendingSync = { at: number; keepAlive: boolean };
 
 class Cooldown extends Error {
@@ -275,7 +284,9 @@ async function reconcile(userId: number, keepAlive: boolean, snapshot?: repo.Pla
     return;
   }
   scheduleExpiry(userId, next.endAt);
-  if (sameTrack && session.endAt === next.endAt && session.activityHash === next.activityHash && !keepAlive) return;
+  if (sameTrack && session.endAt === next.endAt && session.activityHash === next.activityHash) {
+    if (!keepAlive || session.refreshedAt + KEEPALIVE_MAX_AGE > now()) return;
+  }
 
   let access: string;
   try {
@@ -291,7 +302,7 @@ async function reconcile(userId: number, keepAlive: boolean, snapshot?: repo.Pla
   if (session) {
     const r = await retry(() => api.updateSession(access, session.token, activity));
     if (r.ok) {
-      await setJson(sessionKey(userId), { ...next, token: r.value.token }, SESSION_LIFE);
+      await setJson(sessionKey(userId), { ...next, refreshedAt: now(), token: r.value.token }, SESSION_LIFE);
       scheduleExpiry(userId, next.endAt);
       return;
     }
@@ -305,7 +316,7 @@ async function reconcile(userId: number, keepAlive: boolean, snapshot?: repo.Pla
   // A lost reply may still have created a session, so only retry outcomes that prove none was made.
   const r = await retry(() => api.createSession(access, activity), false);
   if (r.ok) {
-    await setJson(sessionKey(userId), { ...next, token: r.value.token }, SESSION_LIFE);
+    await setJson(sessionKey(userId), { ...next, refreshedAt: now(), token: r.value.token }, SESSION_LIFE);
     scheduleExpiry(userId, next.endAt);
   } else if (r.error.type === "unauthorized") await markBroken(userId);
 }

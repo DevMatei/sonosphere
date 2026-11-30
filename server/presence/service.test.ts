@@ -164,6 +164,13 @@ mock.module("./repo", () => ({
   },
 }));
 
+const intervals: { every: number; fn: () => void }[] = [];
+const realSetInterval = globalThis.setInterval;
+globalThis.setInterval = ((fn: () => void, every = 0) => {
+  intervals.push({ fn, every });
+  return realSetInterval(fn, every);
+}) as typeof setInterval;
+
 const service = await import("./service");
 
 const linkRow = (overrides: Record<string, unknown> = {}) => ({
@@ -225,6 +232,7 @@ beforeEach(() => {
   state.playing = [];
   state.updateResult = true;
   state.updates = [];
+  intervals.length = 0;
   state.saves = [];
   state.drops = [];
   state.discordId = null;
@@ -541,6 +549,7 @@ test("startPresence creates a session for a new now-playing track", async () => 
         startedAt: T - 30,
         endAt: T + 150,
         activityHash: expect.stringContaining("hash:"),
+        refreshedAt: T,
         token: "new-token",
       },
       ttl: 1_200_000,
@@ -703,6 +712,30 @@ test("startPresence retries a rate-limited sync at the cooldown deadline", async
 
   expect(state.creates).toHaveLength(2);
   expect(state.sets).toContainEqual(expect.objectContaining({ key: "presence-session:501" }));
+});
+
+test("startPresence skips a recent keep-alive and refreshes a stale one", async () => {
+  process.env.DISCORD_CLIENT_SECRET = "secret";
+  state.playing = [row(601)];
+
+  service.startPresence();
+  await waitFor(() => state.sets.length >= 1);
+  const heartbeat = intervals.find(({ every }) => every === 15 * 60_000)!.fn;
+
+  heartbeat();
+  await Bun.sleep(25);
+  expect(state.updateSessions).toHaveLength(0);
+
+  state.kv.set("presence-session:601", {
+    ...(state.kv.get("presence-session:601") as object),
+    refreshedAt: T - 300,
+  });
+  heartbeat();
+  await waitFor(() => state.updateSessions.length >= 1);
+  await finishHold();
+
+  expect(state.creates).toHaveLength(1);
+  expect(state.updateSessions).toHaveLength(1);
 });
 
 test("startPresence stores the rotated token after an update", async () => {
