@@ -272,32 +272,33 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true
     const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
     return { items: rows, total: total_ };
   }
-  const w = within(s);
   const ids = s.artistId ? [s.artistId] : s.artistIds;
-  const p = unionAll(
-    db.select({ userId: scrobbles.userId, artistId: scrobbles.artistId }).from(scrobbles).where(w),
-    db
-      .select({ userId: scrobbles.userId, artistId: trackArtists.artistId })
-      .from(scrobbles)
-      .innerJoin(trackArtists, eq(trackArtists.trackId, scrobbles.trackId))
-      .where(w)
-  ).as("p");
-  const mentioned = ids && inArray(p.artistId, ids);
+  const credits = sql`lateral (
+    select ${scrobbles.artistId}
+    union all
+    select ${trackArtists.artistId}
+    from ${trackArtists}
+    where ${trackArtists.trackId} = ${scrobbles.trackId}
+  ) as credit(artist_id)`;
+  const artistId = sql<number>`credit.artist_id`;
+  const w = and(within(s), ids && inArray(artistId, ids));
   const plays = count().as("playcount");
-  const heard = countDistinct(p.userId).as("listeners");
+  const heard = countDistinct(scrobbles.userId).as("listeners");
   const items = db
     .select({ ...artistCols, playcount: plays, listeners: heard })
-    .from(p)
-    .innerJoin(artists, eq(artists.id, p.artistId))
-    .where(mentioned)
+    .from(scrobbles)
+    .innerJoin(credits, sql`true`)
+    .innerJoin(artists, eq(artists.id, artistId))
+    .where(w)
     .groupBy(artists.id)
     .orderBy(...(s.global ? [desc(heard), desc(plays)] : [desc(plays), desc(heard)]), artists.name, artists.id)
     .limit(limit)
     .offset(offset);
   const count_ = db
-    .select({ c: countDistinct(p.artistId) })
-    .from(p)
-    .where(mentioned);
+    .select({ c: countDistinct(artistId) })
+    .from(scrobbles)
+    .innerJoin(credits, sql`true`)
+    .where(w);
   const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
   return { items: rows, total: total_ };
 }
