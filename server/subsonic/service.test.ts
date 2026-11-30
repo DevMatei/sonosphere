@@ -423,24 +423,20 @@ test("streaming uses password auth when the link was verified that way", async (
   expect(new Headers(state.calls[0]!.init?.headers).get("Range")).toBeNull();
 });
 
-test("an expired stream token is retried once and the working mode remembered", async () => {
+test("streaming trusts the mode verified at connect instead of retrying", async () => {
   state.responses = [new Response(null, { status: 401 }), new Response("audio", { status: 200 })];
 
-  expect(await (await streamById(link({ userId: 103 }) as never, "song", null)).text()).toBe("audio");
-  expect(state.calls).toHaveLength(2);
+  await expect(streamById(link({ userId: 103 }) as never, "song", null)).rejects.toMatchObject({
+    status: 400,
+    key: "musicServerAuthFailed",
+  });
+  expect(state.calls).toHaveLength(1);
   expect(queryOf(state.calls[0]!.url).get("t")).not.toBeNull();
-  expect(queryOf(state.calls[1]!.url).get("p")).not.toBeNull();
-  await Promise.resolve();
-  expect(state.tokenAuth).toEqual([{ userId: 103, password: "sealed:pw", tokenAuth: false }]);
-
-  state.responses = [new Response("again", { status: 200 })];
-  expect(await (await streamById(link({ userId: 103 }) as never, "song-2", null)).text()).toBe("again");
-  expect(state.calls).toHaveLength(3);
-  expect(queryOf(state.calls[2]!.url).get("p")).not.toBeNull();
+  expect(state.tokenAuth).toEqual([]);
 });
 
 test("streaming maps auth, missing and server failures", async () => {
-  state.responses = [new Response(null, { status: 401 }), new Response(null, { status: 401 })];
+  state.responses = [new Response(null, { status: 401 })];
   await expect(streamById(link({ userId: 104 }) as never, "song", null)).rejects.toMatchObject({
     status: 400,
     key: "musicServerAuthFailed",
@@ -472,11 +468,11 @@ test("streaming maps auth, missing and server failures", async () => {
 });
 
 test("streaming reads auth and missing errors from a JSON reply", async () => {
-  state.responses = [
-    json({ "subsonic-response": { status: "failed", error: { code: 40 } } }),
-    new Response("audio", { status: 200 }),
-  ];
-  expect(await (await streamById(link({ userId: 105 }) as never, "song", null)).text()).toBe("audio");
+  state.responses = [json({ "subsonic-response": { status: "failed", error: { code: 40 } } })];
+  await expect(streamById(link({ userId: 105 }) as never, "song", null)).rejects.toMatchObject({
+    status: 400,
+    key: "musicServerAuthFailed",
+  });
 
   state.responses = [json({ "subsonic-response": { status: "failed", error: { code: 70 } } })];
   await expect(streamById(link({ userId: 105 }) as never, "song", null)).rejects.toMatchObject({
