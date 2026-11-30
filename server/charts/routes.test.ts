@@ -299,6 +299,15 @@ test("a completed album chart returns the rendered image and names", async () =>
   expect(cells[1]).toMatchObject({ top: "Blur", bottom: null, plays: "12 plays", image: null, censored: true });
 });
 
+test("chart thumbnails are reused across renders", async () => {
+  state.gatherResult = { status: "Ok", items: [item({ image: "thumb-cache" })] };
+
+  await request("/api/charts", "POST", chart());
+  await request("/api/charts", "POST", chart());
+
+  expect(state.pictures).toEqual(["thumb-cache:full"]);
+});
+
 test("artist charts and artist-filtered album charts show different titles", async () => {
   state.gatherResult = { status: "Ok", items: [item()] };
 

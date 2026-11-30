@@ -155,19 +155,36 @@ function music(locale: Locale): Promise<Music> {
   return hit;
 }
 
+const THUMB_TTL_MS = 5 * 60_000;
+const THUMB_LIMIT = 512;
+const thumbs = new Map<string, { value: string | null; expires: number }>();
+
+async function thumbnail(id: string, small: boolean): Promise<string | null> {
+  const key = `${id}:${small ? "s" : "l"}`;
+  const hit = thumbs.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  if (hit) thumbs.delete(key);
+  const pic = await picture(id, small).catch(() => null);
+  const value = pic ? Buffer.from(pic.data).toString("base64") : null;
+  thumbs.delete(key);
+  thumbs.set(key, { value, expires: Date.now() + THUMB_TTL_MS });
+  if (thumbs.size > THUMB_LIMIT) thumbs.delete(thumbs.keys().next().value!);
+  return value;
+}
+
 async function cells(items: ChartItem[], req: ChartRequest, size: number, locale: Locale): Promise<RenderCell[]> {
   const words = await music(locale);
   const small = size <= 320;
   return Promise.all(
     items.map(async (item, index) => {
-      const pic = item.image && !item.censored ? await picture(item.image, small).catch(() => null) : null;
+      const pic = item.image && !item.censored ? await thumbnail(item.image, small) : null;
       const onlyAlbums = req.kind === "albums" && req.artist.trim();
       return {
         index,
         top: req.kind === "artists" ? item.artist : onlyAlbums ? item.album : item.artist,
         bottom: req.kind === "albums" && !onlyAlbums ? item.album : null,
         plays: req.titles === "plays" && item.plays ? format(locale, words.chartPlays!, { count: item.plays }) : null,
-        image: pic ? Buffer.from(pic.data).toString("base64") : null,
+        image: pic,
         censored: item.censored,
         nsfw: item.nsfw,
       };
