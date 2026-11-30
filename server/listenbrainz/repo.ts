@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, lt, max, min, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, max, min, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/client";
 import { albums, artists, listenImports, lovedTracks, recordingMbids, scrobbles, tracks, users } from "../db/schema";
 import { like, norm } from "../util";
@@ -33,34 +33,32 @@ const listenCols = {
 
 /** Newest first. Only `min` given pages forward from it, as ListenBrainz does. */
 export async function listens(userId: number, min_: number, max_: number, limit: number): Promise<Listen[]> {
+  if (limit === 0) return [];
   const c = [eq(scrobbles.userId, userId)];
   if (min_) c.push(gt(scrobbles.playedAt, min_));
   if (max_) c.push(lt(scrobbles.playedAt, max_));
   const forward = !!min_ && !max_;
-  const query = () =>
-    db
-      .select({ id: scrobbles.id, playedAt: scrobbles.playedAt, ...listenCols })
-      .from(scrobbles)
-      .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
-      .innerJoin(artists, eq(artists.id, tracks.artistId))
-      .leftJoin(albums, eq(albums.id, scrobbles.albumId));
-  const rows = await query()
+
+  const order = forward ? asc : desc;
+  const boundary = db
+    .select({ playedAt: scrobbles.playedAt })
+    .from(scrobbles)
     .where(and(...c))
-    .orderBy(
-      forward ? asc(scrobbles.playedAt) : desc(scrobbles.playedAt),
-      forward ? asc(scrobbles.id) : desc(scrobbles.id)
-    )
-    .limit(limit);
-  const edge = rows.at(-1);
-  if (edge) {
-    const tied = await query()
-      .where(and(...c, eq(scrobbles.playedAt, edge.playedAt)))
-      .orderBy(asc(scrobbles.id));
-    const unique = new Map([...rows, ...tied].map((row) => [row.id, row]));
-    rows.splice(0, rows.length, ...unique.values());
-  }
-  rows.sort((a, b) => (forward ? a.playedAt - b.playedAt || a.id - b.id : b.playedAt - a.playedAt || b.id - a.id));
-  return rows.map(({ id: _, ...listen }) => listen);
+    .orderBy(order(scrobbles.playedAt))
+    .offset(limit - 1)
+    .limit(1);
+
+  // Timestamp-only cursors would skip any omitted listens at the page boundary.
+  const cutoff = sql`coalesce((${boundary}), ${forward ? 2147483647 : -2147483648}::integer)`;
+  c.push(forward ? lte(scrobbles.playedAt, cutoff) : gte(scrobbles.playedAt, cutoff));
+  return db
+    .select({ playedAt: scrobbles.playedAt, ...listenCols })
+    .from(scrobbles)
+    .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
+    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .leftJoin(albums, eq(albums.id, scrobbles.albumId))
+    .where(and(...c))
+    .orderBy(order(scrobbles.playedAt), order(scrobbles.id));
 }
 
 export async function listenSpan(userId: number): Promise<{ oldest: number; latest: number; count: number }> {
