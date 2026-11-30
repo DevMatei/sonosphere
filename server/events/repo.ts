@@ -145,6 +145,18 @@ export const countEvents = async (f: Filter): Promise<number> => {
   return row?.c ?? 0;
 };
 
+/** One round trip for every candidate, so a near search cannot scan the table once per fallback. */
+export async function countEventsMany(filters: Filter[]): Promise<number[]> {
+  if (!filters.length) return [];
+  const parts = filters.map(
+    (f, index) => sql`select ${index} as idx, count(*)::int as c from ${events} where ${matching(f) ?? sql`true`}`
+  );
+  const rows = await db.execute<{ idx: number; c: number }>(sql.join(parts, sql` union all `));
+  const counts = new Array<number>(filters.length).fill(0);
+  for (const row of rows) counts[Number(row.idx)] = Number(row.c);
+  return counts;
+}
+
 /** The latest 40 people who gave this answer. */
 export const attendees = async (eventId: number, status: Attendance): Promise<PublicUser[]> =>
   withCosmetics(

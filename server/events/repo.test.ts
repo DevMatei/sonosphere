@@ -23,6 +23,7 @@ const state = {
   queries: [] as Query[],
   events: [] as unknown[][],
   count: 0,
+  counts: [] as number[],
   attendance: [] as unknown[][],
   attendees: [] as unknown[][],
   places: [] as unknown[][],
@@ -49,6 +50,7 @@ const db = drizzle(async (sql, params) => {
   if (query.includes('from "event_attendance"') && query.includes('inner join "users"'))
     return { rows: state.attendees };
   if (query.includes('from "event_attendance"')) return { rows: state.attendance };
+  if (query.includes("union all")) return { rows: state.counts.map((c, idx) => ({ idx, c })) };
   if (query.includes('from "events"') && query.includes("group by")) return { rows: state.places };
   if (query.includes("count(*)")) return { rows: [[state.count]] };
   if (query.includes('from "events"')) return { rows: state.events };
@@ -78,6 +80,7 @@ beforeEach(() => {
   state.queries = [];
   state.events = [];
   state.count = 0;
+  state.counts = [];
   state.attendance = [];
   state.attendees = [];
   state.places = [];
@@ -145,6 +148,26 @@ test("countEvents returns the row count or zero", async () => {
   state.count = 0;
   expect(await repo.countEvents({})).toBe(0);
   expect(state.queries[0]!.sql).toContain("count(*)");
+});
+
+test("countEventsMany counts every candidate in one query", async () => {
+  state.counts = [0, 3, 9];
+
+  const counts = await repo.countEventsMany([
+    { near: { lat: 52, lon: 13, km: 150 } },
+    { near: { lat: 52, lon: 13, km: 400 } },
+    { country: "Germany" },
+  ]);
+
+  expect(counts).toEqual([0, 3, 9]);
+  expect(state.queries).toHaveLength(1);
+  expect(state.queries[0]!.sql).toContain("union all");
+  expect(state.queries[0]!.sql).toContain('select $1 as idx, count(*)::int as c from "events"');
+});
+
+test("countEventsMany skips the query for no candidates", async () => {
+  expect(await repo.countEventsMany([])).toEqual([]);
+  expect(state.queries).toHaveLength(0);
 });
 
 test("filters by id, start bounds, country and city", async () => {

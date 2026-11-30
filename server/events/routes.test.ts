@@ -85,6 +85,13 @@ mock.module("./repo", () => ({
     const next = state.counts.shift();
     return typeof next === "number" ? next : state.total;
   },
+  countEventsMany: async (filters: unknown[]) => {
+    record("countMany")(filters);
+    return filters.map(() => {
+      const next = state.counts.shift();
+      return typeof next === "number" ? next : state.total;
+    });
+  },
   places: async (...args: unknown[]) => {
     record("places")(...args);
     return state.places;
@@ -217,8 +224,9 @@ test("near prefers the city picked by hand over the connection headers", async (
   const response = await request("/api/events?when=near&country=Germany&city=Berlin");
 
   expect(response.status).toBe(200);
-  const count = state.entries.find((e) => e.name === "count")!;
-  expect(count.args[0]).toMatchObject({ country: "Germany", city: "Berlin" });
+  const counts = state.entries.filter((e) => e.name === "countMany");
+  expect(counts).toHaveLength(1);
+  expect(counts[0]!.args[0]).toMatchObject([{ country: "Germany", city: "Berlin" }, { country: "Germany" }]);
   const list = state.entries.find((e) => e.name === "list")!;
   expect(list.args[0]).toMatchObject({ country: "Germany", city: "Berlin" });
   const body = await json<{ near: unknown; total: number }>(response);
@@ -232,7 +240,9 @@ test("a hand-picked city with no local events widens to the country", async () =
 
   const response = await request("/api/events?when=near&country=Germany&city=Berlin");
 
-  expect(state.entries.filter((e) => e.name === "count")).toHaveLength(2);
+  const counts = state.entries.filter((e) => e.name === "countMany");
+  expect(counts).toHaveLength(1);
+  expect(counts[0]!.args[0]).toMatchObject([{ country: "Germany", city: "Berlin" }, { country: "Germany" }]);
   const list = state.entries.find((e) => e.name === "list")!;
   expect(list.args[0]).toMatchObject({ country: "Germany" });
   expect((list.args[0] as Record<string, unknown>).city).toBeUndefined();
@@ -243,13 +253,16 @@ test("a hand-picked city with no local events widens to the country", async () =
 
 test("a connection coordinate tries 150 km, then 400 km", async () => {
   state.place = { lat: 52.52, lon: 13.405, city: "Berlin", country: "Germany" };
-  state.counts = [0, 3];
+  state.counts = [0, 3, 9];
 
   const response = await request("/api/events?when=near");
 
-  const counts = state.entries.filter((e) => e.name === "count");
-  expect(counts[0]!.args[0]).toMatchObject({ near: { lat: 52.52, lon: 13.405, km: 150 } });
-  expect(counts[1]!.args[0]).toMatchObject({ near: { lat: 52.52, lon: 13.405, km: 400 } });
+  const counts = state.entries.filter((e) => e.name === "countMany");
+  expect(counts).toHaveLength(1);
+  const [tries] = counts[0]!.args as [Record<string, unknown>[]];
+  expect(tries[0]).toMatchObject({ near: { lat: 52.52, lon: 13.405, km: 150 } });
+  expect(tries[1]).toMatchObject({ near: { lat: 52.52, lon: 13.405, km: 400 } });
+  expect(tries[2]).toMatchObject({ country: "Germany" });
   const list = state.entries.find((e) => e.name === "list")!;
   expect(list.args[0]).toMatchObject({ near: { lat: 52.52, lon: 13.405, km: 400 } });
   const body = await json<{ near: unknown; total: number }>(response);
@@ -262,7 +275,7 @@ test("no location at all yields an empty, unreachable list", async () => {
 
   const list = state.entries.find((e) => e.name === "list")!;
   expect(list.args[0]).toMatchObject({ id: -1, from: expect.any(Number) });
-  expect(state.entries.some((e) => e.name === "count")).toBe(false);
+  expect(state.entries.some((e) => e.name === "count" || e.name === "countMany")).toBe(false);
   expect(await json<{ total: number; near: unknown }>(response)).toMatchObject({ total: 0, near: null });
 });
 
@@ -273,6 +286,9 @@ test("a country picked by hand without a city searches the whole country", async
 
   const list = state.entries.find((e) => e.name === "list")!;
   expect(list.args[0]).toMatchObject({ country: "Germany" });
+  const counts = state.entries.filter((e) => e.name === "countMany");
+  expect(counts).toHaveLength(1);
+  expect(counts[0]!.args[0]).toMatchObject([{ country: "Germany" }]);
   const body = await json<{ near: unknown; total: number }>(response);
   expect(body.near).toMatchObject({ wide: false, manual: true });
   expect(body.total).toBe(0);

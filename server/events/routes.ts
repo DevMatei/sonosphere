@@ -44,17 +44,14 @@ async function nearFilter(f: repo.Filter, at: Place | null, manual: boolean) {
     tries.push({ ...f, country: at.country, city: at.city });
   }
   tries.push({ ...f, country: at.country });
-  let pick = tries.length - 1;
-  let total: number | undefined;
-  for (let i = 0; i < pick; i++) {
-    const count = await repo.countEvents(tries[i]!);
-    if (count > 0) {
-      total = count;
-      pick = i;
-      break;
-    }
-  }
-  return { filter: tries[pick]!, near: { city: at.city, country: at.country, wide: pick > 0, manual }, total };
+  const counts = await repo.countEventsMany(tries);
+  const found = counts.findIndex((count) => count > 0);
+  const pick = found === -1 ? tries.length - 1 : found;
+  return {
+    filter: tries[pick]!,
+    near: { city: at.city, country: at.country, wide: pick > 0, manual },
+    total: counts[pick]!,
+  };
 }
 
 router.get<EventList>("/api/events", async (c) => {
