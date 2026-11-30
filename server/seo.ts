@@ -89,12 +89,53 @@ const LEADER_TITLE_KEYS = {
   loves: "leaderLoves",
 } as const satisfies Record<LeaderBoard, keyof typeof en.music>;
 const own = (map: object, key: string) => Object.hasOwn(map, key);
-const summary = (s: string) => Array.from(s.replace(/\s+/g, " ").trim()).slice(0, 180).join("");
-const idOf = (s: string) => (/^\d+$/.test(s) && Number(s) > 0 && Number(s) <= 2147483647 ? Number(s) : 0);
+
+const CACHE_LIMIT = 1024;
+// Long user-authored text stays out of the cache.
+const CACHE_MAX_KEY = 512;
+
+function boundedCache<K, V>(limit: number) {
+  const entries = new Map<K, V>();
+  return {
+    get(key: K): V | undefined {
+      const value = entries.get(key);
+      if (value === undefined) return undefined;
+      entries.delete(key);
+      entries.set(key, value);
+      return value;
+    },
+    set(key: K, value: V): void {
+      entries.delete(key);
+      entries.set(key, value);
+      if (entries.size > limit) entries.delete(entries.keys().next().value!);
+    },
+    delete(key: K): void {
+      entries.delete(key);
+    },
+  };
+}
+
+function memoize<T>(compute: (key: string) => T): (key: string) => T {
+  const cache = boundedCache<string, T>(CACHE_LIMIT);
+  return (key) => {
+    const cached = cache.get(key);
+    if (cached !== undefined) return cached;
+    const value = compute(key);
+    if (key.length <= CACHE_MAX_KEY) cache.set(key, value);
+    return value;
+  };
+}
+
+const collapse = (s: string) => Array.from(s.replace(/\s+/g, " ").trim()).slice(0, 180).join("");
+const summary = memoize(collapse);
+const parseId = (s: string) => (/^\d+$/.test(s) && Number(s) > 0 && Number(s) <= 2147483647 ? Number(s) : 0);
+const idOf = memoize(parseId);
+const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const escapeText = (s: string) => s.replace(/[&<>"]/g, (c) => HTML_ESCAPES[c]!);
+export const escape = memoize(escapeText);
 /** Absolute site URL for a local path; external links and protocol-relative URLs stay as they are. */
-export const absolute = (path: string) => (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path) ? path : `${SITE_URL}${path}`);
-export const escape = (s: string) =>
-  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const absolutePath = (path: string) => (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path) ? path : `${SITE_URL}${path}`);
+export const absolute = memoize(absolutePath);
 
 type Page = {
   title: string;
@@ -336,27 +377,36 @@ async function lookup(url: URL): Promise<Page> {
   return unknownRoute;
 }
 
-const catalogSeo = new Map<string, { page: Page; expires: number }>();
-const CATALOG_SEO_TTL = 2 * 60 * 1000;
-const CATALOG_SEO_LIMIT = 1024;
+const PAGE_SEO_TTL = 2 * 60 * 1000;
+const pageSeoCache = boundedCache<string, { page: Page; expires: number }>(CACHE_LIMIT);
 const defaultPage: Page = { title: "Sonosphere", description: landing["/"][1] };
 
+function pageKey(url: URL): string {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  return path.toLowerCase() === "/search" ? `/search?q=${summary(url.searchParams.get("q") || "")}` : path;
+}
+
+function cachedPage(key: string): Page | undefined {
+  const cached = pageSeoCache.get(key);
+  if (!cached) return undefined;
+  if (cached.expires <= Date.now()) {
+    pageSeoCache.delete(key);
+    return undefined;
+  }
+  return cached.page;
+}
+
 export async function pageSeo(url: URL, signedIn: boolean): Promise<Page> {
-  const path = url.pathname.replace(/\/+$/, "");
+  const path = url.pathname.replace(/\/+$/, "") || "/";
   const catalog = /^\/(?:music|tag)\/[^/]+/i.test(path);
   if (catalog && signedIn) return defaultPage;
-  if (catalog) {
-    const cached = catalogSeo.get(path);
-    if (cached && cached.expires > Date.now()) return cached.page;
-  }
+  const key = pageKey(url);
+  const cached = cachedPage(key);
+  if (cached) return cached;
   try {
     const page = await lookup(url);
     if (!page.index && page.path && /\/\+wiki\/*$/i.test(url.pathname)) page.sharePath = `${page.path}/+wiki`;
-    if (catalog && page.path) {
-      catalogSeo.delete(path);
-      catalogSeo.set(path, { page, expires: Date.now() + CATALOG_SEO_TTL });
-      if (catalogSeo.size > CATALOG_SEO_LIMIT) catalogSeo.delete(catalogSeo.keys().next().value!);
-    }
+    if (!page.status) pageSeoCache.set(key, { page, expires: Date.now() + PAGE_SEO_TTL });
     return page;
   } catch (error) {
     if (error instanceof URIError || (error instanceof HttpError && error.status === 404)) return missing;
