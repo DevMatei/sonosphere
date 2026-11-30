@@ -103,8 +103,14 @@ async function refreshSiteTotals(): Promise<SiteTotals> {
         (SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE oid = 'scrobbles'::regclass AND reltuples >= 0),
         (SELECT count(*) FROM ${scrobbles})
       ) AS scrobbles,
-      (SELECT count(*) FROM ${users}) AS users,
-      (SELECT count(*) FROM ${artists}) AS artists,
+      COALESCE(
+        (SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE oid = 'users'::regclass AND reltuples >= 0),
+        (SELECT count(*) FROM ${users})
+      ) AS users,
+      COALESCE(
+        (SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE oid = 'artists'::regclass AND reltuples >= 0),
+        (SELECT count(*) FROM ${artists})
+      ) AS artists,
       COALESCE(
         (SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE oid = 'tracks'::regclass AND reltuples >= 0),
         (SELECT count(*) FROM ${tracks})

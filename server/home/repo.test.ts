@@ -197,6 +197,7 @@ test("site totals use table statistics and cache for a day", async () => {
   state.siteTotalsRows = [{ scrobbles: 12_345, users: 99, artists: 88, tracks: 777 }];
 
   expect(await siteTotals()).toEqual({ scrobbles: 12_345, users: 99, artists: 88, tracks: 777 });
+  expect(state.queries[0]!.sql.match(/reltuples >= 0/g)).toHaveLength(4);
   expect(state.writes[0]).toMatchObject({ key: "site-totals:v2", ttl: 24 * 60 * 60_000 });
   const before = state.queries.length;
 
