@@ -20,6 +20,7 @@ const state = {
   friendLoveRows: [] as Row[],
   lovedRows: [] as Row[],
   listenerRows: [] as Row[],
+  windowDevotedRows: [] as Row[],
   devotedRows: [] as Row[],
   devotionRows: [] as Row[],
   loveRows: [] as Row[],
@@ -45,6 +46,12 @@ const proxy = drizzle(async (query, params) => {
     if (text.includes('from "loved_tracks"') && text.includes('"follows"."follower_id"')) return state.friendLoveRows;
     if (text.startsWith('select "track_id" from "loved_tracks"')) return state.lovedRows;
     if (text.includes("listener_stats")) return state.listenerRows;
+    if (text.includes('from "scrobbles"') && text.includes('group by "scrobbles"."user_id", "scrobbles"."artist_id"')) {
+      return state.windowDevotedRows;
+    }
+    if (text.includes('from "scrobbles"') && text.includes('group by "scrobbles"."user_id"')) {
+      return state.devotionRows;
+    }
     if (text.includes('from "user_artists"') && text.includes("distinct on")) return state.devotedRows;
     if (text.includes('from "users"') && text.includes('from "user_tracks"') && text.includes('from "user_artists"')) {
       return state.devotionRows;
@@ -146,6 +153,7 @@ beforeEach(() => {
   state.friendLoveRows = [];
   state.lovedRows = [];
   state.listenerRows = [];
+  state.windowDevotedRows = [];
   state.devotedRows = [];
   state.devotionRows = [];
   state.loveRows = [];
@@ -307,6 +315,22 @@ test("a cold leaderboard build ranks listeners, fans and loves and caches them",
   expect(totals.sql).toContain("left join");
   expect(totals.sql.match(/group by/gi)).toHaveLength(2);
   expect(totals.params).toContain(1);
+});
+
+test("a windowed leaderboard bounds devotion to the ranked listeners", async () => {
+  state.listenerRows = [[9_000, 4_000, 1, true, "default", null, null, 1, "user1", "", "", null, 1_000, 500, 100]];
+  state.windowDevotedRows = [[true, "default", null, null, 1, "user1", "", "", null, 500, "Artist 1"]];
+  state.devotionRows = [[1, 5_000]];
+  state.loveRows = [[true, "default", null, null, 1, "user1", "", "", null, 50]];
+
+  const board = await leaderboard("7day");
+
+  expect(board.devoted[0]).toMatchObject({ id: 1, artist: "Artist 1", share: 0.1 });
+  const fanQuery = state.queries.find((query) =>
+    query.sql.includes('group by "scrobbles"."user_id", "scrobbles"."artist_id"')
+  )!;
+  expect(fanQuery.sql).toContain('"scrobbles"."user_id" in');
+  expect(fanQuery.params).toContain(1);
 });
 
 test("a cold leaderboard without the build lock reports that it is warming", async () => {

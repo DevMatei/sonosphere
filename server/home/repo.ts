@@ -263,13 +263,13 @@ async function loveBoard(from: number): Promise<Leader[]> {
 }
 
 /** Each open listener's most played artist, the biggest such devotion first, with its share of their plays. */
-async function devotedBoard(from: number): Promise<FanEntry[]> {
+async function devotedBoard(from: number, userIds?: number[]): Promise<FanEntry[]> {
   const pairs = from
     ? db
         .select({ userId: scrobbles.userId, artistId: scrobbles.artistId, n: count().as("n") })
         .from(scrobbles)
         .innerJoin(users, eq(users.id, scrobbles.userId))
-        .where(and(ranked, gte(scrobbles.playedAt, from)))
+        .where(and(ranked, gte(scrobbles.playedAt, from), inArray(scrobbles.userId, userIds ?? [])))
         .groupBy(scrobbles.userId, scrobbles.artistId)
         .as("p")
     : db
@@ -366,7 +366,17 @@ const BUILD_LEASE = 5_000;
 
 async function buildStandings(period: LeaderPeriod, key: string): Promise<Standings> {
   const from = since(period);
-  const queries = [listenerStandings(from), devotedBoard(from), loveBoard(from)] as const;
+  const listener = listenerStandings(from);
+  // Windowed devotion only ranks listeners the standing already found, so the scan is bounded.
+  const fans = from
+    ? listener.then(({ listeners }) =>
+        devotedBoard(
+          from,
+          listeners.map((entry) => entry.id)
+        )
+      )
+    : devotedBoard(from);
+  const queries = [listener, fans, loveBoard(from)] as const;
   try {
     const [{ totals, listeners }, fans, loves] = await Promise.all(queries);
     const out: Standings = {
