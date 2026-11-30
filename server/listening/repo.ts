@@ -21,7 +21,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { playImage, trackImage } from "../catalog/art";
-import { union, unionAll } from "drizzle-orm/pg-core";
+import { union } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import { localTimestamp, timeBucket, type Bucket } from "../db/dialect";
 import { exclusive, getJson, setJson } from "../kv";
@@ -46,7 +46,6 @@ import {
   getOrCreateAlbumTx,
   getOrCreateArtistIdsTx,
   getOrCreateArtistTx,
-  getOrCreateTrackTx,
   getOrCreateTracksTx,
   resolveTrackTx,
   withArtistEvidence,
@@ -733,37 +732,33 @@ export async function counts(s: Scope): Promise<Counts> {
     }
     return r;
   }
-  const row = first(
-    db
-      .select({
-        playcount: count(),
-        listeners: countDistinct(scrobbles.userId),
-        albums: countDistinct(scrobbles.albumId),
-        tracks: countDistinct(scrobbles.trackId),
-      })
-      .from(scrobbles)
-      .where(within(s))
-  );
-  // Deduplicate played tracks before looking up credits, rather than joining every play.
-  const playedTracks = db
-    .$with("played_tracks")
-    .as(
-      db.selectDistinct({ trackId: scrobbles.trackId, artistId: scrobbles.artistId }).from(scrobbles).where(within(s))
-    );
-  const primary = db.select({ artistId: playedTracks.artistId }).from(playedTracks);
-  const credited = db
-    .select({ artistId: trackArtists.artistId })
-    .from(playedTracks)
-    .innerJoin(trackArtists, eq(trackArtists.trackId, playedTracks.trackId));
-  const artists = total(
-    db
-      .with(playedTracks)
-      .select({ c: sql<number>`count(distinct artist_id)::int` })
-      .from(unionAll(primary, credited).as("a"))
-  );
+  // One scan feeds every counter: totals from the plays, artists from their primary and credited ids.
+  const row = db.execute<Counts>(sql`
+    WITH played AS MATERIALIZED (
+      SELECT ${scrobbles.trackId} AS track_id, ${scrobbles.artistId} AS artist_id,
+             ${scrobbles.userId} AS user_id, ${scrobbles.albumId} AS album_id
+      FROM ${scrobbles}
+      WHERE ${within(s)}
+    ), totals AS (
+      SELECT count(*)::int AS playcount,
+             count(DISTINCT user_id)::int AS listeners,
+             count(DISTINCT album_id)::int AS albums,
+             count(DISTINCT track_id)::int AS tracks
+      FROM played
+    ), artist_ids AS (
+      SELECT artist_id FROM played
+      UNION
+      SELECT c.artist_id
+      FROM (SELECT DISTINCT track_id FROM played) p
+      JOIN ${trackArtists} c ON c.track_id = p.track_id
+    )
+    SELECT totals.*, (SELECT count(*)::int FROM artist_ids) AS artists
+    FROM totals
+  `);
   const base = !s.userId && !s.artistIds && allTime(s) ? baseFor(s) : null;
-  const [totals, artistCount, b] = await Promise.all([row, artists, base]);
-  const r: Counts = { ...(totals ?? { ...EMPTY, albums: 0, tracks: 0 }), artists: artistCount };
+  const [rows, b] = await Promise.all([row, base]);
+  const totals = rows[0];
+  const r: Counts = { ...(totals ?? { ...EMPTY, albums: 0, tracks: 0, artists: 0 }) };
   // all-time totals for a single artist, album or track include any imported base totals
   if (b) {
     r.listeners += b.l;
