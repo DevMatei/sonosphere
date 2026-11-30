@@ -12,7 +12,7 @@ const db = drizzle(async (query, params) => {
 
 mock.module("../db/client", () => ({ db }));
 
-const { listenSpan } = await import("./repo");
+const { listenSpan, listens } = await import("./repo");
 
 beforeEach(() => {
   state.rows = [];
@@ -34,4 +34,31 @@ test("listenSpan reads only the oldest and latest timestamps", async () => {
 
 test("listenSpan defaults a listener without plays to zero", async () => {
   expect(await listenSpan(7)).toEqual({ oldest: 0, latest: 0 });
+});
+
+test("listens reads each page once and keeps the boundary ties", async () => {
+  state.rows = [[]];
+
+  expect(await listens(7, 0, 0, 25)).toEqual([]);
+
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql.toLowerCase()).toContain("fetch first");
+  expect(query!.sql.toLowerCase()).toContain("with ties");
+  expect(query!.sql.toLowerCase()).not.toContain("offset");
+  expect(query!.params).toContain(25);
+});
+
+test("listens pages forward and backward from the timestamp bound", async () => {
+  state.rows = [[]];
+  await listens(7, 100, 0, 5);
+
+  const [forward] = state.queries;
+  expect(forward!.sql).toContain('"played_at" > $2');
+  expect(forward!.sql).toContain("ASC");
+
+  state.queries = [];
+  state.rows = [[]];
+  await listens(7, 0, 0, 5);
+  expect(state.queries[0]!.sql).toContain("DESC");
 });

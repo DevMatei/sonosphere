@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, max, min, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, lt, max, min, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/client";
 import { albums, artists, listenImports, lovedTracks, recordingMbids, scrobbles, tracks, users } from "../db/schema";
 import { like, norm } from "../util";
@@ -39,26 +39,22 @@ export async function listens(userId: number, min_: number, max_: number, limit:
   if (max_) c.push(lt(scrobbles.playedAt, max_));
   const forward = !!min_ && !max_;
 
-  const order = forward ? asc : desc;
-  const boundary = db
-    .select({ playedAt: scrobbles.playedAt })
-    .from(scrobbles)
-    .where(and(...c))
-    .orderBy(order(scrobbles.playedAt))
-    .offset(limit - 1)
-    .limit(1);
-
-  // Timestamp-only cursors would skip any omitted listens at the page boundary.
-  const cutoff = sql`coalesce((${boundary}), ${forward ? 2147483647 : -2147483648}::integer)`;
-  c.push(forward ? lte(scrobbles.playedAt, cutoff) : gte(scrobbles.playedAt, cutoff));
-  return db
-    .select({ playedAt: scrobbles.playedAt, ...listenCols })
-    .from(scrobbles)
-    .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .leftJoin(albums, eq(albums.id, scrobbles.albumId))
-    .where(and(...c))
-    .orderBy(order(scrobbles.playedAt), order(scrobbles.id));
+  // Timestamp-only cursors would skip any omitted listens at the page boundary, so ties come along in the same scan.
+  const rows = await db.execute<Listen & { id: number }>(sql`
+    SELECT ${scrobbles.id} AS id, ${scrobbles.playedAt} AS "playedAt", ${tracks.id} AS "trackId",
+      ${tracks.title} AS title, ${tracks.duration} AS duration, ${artists.name} AS artist,
+      ${artists.mbid} AS "artistMbid", ${albums.title} AS album, ${albums.mbid} AS "albumMbid",
+      ${recordingMbid(tracks.id)} AS "recordingMbid"
+    FROM ${scrobbles}
+    JOIN ${tracks} ON ${tracks.id} = ${scrobbles.trackId}
+    JOIN ${artists} ON ${artists.id} = ${tracks.artistId}
+    LEFT JOIN ${albums} ON ${albums.id} = ${scrobbles.albumId}
+    WHERE ${and(...c)}
+    ORDER BY ${scrobbles.playedAt} ${forward ? sql`ASC` : sql`DESC`}
+    FETCH FIRST (${limit}) ROWS WITH TIES
+  `);
+  rows.sort((a, b) => (forward ? a.playedAt - b.playedAt || a.id - b.id : b.playedAt - a.playedAt || b.id - a.id));
+  return rows.map(({ id: _, ...listen }) => listen);
 }
 
 export async function listenSpan(userId: number): Promise<{ oldest: number; latest: number }> {
