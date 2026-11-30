@@ -151,7 +151,6 @@ apply_migrations() {
 # New replicas start beside the old ones (the app binds with reusePort). The old ones keep serving until retire stops
 # them after the release is announced.
 replace_services() {
-  $COMPOSE up -d --wait postgres valkey caddy backup || return 1
   old=$($COMPOSE ps -q app)
   if ! $COMPOSE up -d --wait --no-deps --no-recreate --scale app=$(($(echo $old | wc -w) + 2)) app; then
     $COMPOSE ps -aq app | grep -vxF "$old" | xargs -r docker rm -f > /dev/null
@@ -171,10 +170,15 @@ retire() {
 ship() {
   set -e
   migrating=
+  $COMPOSE up -d --wait postgres valkey caddy backup > /tmp/infra.log 2>&1 &
+  infra=$!
   if ! migrates "$1"; then
     echo "no migrations since the live commit, skipping backup and preflight"
-    timed "App image pull" pull "$1" || return $?
+    timed "App image pull" pull "$1" || { wait $infra; return 1; }
   else
+    # The backup runs inside the backup service, so that has to settle first.
+    wait $infra || { cat /tmp/infra.log; return 1; }
+    infra=
     backup_stamp=$(date -u +%Y%m%d-%H%M%S)
     backup_db "$backup_stamp" > /tmp/backup.log 2>&1 &
     backup=$!
@@ -186,6 +190,10 @@ ship() {
     cat /tmp/backup.log
     timed "Preflight" preflight "$1" "/opt/spin-backup/spin-$backup_stamp-deploy.dump" || return $?
     migrating=1
+  fi
+  if [ -n "$infra" ] && ! wait $infra; then
+    cat /tmp/infra.log
+    return 1
   fi
   previous=$(docker image inspect -f '{{.Id}}' sonosphere:live 2>/dev/null || true)
   docker tag "sonosphere:$1" sonosphere:live || return $?

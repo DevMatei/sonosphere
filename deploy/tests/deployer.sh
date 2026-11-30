@@ -9,7 +9,7 @@ mkdir "$fixture/bin" "$fixture/source" "$fixture/dumps"
 # Relocate the production paths; all external deploy operations go through fixture commands.
 sed -e "s|/opt/spin-backup|$fixture/dumps|g" -e "s|/opt/spin|$fixture/source|g" \
   -e "s|/tmp/deploy.log|$fixture/deploy.log|g" -e "s|/tmp/backup.log|$fixture/backup.log|g" \
-  -e "s|/tmp/retiring|$fixture/retiring|g" \
+  -e "s|/tmp/retiring|$fixture/retiring|g" -e "s|/tmp/infra.log|$fixture/infra.log|g" \
   -e '/^  sleep $pause$/a\  exit 0' \
   deploy/deployer/deploy.sh > "$fixture/deploy.sh"
 cat > "$fixture/bin/git" <<'STUB'
@@ -132,7 +132,9 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       assert_call '/deploy/backup.sh deploy'
       assert_call 'run -d --name spin-preflight'
       test "$(grep -n 'run --rm --no-deps -T app' "$fixture/calls" | cut -d: -f1)" -lt \
-        "$(grep -m1 -n 'up -d --wait' "$fixture/calls" | cut -d: -f1)"
+        "$(grep -n -- '--scale app=4' "$fixture/calls" | cut -d: -f1)"
+      test "$(grep -n 'up -d --wait postgres valkey caddy backup' "$fixture/calls" | cut -d: -f1)" -lt \
+        "$(grep -n 'backup.sh deploy' "$fixture/calls" | cut -d: -f1)"
       assert_call 'caddy reload'
       test "$(cat "$fixture/live")" = candidate;;
   esac
