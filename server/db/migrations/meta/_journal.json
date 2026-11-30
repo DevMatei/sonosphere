@@ -862,6 +862,13 @@
       "when": 1796062751774,
       "tag": "0122_lumpy_leech",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1796062948586,
+      "tag": "0123_sloppy_shooting_star",
+      "breakpoints": true
     }
   ]
 }

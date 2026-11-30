@@ -1,0 +1,1 @@
+CREATE INDEX "loved_tracks_created_user" ON "loved_tracks" USING btree ("created_at","user_id");
