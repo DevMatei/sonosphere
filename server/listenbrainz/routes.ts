@@ -261,12 +261,16 @@ on(endpoints.similarTo, async (c) => {
 
 on(endpoints.followers, async (c) => {
   const u = await named(c.params[0]!);
-  return { followers: (await users.followersOf(u.id)).map((f) => f.username), user: u.username };
+  const { count, offset } = paging(c.q, pagingLimits.follows);
+  const followers = await users.followerPage(u.id, count, offset);
+  return { followers: followers.map((f) => f.username), user: u.username };
 });
 
 on(endpoints.following, async (c) => {
   const u = await named(c.params[0]!);
-  return { following: (await users.followingOf(u.id)).map((f) => f.username), user: u.username };
+  const { count, offset } = paging(c.q, pagingLimits.follows);
+  const following = await users.followingPage(u.id, count, offset);
+  return { following: following.map((f) => f.username), user: u.username };
 });
 
 on(endpoints.follow, async (c) => {

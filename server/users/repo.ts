@@ -140,7 +140,7 @@ const followingList = (userId: number) =>
     .from(follows)
     .innerJoin(users, eq(users.id, follows.followeeId))
     .where(and(eq(follows.followerId, userId), eq(users.banned, false)))
-    .orderBy(desc(follows.createdAt))
+    .orderBy(desc(follows.createdAt), follows.followeeId)
     .$dynamic();
 const followerList = (userId: number) =>
   db
@@ -148,10 +148,8 @@ const followerList = (userId: number) =>
     .from(follows)
     .innerJoin(users, eq(users.id, follows.followerId))
     .where(and(eq(follows.followeeId, userId), eq(users.banned, false)))
-    .orderBy(desc(follows.createdAt))
+    .orderBy(desc(follows.createdAt), follows.followerId)
     .$dynamic();
-export const followingOf = (userId: number): Promise<PublicUser[]> => followingList(userId);
-export const followersOf = (userId: number): Promise<PublicUser[]> => followerList(userId);
 export const followingPage = (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
   followingList(userId).limit(limit).offset(offset);
 export const followerPage = (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
