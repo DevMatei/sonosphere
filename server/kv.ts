@@ -336,6 +336,31 @@ export async function getJson<T>(key: string): Promise<T | null> {
   return (await tryGetJson<T>(key)).value;
 }
 
+export async function getManyJson<T>(keys: readonly string[]): Promise<(T | null)[]> {
+  if (!keys.length) return [];
+  const parse = (raw: string | null) => (raw === null ? null : (JSON.parse(raw) as T));
+  if (client) {
+    if (ready) await ready;
+    try {
+      const values = (await client.send(
+        "MGET",
+        keys.map((key) => PREFIX + key)
+      )) as (string | null)[];
+      return keys.map((key, i) => {
+        try {
+          return parse(values[i] ?? null);
+        } catch (e) {
+          warn(e);
+          return parse(memGet(key));
+        }
+      });
+    } catch (e) {
+      warn(e);
+    }
+  }
+  return keys.map((key) => parse(memGet(key)));
+}
+
 export async function setJson(key: string, value: unknown, ttlMs: number): Promise<void> {
   await trySetJson(key, value, ttlMs);
 }

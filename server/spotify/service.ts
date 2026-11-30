@@ -1,7 +1,7 @@
 // Spotify caps development-mode apps at a few users, so each listener links their own app with PKCE.
 import { createHash } from "node:crypto";
 import { scrobbleMany, setNowPlaying, type ScrobbleInput } from "../listening/service";
-import { attempt, exclusive, getJson, setJson, takeJson } from "../kv";
+import { attempt, exclusive, getJson, getManyJson, setJson, takeJson } from "../kv";
 import { asObject, now, rid } from "../util";
 import * as Sentry from "@sentry/bun";
 import * as repo from "./repo";
@@ -448,6 +448,24 @@ async function failed(link: repo.Link, e: unknown): Promise<number> {
 /** No connected app could answer just now (all resting after a 429, or none connected): not the same as "not found". */
 export class NoCapacity extends Error {}
 
+let cataloguePool: { links: repo.Link[]; expiresAt: number } | undefined;
+let loadingCataloguePool: Promise<repo.Link[]> | undefined;
+
+async function catalogueCandidates(): Promise<repo.Link[]> {
+  if (cataloguePool && Date.now() < cataloguePool.expiresAt) return cataloguePool.links;
+  loadingCataloguePool ??= repo
+    .catalogueLinks(25)
+    .then((rows) => {
+      const links = rows.filter((link, i, all) => all.findIndex((other) => other.clientId === link.clientId) === i);
+      cataloguePool = { links, expiresAt: Date.now() + 400 };
+      return links;
+    })
+    .finally(() => {
+      loadingCataloguePool = undefined;
+    });
+  return loadingCataloguePool;
+}
+
 /**
  * GET from the Web API catalogue with whichever connected listener's app is free: each app takes at most one
  * call every 400ms, and the one used longest ago goes first. Null only when Spotify answered "no such thing".
@@ -457,10 +475,8 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
   // hour, and use each app at most every two seconds
   if (spare && (await getJson<number>("spotify-busy"))) throw new NoCapacity();
   if (!spare) await setJson("spotify-busy", 1, 3000);
-  const links = (await repo.catalogueLinks(25)).filter(
-    (l, i, all) => all.findIndex((other) => other.clientId === l.clientId) === i
-  );
-  const used = await Promise.all(links.map((l) => getJson<number>(`spotify-used:${l.clientId}`)));
+  const links = await catalogueCandidates();
+  const used = await getManyJson<number>(links.map((l) => `spotify-used:${l.clientId}`));
   const order = links
     .map((l, i) => ({ l, at: used[i] ?? 0, r: Math.random() }))
     .sort((a, b) => a.at - b.at || a.r - b.r)
@@ -483,7 +499,7 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
     tried.add(link.clientId);
     await setJson(`spotify-used:${link.clientId}`, Date.now(), 3600_000);
     try {
-      const res = await request(link, path);
+      const res = await request({ ...link }, path);
       // this account can't; the importer marks a link that is really broken
       if (res.status === 401 || res.status === 403) continue;
       if (res.status === 404 || res.status === 400) return null;
