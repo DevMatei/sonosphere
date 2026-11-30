@@ -122,8 +122,4 @@ jobs:
         run: |
           repo=ghcr.io/sonosphere-fm/sonosphere
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          if docker manifest inspect "$repo:$SHA" > /dev/null 2>&1; then
-            echo "$repo:$SHA is already published"
-            exit 0
-          fi
           docker buildx imagetools create -t "$repo:$SHA" "$repo@$DIGEST"

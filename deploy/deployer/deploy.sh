@@ -244,19 +244,25 @@ restart_database_if_requested() {
 
 rmdir "$A/data/database-restart.handled" 2>/dev/null || true
 while true; do
+  pause=10
   restart_database_if_requested
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
   if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ] && ! waiting_to_retry deploy "$head"; then
     if docker manifest inspect "$IMAGE:$head" > /dev/null 2>&1; then
       deploy "$head"
-    elif [ "$head" != "$waiting" ]; then
-      echo "waiting for $IMAGE:$head"
-      waiting=$head
+    else
+      if [ "$head" != "$waiting" ]; then
+        echo "waiting for $IMAGE:$head"
+        waiting=$head
+        waiting_since=$(date +%s)
+      fi
+      # Catch the image as soon as CI publishes it, without polling fast forever after a failed gate.
+      [ $(( $(date +%s) - waiting_since )) -lt 300 ] && pause=2
     fi
   fi
   bot=$(git ls-remote "$BOT_REPO" refs/heads/main | cut -f1)
   if [ -s $A/bot.env ] && [ -n "$bot" ] && [ "$bot" != "$(cat $A/bot.deployed 2>/dev/null)" ] && ! waiting_to_retry bot "$bot"; then
     deploy_bot "$bot"
   fi
-  sleep 10
+  sleep $pause
 done

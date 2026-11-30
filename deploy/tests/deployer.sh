@@ -9,7 +9,7 @@ mkdir "$fixture/bin" "$fixture/source" "$fixture/dumps"
 # Relocate the production paths; all external deploy operations go through fixture commands.
 sed -e "s|/opt/spin-backup|$fixture/dumps|g" -e "s|/opt/spin|$fixture/source|g" \
   -e "s|/tmp/deploy.log|$fixture/deploy.log|g" -e "s|/tmp/backup.log|$fixture/backup.log|g" \
-  -e '/^  sleep 10$/a\  exit 0' \
+  -e '/^  sleep $pause$/a\  exit 0' \
   deploy/deployer/deploy.sh > "$fixture/deploy.sh"
 cat > "$fixture/bin/git" <<'STUB'
 #!/bin/sh
