@@ -24,7 +24,7 @@ import { first, norm, now } from "../util";
 import type { TagCount } from "../../shared/tags";
 import { aliasUser } from "../account/usernames";
 import type { LovedTrack, Person, PublicUser, TaggedItem } from "../../shared/users";
-import { styleCols, userAppearance, withCosmetics } from "./appearance";
+import { appearanceCols, styleCols, userAppearance, withCosmetics } from "./appearance";
 
 export type User = typeof users.$inferSelect;
 
@@ -216,10 +216,83 @@ const followerList = (userId: number) =>
     .$dynamic();
 export const followingOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followingList(userId));
 export const followersOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followerList(userId));
-export const followingPage = async (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
-  withCosmetics(await followingList(userId).limit(limit).offset(offset));
-export const followerPage = async (userId: number, limit: number, offset: number): Promise<PublicUser[]> =>
-  withCosmetics(await followerList(userId).limit(limit).offset(offset));
+
+const lastPlay = db
+  .select({
+    title: tracks.title,
+    artist: artists.name,
+    playedAt: userLastScrobbles.playedAt,
+  })
+  .from(userLastScrobbles)
+  .innerJoin(tracks, eq(tracks.id, userLastScrobbles.trackId))
+  .innerJoin(artists, eq(artists.id, userLastScrobbles.artistId))
+  .where(and(eq(userLastScrobbles.userId, users.id), openListener()))
+  .as("last_play");
+
+type PersonRow = PublicUser & {
+  privateListening: boolean;
+  playcount: number;
+  isFollowing: boolean;
+  lastTitle: string | null;
+  lastArtist: string | null;
+  lastPlayedAt: number | null;
+};
+
+const personList = (userId: number, viewerId: number | undefined, following: boolean) => {
+  const otherId = following ? follows.followeeId : follows.followerId;
+  return db
+    .select({
+      ...publicCols,
+      privateListening: users.privateListening,
+      playcount:
+        sql<number>`COALESCE((SELECT SUM(${userTracks.plays}) FROM ${userTracks} WHERE ${userTracks.userId} = ${users.id}), 0)::int`.mapWith(
+          Number
+        ),
+      isFollowing: viewerId
+        ? sql<boolean>`EXISTS (SELECT 1 FROM ${follows} WHERE ${follows.followerId} = ${viewerId} AND ${follows.followeeId} = ${users.id})`
+        : sql<boolean>`false`,
+      cosmetics: appearanceCols.cosmetics,
+      lastTitle: lastPlay.title,
+      lastArtist: lastPlay.artist,
+      lastPlayedAt: lastPlay.playedAt,
+    })
+    .from(follows)
+    .innerJoin(users, eq(users.id, otherId))
+    .leftJoinLateral(lastPlay, sql`true`)
+    .where(and(following ? eq(follows.followerId, userId) : eq(follows.followeeId, userId), eq(users.banned, false)))
+    .orderBy(desc(follows.createdAt), otherId)
+    .$dynamic();
+};
+
+function person(row: PersonRow, viewerId: number | undefined): Person {
+  const { privateListening, lastTitle, lastArtist, lastPlayedAt } = row;
+  return {
+    ...userAppearance(row),
+    id: row.id,
+    username: row.username,
+    realname: row.realname,
+    country: row.country,
+    image: row.image,
+    ...(privateListening && row.id !== viewerId ? {} : { playcount: row.playcount }),
+    isFollowing: row.isFollowing,
+    lastTrack: lastPlayedAt === null ? null : { title: lastTitle!, artist: lastArtist!, playedAt: lastPlayedAt },
+  };
+}
+
+export const followingPage = async (
+  userId: number,
+  limit: number,
+  offset: number,
+  viewerId?: number
+): Promise<Person[]> =>
+  (await personList(userId, viewerId, true).limit(limit).offset(offset)).map((row) => person(row, viewerId));
+export const followerPage = async (
+  userId: number,
+  limit: number,
+  offset: number,
+  viewerId?: number
+): Promise<Person[]> =>
+  (await personList(userId, viewerId, false).limit(limit).offset(offset)).map((row) => person(row, viewerId));
 export const followingNamesPage = async (userId: number, limit: number, offset: number): Promise<string[]> =>
   (await followingList(userId).limit(limit).offset(offset)).map((u) => u.username);
 export const followerNamesPage = async (userId: number, limit: number, offset: number): Promise<string[]> =>
@@ -233,24 +306,6 @@ export async function playcounts(ids: number[]): Promise<Map<number, number>> {
     .where(inArray(userTracks.userId, ids))
     .groupBy(userTracks.userId);
   return new Map(rows.map((r) => [r.id, r.c]));
-}
-
-export async function followedAmong(followerId: number, ids: number[]): Promise<Set<number>> {
-  if (!ids.length) return new Set();
-  const rows = await db
-    .select({ id: follows.followeeId })
-    .from(follows)
-    .where(and(eq(follows.followerId, followerId), inArray(follows.followeeId, ids)));
-  return new Set(rows.map((r) => r.id));
-}
-
-export async function privateAmong(ids: number[]): Promise<Set<number>> {
-  if (!ids.length) return new Set();
-  const rows = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(inArray(users.id, ids), eq(users.privateListening, true)));
-  return new Set(rows.map((r) => r.id));
 }
 
 type LastTrack = NonNullable<Person["lastTrack"]>;

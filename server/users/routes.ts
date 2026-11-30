@@ -7,7 +7,7 @@ import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
 import { notifiedSince, notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
-import { artistLibrary, people, profileCore, profileDetails } from "./profile";
+import { artistLibrary, profileCore, profileDetails } from "./profile";
 import * as repo from "./repo";
 import { canSee, canSeeCharts, hiddenFrom, requireUser, requireVisibleUser } from "./service";
 import { type Blasts, type ListeningStats, type Milestones, type Report, reportType } from "../../shared/listening";
@@ -114,14 +114,14 @@ router.get<UserLoved>("/api/user/loved", async (c) => {
 router.get<People>("/api/user/following", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q);
-  const items = await people(await repo.followingPage(u.id, pg.limit, pg.offset), c.user?.id);
+  const items = await repo.followingPage(u.id, pg.limit, pg.offset, c.user?.id);
   return { items, total: await repo.followingCount(u.id), ...pg };
 });
 
 router.get<People>("/api/user/followers", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q);
-  const items = await people(await repo.followerPage(u.id, pg.limit, pg.offset), c.user?.id);
+  const items = await repo.followerPage(u.id, pg.limit, pg.offset, c.user?.id);
   return { items, total: await repo.followerCount(u.id), ...pg };
 });
 

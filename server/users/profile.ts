@@ -9,7 +9,7 @@ import { now } from "../util";
 import * as repo from "./repo";
 import { appearanceFor } from "./appearance";
 import { canSee, canSeeCharts } from "./service";
-import type { Person, ProfileCore, ProfileDetails, PublicUser, UserArtistLibrary, WeekCount } from "../../shared/users";
+import type { ProfileCore, ProfileDetails, UserArtistLibrary, WeekCount } from "../../shared/users";
 import type { UserAppearance } from "../../shared/username-fonts";
 
 const HEADER_CACHE_MS = 60_000;
@@ -107,23 +107,6 @@ export async function profileDetails(
     overview ? obsessionsOf(u.id, viewer?.id, 1) : [],
   ]);
   return { streak, taste: tasteMatch, obsession: obsessions[0] ?? null };
-}
-
-// Private listeners appear without their play count.
-export async function people(list: PublicUser[], viewerId: number | undefined): Promise<Person[]> {
-  const ids = list.map((p) => p.id);
-  const [shut, plays, followed, last] = await Promise.all([
-    repo.privateAmong(ids.filter((id) => id !== viewerId)),
-    repo.playcounts(ids),
-    viewerId ? repo.followedAmong(viewerId, ids) : new Set<number>(),
-    repo.lastTracks(ids),
-  ]);
-  return list.map((p) => ({
-    ...p,
-    ...(shut.has(p.id) ? {} : { playcount: plays.get(p.id) ?? 0 }),
-    isFollowing: followed.has(p.id),
-    lastTrack: last.get(p.id) ?? null,
-  }));
 }
 
 // Weeks run Monday to Sunday; the epoch fell on a Thursday.
