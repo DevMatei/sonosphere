@@ -255,12 +255,19 @@ export function chartTopTags(
 
 export const tagCount = (): Promise<number> => total(db.select({ c: count() }).from(tags));
 
-export function userArtistTagCounts(userId: number, artistIds: number[]): Promise<Map<number, number>> {
-  if (!artistIds.length) return Promise.resolve(new Map());
+// The page of artists is selected inside the count, so both run without waiting for each other.
+export function userArtistTagCounts(userId: number, limit: number, offset: number): Promise<Map<number, number>> {
+  const page = db
+    .select({ artistId: userArtists.artistId })
+    .from(userArtists)
+    .where(eq(userArtists.userId, userId))
+    .orderBy(desc(userArtists.plays), userArtists.artistId)
+    .limit(limit)
+    .offset(offset);
   return db
     .select({ id: taggings.itemId, c: count() })
     .from(taggings)
-    .where(and(eq(taggings.userId, userId), eq(taggings.itemType, "artist"), inArray(taggings.itemId, artistIds)))
+    .where(and(eq(taggings.userId, userId), eq(taggings.itemType, "artist"), inArray(taggings.itemId, page)))
     .groupBy(taggings.itemId)
     .then((rows) => new Map(rows.map((r) => [r.id, r.c])));
 }

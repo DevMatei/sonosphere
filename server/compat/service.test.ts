@@ -312,7 +312,10 @@ mock.module("./repo", () => ({
   tagTopArtists: async () => state.tagArtists,
   chartTopTags: async () => state.chartTags,
   tagCount: async () => 30,
-  userArtistTagCounts: async () => state.artistTagCounts,
+  userArtistTagCounts: async (userId: number, limit: number, offset: number) => {
+    state.calls.push(`userArtistTagCounts:${userId}:${limit}:${offset}`);
+    return state.artistTagCounts;
+  },
   personalTagCount: async () => state.personal.count,
   personalTagArtists: async () => state.personal.artists,
   personalTagAlbums: async () => state.personal.albums,
@@ -660,11 +663,12 @@ test("library.getartists adds the viewer's own tag count", async () => {
   };
   state.artistTagCounts = new Map([[11, 6]]);
 
-  const result = await api({ method: "library.getartists", user: "alice" });
+  const result = await api({ method: "library.getartists", user: "alice", limit: 10, page: 2 });
   expect((result.artists as { artist: Record<string, unknown>[] }).artist[0]).toMatchObject({
     name: "Glass Harbor",
     tagcount: "6",
   });
+  expect(state.calls).toContain("userArtistTagCounts:7:10:10");
 });
 
 test("scrobble inputs read either one track or an indexed batch", () => {

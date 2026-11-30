@@ -223,23 +223,25 @@ test("tag charts group and count artist taggings", async () => {
   expect(state.queries[2]!.sql).toContain('from "tags"');
 });
 
-test("userArtistTagCounts skips the query for no artists and maps the rest", async () => {
-  expect(await repo.userArtistTagCounts(7, [])).toEqual(new Map());
-  expect(state.queries).toHaveLength(0);
-
+test("userArtistTagCounts selects its own page of artists in one query", async () => {
   state.rows = [
     [
       [3, 2],
       [4, 1],
     ],
   ];
-  expect(await repo.userArtistTagCounts(7, [3, 4])).toEqual(
+  expect(await repo.userArtistTagCounts(7, 10, 20)).toEqual(
     new Map([
       [3, 2],
       [4, 1],
     ])
   );
-  expect(state.queries[0]!.params).toEqual([7, "artist", 3, 4]);
+  const [query] = state.queries;
+  expect(state.queries).toHaveLength(1);
+  expect(query!.sql).toContain('from "taggings"');
+  expect(query!.sql).toContain('from "user_artists"');
+  expect(query!.sql).toContain("order by");
+  expect(query!.params).toEqual([7, "artist", 7, 10, 20]);
 });
 
 test("personal tag pages scope by user, tag and item type", async () => {

@@ -938,11 +938,11 @@ const methods: Record<string, Method> = {
     const me = c.p.sk ? await session(c) : undefined;
     const u = await userOf(c.p.user, me);
     const pg = page(c.p, 50, 2000);
-    const r = shut(u, me) ?? (await top("artists", { userId: u.id }, pg.limit, pg.offset));
-    const counts = await repo.userArtistTagCounts(
-      u.id,
-      r.items.map((a) => a.id)
-    );
+    const hidden = shut(u, me);
+    const [r, counts] = await Promise.all([
+      hidden ?? top("artists", { userId: u.id }, pg.limit, pg.offset),
+      hidden ? Promise.resolve(new Map<number, number>()) : repo.userArtistTagCounts(u.id, pg.limit, pg.offset),
+    ]);
     const artist = r.items.map((a) => ({
       ...artistShape(c)(a),
       streamable: "0",
