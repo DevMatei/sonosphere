@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Ico } from "../../icons";
 import { Username } from "../../ui/username";
 import { Button } from "../../kit";
@@ -68,6 +69,14 @@ function noDiscoveries(type: ReportType) {
 }
 
 function ReportBody({ r, name, type, offset }: { r: ListeningReport; name: string; type: ReportType; offset: number }) {
+  const byBucket = useMemo(
+    () => r.buckets.map((b) => ({ label: bucketLabel(type, b), value: b.count, tip: b.key })),
+    [r.buckets, type]
+  );
+  const byHour = useMemo(
+    () => r.clock.map((c) => ({ label: hh(c.hour), value: c.count, tip: `${hh(c.hour)}:00–${hh(c.hour)}:59` })),
+    [r.clock]
+  );
   const title = reportTitle(r, type);
   if (!r.totals.playcount) {
     return (
@@ -86,8 +95,6 @@ function ReportBody({ r, name, type, offset }: { r: ListeningReport; name: strin
       ? date(Date.parse(busiest.key) / 1000, { day: "numeric", month: "long", timeZone: "UTC" })
       : bucketLabel(type, busiest);
   const peak = most(r.clock);
-  const byBucket = r.buckets.map((b) => ({ label: bucketLabel(type, b), value: b.count, tip: b.key }));
-  const byHour = r.clock.map((c) => ({ label: hh(c.hour), value: c.count, tip: `${hh(c.hour)}:00–${hh(c.hour)}:59` }));
   return (
     <div className="report">
       <h2 className="report-title">

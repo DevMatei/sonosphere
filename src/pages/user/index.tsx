@@ -1,6 +1,6 @@
 import { Arrow, Ico } from "../../icons";
 import { FeedLinks } from "../../ui/feed-links";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Button } from "../../kit";
 import { Markdown } from "../../md";
@@ -376,28 +376,33 @@ function Overview({ u, mine, locked }: { u: Profile; mine: boolean; locked: bool
 }
 
 function About({ u }: { u: Profile }) {
+  const links = useMemo(
+    () =>
+      u.links?.length ? (
+        <ul className="list-none m-0 p-0 grid [overflow-wrap:anywhere]">
+          {u.links.map((link, i) => (
+            <li key={i}>
+              <a
+                className="inline-flex items-center gap-2"
+                href={link.url}
+                rel="nofollow noopener noreferrer"
+                target="_blank"
+              >
+                <ProfileLinkIcon url={link.url} />
+                {link.label || link.url.replace(/^https?:\/\//, "")}
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null,
+    [u.links]
+  );
   if (!u.about && !u.links?.length) return null;
   return (
     <Section title={t("user.about")}>
       <div className="profile-about">
         <Markdown text={u.about} images />
-        {!!u.links?.length && (
-          <ul className="list-none m-0 p-0 grid [overflow-wrap:anywhere]">
-            {u.links.map((link, i) => (
-              <li key={i}>
-                <a
-                  className="inline-flex items-center gap-2"
-                  href={link.url}
-                  rel="nofollow noopener noreferrer"
-                  target="_blank"
-                >
-                  <ProfileLinkIcon url={link.url} />
-                  {link.label || link.url.replace(/^https?:\/\//, "")}
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
+        {links}
       </div>
     </Section>
   );

@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { memo, Suspense, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { clock, artistUrl, date, num, qs, trackUrl, useApi, userUrl } from "../../lib";
 import { locale, t, tx } from "../../i18n";
@@ -14,14 +14,12 @@ import {
   streaks,
 } from "../../../shared/listening";
 
-const weekdayNames = () =>
-  Array.from({ length: 7 }, (_, i) =>
-    new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(locale(), { weekday: "short", timeZone: "UTC" })
-  );
-const monthNames = () =>
-  Array.from({ length: 12 }, (_, i) =>
-    new Date(Date.UTC(2024, i, 1)).toLocaleDateString(locale(), { month: "short", timeZone: "UTC" })
-  );
+const weekdayNames = Array.from({ length: 7 }, (_, i) =>
+  new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(locale(), { weekday: "short", timeZone: "UTC" })
+);
+const monthNames = Array.from({ length: 12 }, (_, i) =>
+  new Date(Date.UTC(2024, i, 1)).toLocaleDateString(locale(), { month: "short", timeZone: "UTC" })
+);
 
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const longDate = (d: string) =>
@@ -36,52 +34,65 @@ function levels(days: DayCount[]) {
   return (count: number) => (count ? 1 + cuts.filter((c) => count > c).length : 0);
 }
 
-function PixelGrid({ name, year, today, days }: { name: string; year: number; today: string; days: DayCount[] }) {
-  const counts = new Map(days.map((d) => [d.date, d.count]));
-  const level = levels(days);
-  const jan1 = Date.UTC(year, 0, 1);
-  const lead = weekday(iso(jan1));
-  const total = Math.round((Date.UTC(year + 1, 0, 1) - jan1) / 86400000);
-  const weeks = Math.ceil((lead + total) / 7);
-  const library = `${userUrl(name)}/library`;
+const PixelGrid = memo(function PixelGrid({
+  name,
+  year,
+  today,
+  days,
+}: {
+  name: string;
+  year: number;
+  today: string;
+  days: DayCount[];
+}) {
+  const grid = useMemo(() => {
+    const counts = new Map(days.map((d) => [d.date, d.count]));
+    const level = levels(days);
+    const jan1 = Date.UTC(year, 0, 1);
+    const lead = weekday(iso(jan1));
+    const total = Math.round((Date.UTC(year + 1, 0, 1) - jan1) / 86400000);
+    const library = `${userUrl(name)}/library`;
+    const cells = Array.from({ length: total }, (_, i) => {
+      const date = iso(jan1 + i * 86400000);
+      const count = counts.get(date) ?? 0;
+      const place = { gridRow: 2 + ((lead + i) % 7), gridColumn: 2 + Math.floor((lead + i) / 7) };
+      if (date > today) return <span key={date} className="pixel future" style={place} />;
+      const tip = count
+        ? t("user.pixelTip", { date: longDate(date), count })
+        : t("user.pixelTipNone", { date: longDate(date) });
+      if (!count) return <span key={date} className="pixel" style={place} title={tip} />;
+      return (
+        <Link
+          key={date}
+          className="pixel"
+          data-level={level(count)}
+          style={place}
+          title={tip}
+          aria-label={tip}
+          to={`${library}?from=${date}&to=${date}`}
+        />
+      );
+    });
+    return { jan1, lead, weeks: Math.ceil((lead + total) / 7), cells };
+  }, [name, year, today, days]);
   return (
     <div className="pixels-wrap">
-      <div className="pixels" style={{ gridTemplateColumns: `2.25rem repeat(${weeks}, minmax(0, 1fr))` }}>
-        {monthNames().map((m, i) => (
+      <div className="pixels" style={{ gridTemplateColumns: `2.25rem repeat(${grid.weeks}, minmax(0, 1fr))` }}>
+        {monthNames.map((m, i) => (
           <span
             key={m}
             className="pixels-month"
-            style={{ gridColumn: 2 + Math.floor((lead + (Date.UTC(year, i, 1) - jan1) / 86400000) / 7) }}
+            style={{ gridColumn: 2 + Math.floor((grid.lead + (Date.UTC(year, i, 1) - grid.jan1) / 86400000) / 7) }}
           >
             {m}
           </span>
         ))}
-        {weekdayNames().map((d, i) => (
+        {weekdayNames.map((d, i) => (
           <span key={d} className="pixels-day" style={{ gridRow: 2 + i }}>
             {i % 2 ? "" : d}
           </span>
         ))}
-        {Array.from({ length: total }, (_, i) => {
-          const date = iso(jan1 + i * 86400000);
-          const count = counts.get(date) ?? 0;
-          const place = { gridRow: 2 + ((lead + i) % 7), gridColumn: 2 + Math.floor((lead + i) / 7) };
-          if (date > today) return <span key={date} className="pixel future" style={place} />;
-          const tip = count
-            ? t("user.pixelTip", { date: longDate(date), count })
-            : t("user.pixelTipNone", { date: longDate(date) });
-          if (!count) return <span key={date} className="pixel" style={place} title={tip} />;
-          return (
-            <Link
-              key={date}
-              className="pixel"
-              data-level={level(count)}
-              style={place}
-              title={tip}
-              aria-label={tip}
-              to={`${library}?from=${date}&to=${date}`}
-            />
-          );
-        })}
+        {grid.cells}
       </div>
       <div className="pixels-legend muted small">
         {t("user.less")}
@@ -92,7 +103,7 @@ function PixelGrid({ name, year, today, days }: { name: string; year: number; to
       </div>
     </div>
   );
-}
+});
 
 function MilestoneList({ name }: { name: string }) {
   const { data } = useApi<Milestones>(`/user/milestones${qs({ name })}`);
@@ -169,7 +180,7 @@ export function StatsBody({ s, name }: { s: ListeningStats; name: string }) {
   }
   const yearStreak = streaks(s.days.map((d) => d.date)).longest;
   const busiest = s.days.reduce((a, b) => (b.count > a.count ? b : a));
-  const byWeekday = weekdayNames().map((label) => ({ label, value: 0 }));
+  const byWeekday = weekdayNames.map((label) => ({ label, value: 0 }));
   for (const d of s.days) byWeekday[weekday(d.date)].value += d.count;
   const favourite = byWeekday.reduce((a, b) => (b.value > a.value ? b : a));
   const card = `/api/user/year-card${qs({ name, year: s.year, ...clock() })}`;

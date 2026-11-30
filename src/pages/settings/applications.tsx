@@ -1,4 +1,14 @@
-import { Suspense, useState, type FormEvent, type ReactNode } from "react";
+import {
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, Input, Select, useConfirm } from "../../kit";
 import { CopyField, selectContents } from "../../ui/copy-field";
@@ -696,21 +706,131 @@ function Service({
 
 const EMPTY_APP = { name: "", description: "", callbackUrl: "" };
 
+const SessionsList = memo(function SessionsList({
+  sessions,
+  onRevoke,
+}: {
+  sessions: Apps["sessions"];
+  onRevoke: (key: string) => void;
+}) {
+  const rows = useMemo(
+    () =>
+      sessions.map((s) => (
+        <li key={s.key}>
+          <span className="grow">
+            <b>{s.app}</b>
+            <span className="muted small">
+              {t("settings.sessionDates", { created: date(s.createdAt), used: date(s.lastUsedAt) })}
+            </span>
+          </span>
+          <Button kind="btn ghost small" onClick={() => onRevoke(s.key)}>
+            {t("settings.disconnect")}
+          </Button>
+        </li>
+      )),
+    [sessions, onRevoke]
+  );
+  if (!sessions.length) return <p className="muted">{t("settings.noSessions")}</p>;
+  return <ul className="plain connected-apps">{rows}</ul>;
+});
+
+const ApiAppsList = memo(function ApiAppsList({
+  items,
+  adding,
+  onDelete,
+  onCreated,
+  onAddingChange,
+}: {
+  items: ApiApp[];
+  adding: boolean;
+  onDelete: (app: ApiApp) => void;
+  onCreated: () => void;
+  onAddingChange: (open: boolean) => void;
+}) {
+  const rows = useMemo(
+    () =>
+      items.map((a) => (
+        <li key={a.id}>
+          <details className="api-app">
+            <summary>
+              <Ico.Chevron />
+              <b>{a.name}</b>
+              <span className="muted small">{a.apiKey.slice(0, 8)}…</span>
+            </summary>
+            {a.description && <p className="muted small">{a.description}</p>}
+            <dl className="keys">
+              <dt>{t("settings.apiKey")}</dt>
+              <dd>
+                <code>{a.apiKey}</code>
+              </dd>
+              <dt>{t("settings.sharedSecret")}</dt>
+              <dd>
+                <code>{a.secret}</code>
+              </dd>
+              <dt>{t("settings.callbackUrl")}</dt>
+              <dd>
+                <CallbackField app={a} onSaved={onCreated} />
+              </dd>
+            </dl>
+            <Button kind="link small" onClick={() => onDelete(a)}>
+              {t("settings.deleteApiAccount")}
+            </Button>
+          </details>
+        </li>
+      )),
+    [items, onDelete, onCreated]
+  );
+  return (
+    <>
+      {!items.length && <p className="muted">{t("settings.noApiAccounts")}</p>}
+      <ul className="plain api-apps">
+        {rows}
+        <li>
+          <details className="api-app" onToggle={(e) => onAddingChange(e.currentTarget.open)}>
+            <summary>
+              <Ico.Chevron />
+              <b>{t("settings.newApiAccount")}</b>
+            </summary>
+            {adding && (
+              <Suspense fallback={<Spinner />}>
+                <NewApp onCreated={onCreated} />
+              </Suspense>
+            )}
+          </details>
+        </li>
+      </ul>
+    </>
+  );
+});
+
 export function AppSettings() {
   const q = useApi<Apps>("/apps");
   const c = useConfirm();
   const [adding, setAdding] = useState(false);
+  const reload = useRef(q.reload);
 
-  const revoke = (key: string) => api<AppOk>("/apps/revoke", { body: { key } }).then(q.reload);
+  useEffect(() => {
+    reload.current = q.reload;
+  });
 
-  const askDelete = (a: ApiApp) =>
-    c.ask({
-      title: t("settings.deleteAppConfirmTitle", { name: a.name }),
-      body: t("settings.deleteAppConfirmBody"),
-      action: t("settings.delete"),
-      danger: true,
-      run: () => api<AppOk>(`/apps/${a.id}`, { method: "DELETE" }).then(q.reload),
-    });
+  const reloadNow = useCallback(() => reload.current(), []);
+
+  const revoke = useCallback(
+    (key: string) => api<AppOk>("/apps/revoke", { body: { key } }).then(reloadNow),
+    [reloadNow]
+  );
+
+  const askDelete = useCallback(
+    (a: ApiApp) =>
+      c.ask({
+        title: t("settings.deleteAppConfirmTitle", { name: a.name }),
+        body: t("settings.deleteAppConfirmBody"),
+        action: t("settings.delete"),
+        danger: true,
+        run: () => api<AppOk>(`/apps/${a.id}`, { method: "DELETE" }).then(reloadNow),
+      }),
+    [c.ask, reloadNow]
+  );
 
   return (
     <>
@@ -741,80 +861,18 @@ export function AppSettings() {
           </Link>
           <Relay onCreated={q.reload} />
         </div>
-        <Async q={q}>
-          {(d) =>
-            d.sessions.length ? (
-              <ul className="plain connected-apps">
-                {d.sessions.map((s) => (
-                  <li key={s.key}>
-                    <span className="grow">
-                      <b>{s.app}</b>
-                      <span className="muted small">
-                        {t("settings.sessionDates", { created: date(s.createdAt), used: date(s.lastUsedAt) })}
-                      </span>
-                    </span>
-                    <Button kind="btn ghost small" onClick={() => revoke(s.key)}>
-                      {t("settings.disconnect")}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">{t("settings.noSessions")}</p>
-            )
-          }
-        </Async>
+        <Async q={q}>{(d) => <SessionsList sessions={d.sessions} onRevoke={revoke} />}</Async>
       </Section>
       <Section title={t("settings.apiAccounts")} more="/developers" moreLabel={t("settings.apiDocs")}>
         <Async q={q}>
           {(d) => (
-            <>
-              {!d.items.length && <p className="muted">{t("settings.noApiAccounts")}</p>}
-              <ul className="plain api-apps">
-                {d.items.map((a) => (
-                  <li key={a.id}>
-                    <details className="api-app">
-                      <summary>
-                        <Ico.Chevron />
-                        <b>{a.name}</b>
-                        <span className="muted small">{a.apiKey.slice(0, 8)}…</span>
-                      </summary>
-                      {a.description && <p className="muted small">{a.description}</p>}
-                      <dl className="keys">
-                        <dt>{t("settings.apiKey")}</dt>
-                        <dd>
-                          <code>{a.apiKey}</code>
-                        </dd>
-                        <dt>{t("settings.sharedSecret")}</dt>
-                        <dd>
-                          <code>{a.secret}</code>
-                        </dd>
-                        <dt>{t("settings.callbackUrl")}</dt>
-                        <dd>
-                          <CallbackField app={a} onSaved={q.reload} />
-                        </dd>
-                      </dl>
-                      <Button kind="link small" onClick={() => askDelete(a)}>
-                        {t("settings.deleteApiAccount")}
-                      </Button>
-                    </details>
-                  </li>
-                ))}
-                <li>
-                  <details className="api-app" onToggle={(e) => setAdding(e.currentTarget.open)}>
-                    <summary>
-                      <Ico.Chevron />
-                      <b>{t("settings.newApiAccount")}</b>
-                    </summary>
-                    {adding && (
-                      <Suspense fallback={<Spinner />}>
-                        <NewApp onCreated={q.reload} />
-                      </Suspense>
-                    )}
-                  </details>
-                </li>
-              </ul>
-            </>
+            <ApiAppsList
+              items={d.items}
+              adding={adding}
+              onDelete={askDelete}
+              onCreated={reloadNow}
+              onAddingChange={setAdding}
+            />
           )}
         </Async>
       </Section>

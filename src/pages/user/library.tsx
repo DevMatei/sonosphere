@@ -66,8 +66,13 @@ const ScrobbleCheckbox = memo(function ScrobbleCheckbox({
 });
 
 export function rangeIds(ids: number[], anchor: number | null, target: number): number[] {
-  const a = anchor === null ? -1 : ids.indexOf(anchor);
-  const b = ids.indexOf(target);
+  if (anchor === null) return [];
+  let a = -1;
+  let b = -1;
+  for (let i = 0; i < ids.length && (a < 0 || b < 0); i++) {
+    if (ids[i] === anchor) a = i;
+    if (ids[i] === target) b = i;
+  }
   if (a < 0 || b < 0) return [];
   return ids.slice(Math.min(a, b), Math.max(a, b) + 1);
 }
@@ -116,6 +121,7 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
 
   const rows = useMemo(() => classifyRows(q.data, kind), [q.data, kind]);
   const recentIds = rows.kind === "scrobbles" ? rows.ids : undefined;
+  const pageIds = useMemo(() => new Set(recentIds), [recentIds]);
   const stopPicking = useCallback(() => {
     anchor.current = null;
     setPicked(null);
@@ -211,7 +217,7 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
     const toggleAll = () => {
       anchor.current = null;
       setConfirm(false);
-      setPicked(new Set(all ? [] : ids));
+      setPicked(all ? new Set() : pageIds);
     };
     return (
       <>
