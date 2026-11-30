@@ -93,14 +93,17 @@ test("findArtist matches one normalized name directly", async () => {
 });
 
 test("findArtist accepts either spelling but prefers the exact one", async () => {
-  state.rows = [[[3, "The Beatles", "the beatles"]]];
-
+  state.rows = [[[3, "The Beatles", "the beatles"]], []];
   expect((await repo.findArtist("beatles", "The Beatles"))?.id).toBe(3);
 
-  const [query] = state.queries;
-  expect(query!.sql).toContain('"artists"."name_norm" in (');
-  expect(query!.sql).toContain("order by");
-  expect(query!.params).toEqual(["beatles", "the beatles", "beatles", 1]);
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[0]!.sql).not.toContain("in (");
+  expect(state.queries[0]!.params).toEqual(["beatles", 1]);
+  expect(state.queries[1]!.params).toEqual(["the beatles", 1]);
+
+  state.queries = [];
+  state.rows = [[], [[4, "The Beatles", "the beatles"]]];
+  expect((await repo.findArtist("beatles", "The Beatles"))?.id).toBe(4);
 });
 
 test("findArtists de-duplicates names and returns a map keyed by normalized name", async () => {

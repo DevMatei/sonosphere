@@ -75,17 +75,15 @@ export type ItemRows = {
   journal: typeof journals.$inferSelect;
 };
 
-export function findArtist(name: string, correctedName = name): Promise<Artist | null> {
+export async function findArtist(name: string, correctedName = name): Promise<Artist | null> {
   const exact = norm(name);
   const corrected = norm(correctedName);
-  const query = db.select().from(artists);
-  if (exact === corrected) return first(query.where(eq(artists.nameNorm, exact)).limit(1));
-  return first(
-    query
-      .where(inArray(artists.nameNorm, [exact, corrected]))
-      .orderBy(asc(sql`(${artists.nameNorm} <> ${exact})`))
-      .limit(1)
-  );
+  if (exact === corrected) return first(db.select().from(artists).where(eq(artists.nameNorm, exact)).limit(1));
+  const [found, fallback] = await Promise.all([
+    first(db.select().from(artists).where(eq(artists.nameNorm, exact)).limit(1)),
+    first(db.select().from(artists).where(eq(artists.nameNorm, corrected)).limit(1)),
+  ]);
+  return found ?? fallback;
 }
 
 export async function findArtists(names: string[]): Promise<Map<string, Artist>> {
