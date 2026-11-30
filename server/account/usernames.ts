@@ -56,10 +56,8 @@ export async function aliasUser(name: string) {
 }
 
 // ADMIN_USERS grants staff by name, so only the account already holding a configured name may rename into it.
-async function adminNameOfOther(name: string, userId: number, conn: Conn) {
-  if (!(await configAdmins()).includes(norm(name))) return false;
-  return (await configAdminClaims(conn)).get(norm(name)) !== userId;
-}
+const adminNameOfOther = (name: string, userId: number, admins: string[], claims: Map<string, number>) =>
+  admins.includes(norm(name)) && claims.get(norm(name)) !== userId;
 
 const latestChange = (conn: Conn, id: number) =>
   first(
@@ -85,6 +83,7 @@ export async function changeUsername(
   adminOverride = false,
   note = ""
 ) {
+  const [admins, claims, invites] = await Promise.all([configAdmins(), configAdminClaims(), inviteCount(userId)]);
   return transact(async (tx) => {
     await lockUsernameClaims(tx);
     const user =
@@ -98,12 +97,12 @@ export async function changeUsername(
       await tx.update(usernameHistory).set({ releasedAt: at, undoneAt: at }).where(eq(usernameHistory.id, latest.id));
     } else {
       if (!adminOverride && user.usernameChangeAfter > at) return fail(429, "changeUsernameOnceEvery7");
-      checkUsername(requested, adminOverride ? 1 : shortestUsername(await inviteCount(userId)));
+      checkUsername(requested, adminOverride ? 1 : shortestUsername(invites));
       next = requested;
     }
     if (next === user.username) return bad("chooseDifferentUsername");
     if (await usernameUnavailable(next, tx, at, userId)) return bad("usernameTakenTemporarilyReserved");
-    if (await adminNameOfOther(next, userId, tx)) return bad("usernameTakenTemporarilyReserved");
+    if (adminNameOfOther(next, userId, admins, claims)) return bad("usernameTakenTemporarilyReserved");
 
     await tx
       .update(usernameHistory)

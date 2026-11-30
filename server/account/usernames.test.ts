@@ -80,12 +80,16 @@ const state = {
   claims: new Map<string, number>(),
   invites: 0,
   audits: [] as unknown[],
+  events: [] as string[],
   queries: [] as Query[],
 };
 
 const tx = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
-  if (sql.trim().toUpperCase().startsWith("SELECT PG_ADVISORY_XACT_LOCK")) return { rows: [] };
+  if (sql.trim().toUpperCase().startsWith("SELECT PG_ADVISORY_XACT_LOCK")) {
+    state.events.push("lock");
+    return { rows: [] };
+  }
   if (sql.startsWith('select "users"."id"') && sql.includes('from "username_history"'))
     return { rows: state.alias ? [userRow(state.alias)] : [] };
   if (sql.startsWith('select "id", "username"') && sql.includes('from "users"'))
@@ -132,10 +136,21 @@ mock.module("../site/audit", () => ({
   },
 }));
 mock.module("../site/roles", () => ({
-  configAdmins: async () => state.admins,
-  configAdminClaims: async () => state.claims,
+  configAdmins: async () => {
+    state.events.push("admins");
+    return state.admins;
+  },
+  configAdminClaims: async () => {
+    state.events.push("claims");
+    return state.claims;
+  },
 }));
-mock.module("../invites/repo", () => ({ inviteCount: async () => state.invites }));
+mock.module("../invites/repo", () => ({
+  inviteCount: async () => {
+    state.events.push("invites");
+    return state.invites;
+  },
+}));
 
 const usernames = await import("./usernames");
 
@@ -154,6 +169,7 @@ beforeEach(() => {
   state.claims = new Map();
   state.invites = 0;
   state.audits = [];
+  state.events = [];
   state.queries = [];
 });
 
@@ -219,6 +235,15 @@ test("changing a username records the old reservation and the new name", async (
       note: "",
     },
   ]);
+});
+
+test("renames resolve invites and admin claims before taking the namespace lock", async () => {
+  state.admins = ["newname"];
+  state.claims = new Map([["newname", 7]]);
+  await usernames.changeUsername(7, actor, "newname");
+  expect(state.events.indexOf("lock")).toBeGreaterThan(state.events.indexOf("admins"));
+  expect(state.events.indexOf("lock")).toBeGreaterThan(state.events.indexOf("claims"));
+  expect(state.events.indexOf("lock")).toBeGreaterThan(state.events.indexOf("invites"));
 });
 
 test("a username can be changed back once, marking the change undone", async () => {
