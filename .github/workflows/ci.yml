@@ -1,5 +1,6 @@
 name: CI
 
+# Keep check runs present on every pull request, including docs-only changes.
 on:
   pull_request:
     branches:
@@ -22,7 +23,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    if: inputs.ref == ''
+    uses: ./.github/workflows/changes.yml
+
+  summary:
+    if: ${{ !cancelled() }}
+    needs:
+      - changes
+      - check
+      - frontend-regressions
+      - unit-tests
+      - deployment-regressions
+      - migrations
+      - audit
+      - postgres
+      - database-load
+      - listening-regressions
+      - auth-regression
+      - browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+      RUN_FULL: ${{ inputs.ref != '' || needs.changes.outputs.run-full == 'true' }}
+      CHANGES_RESULT: ${{ needs.changes.result }}
+      CHANGES_OUTPUT: ${{ needs.changes.outputs.run-full }}
+      TEST_REF: ${{ inputs.ref }}
+    steps:
+      - run: |
+          skipped=0
+          if [[ -z "$TEST_REF" ]]; then
+            [[ "$CHANGES_RESULT" == success ]]
+            [[ "$CHANGES_OUTPUT" == true || "$CHANGES_OUTPUT" == false ]]
+          else
+            [[ "$CHANGES_RESULT" == skipped ]]
+          fi
+          for result in $RESULTS; do
+            case "$result" in
+              success) ;;
+              skipped) skipped=$((skipped + 1)) ;;
+              *) exit 1 ;;
+            esac
+          done
+          if [[ "$RUN_FULL" == true ]]; then
+            if [[ -n "$TEST_REF" ]]; then
+              [[ "$skipped" == 1 ]]
+            else
+              [[ "$skipped" == 0 ]]
+            fi
+          fi
+
   check:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -47,6 +101,8 @@ jobs:
         timeout-minutes: 2
 
   frontend-regressions:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -93,6 +149,8 @@ jobs:
           if-no-files-found: ignore
 
   unit-tests:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -110,6 +168,8 @@ jobs:
         if: ${{ !cancelled() }}
 
   deployment-regressions:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -129,6 +189,8 @@ jobs:
           bun --no-env-file deploy/tests/replicas.ts
 
   migrations:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -161,6 +223,8 @@ jobs:
           touch "$MIGRATIONS_VERIFIED"
 
   audit:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -176,6 +240,8 @@ jobs:
         timeout-minutes: 2
 
   postgres:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -272,6 +338,8 @@ jobs:
           path: catalog-regressions.xml
 
   database-load:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -316,6 +384,8 @@ jobs:
         if: ${{ !cancelled() }}
 
   listening-regressions:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -350,6 +420,8 @@ jobs:
         if: ${{ !cancelled() }}
 
   auth-regression:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
@@ -383,6 +455,8 @@ jobs:
         if: ${{ !cancelled() }}
 
   browser:
+    needs: changes
+    if: ${{ !cancelled() && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:

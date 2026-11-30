@@ -1,0 +1,41 @@
+name: Classify changes
+
+on:
+  workflow_call:
+    outputs:
+      run-full:
+        value: ${{ jobs.changes.outputs.run-full }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run-full: ${{ steps.diff.outputs.run-full }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Compare the tested merge commit with its base parent.
+            BEFORE=$(git rev-parse HEAD^1)
+          elif [[ -z "$BEFORE" ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            if [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [[ "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+              git fetch --no-tags --depth=1 origin "$BEFORE" || true
+            fi
+          fi
+
+          run_full=true
+          # Use the base revision's rules so a PR cannot skip tests by editing the classifier.
+          if [[ -n "$BEFORE" ]] && git show "$BEFORE:deploy/deployer/release-paths.sh" > "$RUNNER_TEMP/release-paths.sh"; then
+            source "$RUNNER_TEMP/release-paths.sh"
+            if docs_only "$BEFORE" HEAD; then run_full=false; fi
+          fi
+          echo "run-full=$run_full" >> "$GITHUB_OUTPUT"

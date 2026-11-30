@@ -16,8 +16,15 @@ permissions:
   packages: write
 
 jobs:
+  changes:
+    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && inputs.ref == ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/changes.yml
+
   check:
-    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
+    needs: changes
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -25,7 +32,8 @@ jobs:
       ref: ${{ inputs.ref || github.sha }}
 
   build:
-    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
+    needs: changes
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:

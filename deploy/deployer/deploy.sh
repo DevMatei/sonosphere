@@ -5,6 +5,7 @@
 # /opt/spin/cloudflare.zone and /opt/spin/cloudflare.token are present.
 # Also deploys the Discord bot when its main changes, once its settings are in /opt/spin/bot.env.
 # Upgrade this deployer before the first app release that requires restored-database preflight.
+. "$(dirname "$0")/release-paths.sh" || exit 1
 A=/opt/spin
 SRC=$A/src
 REPO=github.com/sonosphere-fm/sonosphere
@@ -245,13 +246,35 @@ restart_database_if_requested() {
   fi
 }
 
+# Walk past unpublished docs commits, but stop at the first unpublished release change.
+release_candidate() (
+  cd "$SRC" || exit 1
+  candidate=$1
+  while [ "$candidate" != "$2" ]; do
+    if docker manifest inspect "$IMAGE:$candidate" > /dev/null 2>&1; then
+      echo "$candidate"
+      return 0
+    fi
+    if ! git cat-file -e "$candidate^" 2>/dev/null; then
+      git_ fetch -q --depth 50 "https://$REPO" main || return 1
+    fi
+    parent=$(git rev-parse --verify "$candidate^" 2>/dev/null) || return 1
+    docs_only "$parent" "$candidate" || return 1
+    candidate=$parent
+  done
+  return 0
+)
+
 rmdir "$A/data/database-restart.handled" 2>/dev/null || true
 while true; do
   restart_database_if_requested
   head=$(git_ ls-remote "https://$REPO" refs/heads/main | cut -f1)
-  if [ -n "$head" ] && [ "$head" != "$(cat $A/deployed 2>/dev/null)" ] && ! waiting_to_retry deploy "$head"; then
-    if docker manifest inspect "$IMAGE:$head" > /dev/null 2>&1; then
-      deploy "$head"
+  live=$(cat "$A/deployed" 2>/dev/null)
+  if [ -n "$head" ] && [ "$head" != "$live" ]; then
+    if candidate=$(release_candidate "$head" "$live"); then
+      if [ -n "$candidate" ] && ! waiting_to_retry deploy "$candidate"; then
+        deploy "$candidate"
+      fi
     elif [ "$head" != "$waiting" ]; then
       echo "waiting for $IMAGE:$head"
       waiting=$head
