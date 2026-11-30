@@ -366,7 +366,7 @@ export async function pageSeo(url: URL, signedIn: boolean): Promise<Page> {
   }
 }
 
-export function seoHead(page: Page): string {
+export function seoHead(page: Page, nonce: string): string {
   const title = fullTitle(page.title);
   const description = summary(page.description);
   const url = page.path ? absolute(page.path) : undefined;
@@ -407,7 +407,7 @@ export function seoHead(page: Page): string {
     ...Object.entries(twitter).map(([key, value]) => meta("name", `twitter:${key}`, value)),
     page.index &&
       page.schema &&
-      `<script type="application/ld+json" data-seo>${JSON.stringify({ "@context": "https://schema.org", ...page.schema, url, description, ...(customImage && { image }) }).replace(/</g, "\\u003c")}</script>`,
+      `<script nonce="${nonce}" type="application/ld+json" data-seo>${JSON.stringify({ "@context": "https://schema.org", ...page.schema, url, description, ...(customImage && { image }) }).replace(/</g, "\\u003c")}</script>`,
   ]
     .filter(Boolean)
     .join("\n");

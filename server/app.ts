@@ -10,6 +10,7 @@ import { commonText, requestLocale } from "./i18n";
 import { localizeGuestHome, SHELL_LABELS } from "./home-shell";
 import { crawlerRoutes } from "./sitemap";
 import { ICONS } from "./icons";
+import { LOCALES } from "../shared/i18n/core";
 import { findByName } from "./users/repo";
 import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
@@ -41,8 +42,43 @@ const policy = (nonce: string) =>
 const escapeScript = (json: string) =>
   json.replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
 
+function compileShell(html: string, lang: string) {
+  const parts = html.split(
+    /(<html lang="en">|<title>[^<]*<\/title>|<div id=["']?root["']?>|<\/head>|<script(?=[\s>]))/g
+  );
+  return (scheme: string, head: string, content: string, data: string, nonce: string) => {
+    const nonceAttr = ` nonce="${nonce}"`;
+    return parts
+      .map((part, index) => {
+        if (index % 2 === 0) return part;
+        switch (part) {
+          case '<html lang="en">':
+            return `<html lang="${lang}"${scheme}>`;
+          case "</head>":
+            return `<script${nonceAttr}>window.__ME=${data}</script></head>`;
+          case "<script":
+            return `<script${nonceAttr}`;
+          default:
+            return part.startsWith("<title>") ? head : part + content;
+        }
+      })
+      .join("");
+  };
+}
+
 export async function appRoutes() {
   const { assets, html, guestHome } = await load();
+  const renderShell = compileShell(html, "en");
+  const guestShells = new Map(
+    await Promise.all(
+      LOCALES.map(async (locale) => {
+        const keys = Object.keys(SHELL_LABELS) as (keyof typeof SHELL_LABELS)[];
+        const entries = await Promise.all(keys.map(async (key) => [key, escape(await commonText(locale, key))]));
+        const labels = Object.fromEntries(entries) as Record<keyof typeof SHELL_LABELS, string>;
+        return [locale, compileShell(localizeGuestHome(guestHome, labels), locale)] as const;
+      })
+    )
+  );
   const missing = () => new Response("Not found", { status: 404 });
 
   // The authenticated shell embeds the viewer and must stay private.
@@ -71,25 +107,8 @@ export async function appRoutes() {
     const publicHome = home && !viewer;
     const seo = home && viewer ? { ...found, title: TITLES.home } : found;
     const nonce = crypto.randomUUID().replaceAll("-", "");
-    let page = publicHome ? guestHome : html;
-    let pageLang = "en";
-    if (publicHome) {
-      const locale = requestLocale(req);
-      pageLang = locale;
-      const labels = {} as Record<keyof typeof SHELL_LABELS, string>;
-      await Promise.all(
-        (Object.keys(SHELL_LABELS) as (keyof typeof SHELL_LABELS)[]).map(async (key) => {
-          labels[key] = escape(await commonText(locale, key));
-        })
-      );
-      page = localizeGuestHome(page, labels);
-    }
-    page = page
-      .replace('<html lang="en">', () => `<html lang="${pageLang}"${scheme}>`)
-      .replace(/<title>[^<]*<\/title>/, () => seoHead(seo))
-      .replace(/<div id=["']?root["']?>/, (root) => (publicHome ? root : root + seoContent(seo)))
-      .replace("</head>", () => `<script>window.__ME=${data}</script></head>`)
-      .replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`);
+    const render = publicHome ? guestShells.get(requestLocale(req))! : renderShell;
+    const page = render(scheme, seoHead(seo, nonce), publicHome ? "" : seoContent(seo), data, nonce);
     const headers = new Headers({
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": policy(nonce),
