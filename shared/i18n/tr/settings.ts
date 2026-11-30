@@ -181,8 +181,6 @@ export default {
   deleteAccountHint:
     "Bu işlem profilini, scrobble'larını, sevdiğin parçaları, çalma listelerini ve mesajlarını kalıcı olarak siler.",
   confirmWithPassword: "Şifrenle onayla",
-  confirmWithUsername: "Onaylamak için kullanıcı adını ({name}) yaz",
-
   spotifyConnected: "Spotify bağlandı. Son dinlediklerin içe aktarılıyor.",
   spotifyDenied: "Spotify bağlanmadı: erişim reddedildi.",
   spotifyExpired: "Giriş bağlantısının süresi doldu. Yeniden bağlanmayı dene.",
@@ -288,7 +286,6 @@ export default {
     "Zaten Last.fm'e scrobble mı yapıyorsun? Bu bağlantıyı oynatıcında Last.fm sunucu adresi olarak kullan ve Last.fm hesabınla giriş yapmaya devam et. Her scrobble yine Last.fm'e gider ve buraya da kopyalanır.",
   relayPrivacy: "Last.fm girişin doğrudan Last.fm'e iletilir ve asla saklanmaz. Bağlantıyı bir parola gibi gizli tut.",
   createRelayLink: "Aktarma bağlantısı oluştur",
-  yourRelayLink: "Aktarma bağlantın",
   sessionDates: "Bağlandı: {created}, son kullanım: {used}",
   noSessions: "Henüz hiçbir uygulama hesabına scrobble edemiyor.",
   apiAccounts: "API hesapların",

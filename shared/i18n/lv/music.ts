@@ -235,8 +235,6 @@ export default {
   noResultsFound: "Pēc „{term}” nekas netika atrasts. Viss, ko skroblē, automātiski tiek pievienots katalogam.",
   searchResultsFor: "Meklēšanas rezultāti: „{term}”",
   cantFindIt: "Nevari atrast?",
-  catalogueGrows:
-    "Sonosphere katalogs aug, cilvēkiem klausoties. Noskroblē dziesmu, un tās izpildītāja un albuma lapas parādīsies uzreiz.",
   scrobbleTrack: "Skroblēt dziesmu",
   previous: "Iepriekšējā",
   next: "Nākamā",

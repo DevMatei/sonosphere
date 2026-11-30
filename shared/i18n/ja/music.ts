@@ -213,8 +213,6 @@ export default {
   noResultsFound: "「{term}」の検索結果はありません。スクロブルした音楽は自動でカタログに追加されます。",
   searchResultsFor: "「{term}」の検索結果",
   cantFindIt: "見つかりませんか？",
-  catalogueGrows:
-    "Sonosphereのカタログは、みんなが聴くほど大きくなります。トラックをスクロブルすると、そのアーティストとアルバムのページがすぐにできあがります。",
   scrobbleTrack: "トラックをスクロブル",
   previous: "前へ",
   next: "次へ",

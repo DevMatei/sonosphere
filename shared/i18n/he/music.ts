@@ -225,7 +225,6 @@ export default {
   noResultsFound: 'לא נמצאו תוצאות עבור "{term}". כל מה שמסקרבלים נוסף לקטלוג אוטומטית.',
   searchResultsFor: 'תוצאות חיפוש עבור "{term}"',
   cantFindIt: "לא מוצאים?",
-  catalogueGrows: "הקטלוג של Sonosphere גדל ככל שאנשים מאזינים. מסקרבלים שיר, ודפי האמן והאלבום שלו מופיעים מיד.",
   scrobbleTrack: "סקרובל של שיר",
   previous: "הקודם",
   next: "הבא",

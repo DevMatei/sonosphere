@@ -296,7 +296,6 @@ export default {
   wikiTextNeedsLeast10: "Teks wiki memerlukan setidaknya 10 karakter",
   wikiLockedByModerator: "Wiki ini dikunci oleh moderator",
   passwordIncorrect: "Kata sandi salah",
-  notYourUsername: "Itu bukan nama penggunamu",
   artistNameClash: "Sudah ada artis bernama “{name}”. Gabungkan keduanya saja (#{id}).",
   albumNameClash: "Sudah ada album oleh {artist} bernama “{name}”. Gabungkan keduanya saja (#{id}).",
   trackNameClash: "Sudah ada lagu oleh {artist} bernama “{name}”. Gabungkan keduanya saja (#{id}).",

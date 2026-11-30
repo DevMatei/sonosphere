@@ -213,7 +213,6 @@ export default {
   noResultsFound: "没有找到“{term}”相关的结果。你记录的任何音乐都会自动添加到曲库。",
   searchResultsFor: "“{term}”的搜索结果",
   cantFindIt: "找不到？",
-  catalogueGrows: "Sonosphere 的曲库随着大家的收听而增长。记录一首曲目，它的艺人和专辑页面就会立即出现。",
   scrobbleTrack: "记录一首曲目",
   previous: "上一页",
   next: "下一页",

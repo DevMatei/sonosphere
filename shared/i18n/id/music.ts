@@ -219,8 +219,6 @@ export default {
   noResultsFound: "Tidak ada hasil untuk “{term}”. Apa pun yang kamu scrobble ditambahkan ke katalog secara otomatis.",
   searchResultsFor: "Hasil pencarian untuk “{term}”",
   cantFindIt: "Tidak menemukannya?",
-  catalogueGrows:
-    "Katalog Sonosphere bertumbuh saat orang mendengarkan. Scrobble sebuah lagu dan halaman artis serta albumnya muncul langsung.",
   scrobbleTrack: "Scrobble lagu",
   previous: "Sebelumnya",
   next: "Berikutnya",

@@ -180,8 +180,6 @@ export default {
   deleteAccountHint:
     "Tas neatgriezeniski dzēš tavu profilu, skrobļus, mīļākās dziesmas, atskaņošanas sarakstus un sienas ierakstus.",
   confirmWithPassword: "Apstiprini ar savu paroli",
-  confirmWithUsername: "Ieraksti savu lietotājvārdu ({name}), lai apstiprinātu",
-
   spotifyConnected: "Spotify ir savienots. Tavi nesenie atskaņojumi tiek importēti.",
   spotifyDenied: "Spotify netika savienots: piekļuve tika atteikta.",
   spotifyExpired: "Šīs pieteikšanās saites derīgums beidzās. Mēģini savienot vēlreiz.",
@@ -296,7 +294,6 @@ export default {
   relayPrivacy:
     "Tava Last.fm pieteikšanās tiek nodota tieši Last.fm un nekad netiek saglabāta. Glabā saiti privātu kā paroli.",
   createRelayLink: "Izveidot pārraides saiti",
-  yourRelayLink: "Tava pārraides saite",
   sessionDates: "Savienots {created}, pēdējoreiz lietots {used}",
   noSessions: "Pagaidām neviena lietotne nevar skroblēt tavā kontā.",
   apiAccounts: "Tavi API konti",

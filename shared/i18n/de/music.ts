@@ -224,8 +224,6 @@ export default {
     "Keine Ergebnisse für „{term}“ gefunden. Alles, was du scrobbelst, wird automatisch in den Katalog aufgenommen.",
   searchResultsFor: "Suchergebnisse für „{term}“",
   cantFindIt: "Nicht gefunden?",
-  catalogueGrows:
-    "Der Katalog von Sonosphere wächst, während Leute hören. Scrobble einen Titel und die Seiten für Künstler und Album erscheinen sofort.",
   scrobbleTrack: "Titel scrobbeln",
   previous: "Zurück",
   next: "Weiter",

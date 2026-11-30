@@ -294,7 +294,6 @@ export default {
   wikiTextNeedsLeast10: "百科内容至少需要 10 个字符",
   wikiLockedByModerator: "此百科已被版主锁定",
   passwordIncorrect: "密码不正确",
-  notYourUsername: "这不是你的用户名",
   artistNameClash: "已有名为“{name}”的艺人。请改为合并两者（#{id}）。",
   albumNameClash: "{artist} 已有名为“{name}”的专辑。请改为合并两者（#{id}）。",
   trackNameClash: "{artist} 已有名为“{name}”的曲目。请改为合并两者（#{id}）。",

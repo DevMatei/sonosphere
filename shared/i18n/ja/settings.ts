@@ -176,8 +176,6 @@ export default {
   deleteAccount: "アカウントを削除",
   deleteAccountHint: "プロフィール、スクロブル、お気に入りトラック、プレイリスト、シャウトが完全に削除されます。",
   confirmWithPassword: "パスワードを入力して確認",
-  confirmWithUsername: "確認のためユーザー名（{name}）を入力してください",
-
   spotifyConnected: "Spotifyを接続しました。最近の再生をインポートしています。",
   spotifyDenied: "Spotifyは接続されませんでした。アクセスが拒否されました。",
   spotifyExpired: "ログインリンクの有効期限が切れました。もう一度接続してください。",
@@ -285,7 +283,6 @@ export default {
   relayPrivacy:
     "Last.fmのサインイン情報はそのままLast.fmに渡され、保存されることはありません。リンクはパスワードと同じように非公開にしてください。",
   createRelayLink: "中継リンクを作成",
-  yourRelayLink: "あなたの中継リンク",
   sessionDates: "{created}に接続、最終使用: {used}",
   noSessions: "あなたのアカウントにスクロブルできるアプリケーションはまだありません。",
   apiAccounts: "あなたのAPIアカウント",

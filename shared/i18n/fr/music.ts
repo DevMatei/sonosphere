@@ -226,8 +226,6 @@ export default {
   noResultsFound: "Aucun résultat pour « {term} ». Tout ce que tu scrobbles est ajouté automatiquement au catalogue.",
   searchResultsFor: "Résultats de recherche pour « {term} »",
   cantFindIt: "Introuvable ?",
-  catalogueGrows:
-    "Le catalogue de Sonosphere grandit au fil des écoutes. Scrobble un titre et les pages de son artiste et de son album apparaissent aussitôt.",
   scrobbleTrack: "Scrobbler un titre",
   previous: "Précédent",
   next: "Suivant",

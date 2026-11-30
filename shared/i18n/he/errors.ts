@@ -295,7 +295,6 @@ export default {
   wikiTextNeedsLeast10: "טקסט הוויקי צריך להכיל לפחות 10 תווים",
   wikiLockedByModerator: "הוויקי הזה ננעל על ידי מנחה",
   passwordIncorrect: "הסיסמה שגויה",
-  notYourUsername: "זה לא שם המשתמש שלך",
   artistNameClash: "כבר יש אמן בשם ״{name}״. אפשר למזג את השניים במקום (#{id}).",
   albumNameClash: "כבר יש אלבום של {artist} בשם ״{name}״. אפשר למזג את השניים במקום (#{id}).",
   trackNameClash: "כבר יש שיר של {artist} בשם ״{name}״. אפשר למזג את השניים במקום (#{id}).",

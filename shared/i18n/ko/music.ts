@@ -213,8 +213,6 @@ export default {
   noResultsFound: "“{term}”에 대한 결과가 없어요. 스크로블한 음악은 자동으로 카탈로그에 추가돼요.",
   searchResultsFor: "“{term}” 검색 결과",
   cantFindIt: "찾을 수 없나요?",
-  catalogueGrows:
-    "Sonosphere 카탈로그는 사람들이 들을수록 커져요. 트랙을 스크로블하면 아티스트와 앨범 페이지가 바로 생겨요.",
   scrobbleTrack: "트랙 스크로블하기",
   previous: "이전",
   next: "다음",

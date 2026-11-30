@@ -221,8 +221,6 @@ export default {
   noResultsFound: "Inga resultat hittades för ”{term}”. Allt du scrobblar läggs automatiskt till i katalogen.",
   searchResultsFor: "Sökresultat för ”{term}”",
   cantFindIt: "Hittar du det inte?",
-  catalogueGrows:
-    "Sonospheres katalog växer i takt med att folk lyssnar. Scrobbla en låt så dyker sidorna för artisten och albumet upp direkt.",
   scrobbleTrack: "Scrobbla en låt",
   previous: "Föregående",
   next: "Nästa",

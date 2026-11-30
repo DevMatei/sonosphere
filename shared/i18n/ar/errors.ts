@@ -295,7 +295,6 @@ export default {
   wikiTextNeedsLeast10: "يجب أن يحتوي نص الويكي على 10 أحرف على الأقل",
   wikiLockedByModerator: "هذا الويكي مقفل من قبل مشرف",
   passwordIncorrect: "كلمة المرور غير صحيحة",
-  notYourUsername: "هذا ليس اسم المستخدم الخاص بك",
   artistNameClash: "يوجد فنان باسم «{name}» بالفعل. ادمج الاثنين بدلًا من ذلك (#{id}).",
   albumNameClash: "يوجد ألبوم لـ{artist} باسم «{name}» بالفعل. ادمج الاثنين بدلًا من ذلك (#{id}).",
   trackNameClash: "توجد مقطوعة لـ{artist} باسم «{name}» بالفعل. ادمج الاثنين بدلًا من ذلك (#{id}).",

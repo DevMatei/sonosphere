@@ -178,8 +178,6 @@ export default {
   deleteAccount: "Radera konto",
   deleteAccountHint: "Det här tar bort din profil, dina scrobblingar, älskade låtar, spellistor och inlägg för alltid.",
   confirmWithPassword: "Bekräfta med ditt lösenord",
-  confirmWithUsername: "Skriv ditt användarnamn ({name}) för att bekräfta",
-
   spotifyConnected: "Spotify är kopplat. Dina senaste spelningar importeras.",
   spotifyDenied: "Spotify kopplades inte: åtkomst nekades.",
   spotifyExpired: "Inloggningslänken har gått ut. Försök koppla igen.",
@@ -288,7 +286,6 @@ export default {
   relayPrivacy:
     "Din Last.fm-inloggning skickas direkt vidare till Last.fm och sparas aldrig. Håll länken privat, som ett lösenord.",
   createRelayLink: "Skapa relälänk",
-  yourRelayLink: "Din relälänk",
   sessionDates: "Kopplad {created}, senast använd {used}",
   noSessions: "Inga applikationer kan scrobbla till ditt konto än.",
   apiAccounts: "Dina API-konton",

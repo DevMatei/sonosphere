@@ -174,8 +174,6 @@ export default {
   deleteAccount: "מחיקת החשבון",
   deleteAccountHint: "פעולה זו מוחקת לצמיתות את הפרופיל, הסקרובלים, השירים האהובים, הפלייליסטים והודעות הקיר שלך.",
   confirmWithPassword: "אישור עם הסיסמה שלך",
-  confirmWithUsername: "יש להקליד את שם המשתמש שלך ({name}) לאישור",
-
   spotifyConnected: "Spotify מחובר. ההשמעות האחרונות שלך מיובאות.",
   spotifyDenied: "Spotify לא חובר: הגישה נדחתה.",
   spotifyExpired: "קישור ההתחברות פג. אפשר לנסות להתחבר שוב.",
@@ -281,7 +279,6 @@ export default {
     "כבר מסקרבלים ל-Last.fm? השתמשו בקישור הזה ככתובת שרת Last.fm בנגן והמשיכו להתחבר עם חשבון Last.fm. כל סקרובל עדיין נשלח ל-Last.fm ומועתק גם לכאן.",
   relayPrivacy: "ההתחברות ל-Last.fm עוברת ישירות ל-Last.fm ולעולם לא נשמרת. שמרו על הקישור בסוד, כמו סיסמה.",
   createRelayLink: "יצירת קישור ממסר",
-  yourRelayLink: "קישור הממסר שלך",
   sessionDates: "חובר {created}, שימוש אחרון {used}",
   noSessions: "עדיין אין אפליקציות שיכולות לסקרבל לחשבון שלך.",
   apiAccounts: "חשבונות ה־API שלך",

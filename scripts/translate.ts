@@ -6,7 +6,8 @@ import { type Entry, LOCALES, type Locale, type Namespace } from "../shared/i18n
 const API = Bun.env.TRANSLATE_API ?? "https://translate-api.edideaur.workers.dev/hi/translate";
 const TOKEN = Bun.env.TOKEN;
 const preview = Bun.argv.includes("--preview-prune");
-if (!TOKEN && !preview) {
+const pruneOnly = Bun.argv.includes("--prune-only");
+if (!TOKEN && !preview && !pruneOnly) {
   console.error("TOKEN is required");
   process.exit(1);
 }
@@ -138,7 +139,24 @@ async function main() {
     for (const key of unused) delete source[key];
     namespaces.push([ns, source]);
   }
-  if (preview) return;
+  for (const locale of LOCALES) {
+    if (locale === "en") continue;
+    for (const [ns, source] of namespaces) {
+      const path = `${DIR}/${locale}/${ns}.ts`;
+      if (!(await Bun.file(path).exists())) continue;
+      const have = await load(path);
+      const extra = new Set(Object.keys(have).filter((key) => !(key in source)));
+      if (!extra.size) continue;
+      console.log(`drop ${locale}/${ns}: ${[...extra].join(", ")}`);
+      const updated = await prune(path, extra);
+      if (updated !== undefined) pruned.set(path, updated);
+    }
+  }
+
+  if (preview || pruneOnly) {
+    if (pruneOnly) for (const [path, text] of pruned) await Bun.write(path, text);
+    return;
+  }
 
   const jobs: Job[] = [];
   for (const locale of LOCALES) {

@@ -179,8 +179,6 @@ export default {
   deleteAccount: "Excluir conta",
   deleteAccountHint: "Isso remove para sempre seu perfil, scrobbles, faixas amadas, playlists e mensagens no mural.",
   confirmWithPassword: "Confirme com sua senha",
-  confirmWithUsername: "Digite seu nome de usuário ({name}) para confirmar",
-
   spotifyConnected: "O Spotify está conectado. Suas reproduções recentes estão sendo importadas.",
   spotifyDenied: "O Spotify não foi conectado: o acesso foi recusado.",
   spotifyExpired: "Esse link de login expirou. Tente conectar de novo.",
@@ -289,7 +287,6 @@ export default {
   relayPrivacy:
     "Seu login do Last.fm passa direto para o Last.fm e nunca é armazenado. Mantenha o link privado, como uma senha.",
   createRelayLink: "Criar link de relé",
-  yourRelayLink: "Seu link de relé",
   sessionDates: "Conectado {created}, último uso {used}",
   noSessions: "Nenhum aplicativo pode scrobblar na sua conta ainda.",
   apiAccounts: "Suas contas de API",

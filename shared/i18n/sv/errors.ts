@@ -298,7 +298,6 @@ export default {
   wikiTextNeedsLeast10: "Wikitexten måste ha minst 10 tecken",
   wikiLockedByModerator: "Den här wikin är låst av en moderator",
   passwordIncorrect: "Lösenordet är fel",
-  notYourUsername: "Det är inte ditt användarnamn",
   artistNameClash: "Det finns redan en artist som heter ”{name}”. Slå ihop dem i stället (#{id}).",
   albumNameClash: "Det finns redan ett album av {artist} som heter ”{name}”. Slå ihop dem i stället (#{id}).",
   trackNameClash: "Det finns redan en låt av {artist} som heter ”{name}”. Slå ihop dem i stället (#{id}).",

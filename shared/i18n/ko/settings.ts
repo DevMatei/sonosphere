@@ -176,8 +176,6 @@ export default {
   deleteAccount: "계정 삭제",
   deleteAccountHint: "프로필, 스크로블, 좋아하는 트랙, 플레이리스트, 방명록 글이 영구히 삭제돼요.",
   confirmWithPassword: "비밀번호로 확인",
-  confirmWithUsername: "확인을 위해 사용자 이름({name})을 입력하세요",
-
   spotifyConnected: "Spotify가 연결됐어요. 최근 재생 기록을 가져오고 있어요.",
   spotifyDenied: "Spotify가 연결되지 않았어요. 접근이 거부됐어요.",
   spotifyExpired: "로그인 링크가 만료됐어요. 다시 연결해 보세요.",
@@ -284,7 +282,6 @@ export default {
   relayPrivacy:
     "Last.fm 로그인 정보는 Last.fm으로 바로 전달되며 저장되지 않습니다. 링크는 비밀번호처럼 비공개로 유지하세요.",
   createRelayLink: "릴레이 링크 만들기",
-  yourRelayLink: "내 릴레이 링크",
   sessionDates: "{created}에 연결, 마지막 사용 {used}",
   noSessions: "아직 내 계정으로 스크로블할 수 있는 애플리케이션이 없어요.",
   apiAccounts: "내 API 계정",

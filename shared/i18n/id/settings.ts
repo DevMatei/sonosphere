@@ -178,8 +178,6 @@ export default {
   deleteAccount: "Hapus akun",
   deleteAccountHint: "Ini menghapus profilmu, scrobble, lagu disukai, daftar putar dan shout secara permanen.",
   confirmWithPassword: "Konfirmasi dengan kata sandimu",
-  confirmWithUsername: "Ketik nama penggunamu ({name}) untuk konfirmasi",
-
   spotifyConnected: "Spotify terhubung. Putaran terbarumu sedang diimpor.",
   spotifyDenied: "Spotify tidak terhubung: akses ditolak.",
   spotifyExpired: "Tautan masuk itu kedaluwarsa. Coba hubungkan lagi.",
@@ -287,7 +285,6 @@ export default {
   relayPrivacy:
     "Info masuk Last.fm-mu diteruskan langsung ke Last.fm dan tidak pernah disimpan. Jaga tautan ini tetap rahasia, seperti kata sandi.",
   createRelayLink: "Buat tautan relai",
-  yourRelayLink: "Tautan relaimu",
   sessionDates: "Terhubung {created}, terakhir digunakan {used}",
   noSessions: "Belum ada aplikasi yang dapat scrobble ke akunmu.",
   apiAccounts: "Akun API-mu",

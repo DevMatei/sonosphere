@@ -295,7 +295,6 @@ export default {
   wikiTextNeedsLeast10: "위키 내용은 10자 이상이어야 해요",
   wikiLockedByModerator: "모더레이터가 잠근 위키예요",
   passwordIncorrect: "비밀번호가 올바르지 않아요",
-  notYourUsername: "내 사용자 이름이 아니에요",
   artistNameClash: "“{name}”(이)라는 아티스트가 이미 있어요. 대신 둘을 병합해 주세요(#{id}).",
   albumNameClash: "{artist}의 “{name}”(이)라는 앨범이 이미 있어요. 대신 둘을 병합해 주세요(#{id}).",
   trackNameClash: "{artist}의 “{name}”(이)라는 트랙이 이미 있어요. 대신 둘을 병합해 주세요(#{id}).",

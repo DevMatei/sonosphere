@@ -296,7 +296,6 @@ export default {
   wikiTextNeedsLeast10: "Текст вики должен быть не короче 10 символов",
   wikiLockedByModerator: "Эту вики закрыл модератор",
   passwordIncorrect: "Неверный пароль",
-  notYourUsername: "Это не твоё имя пользователя",
   artistNameClash: "Исполнитель «{name}» уже есть. Лучше объедини их (#{id}).",
   albumNameClash: "Альбом «{name}» от {artist} уже есть. Лучше объедини их (#{id}).",
   trackNameClash: "Трек «{name}» от {artist} уже есть. Лучше объедини их (#{id}).",

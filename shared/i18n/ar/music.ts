@@ -289,7 +289,6 @@ export default {
   noResultsFound: "لا نتائج لـ «{term}». كل ما تسجّله يُضاف إلى الكتالوج تلقائيًا.",
   searchResultsFor: "نتائج البحث عن «{term}»",
   cantFindIt: "لم تجده؟",
-  catalogueGrows: "ينمو كتالوج Sonosphere مع استماع الناس. سجّل سكروبل لمقطع وستظهر صفحتا فنانه وألبومه فورًا.",
   scrobbleTrack: "سكروبل مقطع",
   previous: "السابق",
   next: "التالي",

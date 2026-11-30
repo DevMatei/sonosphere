@@ -297,7 +297,6 @@ export default {
   wikiTextNeedsLeast10: "Textul wiki trebuie să aibă cel puțin 10 caractere",
   wikiLockedByModerator: "Acest wiki este blocat de un moderator",
   passwordIncorrect: "Parola este greșită",
-  notYourUsername: "Acesta nu este numele tău de utilizator",
   artistNameClash: "Există deja un artist numit „{name}”. Unește-i în schimb (#{id}).",
   albumNameClash: "Există deja un album de {artist} numit „{name}”. Unește-le în schimb (#{id}).",
   trackNameClash: "Există deja o piesă de {artist} numită „{name}”. Unește-le în schimb (#{id}).",

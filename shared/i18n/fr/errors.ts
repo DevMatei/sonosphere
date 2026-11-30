@@ -300,7 +300,6 @@ export default {
   wikiTextNeedsLeast10: "Le texte du wiki doit faire au moins 10 caractères",
   wikiLockedByModerator: "Ce wiki est verrouillé par un modérateur",
   passwordIncorrect: "Mot de passe incorrect",
-  notYourUsername: "Ce n’est pas ton nom d’utilisateur",
   artistNameClash: "Il existe déjà un artiste nommé « {name} ». Fusionne plutôt les deux (#{id}).",
   albumNameClash: "Il existe déjà un album de {artist} nommé « {name} ». Fusionne plutôt les deux (#{id}).",
   trackNameClash: "Il existe déjà un titre de {artist} nommé « {name} ». Fusionne plutôt les deux (#{id}).",

@@ -183,8 +183,6 @@ export default {
   deleteAccount: "حذف الحساب",
   deleteAccountHint: "يزيل هذا نهائيًا ملفك الشخصي وسكروبلاتك ومقاطعك المحبوبة وقوائم تشغيلك وتعليقاتك.",
   confirmWithPassword: "أكّد بكلمة مرورك",
-  confirmWithUsername: "اكتب اسم المستخدم ({name}) للتأكيد",
-
   spotifyConnected: "تم ربط Spotify. جارٍ استيراد ما شغّلته مؤخرًا.",
   spotifyDenied: "لم يتم ربط Spotify: رُفض الوصول.",
   spotifyExpired: "انتهت صلاحية رابط تسجيل الدخول. حاول الربط مجددًا.",
@@ -299,7 +297,6 @@ export default {
     "هل تسجّل استماعاتك في Last.fm بالفعل؟ استخدم هذا الرابط كعنوان خادم Last.fm في مشغّلك وواصل تسجيل الدخول بحساب Last.fm. سيظل كل استماع يُرسَل إلى Last.fm ويُنسخ هنا أيضًا.",
   relayPrivacy: "يمر تسجيل دخولك إلى Last.fm مباشرةً إلى Last.fm ولا يُخزَّن أبدًا. احتفظ بالرابط سرًا مثل كلمة المرور.",
   createRelayLink: "إنشاء رابط الترحيل",
-  yourRelayLink: "رابط الترحيل الخاص بك",
   sessionDates: "رُبط {created}، آخر استخدام {used}",
   noSessions: "لا توجد تطبيقات يمكنها تسجيل السكروبل في حسابك بعد.",
   apiAccounts: "حسابات API الخاصة بك",

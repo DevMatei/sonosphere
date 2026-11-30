@@ -297,7 +297,6 @@ export default {
   wikiTextNeedsLeast10: "Wiki metni en az 10 karakter olmalı",
   wikiLockedByModerator: "Bu wiki bir moderatör tarafından kilitlendi",
   passwordIncorrect: "Şifre yanlış",
-  notYourUsername: "Bu senin kullanıcı adın değil",
   artistNameClash: "“{name}” adlı bir sanatçı zaten var. Bunun yerine ikisini birleştir (#{id}).",
   albumNameClash: "Sanatçı: {artist}. “{name}” adlı bir albüm zaten var. Bunun yerine ikisini birleştir (#{id}).",
   trackNameClash: "Sanatçı: {artist}. “{name}” adlı bir parça zaten var. Bunun yerine ikisini birleştir (#{id}).",

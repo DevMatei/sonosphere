@@ -296,7 +296,6 @@ export default {
   wikiTextNeedsLeast10: "Tekst wiki musi mieć co najmniej 10 znaków",
   wikiLockedByModerator: "Ta wiki jest zablokowana przez moderatora",
   passwordIncorrect: "Nieprawidłowe hasło",
-  notYourUsername: "To nie jest twoja nazwa użytkownika",
   artistNameClash: "Istnieje już wykonawca o nazwie „{name}”. Zamiast tego scal oba (#{id}).",
   albumNameClash: "Istnieje już album {artist} o nazwie „{name}”. Zamiast tego scal oba (#{id}).",
   trackNameClash: "Istnieje już utwór {artist} o nazwie „{name}”. Zamiast tego scal oba (#{id}).",

@@ -296,7 +296,6 @@ export default {
   wikiTextNeedsLeast10: "Текст вікі має містити щонайменше 10 символів",
   wikiLockedByModerator: "Цю вікі заблокував модератор",
   passwordIncorrect: "Неправильний пароль",
-  notYourUsername: "Це не твоє ім’я користувача",
   artistNameClash: "Виконавець «{name}» уже існує. Краще об’єднай їх (#{id}).",
   albumNameClash: "Альбом «{name}» виконавця {artist} уже існує. Краще об’єднай їх (#{id}).",
   trackNameClash: "Трек «{name}» виконавця {artist} уже існує. Краще об’єднай їх (#{id}).",

@@ -219,8 +219,6 @@ export default {
   noResultsFound: "“{term}” için sonuç bulunamadı. Scrobble ettiğin her şey kataloğa otomatik olarak eklenir.",
   searchResultsFor: "“{term}” için arama sonuçları",
   cantFindIt: "Bulamadın mı?",
-  catalogueGrows:
-    "Sonosphere kataloğu insanlar dinledikçe büyür. Bir parçayı scrobble et, sanatçı ve albüm sayfaları hemen ortaya çıksın.",
   scrobbleTrack: "Parça scrobble et",
   previous: "Önceki",
   next: "Sonraki",

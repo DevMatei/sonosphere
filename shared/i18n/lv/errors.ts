@@ -296,7 +296,6 @@ export default {
   wikiTextNeedsLeast10: "Wiki tekstā jābūt vismaz 10 rakstzīmēm",
   wikiLockedByModerator: "Moderators ir slēdzis šo wiki",
   passwordIncorrect: "Parole ir nepareiza",
-  notYourUsername: "Tas nav tavs lietotājvārds",
   artistNameClash: "Izpildītājs ar nosaukumu „{name}” jau pastāv. Tā vietā apvieno abus (#{id}).",
   albumNameClash: "Izpildītājam {artist} jau ir albums „{name}”. Tā vietā apvieno abus (#{id}).",
   trackNameClash: "Izpildītājam {artist} jau ir dziesma „{name}”. Tā vietā apvieno abas (#{id}).",

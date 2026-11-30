@@ -180,8 +180,6 @@ export default {
   deleteAccountHint:
     "Această acțiune îți elimină definitiv profilul, scrobble-urile, piesele preferate, playlisturile și mesajele.",
   confirmWithPassword: "Confirmă cu parola ta",
-  confirmWithUsername: "Scrie numele tău de utilizator ({name}) pentru confirmare",
-
   spotifyConnected: "Spotify este conectat. Ascultările tale recente se importă.",
   spotifyDenied: "Spotify nu a fost conectat: accesul a fost refuzat.",
   spotifyExpired: "Linkul de autentificare a expirat. Încearcă să te conectezi din nou.",
@@ -295,7 +293,6 @@ export default {
   relayPrivacy:
     "Conectarea la Last.fm trece direct către Last.fm și nu este salvată niciodată. Păstrează linkul privat, ca pe o parolă.",
   createRelayLink: "Creează link de releu",
-  yourRelayLink: "Linkul tău de releu",
   sessionDates: "Conectată {created}, folosită ultima dată {used}",
   noSessions: "Încă nicio aplicație nu poate face scrobble în contul tău.",
   apiAccounts: "Conturile tale API",

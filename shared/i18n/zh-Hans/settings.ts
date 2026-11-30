@@ -171,8 +171,6 @@ export default {
   deleteAccount: "删除账号",
   deleteAccountHint: "这将永久删除你的个人资料、播放记录、喜爱的曲目、歌单和留言。",
   confirmWithPassword: "输入密码以确认",
-  confirmWithUsername: "输入你的用户名（{name}）以确认",
-
   spotifyConnected: "Spotify 已关联。正在导入你最近的播放。",
   spotifyDenied: "Spotify 未关联：访问被拒绝。",
   spotifyExpired: "登录链接已过期。请重新关联。",
@@ -274,7 +272,6 @@ export default {
     "已经在向 Last.fm 记录收听?把此链接设为播放器的 Last.fm 服务器地址,并继续用 Last.fm 账号登录。每条记录仍会发送到 Last.fm,同时也会复制到这里。",
   relayPrivacy: "你的 Last.fm 登录信息会直接传给 Last.fm,绝不会被保存。请像密码一样保管此链接。",
   createRelayLink: "创建中继链接",
-  yourRelayLink: "你的中继链接",
   sessionDates: "关联于 {created}，最后使用于 {used}",
   noSessions: "还没有应用可以向你的账号记录播放。",
   apiAccounts: "你的 API 账号",

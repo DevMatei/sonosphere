@@ -237,8 +237,6 @@ export default {
   noResultsFound: "Nu s-au găsit rezultate pentru „{term}”. Tot ce primește scrobble se adaugă automat în catalog.",
   searchResultsFor: "Rezultatele căutării pentru „{term}”",
   cantFindIt: "Nu găsești?",
-  catalogueGrows:
-    "Catalogul Sonosphere crește pe măsură ce oamenii ascultă. Fă scrobble la o piesă și paginile artistului și albumului apar imediat.",
   scrobbleTrack: "Fă scrobble la o piesă",
   previous: "Anterior",
   next: "Următor",

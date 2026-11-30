@@ -304,7 +304,6 @@ export default {
   wikiTextNeedsLeast10: "Der Wiki-Text braucht mindestens 10 Zeichen",
   wikiLockedByModerator: "Dieses Wiki wurde von einem Moderator gesperrt",
   passwordIncorrect: "Das Passwort ist falsch",
-  notYourUsername: "Das ist nicht dein Benutzername",
   artistNameClash: "Es gibt bereits einen Künstler namens „{name}“. Führ die beiden stattdessen zusammen (#{id}).",
   albumNameClash:
     "Es gibt bereits ein Album von {artist} namens „{name}“. Führ die beiden stattdessen zusammen (#{id}).",

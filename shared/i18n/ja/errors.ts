@@ -298,7 +298,6 @@ export default {
   wikiTextNeedsLeast10: "Wiki の本文は10文字以上にしてください",
   wikiLockedByModerator: "この Wiki はモデレーターによってロックされています",
   passwordIncorrect: "パスワードが正しくありません",
-  notYourUsername: "あなたのユーザー名ではありません",
   artistNameClash: "「{name}」というアーティストはすでに存在します。代わりに統合してください（#{id}）。",
   albumNameClash: "{artist} の「{name}」というアルバムはすでに存在します。代わりに統合してください（#{id}）。",
   trackNameClash: "{artist} の「{name}」というトラックはすでに存在します。代わりに統合してください（#{id}）。",
