@@ -6907,7 +6907,11 @@
     height: 100%;
     border-radius: 4px;
     background: var(--accent);
-    transition: width 0.6s ease;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .import-track > span {
+      transition: width 0.6s ease !important;
+    }
   }
   .import-progress .btn {
     justify-self: start;
