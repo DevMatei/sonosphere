@@ -202,6 +202,28 @@ test("reads nested Last.fm pages in order and skips now-playing and incomplete e
   });
 });
 
+test("reads legacy headerless CSV with escaped quotes and mixed line endings", async () => {
+  const csv = new File(
+    [
+      `"Artist, 名","Album\r\nSide B","Track ""Live""",${row.timestamp}\r\n , , , \rArtist,,Pre"Mid"Post\nArtist,,Track`,
+    ],
+    "history.csv"
+  );
+  expect(await parseImportFile(csv)).toEqual({
+    kind: "scrobbles",
+    rows: [
+      { ...row, artist: "Artist, 名", album: "Album\r\nSide B", track: 'Track "Live"' },
+      { ...row, album: "", track: "PreMidPost", timestamp: undefined },
+      { ...row, album: "", timestamp: undefined },
+    ],
+  });
+});
+
+test("rejects CSV with an unclosed quoted field after a valid record", async () => {
+  const csv = new File(['Artist,Album,Track\nArtist,Album,"Unclosed ""quote""'], "history.csv");
+  await expect(parseImportFile(csv)).rejects.toThrow("valid CSV");
+});
+
 test("rejects oversized plain imports before reading them", async () => {
   let read = false;
   const file = {

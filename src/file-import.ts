@@ -14,35 +14,32 @@ export type ImportFile = {
 function* parseCsv(text: string): Generator<string[]> {
   let row: string[] = [];
   let cell = "";
+  let start = 0;
   let quoted = false;
+  const endCell = (end: number) => {
+    row.push(cell + text.slice(start, end));
+    cell = "";
+  };
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (quoted) {
-      if (ch !== '"') {
-        cell += ch;
-      } else if (text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else {
-        quoted = false;
+    if (ch === '"') {
+      const escaped = quoted && text[i + 1] === '"';
+      cell += text.slice(start, escaped ? i + 1 : i);
+      if (escaped) i++;
+      else quoted = !quoted;
+      start = i + 1;
+    } else if (!quoted && (ch === "," || ch === "\n" || ch === "\r")) {
+      endCell(i);
+      if (ch !== ",") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        if (row.some((c) => c.trim())) yield row;
+        row = [];
       }
-    } else if (ch === '"') {
-      quoted = true;
-    } else if (ch === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell);
-      if (row.some((c) => c.trim())) yield row;
-      row = [];
-      cell = "";
-    } else {
-      cell += ch;
+      start = i + 1;
     }
   }
   if (quoted) throw new Error(t("player.importInvalidCsv"));
-  row.push(cell);
+  endCell(text.length);
   if (row.some((c) => c.trim())) yield row;
 }
 
