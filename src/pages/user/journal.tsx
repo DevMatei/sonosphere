@@ -228,6 +228,7 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
     }
   };
   const discard = () => {
+    if (!window.confirm(t("user.confirmDiscardJournalDraft"))) return;
     forget();
     setRestored(false);
     setF(saved);
@@ -247,10 +248,7 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
       <h2>{id ? t("user.editPost") : t("user.newJournalPost")}</h2>
       {restored && (
         <p className="muted small" role="status">
-          {t("user.draftRestored")}{" "}
-          <Button type="button" kind="link small" onClick={discard}>
-            {t("user.discardDraft")}
-          </Button>
+          {t("user.draftRestored")}
         </p>
       )}
       <label>
@@ -278,9 +276,14 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
         <Button kind="btn" loading={act.busy}>
           {id ? t("user.saveChanges") : t("user.publish")}
         </Button>
-        <Button kind="btn ghost" href={id ? `${base}/${id}` : base} onClick={forget}>
-          {t("user.cancel")}
+        <Button kind="btn ghost" href={id ? `${base}/${id}` : base}>
+          {dirty ? t("user.keepDraftAndLeave") : t("user.cancel")}
         </Button>
+        {dirty && (
+          <Button kind="btn danger" type="button" disabled={act.busy} onClick={discard}>
+            {t("user.discardJournalDraft")}
+          </Button>
+        )}
       </div>
     </form>
   );

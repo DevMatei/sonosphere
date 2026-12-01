@@ -115,7 +115,9 @@ export default {
   post: "Post",
   saveChanges: "Save changes",
   draftRestored: "We brought back the changes you hadn't saved.",
-  discardDraft: "Discard them",
+  keepDraftAndLeave: "Keep draft and leave",
+  discardJournalDraft: "Discard draft",
+  confirmDiscardJournalDraft: "Discard the unsaved changes to this post?",
   publish: "Publish",
   cancel: "Cancel",
 
