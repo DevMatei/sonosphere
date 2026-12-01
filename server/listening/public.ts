@@ -105,6 +105,8 @@ type Connection = {
 const connections = new Map<number, Set<Connection>>();
 const connectionsByIp = new Map<string, number>();
 const socketConnections = new Map<ServerWebSocket<SocketData>, Connection>();
+const SNAPSHOT_MS = 15_000;
+const snapshots = new Map<number, { expiresAt: number; value: ReturnType<typeof loadSnapshot> }>();
 
 function errorResponse(error: unknown) {
   if (!(error instanceof HttpError)) {
@@ -149,12 +151,25 @@ function originOf(req: Request) {
   return url.origin;
 }
 
-async function snapshot(userId: number, origin: string): Promise<PublicNowPlaying> {
+async function loadSnapshot(userId: number) {
   const user = publicUser(await findById(userId));
   const track = await nowPlaying(user.id);
+  return { username: user.username, track };
+}
+
+function streamSnapshot(userId: number) {
+  const at = Date.now();
+  const cached = snapshots.get(userId);
+  if (cached && cached.expiresAt > at) return cached.value;
+  const value = loadSnapshot(userId);
+  snapshots.set(userId, { value, expiresAt: at + SNAPSHOT_MS });
+  return value;
+}
+
+function snapshot({ username, track }: Awaited<ReturnType<typeof loadSnapshot>>, origin: string): PublicNowPlaying {
   return {
     t: "nowplaying",
-    user: { username: user.username },
+    user: { username },
     nowPlaying: track
       ? {
           trackId: track.trackId,
@@ -174,7 +189,10 @@ function remove(c: Connection) {
   c.closed = true;
   const set = connections.get(c.userId);
   if (!set?.delete(c)) return;
-  if (!set.size) connections.delete(c.userId);
+  if (!set.size) {
+    connections.delete(c.userId);
+    snapshots.delete(c.userId);
+  }
   const count = connectionsByIp.get(c.ip) ?? 0;
   if (count <= 1) connectionsByIp.delete(c.ip);
   else connectionsByIp.set(c.ip, count - 1);
@@ -197,7 +215,9 @@ async function refresh(c: Connection) {
   }
   c.busy = true;
   try {
-    const text = JSON.stringify(await snapshot(c.userId, c.origin));
+    const loaded = await streamSnapshot(c.userId);
+    const text = JSON.stringify(snapshot(loaded, c.origin));
+    if (c.dirty) return;
     if (!c.closed && text !== c.last) {
       c.send(text, "nowplaying");
       c.last = text;
@@ -228,6 +248,7 @@ async function refresh(c: Connection) {
 }
 
 onListeningChange((userId) => {
+  snapshots.delete(userId);
   for (const c of connections.get(userId) ?? []) void refresh(c);
 });
 
@@ -276,7 +297,8 @@ async function publicNowPlaying(req: Request, server?: Server<SocketData>): Prom
       if (server?.upgrade(req, { data })) return;
       return Response.json({ error: "Expected a WebSocket" }, { status: 426, headers: CORS });
     }
-    if (url.pathname !== streamPath) return Response.json(await snapshot(user.id, originOf(req)), { headers: CORS });
+    if (url.pathname !== streamPath)
+      return Response.json(snapshot(await loadSnapshot(user.id), originOf(req)), { headers: CORS });
     checkCapacity(ipOf(req));
     let connection: Connection | undefined;
     let dispose = () => {};
