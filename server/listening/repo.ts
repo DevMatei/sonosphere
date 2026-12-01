@@ -911,17 +911,22 @@ export async function firstPlays(userId: number, viewerId = 0, limit = 10): Prom
       SELECT a.artist_id, a.plays, play.id
       FROM top_artists a
       CROSS JOIN LATERAL (
-        SELECT s.id
-        FROM ${scrobbles} s
-        WHERE s.user_id = ${userId}
-          AND (
-            s.artist_id = a.artist_id
-            OR EXISTS (
-              SELECT 1 FROM ${trackArtists} c
-              WHERE c.track_id = s.track_id AND c.artist_id = a.artist_id
-            )
-          )
-        ORDER BY s.played_at, s.id
+        SELECT candidate.id
+        FROM (
+          (SELECT s.id, s.played_at FROM ${scrobbles} s
+           WHERE s.user_id = ${userId} AND s.artist_id = a.artist_id
+           ORDER BY s.played_at, s.id LIMIT 1)
+          UNION ALL
+          SELECT credited.id, credited.played_at
+          FROM ${trackArtists} c
+          CROSS JOIN LATERAL (
+            SELECT s.id, s.played_at FROM ${scrobbles} s
+            WHERE s.user_id = ${userId} AND s.track_id = c.track_id
+            ORDER BY s.played_at, s.id LIMIT 1
+          ) credited
+          WHERE c.artist_id = a.artist_id
+        ) candidate
+        ORDER BY candidate.played_at, candidate.id
         LIMIT 1
       ) play
     )
