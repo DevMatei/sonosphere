@@ -34,11 +34,9 @@ export async function requireAlbum(artist: string | null, title: string | null):
 }
 
 export async function requireTrack(artist: string | null, title: string | null): Promise<repo.TrackWithArtist> {
-  return (
-    (await repo.findTrack(artist || "", title || "")) ??
-    (await viaAlias("track", [artist, title], (to) => repo.findTrack(to[0]!, to[1]!))) ??
-    missing("trackNotFound")
-  );
+  const alias = await aliasOf("track", [artist, title]);
+  const fallback = alias?.length === 2 ? { artist: alias[0]!, title: alias[1]! } : undefined;
+  return (await repo.findTrack(artist || "", title || "", fallback)) ?? missing("trackNotFound");
 }
 
 export const requireTag = async (name: string | null): Promise<repo.Tag> =>

@@ -109,8 +109,14 @@ export const findAlbum = (artist: string, title: string): Promise<AlbumWithArtis
       .limit(1)
   );
 
-export const findTrack = (artist: string, title: string): Promise<TrackWithArtist | null> =>
-  first(
+export const findTrack = (
+  artist: string,
+  title: string,
+  alias?: { artist: string; title: string }
+): Promise<TrackWithArtist | null> => {
+  const matches = (a: string, t: string) => and(eq(artists.nameNorm, norm(a)), eq(tracks.titleNorm, norm(t)))!;
+  const exact = matches(artist, title);
+  return first(
     db
       .select({
         ...getTableColumns(tracks),
@@ -122,9 +128,11 @@ export const findTrack = (artist: string, title: string): Promise<TrackWithArtis
       .from(tracks)
       .innerJoin(artists, eq(artists.id, tracks.artistId))
       .leftJoin(albums, eq(albums.id, tracks.albumId))
-      .where(and(eq(artists.nameNorm, norm(artist)), eq(tracks.titleNorm, norm(title))))
+      .where(alias ? or(exact, matches(alias.artist, alias.title)) : exact)
+      .orderBy(...(alias ? [desc(exact)] : []))
       .limit(1)
   );
+};
 
 export async function findTracks(pairs: { artist: string; title: string }[]): Promise<Map<string, TrackWithArtist>> {
   if (!pairs.length) return new Map();

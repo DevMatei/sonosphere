@@ -48,8 +48,8 @@ mock.module("./repo", () => ({
     state.calls.push(`album:${artist}:${title}`);
     return state.findAlbum;
   },
-  findTrack: async (artist: string, title: string) => {
-    state.calls.push(`track:${artist}:${title}`);
+  findTrack: async (artist: string, title: string, alias?: { artist: string; title: string }) => {
+    state.calls.push(`track:${artist}:${title}${alias ? `:${alias.artist}:${alias.title}` : ""}`);
     return state.findTrack;
   },
   findTag: async (name: string) => {
@@ -160,7 +160,12 @@ test("requireTrack resolves through an alias and reports a missing track", async
   state.findTrack = null;
   state.alias = null;
   await fails(requireTrack(null, null), 404, "trackNotFound");
-  expect(state.calls.slice(-2)).toEqual(["track::", "alias:track:|"]);
+  expect(state.calls).toEqual([
+    "alias:track:radiohead|karma police",
+    "track:radiohead:karma police:Radiohead:Karma Police",
+    "alias:track:|",
+    "track::",
+  ]);
 });
 
 test("requireTag normalizes through the repository and rejects an unknown tag", async () => {
