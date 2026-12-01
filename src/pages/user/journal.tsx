@@ -59,9 +59,6 @@ export function Journal({ name, mine }: { name: string; mine: boolean }) {
                       {date(j.createdAt)} · {t("user.commentCount", { count: j.comments })}
                     </p>
                     <p className="prose">{plainMd(j.excerpt)}</p>
-                    <Link to={`${base}/${j.id}`}>
-                      {t("user.readPost")} <Ico.Right />
-                    </Link>
                   </li>
                 ))}
               </ul>

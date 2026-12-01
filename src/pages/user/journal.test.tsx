@@ -43,7 +43,7 @@ test("lists journal posts with their links, date and comment count", () => {
   expect($("ul.journal-list h3 a").text()).toBe("A year in listening");
   expect($("ul.journal-list p.muted.small").text()).toContain("user.commentCount");
   expect($("ul.journal-list p.prose").text()).toBe("hello world");
-  expect($("ul.journal-list a[href='/user/alice/journal/1']").last().text()).toContain("user.readPost");
+  expect($("ul.journal-list a[href='/user/alice/journal/1']").length).toBe(1);
 });
 
 test("uses the owner empty text or the visitor empty text", () => {
