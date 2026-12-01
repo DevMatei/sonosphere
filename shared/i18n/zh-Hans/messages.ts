@@ -145,4 +145,5 @@ export default {
   edited: "已编辑",
   editPost: "编辑您的帖子",
   saveEdit: "保存",
+  earlierFailed: "无法加载之前的消息。",
 } satisfies Translation<typeof en>;

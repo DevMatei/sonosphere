@@ -167,4 +167,5 @@ export default {
   edited: "edytowano",
   editPost: "Edytuj swój wpis",
   saveEdit: "Zapisz",
+  earlierFailed: "Nie udało się załadować wcześniejszych wiadomości.",
 } satisfies Translation<typeof en>;

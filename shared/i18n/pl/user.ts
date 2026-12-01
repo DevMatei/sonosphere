@@ -341,4 +341,8 @@ export default {
   discardDraft: "Wyrzuć je",
   latestScrobbles: "Najnowsze scrobble",
   firstLibraryPage: "Strona główna",
+  artistHistoryLink: {
+    one: "{plays} dodaj utwór {artist} do historii odsłuchań, otwórz historię odsłuchań",
+    other: "{plays} wpisów scrobblingowych dla {artist}, otwórz historię odsłuchań",
+  },
 } satisfies Translation<typeof en>;

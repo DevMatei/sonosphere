@@ -153,4 +153,5 @@ export default {
   edited: "수정됨",
   editPost: "게시글 수정하기",
   saveEdit: "저장",
+  earlierFailed: "이전 메시지를 불러올 수 없습니다.",
 } satisfies Translation<typeof en>;

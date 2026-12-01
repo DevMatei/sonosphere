@@ -277,4 +277,8 @@ export default {
   discardDraft: "それらを捨てる",
   latestScrobbles: "最新のスクロブル",
   firstLibraryPage: "最初のページ",
+  artistHistoryLink: {
+    one: "{plays} {artist}のスクロブル、再生履歴を開く",
+    other: "{plays} の {artist} のスクロブル、再生履歴を開く",
+  },
 } satisfies Translation<typeof en>;

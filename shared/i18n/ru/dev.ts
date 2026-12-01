@@ -158,4 +158,8 @@ export default {
   helpNavidromeRelay:
     "Чтобы отправлять новые воспроизведения Navidrome одновременно в ListenBrainz и Sonosphere, установите для параметра {option} URL-адрес ретранслятора ListenBrainz, указанный в {applications}, и используйте реальный токен ListenBrainz слушателя.",
   methodsReference: "Посмотрите параметры и возвращаемые значения для любого метода в справочнике по API",
+  contents: "Содержание",
+  referenceFailed:
+    "Не удалось загрузить интерактивный справочник. Документ OpenAPI и текстовая документация по-прежнему доступны.",
+  tryAgain: "Попробуйте ещё раз",
 } satisfies Translation<typeof en>;

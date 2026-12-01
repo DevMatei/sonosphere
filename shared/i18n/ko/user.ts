@@ -276,4 +276,5 @@ export default {
   discardDraft: "그것들을 버리세요",
   latestScrobbles: "최근 스크로블 기록",
   firstLibraryPage: "첫 페이지",
+  artistHistoryLink: { other: "{plays}의 {artist} 스크로블, 재생 기록 열기" },
 } satisfies Translation<typeof en>;

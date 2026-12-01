@@ -281,4 +281,8 @@ export default {
   discardDraft: "Tíralos",
   latestScrobbles: "Últimos scrobbles",
   firstLibraryPage: "Primera página",
+  artistHistoryLink: {
+    one: "{plays} scrobble de {artist}, abrir historial de reproducción",
+    other: "{plays} scrobbles de {artist}, abrir historial de reproducción",
+  },
 } satisfies Translation<typeof en>;

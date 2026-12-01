@@ -402,4 +402,8 @@ export default {
   discardDraft: "تخلص منها",
   latestScrobbles: "أحدث عمليات التسجيل",
   firstLibraryPage: "الصفحة الأولى",
+  artistHistoryLink: {
+    one: "{plays} تسجيل {artist}، فتح سجل الاستماع",
+    other: "{plays} سجلات الاستماع لـ {artist}، فتح سجل الاستماع",
+  },
 } satisfies Translation<typeof en>;

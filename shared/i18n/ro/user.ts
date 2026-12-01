@@ -312,4 +312,8 @@ export default {
   discardDraft: "Aruncă-le",
   latestScrobbles: "Ultimele scrobble-uri",
   firstLibraryPage: "Prima pagină",
+  artistHistoryLink: {
+    one: "{plays} scrobble pentru {artist}, deschide istoricul de ascultare",
+    other: "{plays} scrobble-uri ale {artist}, deschide istoricul de ascultare",
+  },
 } satisfies Translation<typeof en>;

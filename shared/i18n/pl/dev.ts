@@ -157,4 +157,8 @@ export default {
   helpNavidromeRelay:
     "Aby wysyłać nowe utwory z serwisu Navidrome zarówno do ListenBrainz, jak i do Sonosphere, należy ustawić {option} na adres URL serwera przekaźnikowego ListenBrainz podany w {applications} oraz użyć prawdziwego tokenu ListenBrainz słuchacza.",
   methodsReference: "W dokumentacji API można sprawdzić parametry i wartości zwracane dla dowolnej metody",
+  contents: "Spis treści",
+  referenceFailed:
+    "Nie udało się załadować interaktywnego przewodnika. Dokument OpenAPI oraz dokumentacja tekstowa są nadal dostępne.",
+  tryAgain: "Spróbuj ponownie",
 } satisfies Translation<typeof en>;

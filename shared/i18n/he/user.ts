@@ -290,4 +290,8 @@ export default {
   discardDraft: "זרוק אותם",
   latestScrobbles: "ה-scrobbles האחרונים",
   firstLibraryPage: "עמוד ראשון",
+  artistHistoryLink: {
+    one: "{plays} סקרוב של {artist}, פתח את היסטוריית ההאזנה",
+    other: "{plays} סקרובלים של {artist}, פתח את היסטוריית ההאזנה",
+  },
 } satisfies Translation<typeof en>;

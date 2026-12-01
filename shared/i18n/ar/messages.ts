@@ -173,4 +173,5 @@ export default {
   edited: "تم تحريره",
   editPost: "تعديل منشورك",
   saveEdit: "حفظ",
+  earlierFailed: "تعذر تحميل الرسائل السابقة.",
 } satisfies Translation<typeof en>;

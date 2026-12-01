@@ -161,4 +161,8 @@ export default {
   helpNavidromeRelay:
     "Para enviar nuevas reproducciones de Navidrome tanto a ListenBrainz como a Sonosphere, configura {option} con la URL de retransmisión de ListenBrainz que aparece en {applications} y utiliza el token real de ListenBrainz del oyente.",
   methodsReference: "Consulta los parámetros y las respuestas de cualquier método en la referencia de la API",
+  contents: "Índice",
+  referenceFailed:
+    "No se ha podido cargar la referencia interactiva. El documento OpenAPI y la documentación escrita siguen estando disponibles.",
+  tryAgain: "Inténtalo de nuevo",
 } satisfies Translation<typeof en>;

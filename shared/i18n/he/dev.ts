@@ -148,4 +148,7 @@ export default {
   helpNavidromeRelay:
     "כדי לשלוח השמעות חדשות מ-Navidrome הן ל-ListenBrainz והן ל-Sonosphere, הגדר את {option} לכתובת ה-URL של השרת הממסר של ListenBrainz המופיע ב-{applications} והשתמש באסימון ListenBrainz האמיתי של המאזין.",
   methodsReference: "חפש פרמטרים ותגובות עבור כל שיטה במדריך ה-API",
+  contents: "תוכן העניינים",
+  referenceFailed: "לא ניתן היה לטעון את המדריך האינטראקטיבי. מסמך ה-OpenAPI והמסמכים הכתובים עדיין זמינים.",
+  tryAgain: "נסה שוב",
 } satisfies Translation<typeof en>;

@@ -158,4 +158,5 @@ export default {
   edited: "telah diedit",
   editPost: "Edit postingan Anda",
   saveEdit: "Simpan",
+  earlierFailed: "Tidak dapat memuat pesan-pesan sebelumnya.",
 } satisfies Translation<typeof en>;

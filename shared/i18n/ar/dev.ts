@@ -147,4 +147,7 @@ export default {
   helpNavidromeRelay:
     "لإرسال مقاطع Navidrome الجديدة إلى كل من ListenBrainz وSonosphere، اضبط {option} على عنوان URL الخاص بمرحل ListenBrainz الموجود في {applications} واستخدم رمز ListenBrainz الحقيقي الخاص بالمستمع.",
   methodsReference: "ابحث عن المعلمات والقيم المرتجعة لأي طريقة في دليل واجهة برمجة التطبيقات (API)",
+  contents: "المحتويات",
+  referenceFailed: "تعذر تحميل المرجع التفاعلي. ولا يزال مستند OpenAPI والوثائق المكتوبة متاحين.",
+  tryAgain: "حاول مرة أخرى",
 } satisfies Translation<typeof en>;

@@ -312,4 +312,8 @@ export default {
   discardDraft: "Izmetiet tos",
   latestScrobbles: "Jaunākie skrobli",
   firstLibraryPage: "Pirmā lapa",
+  artistHistoryLink: {
+    one: "{plays} {artist} skrobēšana, atvērt klausīšanās vēsturi",
+    other: "{plays} skrobēšanas ieraksti par {artist}, atvērt klausīšanās vēsturi",
+  },
 } satisfies Translation<typeof en>;

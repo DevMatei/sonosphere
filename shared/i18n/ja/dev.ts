@@ -156,4 +156,8 @@ export default {
   helpNavidromeRelay:
     "Navidromeの新しい再生データをListenBrainzとSonosphereの両方に送信するには、{option}に{applications}から取得したListenBrainzのリレーURLを設定し、リスナーの実際のListenBrainzトークンを使用してください。",
   methodsReference: "APIリファレンスで、任意のメソッドのパラメータとレスポンスを検索する",
+  contents: "目次",
+  referenceFailed:
+    "インタラクティブなリファレンスを読み込むことができませんでした。OpenAPIドキュメントおよびテキスト形式のドキュメントは引き続きご利用いただけます。",
+  tryAgain: "もう一度試してみてください",
 } satisfies Translation<typeof en>;

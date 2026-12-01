@@ -153,4 +153,7 @@ export default {
   helpNavidromeRelay:
     "새로운 Navidrome 재생 내역을 ListenBrainz와 Sonosphere 모두에 전송하려면, {option}을 {applications}에서 가져온 ListenBrainz 중계 URL로 설정하고 청취자의 실제 ListenBrainz 토큰을 사용하십시오.",
   methodsReference: "API 참조에서 원하는 메서드의 매개변수와 반환값을 찾아보세요.",
+  contents: "목차",
+  referenceFailed: "대화형 참조 자료를 불러올 수 없습니다. OpenAPI 문서와 서면 문서는 여전히 이용 가능합니다.",
+  tryAgain: "다시 시도해 보세요",
 } satisfies Translation<typeof en>;

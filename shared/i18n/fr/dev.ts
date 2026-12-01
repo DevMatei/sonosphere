@@ -165,4 +165,8 @@ export default {
     "Pour envoyer les nouvelles lectures Navidrome à la fois à ListenBrainz et à Sonosphere, définissez {option} sur l'URL de relais ListenBrainz indiquée dans {applications} et utilisez le jeton ListenBrainz réel de l'auditeur.",
   methodsReference:
     "Consultez les paramètres et les réponses de n'importe quelle méthode dans la documentation de l'API",
+  contents: "Sommaire",
+  referenceFailed:
+    "La référence interactive n'a pas pu être chargée. Le document OpenAPI et la documentation écrite restent disponibles.",
+  tryAgain: "Réessayez",
 } satisfies Translation<typeof en>;

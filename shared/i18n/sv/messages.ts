@@ -156,4 +156,5 @@ export default {
   edited: "redigerad",
   editPost: "Redigera ditt inlägg",
   saveEdit: "Spara",
+  earlierFailed: "Det gick inte att ladda tidigare meddelanden.",
 } satisfies Translation<typeof en>;

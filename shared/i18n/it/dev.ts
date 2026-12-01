@@ -162,4 +162,8 @@ export default {
     "Per inviare i nuovi brani di Navidrome sia a ListenBrainz che a Sonosphere, imposta {option} sull'URL di inoltro di ListenBrainz indicato in {applications} e utilizza il token ListenBrainz effettivo dell'ascoltatore.",
   methodsReference:
     "Cerca i parametri e le risposte relativi a qualsiasi metodo nella documentazione di riferimento dell'API",
+  contents: "Indice",
+  referenceFailed:
+    "Non è stato possibile caricare la guida interattiva. Il documento OpenAPI e la documentazione scritta sono comunque disponibili.",
+  tryAgain: "Riprova",
 } satisfies Translation<typeof en>;

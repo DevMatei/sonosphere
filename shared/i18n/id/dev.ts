@@ -157,4 +157,7 @@ export default {
   helpNavidromeRelay:
     "Untuk mengirimkan tayangan Navidrome baru ke ListenBrainz dan Sonosphere, atur {option} ke URL relai ListenBrainz dari {applications} dan gunakan token ListenBrainz asli milik pendengar.",
   methodsReference: "Cari parameter dan respons untuk metode apa pun dalam referensi API",
+  contents: "Daftar Isi",
+  referenceFailed: "Referensi interaktif tidak dapat dimuat. Dokumen OpenAPI dan dokumentasi tertulis tetap tersedia.",
+  tryAgain: "Coba lagi",
 } satisfies Translation<typeof en>;
