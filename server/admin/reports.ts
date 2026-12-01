@@ -4,7 +4,8 @@ import { configAdminIds, isAdmin } from "../site/roles";
 import { idList, note, paging } from "./common";
 import { reportTargetKey, reportTargets, snapshotOf } from "../moderation/repo";
 import * as repo from "./reports.repo";
-import type { ReportResolved, ReportsClosed, StaffReport, StaffReportList } from "../../shared/admin";
+import type { ReportResolved, ReportsClosed, ReportTimeline, StaffReport, StaffReportList } from "../../shared/admin";
+import { allows } from "../../shared/access";
 import type { ListeningEvidence, ListeningInvestigation } from "../../shared/listening-evidence";
 import { listeningPairs } from "../listening/evidence";
 import { parseObject } from "../site/repo";
@@ -89,6 +90,14 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
     byType: await repo.facet(status, "type"),
     byReason: await repo.facet(status, "reason"),
   };
+});
+
+router.get<ReportTimeline>("/api/admin/reports/:id/timeline", async (c) => {
+  const me = staff(c, "reports.read");
+  const id = Number(c.params[0]);
+  if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) missing("reportNotFound");
+  const events = (await repo.reportTimeline(id, !me.access || allows(me, "audit.read"))) ?? missing("reportNotFound");
+  return { events };
 });
 
 router.get<ListeningInvestigation>("/api/admin/reports/:id/listening", async (c) => {

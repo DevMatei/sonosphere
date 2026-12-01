@@ -69,7 +69,7 @@ const ACTION: Record<string, AdminKey> = {
   "cosmetics.grant": "admin.actionCosmeticsGrant",
   "cosmetics.revoke": "admin.actionCosmeticsRevoke",
 };
-const actionLabel = (a: string) => (ACTION[a] ? t(ACTION[a]) : a);
+export const actionLabel = (a: string) => (ACTION[a] ? t(ACTION[a]) : a);
 const actionGroup = (a: string) => a.split(".")[0];
 const count = (v: unknown) => (typeof v === "number" ? v : 0);
 function change(v: unknown) {

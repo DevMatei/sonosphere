@@ -1,7 +1,7 @@
-import { and, count, desc, eq, inArray, isNotNull, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Tx } from "../db/client";
-import { dmGroupMessages, dmMessages, reports, users } from "../db/schema";
+import { auditLog, dmGroupMessages, dmMessages, reports, users } from "../db/schema";
 import { notifyWatched } from "../discord/repo";
 import { bad, fail } from "../http";
 import { first, now } from "../util";
@@ -9,6 +9,7 @@ import type { User } from "../users/repo";
 import { getJson, setJson } from "../kv";
 import { checkCanAct } from "./common";
 import { allows } from "../../shared/access";
+import type { ReportTimelineEvent } from "../../shared/admin";
 import {
   closeReportsTx,
   removeContentTx,
@@ -113,6 +114,76 @@ export async function removedGroupMessages(ids: number[]): Promise<Set<number>> 
 
 export const findReport = (id: number): Promise<ReportRow | null> =>
   first(db.select().from(reports).where(eq(reports.id, id)).limit(1));
+
+const REPORT_AUDIT_ACTIONS = [
+  "report.dismiss",
+  "report.remove",
+  "report.suspend",
+  "report.mute",
+  "shout.delete",
+  "journal.delete",
+  "wiki.delete",
+  "dm.delete",
+  "user.suspend",
+  "user.unsuspend",
+  "user.ban",
+  "user.unban",
+  "user.probation",
+  "user.release",
+];
+
+export async function reportTimeline(id: number, includeAudit: boolean): Promise<ReportTimelineEvent[] | null> {
+  const reporter = alias(users, "reporter");
+  const resolver = alias(users, "resolver");
+  const rows = await db
+    .select({
+      createdAt: reports.createdAt,
+      reporter: reporter.username,
+      reason: reports.reason,
+      detail: reports.detail,
+      resolvedAt: reports.resolvedAt,
+      resolver: resolver.username,
+      outcome: reports.outcome,
+      resolutionNote: reports.resolutionNote,
+      audit: {
+        id: auditLog.id,
+        at: auditLog.createdAt,
+        action: auditLog.action,
+        actor: auditLog.actorName,
+        note: auditLog.note,
+      },
+    })
+    .from(reports)
+    .leftJoin(reporter, eq(reporter.id, reports.reporterId))
+    .leftJoin(resolver, eq(resolver.id, reports.resolvedBy))
+    .leftJoin(
+      auditLog,
+      includeAudit
+        ? and(
+            eq(auditLog.targetType, reports.targetType),
+            eq(auditLog.targetId, reports.targetId),
+            inArray(auditLog.action, REPORT_AUDIT_ACTIONS),
+            gte(auditLog.createdAt, reports.createdAt),
+            or(isNull(reports.resolvedAt), lte(auditLog.createdAt, reports.resolvedAt))
+          )
+        : sql`false`
+    )
+    .where(eq(reports.id, id))
+    .orderBy(auditLog.createdAt, auditLog.id);
+  const r = rows[0];
+  if (!r) return null;
+
+  const events: ReportTimelineEvent[] = [
+    { kind: "opened", at: r.createdAt, actor: r.reporter, reason: r.reason, note: r.detail },
+  ];
+  for (const { audit } of rows) {
+    if (audit) events.push({ ...audit, kind: "audit" });
+  }
+  if (r.resolvedAt !== null) {
+    events.push({ kind: "closed", at: r.resolvedAt, actor: r.resolver, outcome: r.outcome, note: r.resolutionNote });
+  }
+  return events;
+}
 
 type Decision = "dismiss" | "remove" | "suspend" | "mute";
 const OUTCOME: Record<Decision, string> = {

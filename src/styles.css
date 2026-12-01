@@ -4315,7 +4315,7 @@
     margin: 0;
     padding: 0;
   }
-  .reports li {
+  .reports > li {
     padding: 16px 0;
     border-bottom: 1px solid var(--line);
   }
@@ -4334,6 +4334,19 @@
   }
   .reports .row {
     margin-top: 10px;
+  }
+  .report-timeline {
+    list-style: decimal;
+    margin: 6px 0 0;
+    padding-inline-start: 24px;
+    overflow-wrap: anywhere;
+  }
+  .report-timeline > li {
+    border-top: 1px solid var(--line);
+    padding: 6px 0;
+  }
+  .report-timeline-note {
+    white-space: pre-wrap;
   }
   .astryx-selector :focus-visible {
     outline: 0;

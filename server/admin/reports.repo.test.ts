@@ -153,6 +153,29 @@ const repo = await import("./reports.repo");
 
 const me = { id: 1, username: "admin" } as import("../users/repo").User;
 
+test("the timeline combines report history and scoped audits in stable chronological order", async () => {
+  const report = [100, "reporter", "spam", "buy things", 110, "moderator", "content removed", "confirmed spam"];
+  state.reportRows = [
+    [...report, 1, 105, "shout.delete", "moderator", "reason"],
+    [...report, 2, 110, "report.remove", "moderator", "confirmed spam"],
+  ];
+  expect(await repo.reportTimeline(20, true)).toEqual([
+    { kind: "opened", at: 100, actor: "reporter", reason: "spam", note: "buy things" },
+    { kind: "audit", id: 1, at: 105, actor: "moderator", action: "shout.delete", note: "reason" },
+    { kind: "audit", id: 2, at: 110, actor: "moderator", action: "report.remove", note: "confirmed spam" },
+    { kind: "closed", at: 110, actor: "moderator", outcome: "content removed", note: "confirmed spam" },
+  ]);
+  const query = state.queries[0]!.sql;
+  expect(query).toContain('"audit_log"."target_type" = "reports"."target_type"');
+  expect(query).toContain('"audit_log"."target_id" = "reports"."target_id"');
+  expect(query).toContain('order by "audit_log"."created_at", "audit_log"."id"');
+
+  state.reportRows = [[...report, null, null, null, null, null]];
+  const events = await repo.reportTimeline(20, false);
+  expect(events?.map((event) => event.kind)).toEqual(["opened", "closed"]);
+  expect(state.queries[1]!.sql).toContain('left join "audit_log" on false');
+});
+
 beforeEach(() => {
   state.rows = [];
   state.reportRows = [];

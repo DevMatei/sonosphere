@@ -239,6 +239,12 @@ export type StaffReportList = { items: StaffReport[]; total: number } & Paged & 
   };
 export type ReportsClosed = { closed: number };
 export type ReportResolved = { ok: true; closed: number };
+export type ReportTimelineEvent = { at: number; actor: string | null; note: string } & (
+  | { kind: "opened"; reason: string }
+  | { kind: "closed"; outcome: string }
+  | { kind: "audit"; id: number; action: string }
+);
+export type ReportTimeline = { events: ReportTimelineEvent[] };
 
 export type DmSummary = { openFlags: number };
 export type DmPerson =

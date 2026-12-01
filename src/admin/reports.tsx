@@ -1,15 +1,23 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { RightIcon } from "../icons";
 import { Button, Input, Select } from "../kit";
-import { ago, api, dateTime, qs, useApi, useAuth, useTitle } from "../lib";
+import { ago, api, dateTime, invalidateMatching, qs, useApi, useAuth, useTitle } from "../lib";
 import { Async, Empty, Pager } from "../ui/base";
 import { CHECK, NOTE, PICKED_BG, TOOLBAR, TYPE_LABEL, usePermission } from "./common";
 import { REASONS, TYPES, adminUrl, outcomeLabel, reasonLabel, typeLabel, useQuery, useConfirm } from "./common";
 import type { AdminKey } from "./common";
 import { t, tx } from "./i18n";
 import { ListeningInvestigationView } from "./listening";
-import type { ReportResolved, ReportsClosed, StaffReport, StaffReportList } from "../../shared/admin";
+import type {
+  ReportResolved,
+  ReportsClosed,
+  ReportTimeline,
+  ReportTimelineEvent,
+  StaffReport,
+  StaffReportList,
+} from "../../shared/admin";
+import { actionLabel } from "./audit";
 
 type Decision = "dismiss" | "remove" | "suspend" | "mute";
 type Option = [string, string];
@@ -89,6 +97,55 @@ const AUTHOR_LINE: Record<string, AdminKey> = {
   group: "admin.authorSent",
 };
 
+function timelineLabel(event: ReportTimelineEvent) {
+  if (event.kind === "opened") return t("admin.reportOpened", { reason: reasonLabel(event.reason) });
+  if (event.kind === "closed") return t("admin.reportClosed", { outcome: outcomeLabel(event.outcome) });
+  return actionLabel(event.action);
+}
+
+function Timeline({ id }: { id: number }) {
+  const q = useApi<ReportTimeline>(`/admin/reports/${id}/timeline`);
+  return (
+    <Async q={q}>
+      {({ events }) => (
+        <ol className="report-timeline small">
+          {events.map((event) => (
+            <li key={event.kind === "audit" ? event.id : event.kind}>
+              <b>{timelineLabel(event)}</b>
+              {" · "}
+              <time dateTime={new Date(event.at * 1000).toISOString()}>{dateTime(event.at)}</time>
+              {event.actor && <> · {t("admin.timelineActor", { name: event.actor })}</>}
+              {event.note && <p className="report-timeline-note">{event.note}</p>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </Async>
+  );
+}
+
+function ReportTimelineView({ id }: { id: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section>
+      <Button kind="btn ghost small" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {t("admin.reportTimeline")}
+      </Button>
+      {open && (
+        <Suspense
+          fallback={
+            <p className="muted small" role="status">
+              {t("admin.loading")}
+            </p>
+          }
+        >
+          <Timeline id={id} />
+        </Suspense>
+      )}
+    </section>
+  );
+}
+
 export function Reports() {
   const can = usePermission();
   const { refresh } = useAuth();
@@ -105,6 +162,7 @@ export function Reports() {
   useEffect(() => setPicked(new Set()), [status, type, reason, page]);
   const done = () => {
     q.reload();
+    invalidateMatching((path) => path.startsWith("/admin/reports/") && path.endsWith("/timeline"));
     refresh();
     setPicked(new Set());
   };
@@ -305,15 +363,18 @@ export function Reports() {
                           )}
                         </div>
                       ) : (
-                        <p className="muted small">
-                          {t("admin.resolvedByOutcome", {
-                            ago: ago(r.resolvedAt ?? 0),
-                            name: r.resolver || t("admin.aDeletedModerator"),
-                            outcome: outcomeLabel(r.outcome),
-                          })}
-                          {r.note && <span className={NOTE}>“{r.note}”</span>}
-                        </p>
+                        r.status === "closed" && (
+                          <p className="muted small">
+                            {t("admin.resolvedByOutcome", {
+                              ago: ago(r.resolvedAt ?? 0),
+                              name: r.resolver || t("admin.aDeletedModerator"),
+                              outcome: outcomeLabel(r.outcome),
+                            })}
+                            {r.note && <span className={NOTE}>“{r.note}”</span>}
+                          </p>
+                        )
                       )}
+                      <ReportTimelineView id={r.id} />
                     </li>
                   );
                 })}

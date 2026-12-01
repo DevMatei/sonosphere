@@ -100,6 +100,10 @@ mock.module("../listening/evidence", () => ({
   },
 }));
 mock.module("./reports.repo", () => ({
+  reportTimeline: async (...args: unknown[]) => {
+    state.calls.push(["timeline", ...args]);
+    return state.found ? [{ kind: "opened", at: 100, actor: "reporter", reason: "spam", note: "buy things" }] : null;
+  },
   listReports: async (...args: unknown[]) => {
     state.calls.push(["list", ...args]);
     return { rows: state.rows, total: state.total };
@@ -328,6 +332,34 @@ test("members cannot use the report queue", async () => {
   state.actor = member;
 
   expect((await request("/api/admin/reports")).status).toBe(403);
+  expect((await request("/api/admin/reports/20/timeline")).status).toBe(403);
   expect((await request("/api/admin/reports/bulk", "POST", { ids: [1] })).status).toBe(403);
   expect(state.calls).toEqual([]);
+});
+
+test("the timeline requires reports.read and includes audits only for viewers allowed to read them", async () => {
+  state.found = report();
+  state.user = { ...moderator, access: { owner: false, roles: [], permissions: ["reports.read"] } };
+  const path = "/api/admin/reports/20/timeline";
+  const response = await request(path);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    events: [{ kind: "opened", at: 100, actor: "reporter", reason: "spam", note: "buy things" }],
+  });
+  expect(state.calls).toEqual([["timeline", 20, false]]);
+
+  state.user.access!.permissions.push("audit.read");
+  expect((await request(path)).status).toBe(200);
+  expect(state.calls.at(-1)).toEqual(["timeline", 20, true]);
+
+  state.user.access!.permissions = ["audit.read"];
+  expect((await request(path)).status).toBe(403);
+  expect(state.calls).toHaveLength(2);
+});
+
+test("the timeline returns 404 for invalid or missing IDs", async () => {
+  expect((await request("/api/admin/reports/invalid/timeline")).status).toBe(404);
+  expect((await request("/api/admin/reports/2147483648/timeline")).status).toBe(404);
+  expect(state.calls).toEqual([]);
+  expect((await request("/api/admin/reports/20/timeline")).status).toBe(404);
 });
