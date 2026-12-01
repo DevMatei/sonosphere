@@ -193,15 +193,17 @@ function checkedImport(result: ImportFile): ImportFile {
   return result;
 }
 
-function mapImportRows(raw: Iterable<unknown>): ImportRow[] {
+function jsonImportRows(json: unknown): ImportRow[] {
   const rows: ImportRow[] = [];
-  for (const r of raw) {
+  for (const r of jsonRows(json)) {
     if (!isObj(r) || get(r["@attr"], "nowplaying") === "true") continue;
     const artist = text(r.artist ?? r.artistName);
     const track = text(r.track ?? r.title ?? r.name ?? r.trackName);
+    if (!artist || !track) continue;
+    if (rows.length === IMPORT_MAX) throw importLimit();
     const album = text(r.album ?? r.albumName);
     const timestamp = toStamp(rawTime(r));
-    if (artist && track) rows.push({ artist, track, album, timestamp });
+    rows.push({ artist, track, album, timestamp });
   }
   return rows;
 }
@@ -249,5 +251,5 @@ export async function parseImportFile(file: File): Promise<ImportFile> {
   }
 
   const lovedWrapper = isObj(json) && json.tracks == null && json.scrobbles == null && Array.isArray(json.loved);
-  return checkedImport({ kind: isLoved || lovedWrapper ? "loved" : "scrobbles", rows: mapImportRows(jsonRows(json)) });
+  return checkedImport({ kind: isLoved || lovedWrapper ? "loved" : "scrobbles", rows: jsonImportRows(json) });
 }
