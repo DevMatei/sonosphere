@@ -16,7 +16,7 @@ export default function Privacy() {
         POLICY, YOU MUST NOT ACCESS OR USE THE SERVICE.
       </p>
 
-      <h2>1. Scope and Definitions</h2>
+      <h2 id="scope-and-definitions">1. Scope and Definitions</h2>
       <p>
         1.1 This Policy applies to information processed by Sonosphere through the Service. This Policy does not apply
         to (a) information processed by any Third-Party Service or Application, even if accessed through the Service;
@@ -42,7 +42,7 @@ export default function Privacy() {
         Sonosphere.
       </p>
 
-      <h2>2. Information We Collect</h2>
+      <h2 id="information-we-collect">2. Information We Collect</h2>
       <p>
         2.1 <i>Information you provide to us.</i> We collect the following categories of information that you provide
         directly:
@@ -138,7 +138,7 @@ export default function Privacy() {
         if you decline to provide it, you may be unable to use the Service or such features.
       </p>
 
-      <h2>3. How We Use Information</h2>
+      <h2 id="how-we-use-information">3. How We Use Information</h2>
       <p>3.1 We use the information we collect for the following purposes:</p>
       <ol>
         <li>
@@ -210,7 +210,7 @@ export default function Privacy() {
         affecting the lawfulness of processing prior to withdrawal.
       </p>
 
-      <h2>4. Cookies, Local Storage and Similar Technologies</h2>
+      <h2 id="cookies-and-local-storage">4. Cookies, Local Storage and Similar Technologies</h2>
       <p>4.1 We use the following technologies:</p>
       <ol>
         <li>
@@ -261,7 +261,7 @@ export default function Privacy() {
         If our practices change, we will process such signals as required by applicable law.
       </p>
 
-      <h2>5. Public Information</h2>
+      <h2 id="public-information">5. Public Information</h2>
       <p>
         5.1 The Service is a social platform, and much of the information associated with your Account is public by
         design. Except to the extent limited by your privacy settings, the following is publicly available to any
@@ -286,7 +286,7 @@ export default function Privacy() {
       </p>
       <p>5.4 Your email address, password, private messages and IP address are not displayed publicly.</p>
 
-      <h2>6. Disclosure of Information</h2>
+      <h2 id="disclosure-of-information">6. Disclosure of Information</h2>
       <p>
         6.1 We may disclose information to the following categories of recipients and in the following circumstances:
       </p>
@@ -363,7 +363,9 @@ export default function Privacy() {
         counterproductive, or where we believe notice could create a risk of harm to any person.
       </p>
 
-      <h2>7. Access to Private Messages and Account Information</h2>
+      <h2 id="access-to-private-messages-and-account-information">
+        7. Access to Private Messages and Account Information
+      </h2>
       <p>
         7.1 Private messages are stored on our systems and are not end-to-end encrypted. Authorized personnel of
         Sonosphere may access, review, retain and disclose private messages and other non-public Account information (a)
@@ -378,7 +380,7 @@ export default function Privacy() {
         necessary to investigate or prevent harm or violations of the Terms.
       </p>
 
-      <h2>8. Retention</h2>
+      <h2 id="retention">8. Retention</h2>
       <p>
         8.1 We retain Personal Information for as long as reasonably necessary to fulfill the purposes for which it was
         collected, as described in this Policy, including for as long as your Account is active, and thereafter for as
@@ -408,7 +410,7 @@ export default function Privacy() {
         8.2(f); and (e) information may be retained as required or permitted by applicable law.
       </p>
 
-      <h2>9. Your Choices</h2>
+      <h2 id="your-choices">9. Your Choices</h2>
       <p>
         Subject to applicable law and the limitations described in this Policy, you may: (a) review and update your
         profile information and settings at any time through your Account settings; (b) restrict the visibility of your
@@ -421,7 +423,7 @@ export default function Privacy() {
         opt out of while you maintain an Account.
       </p>
 
-      <h2>10. Privacy Rights</h2>
+      <h2 id="privacy-rights">10. Privacy Rights</h2>
       <p>
         10.1 <i>Your rights.</i> Depending on your jurisdiction of residence and subject to applicable exceptions, you
         may have some or all of the following rights with respect to your Personal Information: (a) to confirm whether
@@ -477,7 +479,7 @@ export default function Privacy() {
         your concern.
       </p>
 
-      <h2>11. Notice to California Residents</h2>
+      <h2 id="notice-to-california-residents">11. Notice to California Residents</h2>
       <p>
         11.1 This Section supplements this Policy and applies solely to California residents, to the extent the CCPA
         applies to Sonosphere. In the preceding twelve (12) months, we have collected the following categories of
@@ -533,7 +535,7 @@ export default function Privacy() {
         parties, and we are not required to remove content in the circumstances described in Section 22581(b).
       </p>
 
-      <h2>12. Security</h2>
+      <h2 id="security">12. Security</h2>
       <p>
         12.1 We implement administrative, technical and physical safeguards that we consider reasonable and appropriate
         to protect Personal Information against unauthorized access, use, alteration and disclosure, including
@@ -555,7 +557,7 @@ export default function Privacy() {
         posting on the Service.
       </p>
 
-      <h2>13. Children</h2>
+      <h2 id="children">13. Children</h2>
       <p>
         The Service is not directed to children under the age of thirteen (13), and we do not knowingly collect, use or
         disclose Personal Information from children under 13. If you are under 13, you may not use the Service or
@@ -566,7 +568,7 @@ export default function Privacy() {
         use the Service only with the involvement and consent of a parent or legal guardian, as provided in the Terms.
       </p>
 
-      <h2>14. International Data Transfers</h2>
+      <h2 id="international-data-transfers">14. International Data Transfers</h2>
       <p>
         Sonosphere is based in, and the Service is operated from, the United States. The servers that store your Account
         and Listening Data are located in the State of California. Our service providers, which may include Cloudflare,
@@ -579,7 +581,7 @@ export default function Privacy() {
         necessity of the transfer for the performance of our contract with you.
       </p>
 
-      <h2>15. Third-Party Services and Applications</h2>
+      <h2 id="third-party-services-and-applications">15. Third-Party Services and Applications</h2>
       <p>
         The Service contains links to, embeds content from, and integrates with Third-Party Services and Applications
         that are not owned or controlled by Sonosphere. This Policy does not apply to, and Sonosphere is not responsible
@@ -590,7 +592,7 @@ export default function Privacy() {
         of its practices.
       </p>
 
-      <h2>16. Changes to this Policy</h2>
+      <h2 id="changes-to-this-policy">16. Changes to this Policy</h2>
       <p>
         We may amend this Policy at any time in our sole discretion. Amendments are effective upon posting to the
         Service unless otherwise stated, and the "last updated" date above will be revised accordingly. Where required
@@ -601,7 +603,7 @@ export default function Privacy() {
         24 of the Terms.
       </p>
 
-      <h2>17. Contact</h2>
+      <h2 id="contact">17. Contact</h2>
       <p>
         Questions, comments, complaints and requests regarding this Policy or our privacy practices may be directed to
         the operator of Sonosphere at <Mail />.

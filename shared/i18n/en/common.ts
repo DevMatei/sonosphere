@@ -25,6 +25,7 @@ export default {
   titleTerms: "Terms of Service",
   titleChangelog: "Changelog",
   titlePrivacy: "Privacy Policy",
+  policyContents: "Contents",
   titleGuidelines: "Community Guidelines",
   titleLogin: "Log In",
   titleJoin: "Join Sonosphere",

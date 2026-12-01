@@ -27,7 +27,7 @@ export default function Terms() {
         </b>
       </p>
 
-      <h2>1. Definitions</h2>
+      <h2 id="definitions">1. Definitions</h2>
       <p>
         In these Terms, the following capitalized terms have the meanings set forth below. Other capitalized terms are
         defined where they first appear.
@@ -79,7 +79,7 @@ export default function Terms() {
         </li>
       </ol>
 
-      <h2>2. Acceptance; Additional Terms</h2>
+      <h2 id="acceptance-and-additional-terms">2. Acceptance; Additional Terms</h2>
       <p>
         2.1 These Terms apply to all visitors, users and others who access or use the Service, whether or not
         registered. Certain features may be subject to additional terms, guidelines or rules ("Additional Terms") posted
@@ -93,7 +93,7 @@ export default function Terms() {
         legal effect as a handwritten signature.
       </p>
 
-      <h2>3. Eligibility</h2>
+      <h2 id="eligibility">3. Eligibility</h2>
       <p>
         3.1 The Service is intended solely for persons who are thirteen (13) years of age or older. By accessing or
         using the Service, you represent and warrant that: (a) you are at least thirteen (13) years of age, and at least
@@ -119,7 +119,7 @@ export default function Terms() {
         Service is revoked in such jurisdictions.
       </p>
 
-      <h2>4. Accounts</h2>
+      <h2 id="accounts">4. Accounts</h2>
       <p>
         4.1 <i>Registration.</i> To access certain features, you must register an Account. You agree to (a) provide
         accurate, current and complete information during registration; (b) maintain and promptly update such
@@ -165,7 +165,7 @@ export default function Terms() {
         of any User Content or data you wish to retain.
       </p>
 
-      <h2>5. Modifications</h2>
+      <h2 id="modifications">5. Modifications</h2>
       <p>
         5.1 <i>Modifications to these Terms.</i> Sonosphere reserves the right, in its sole discretion, to change,
         modify, add or remove any portion of these Terms at any time. Changes are effective when posted to the Service,
@@ -195,7 +195,7 @@ export default function Terms() {
         attacks or other reasons, with or without notice.
       </p>
 
-      <h2>6. Fees</h2>
+      <h2 id="fees">6. Fees</h2>
       <p>
         6.1 The Service is currently offered free of charge. Sonosphere reserves the right to charge fees for any part
         of the Service, including features currently offered free of charge, and to change any fees at any time. You
@@ -210,7 +210,7 @@ export default function Terms() {
         initiated by you without good cause may result in immediate termination of your Account.
       </p>
 
-      <h2>7. User Content</h2>
+      <h2 id="user-content">7. User Content</h2>
       <p>
         7.1 <i>Ownership.</i> As between you and Sonosphere, and subject to the licenses granted herein, you retain
         whatever ownership rights you may have in your User Content. You acknowledge that Listening Data consists
@@ -295,7 +295,7 @@ export default function Terms() {
         Parties with respect thereto.
       </p>
 
-      <h2>8. Private Messages and Communications</h2>
+      <h2 id="private-messages-and-communications">8. Private Messages and Communications</h2>
       <p>
         8.1 The Service may permit you to send private messages to other users. Private messages are not end-to-end
         encrypted and are stored on Sonosphere's systems. You acknowledge that private messages may be accessed,
@@ -310,7 +310,7 @@ export default function Terms() {
         forward or disclose them, and Sonosphere is not responsible for any such conduct.
       </p>
 
-      <h2>9. Acceptable Use</h2>
+      <h2 id="acceptable-use">9. Acceptable Use</h2>
       <p>9.1 You shall not, and shall not attempt to, or permit, encourage, assist or enable any third party to:</p>
       <ol>
         <li>
@@ -413,7 +413,7 @@ export default function Terms() {
         determination shall be final and binding.
       </p>
 
-      <h2>10. API and Applications</h2>
+      <h2 id="api-and-applications">10. API and Applications</h2>
       <p>
         10.1 <i>License.</i> Subject to your compliance with these Terms, Sonosphere grants you a limited, revocable,
         non-exclusive, non-transferable, non-sublicensable license to access and use the API solely to develop and
@@ -461,7 +461,7 @@ export default function Terms() {
         settings.
       </p>
 
-      <h2>11. Playback and Third-Party Services</h2>
+      <h2 id="playback-and-third-party-services">11. Playback and Third-Party Services</h2>
       <p>
         11.1 <i>No hosting of music.</i> Sonosphere does not host, store, sell or distribute sound recordings or musical
         works. Any playback functionality is provided solely by embedding or controlling Third-Party Services, such as
@@ -505,7 +505,7 @@ export default function Terms() {
         , made available by the MetaBrainz Foundation under CC0.
       </p>
 
-      <h2>12. Events and Interactions with Other Users</h2>
+      <h2 id="events-and-interactions">12. Events and Interactions with Other Users</h2>
       <p>
         12.1 Events listed on the Service are submitted by users and are not organized, sponsored, verified, endorsed or
         guaranteed by Sonosphere. Sonosphere makes no representation as to the accuracy of any event information,
@@ -521,7 +521,7 @@ export default function Terms() {
         to meet in person.
       </p>
 
-      <h2>13. Moderation and Enforcement</h2>
+      <h2 id="moderation-and-enforcement">13. Moderation and Enforcement</h2>
       <p>
         13.1 Sonosphere has the right, but not the obligation, to monitor, review, screen, filter, edit, refuse, hide,
         restrict, disable access to, remove or delete any User Content or Account, in whole or in part, at any time, for
@@ -545,7 +545,7 @@ export default function Terms() {
         have no authority to bind Sonosphere.
       </p>
 
-      <h2>14. Intellectual Property</h2>
+      <h2 id="intellectual-property">14. Intellectual Property</h2>
       <p>
         14.1 <i>Ownership.</i> The Service and all Sonosphere Content, software, source and object code, algorithms,
         models, interfaces, designs, layouts, text, graphics, logos, icons, trademarks, service marks, trade dress,
@@ -584,7 +584,7 @@ export default function Terms() {
         constitutes Feedback.
       </p>
 
-      <h2>15. Copyright Infringement Claims</h2>
+      <h2 id="copyright-infringement-claims">15. Copyright Infringement Claims</h2>
       <p>
         15.1 <i>Notices.</i> Sonosphere respects the intellectual property rights of others and responds to notices of
         alleged copyright infringement that comply with the Digital Millennium Copyright Act, 17 U.S.C. § 512 (the
@@ -622,7 +622,7 @@ export default function Terms() {
         attorneys' fees.
       </p>
 
-      <h2>16. Term and Termination</h2>
+      <h2 id="term-and-termination">16. Term and Termination</h2>
       <p>
         16.1 These Terms commence on the date you first access or use the Service and remain in effect until terminated
         in accordance with this Section.
@@ -651,7 +651,7 @@ export default function Terms() {
         by its nature should survive termination, shall survive any termination or expiration of these Terms.
       </p>
 
-      <h2>17. Disclaimer of Warranties</h2>
+      <h2 id="disclaimer-of-warranties">17. Disclaimer of Warranties</h2>
       <p>
         17.1 YOUR ACCESS TO AND USE OF THE SERVICE IS AT YOUR SOLE RISK. THE SERVICE, THE API, ALL SONOSPHERE CONTENT,
         USER CONTENT, DERIVED DATA, THIRD-PARTY SERVICES AND ALL OTHER CONTENT, MATERIALS, FEATURES AND FUNCTIONALITY
@@ -693,7 +693,7 @@ export default function Terms() {
         FROM YOUR FIRST USE OF THE SERVICE AND IN SCOPE TO THE MINIMUM REQUIRED BY LAW.
       </p>
 
-      <h2>18. Limitation of Liability</h2>
+      <h2 id="limitation-of-liability">18. Limitation of Liability</h2>
       <p>
         18.1 TO THE FULLEST EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL ANY OF THE SONOSPHERE PARTIES BE
         LIABLE TO YOU OR ANY THIRD PARTY FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, PUNITIVE OR
@@ -731,7 +731,7 @@ export default function Terms() {
         LIABILITY THAT CANNOT BE LIMITED UNDER APPLICABLE LAW.
       </p>
 
-      <h2>19. Indemnification</h2>
+      <h2 id="indemnification">19. Indemnification</h2>
       <p>
         19.1 To the fullest extent permitted by applicable law, you agree to defend, indemnify and hold harmless the
         Sonosphere Parties from and against any and all claims, demands, suits, actions, proceedings, investigations,
@@ -753,7 +753,7 @@ export default function Terms() {
         available to Sonosphere.
       </p>
 
-      <h2>20. Release</h2>
+      <h2 id="release">20. Release</h2>
       <p>
         20.1 To the fullest extent permitted by applicable law, you hereby release, acquit and forever discharge each of
         the Sonosphere Parties from any and all claims, demands, causes of action, liabilities, damages and losses of
@@ -770,7 +770,7 @@ export default function Terms() {
         COMPARABLE IN EFFECT.
       </p>
 
-      <h2>21. Equitable Relief</h2>
+      <h2 id="equitable-relief">21. Equitable Relief</h2>
       <p>
         21.1 You acknowledge that any actual or threatened breach of Sections 9, 10, 14 or 15 would cause Sonosphere
         immediate and irreparable harm for which monetary damages would be an inadequate remedy. Accordingly, Sonosphere
@@ -787,7 +787,7 @@ export default function Terms() {
         injunctive relief referenced in Section 24.5.
       </p>
 
-      <h2>22. Electronic Communications and Notices</h2>
+      <h2 id="electronic-communications-and-notices">22. Electronic Communications and Notices</h2>
       <p>
         22.1 By using the Service, you consent to receive communications from Sonosphere in electronic form, including
         by email to the address associated with your Account, by notifications within the Service, and by notices posted
@@ -802,7 +802,7 @@ export default function Terms() {
         given by email to <Mail /> and shall be deemed given upon receipt by Sonosphere.
       </p>
 
-      <h2>23. Governing Law and Venue</h2>
+      <h2 id="governing-law-and-venue">23. Governing Law and Venue</h2>
       <p>
         23.1 These Terms, the Privacy Policy, and any claim, controversy or dispute arising out of or relating to them
         or to the Service, whether sounding in contract, tort, statute or otherwise, shall be governed by and construed
@@ -827,7 +827,7 @@ export default function Terms() {
         are solely responsible for compliance with local law.
       </p>
 
-      <h2>24. Binding Arbitration and Class Action Waiver</h2>
+      <h2 id="arbitration">24. Binding Arbitration and Class Action Waiver</h2>
       <p>
         24.1 <i>Informal dispute resolution.</i> Before commencing any arbitration or court proceeding, the party
         asserting a claim shall send the other party a written notice of dispute ("Notice of Dispute") that includes the
@@ -956,7 +956,7 @@ export default function Terms() {
         Section 24 in effect immediately before the change shall continue to govern Disputes between you and Sonosphere.
       </p>
 
-      <h2>25. Export Controls and Sanctions</h2>
+      <h2 id="export-controls-and-sanctions">25. Export Controls and Sanctions</h2>
       <p>
         You shall comply with all applicable export control, import and economic sanctions laws and regulations,
         including the Export Administration Regulations and regulations administered by the Office of Foreign Assets
@@ -965,7 +965,7 @@ export default function Terms() {
         country or end use.
       </p>
 
-      <h2>26. California Consumer Notice</h2>
+      <h2 id="california-consumer-notice">26. California Consumer Notice</h2>
       <p>
         Under California Civil Code Section 1789.3, California users are entitled to the following notice: the Service
         is provided by the operator of Sonosphere, which may be contacted at <Mail />. The Service is currently provided
@@ -975,7 +975,7 @@ export default function Terms() {
         North Market Blvd., Suite N 112, Sacramento, California 95834, or by telephone at (800) 952-5210.
       </p>
 
-      <h2>27. General Provisions</h2>
+      <h2 id="general-provisions">27. General Provisions</h2>
       <p>
         27.1 <i>Entire agreement.</i> These Terms, together with the Privacy Policy and any Additional Terms, constitute
         the sole and entire agreement between you and Sonosphere with respect to the Service and supersede all prior and
