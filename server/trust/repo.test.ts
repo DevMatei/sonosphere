@@ -104,20 +104,24 @@ test("signalsFor scores every candidate in one query", async () => {
     [signals]
   );
 
+  expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
   expect(query!.sql).toContain("candidate.id");
-  expect(query!.sql).toContain('"listeningDays"');
-  expect(query!.sql).toContain('"trustedFollowers"');
+  expect(query!.sql).toContain('COALESCE(listening_days.total, 0) AS "listeningDays"');
+  expect(query!.sql).toContain('COALESCE(trusted_followers.total, 0) AS "trustedFollowers"');
   expect(query!.sql).toContain('"acceptedRequests"');
   expect(query!.sql).toContain('"reachedOut"');
-  expect(query!.sql).toContain("loved");
-  expect(query!.sql).toContain('"blockedBy"');
-  expect(query!.sql).toContain("reported");
-  expect(query!.sql).toContain("flagged");
+  expect(query!.sql).toContain("COALESCE(loves.total, 0) AS loved");
+  expect(query!.sql).toContain('COALESCE(incoming_blocks.total, 0) AS "blockedBy"');
+  expect(query!.sql).toContain("COALESCE(incoming_reports.total, 0) AS reported");
+  expect(query!.sql).toContain("COALESCE(flags.total, 0) AS flagged");
+  expect(query!.sql).toContain('LEAST(COUNT(DISTINCT "scrobbles"."played_at" / 86400), $5)');
+  expect(query!.sql).toContain('AND "scrobbles"."played_at" >= candidate.registered_at');
+  expect(query!.sql).toContain("UNION ALL");
   expect(query!.sql).toContain("CROSS JOIN LATERAL");
   expect(query!.sql).toContain("source");
   expect(query!.sql).toContain("'import'");
-  expect(query!.params).toEqual([10, 7, 100, 8, 200]);
+  expect(query!.params).toEqual([7, 100, 8, 200, repo.LISTENING_DAYS]);
 });
 
 test("signals reads the row for one user", async () => {
