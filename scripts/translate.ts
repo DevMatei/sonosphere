@@ -38,6 +38,7 @@ const TARGET: Record<Exclude<Locale, "en">, string> = {
 
 const CONCURRENCY = 3;
 const RETRIES = 3;
+const ATTEMPT_TIMEOUT_MS = 20_000;
 const unavailable = new AbortController();
 let unavailableResponses = 0;
 
@@ -59,11 +60,10 @@ async function translate(text: string, target: string): Promise<string> {
     unavailable.signal.throwIfAborted();
     try {
       const res = await fetch(API, {
-        signal: unavailable.signal,
+        signal: AbortSignal.any([unavailable.signal, AbortSignal.timeout(ATTEMPT_TIMEOUT_MS)]),
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
         body: JSON.stringify({ sourceLang: "EN", targetLang: target, text: masked }),
-        signal: AbortSignal.timeout(20000),
       });
       if (res.status === 503 && ++unavailableResponses >= 3) {
         unavailable.abort(new Error("Translation service returned HTTP 503 three times"));
