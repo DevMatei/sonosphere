@@ -129,7 +129,9 @@ const Terms = lazy(modules.terms);
 const PrivacyPolicy = lazy(modules.privacy);
 const Guidelines = lazy(modules.guidelines);
 
-const AccountMenu = lazy(() => import("./ui/account-menu"));
+const loadAccountMenu = () => import("./ui/account-menu");
+const warmAccountMenu = () => void loadAccountMenu();
+const AccountMenu = lazy(loadAccountMenu);
 const AdminPage = lazy(() => modules.admin().then(async (m) => (await m.ready, m)));
 
 function HeaderAnnouncement() {
@@ -144,6 +146,7 @@ function Header() {
   const loc = useLocation();
   const [term, setTerm] = useState("");
   const [open, setOpen] = useState(false);
+  const [menuWanted, setMenuWanted] = useState(false);
 
   const close = () => {
     setTerm("");
@@ -224,9 +227,15 @@ function Header() {
           <NavLink to="/charts">{t("common.navCharts")}</NavLink>
           <NavLink to="/events">{t("common.navEvents")}</NavLink>
           {me && menuButton ? (
-            <Suspense fallback={<AButton {...menuButton} type="button" />}>
-              <AccountMenu viewer={me} button={menuButton} />
-            </Suspense>
+            menuWanted ? (
+              <Suspense fallback={<AButton {...menuButton} type="button" />}>
+                <AccountMenu viewer={me} button={menuButton} initiallyOpen />
+              </Suspense>
+            ) : (
+              <span className="contents" onPointerEnter={warmAccountMenu} onFocus={warmAccountMenu}>
+                <AButton {...menuButton} type="button" aria-haspopup="menu" onClick={() => setMenuWanted(true)} />
+              </span>
+            )
           ) : (
             <>
               <GuestNavMore />
