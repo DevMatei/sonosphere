@@ -336,6 +336,10 @@ export function invalidate(path: string) {
   else dropCached(path);
 }
 
+export function invalidateMatching(matches: (path: string) => boolean) {
+  for (const path of cache.keys()) if (matches(path)) invalidate(path);
+}
+
 export function invalidateProfile(username: string) {
   const name = username.toLowerCase();
   for (const path of cache.keys()) {

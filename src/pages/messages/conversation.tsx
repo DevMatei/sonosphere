@@ -8,7 +8,16 @@ import { ReportButton } from "../../ui/shoutbox";
 import { Username } from "../../ui/username";
 import { updateUnreadCounts } from "../../unread";
 import type { DmAccepted, DmCounts, DmDone, DmReacted, DmSent, DmUnsent, DmUser } from "../../../shared/dm";
-import { type ListReply, type ThreadReply, INBOX, REQUESTS, applyDmEvent, place, threadPath } from "../../dm";
+import {
+  type ListReply,
+  type ThreadReply,
+  INBOX,
+  REQUESTS,
+  applyDmEvent,
+  place,
+  refreshUnblockedUser,
+  threadPath,
+} from "../../dm";
 import {
   Blocked,
   Bubble,
@@ -140,8 +149,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
 
   const unblock = async () => {
     await setBlocked(other.username, false);
-    invalidateAll();
-    q.reload();
+    refreshUnblockedUser(other.username, threadPath(id));
   };
 
   const canReact = thread.status === "active" && d.can && !d.blocked;

@@ -1,9 +1,9 @@
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { t } from "../../i18n";
-import { api, invalidateAll, mutate, useApi } from "../../lib";
+import { api, mutate, useApi } from "../../lib";
 import { useTurnstile } from "../../ui/turnstile";
 import type { DmSent, DmWith } from "../../../shared/dm";
-import { place } from "../../dm";
+import { place, refreshUnblockedUser } from "../../dm";
 import { Blocked, Composer, Head, setBlocked } from "./shared";
 
 // Nothing exists on the server until the first message is sent.
@@ -33,8 +33,7 @@ export function NewConversation({ name }: { name: string }) {
 
   const unblock = async () => {
     await setBlocked(username, false);
-    invalidateAll();
-    q.reload();
+    refreshUnblockedUser(username, path);
   };
 
   let intro: string = d.why;

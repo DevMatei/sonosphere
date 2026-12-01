@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { invalidate, mutate, type LiveEvent } from "./lib";
+import { invalidate, invalidateMatching, mutate, type LiveEvent } from "./lib";
 import type {
   DmGroup,
   DmGroupMessage,
@@ -19,6 +19,19 @@ export const INBOX = "/dm";
 export const REQUESTS = "/dm?box=requests";
 export const threadPath = (id: number | string) => `/dm/thread/${id}`;
 export const groupPath = (id: number | string) => `/dm/group/${id}`;
+
+export function refreshUnblockedUser(username: string, conversation: string) {
+  const name = username.toLowerCase();
+  invalidateMatching((path) => {
+    if (path === INBOX || path === REQUESTS || path === "/blocks" || path === conversation) return true;
+    const [endpoint, query] = path.split("?", 2);
+    if (endpoint.startsWith("/dm/group/")) return true;
+    return (
+      (endpoint === "/dm/with" || endpoint === "/user") &&
+      new URLSearchParams(query).get("name")?.toLowerCase() === name
+    );
+  });
+}
 
 /** A change made on this tab (after a send or an unsend), applied the same way as the matching server event. */
 type LocalChange =
