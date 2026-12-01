@@ -8,7 +8,6 @@
 @import "./themes/sonosphere/sonosphere.css";
 @import "@astryxdesign/core/tailwind-theme.css";
 @import "./pages/music/home-hero.css";
-@import "./pages/onboarding.css";
 @import "../shared/site-theme.css" layer(components);
 
 /* site tokens as Tailwind utilities (bg-site-card, text-site-muted, font-site-display); unprefixed names belong to Astryx */

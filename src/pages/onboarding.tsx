@@ -1,3 +1,4 @@
+import onboardingCss from "./onboarding.css" with { type: "text" };
 import { lazy, Suspense, useLayoutEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { t } from "../i18n";
@@ -93,6 +94,9 @@ export function Onboarding() {
   const at = order.indexOf(step);
   return (
     <div className="ob" data-step={step} style={{ top }}>
+      <style href="onboarding" precedence="route">
+        {onboardingCss}
+      </style>
       <Sky />
       <System step={step} />
       {step !== "import" && (
