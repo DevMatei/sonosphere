@@ -10,13 +10,21 @@ const IMAGE_BATCH_MS = 50;
 const IMAGE_EXPIRES = "x-sonosphere-revalidate-after";
 const IMAGE_MAX_FRESHNESS = 24 * 60 * 60 * 1000;
 const OFFLINE = "/offline";
-let latestLocaleRequest = 0;
+const OFFLINE_VERSION = "x-sonosphere-offline-version";
+let latestLocale;
+const localeUpdates = new Map();
 let offlineWrite = Promise.resolve();
 
 function queueOfflineWrite(write) {
   const pending = offlineWrite.then(write);
   offlineWrite = pending.catch(() => {});
   return pending;
+}
+
+function putOffline(cache, response) {
+  const headers = new Headers(response.headers);
+  if (build?.offlineVersion) headers.set(OFFLINE_VERSION, build.offlineVersion);
+  return cache.put(OFFLINE, new Response(response.body, { headers }));
 }
 
 self.addEventListener("install", (event) => {
@@ -27,7 +35,7 @@ self.addEventListener("install", (event) => {
         if (await cache.match(OFFLINE)) return;
         const response = await fetch(OFFLINE, { credentials: "omit", cache: "reload" });
         if (!response.ok) throw new Error("Offline page unavailable");
-        await cache.put(OFFLINE, response);
+        await putOffline(cache, response);
       });
       await self.skipWaiting();
     })()
@@ -38,18 +46,26 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   const lang = event.data && event.data.offlineLocale;
   if (typeof lang !== "string" || !/^[a-zA-Z-]{2,10}$/.test(lang)) return;
-  const request = ++latestLocaleRequest;
-  event.waitUntil(
-    (async () => {
+  latestLocale = lang;
+  if (!localeUpdates.has(lang)) {
+    const pending = queueOfflineWrite(async () => {
+      if (lang !== latestLocale) return;
+      const cache = await caches.open(CACHE);
+      const hit = await cache.match(OFFLINE);
+      if (
+        build?.offlineVersion &&
+        hit?.headers.get(OFFLINE_VERSION) === build.offlineVersion &&
+        hit.headers.get("Content-Language") === lang
+      )
+        return;
       const response = await fetch(`${OFFLINE}?lang=${lang}`, { credentials: "omit", cache: "reload" });
-      if (!response.ok) return;
-      await queueOfflineWrite(async () => {
-        const cache = await caches.open(CACHE);
-        if (request !== latestLocaleRequest) return;
-        await cache.put(OFFLINE, response);
-      });
-    })()
-  );
+      if (response.ok && lang === latestLocale) await putOffline(cache, response);
+    })
+      .catch(() => {})
+      .finally(() => localeUpdates.delete(lang));
+    localeUpdates.set(lang, pending);
+  }
+  event.waitUntil(localeUpdates.get(lang));
 });
 
 self.addEventListener("activate", (event) => {

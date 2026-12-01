@@ -72,6 +72,7 @@ async function offline(req: Request): Promise<Response> {
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
+      "Content-Language": locale,
       "Cache-Control": "no-store",
       Vary: "Accept-Language",
       "Content-Security-Policy":

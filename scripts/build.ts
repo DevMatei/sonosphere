@@ -180,9 +180,16 @@ const publicAssets = new Set(
 const assetConfig = { assets: [...publicAssets].sort().map((name) => `/${name}`) };
 const sw = await Bun.file("src/sw.js").text();
 const cacheVersion = Bun.hash(sw + JSON.stringify(assetConfig)).toString(36);
+const offlineCopy = await Promise.all(
+  [...new Bun.Glob("shared/i18n/*/common.ts").scanSync()].sort().map(async (path) => {
+    const { default: common } = await import(`../${path.replaceAll("\\", "/")}`);
+    return [path, common.tryAgain];
+  })
+);
+const offlineVersion = Bun.hash((await Bun.file("server/pwa.ts").text()) + JSON.stringify(offlineCopy)).toString(36);
 await Bun.write(
   `${out}/sw.js`,
-  sw.replace("/* build asset manifest */ null", JSON.stringify({ ...assetConfig, cacheVersion }))
+  sw.replace("/* build asset manifest */ null", JSON.stringify({ ...assetConfig, cacheVersion, offlineVersion }))
 );
 await Bun.write(`${out}/manifest.webmanifest`, Bun.file("src/manifest.webmanifest"));
 await Bun.write(`${out}/${scalarAsset}`, scalarBundle());
