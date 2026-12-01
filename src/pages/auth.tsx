@@ -482,17 +482,14 @@ export function VerifyPage() {
     );
   }, [token]);
 
-  let body;
-  if (state === "working") {
-    body = <p>{t("auth.confirming")}</p>;
-  } else if (state === "done") {
-    body = (
-      <>
-        <p>{approvalPending ? t("auth.emailChangeApproved") : t("auth.emailConfirmed")}</p>
-        <p>{me ? <Link to="/">{t("auth.goHome")}</Link> : <Link to="/login">{t("auth.logIn")}</Link>}</p>
-      </>
-    );
-  } else {
+  const failed = state !== "working" && state !== "done";
+  let status = "";
+  if (state === "working") status = t("auth.confirming");
+  else if (state === "done") status = approvalPending ? t("auth.emailChangeApproved") : t("auth.emailConfirmed");
+  let body = null;
+  if (state === "done") {
+    body = <p>{me ? <Link to="/">{t("auth.goHome")}</Link> : <Link to="/login">{t("auth.logIn")}</Link>}</p>;
+  } else if (failed) {
     body = (
       <>
         <p className="form-error" role="alert">
@@ -514,7 +511,12 @@ export function VerifyPage() {
   return (
     <div className="wrap page narrow">
       <h1 className="page-title">{t("auth.confirmEmailTitle")}</h1>
-      <div className="card form">{body}</div>
+      <div className="card form">
+        <p role="status" hidden={failed}>
+          {status}
+        </p>
+        {body}
+      </div>
     </div>
   );
 }

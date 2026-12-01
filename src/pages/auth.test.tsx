@@ -124,6 +124,13 @@ test("verify without a token points at the missing code", () => {
   expect($("a[href='/login']").text()).toBe("Log in");
 });
 
+test("verify with a token reports progress in a persistent status region", () => {
+  const $ = render(`/verify?token=${"a".repeat(64)}`, <VerifyPage />);
+  expect($("[role='status']").text()).toBe("Confirming...");
+  expect($("[role='status']").attr("hidden")).toBeUndefined();
+  expect($("[role='alert']").length).toBe(0);
+});
+
 test("signed-in visitors are redirected away from the login form", () => {
   me = { id: 1, username: "edi", role: "user" } as Me;
   const $ = render("/login", <AuthPage mode="login" />);
