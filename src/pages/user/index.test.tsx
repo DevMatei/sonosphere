@@ -134,6 +134,9 @@ test("renders the owner profile with stats, tabs and overview sections", () => {
   expect($("a[href='https://alice.example']").text()).toBe("Website");
   expect($(".section .taste b").text()).toBe("user.tasteHigh");
   expect($("a[href='/user/alice/earworms']").length).toBeGreaterThan(0);
+  const earworm = $(".obsession a[href='/music/Cocteau+Twins/_/Lorelei']");
+  expect(earworm.filter(":not([aria-hidden])").text()).toBe("Lorelei");
+  expect(earworm.filter("[aria-hidden='true']").attr("tabindex")).toBe("-1");
   expect($("a[href^='/api/feeds/alice/']").length).toBe(5);
 });
 

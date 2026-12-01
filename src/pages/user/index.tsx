@@ -423,7 +423,7 @@ function Earworm({ name, obsession: o }: { name: string; obsession: ProfileDetai
   return (
     <Section title={t("user.currentEarworm")} more={`${userUrl(name)}/earworms`} moreLabel={t("user.all")}>
       <div className="obsession">
-        <Link to={trackUrl(o.artist, o.title)}>
+        <Link to={trackUrl(o.artist, o.title)} tabIndex={-1} aria-hidden="true">
           <Art image={o.image} />
         </Link>
         <div>
