@@ -291,18 +291,26 @@ function linked(parts: string[]) {
 }
 
 const previews = new Map<string, Promise<DmLinkPreview | null>>();
+const PREVIEW_LIMIT = 128;
 
 function previewOf(key: string): Promise<DmLinkPreview | null> {
-  let req = previews.get(key);
-  if (!req) {
-    req = api<DmLink>(`/dm/link?${key}`).then(
-      (r) => r.preview,
-      () => {
-        previews.delete(key);
-        return null;
-      }
-    );
-    previews.set(key, req);
+  const cached = previews.get(key);
+  if (cached) {
+    previews.delete(key);
+    previews.set(key, cached);
+    return cached;
+  }
+  const req = api<DmLink>(`/dm/link?${key}`).then(
+    (r) => r.preview,
+    () => {
+      if (previews.get(key) === req) previews.delete(key);
+      return null;
+    }
+  );
+  previews.set(key, req);
+  if (previews.size > PREVIEW_LIMIT) {
+    const oldest = previews.keys().next();
+    if (!oldest.done) previews.delete(oldest.value);
   }
   return req;
 }
