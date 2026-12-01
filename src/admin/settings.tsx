@@ -22,7 +22,7 @@ export function SiteSettings() {
   };
   return (
     <div className={PAGE}>
-      <Async q={q}>{(d) => <SettingsForm key={JSON.stringify(d)} initial={d} saved={saved} />}</Async>
+      <Async q={q}>{(d) => <SettingsForm initial={d} saved={saved} />}</Async>
       <ManageLabelDefinitions />
     </div>
   );
@@ -46,6 +46,12 @@ function SettingsForm({ initial, saved }: { initial: AdminSettings; saved: (s: A
   const save = (note: string) =>
     api<AdminSettings>("/admin/settings", { body: { ...f, maxShoutLength: Number(f.maxShoutLength), note } }).then(
       (s) => {
+        setF({
+          registrationsOpen: s.registrationsOpen,
+          announcement: s.announcement,
+          announcementTone: s.announcementTone,
+          maxShoutLength: String(s.maxShoutLength),
+        });
         saved(s);
         setMsg(t("admin.settingsSaved"));
       }
@@ -129,11 +135,9 @@ function SettingsForm({ initial, saved }: { initial: AdminSettings; saved: (s: A
           </label>
           <p className="muted small">{t("admin.wallPostLengthHint")}</p>
         </Section>
-        {msg && (
-          <p className="form-ok" role="status">
-            {msg}
-          </p>
-        )}
+        <p className={msg ? "form-ok" : "sr-only"} role="status" aria-atomic="true">
+          {msg}
+        </p>
         <Button kind="btn" disabled={!dirty}>
           {t("admin.saveSettings")}
         </Button>
