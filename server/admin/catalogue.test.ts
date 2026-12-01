@@ -81,11 +81,7 @@ mock.module("./catalogue.repo", () => ({
   },
   search: async (...args: unknown[]) => {
     state.calls.push(["search", ...args]);
-    return state.searchItems;
-  },
-  searchCount: async (...args: unknown[]) => {
-    state.calls.push(["searchCount", ...args]);
-    return state.searchTotal;
+    return { items: state.searchItems, total: state.searchTotal };
   },
   artistNames: async (...args: unknown[]) => {
     state.calls.push(["artistNames"]);
@@ -224,10 +220,7 @@ test("catalogue search defaults to artists and matches everything without a term
 
   expect(response.status).toBe(200);
   expect(body).toMatchObject({ items: state.searchItems, total: 1, limit: 25, page: 1, offset: 0 });
-  expect(state.calls).toEqual([
-    ["search", "artist", "%", { limit: 25, page: 1, offset: 0 }],
-    ["searchCount", "artist", "%"],
-  ]);
+  expect(state.calls).toEqual([["search", "artist", "%", { limit: 25, page: 1, offset: 0 }]]);
 });
 
 test("catalogue search normalises the term and validates the kind", async () => {

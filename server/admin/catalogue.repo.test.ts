@@ -140,39 +140,41 @@ test("describe shows the artist for releases but not for artists", () => {
   expect(repo.describe(album)).toBe("Record by Artist");
 });
 
-test("artist search returns counts and scrobbles", async () => {
-  state.rows = [[3, "Artist", null, 100, 2, 1, 50]];
+test("artist search returns counts, scrobbles and the full result total", async () => {
+  state.rows = [[3, "Artist", null, 100, 2, 1, 50, "12"]];
 
-  expect(await repo.search("artist", "%art%", { limit: 10, offset: 0 })).toEqual([
-    { id: 3, name: "Artist", artist: null, createdAt: 100, tracks: 2, albums: 1, scrobbles: 50 },
-  ]);
+  expect(await repo.search("artist", "%art%", { limit: 10, offset: 0 })).toEqual({
+    items: [{ id: 3, name: "Artist", artist: null, createdAt: 100, tracks: 2, albums: 1, scrobbles: 50 }],
+    total: 12,
+  });
   const query = state.queries[0]!;
-  expect(query.sql).toContain('"search_page"');
+  expect(query.sql).toContain('order by "search_items"."name_norm", "search_items"."id"');
   expect(query.sql).toContain('"artists"."name_norm" LIKE');
-  expect(query.params).toContain("%art%");
-  expect(query.params).toContain(10);
+  expect(query.params).toEqual(["%art%", 10]);
 });
 
-test("album and track search join the artist and match either title or artist", async () => {
-  await repo.search("album", "%rec%", { limit: 5, offset: 5 });
-  expect(state.queries[0]!.sql).toContain('inner join "artists"');
-  expect(state.queries[0]!.sql).toContain('"albums"."title_norm" LIKE');
-  expect(state.queries[0]!.sql).toContain('"artists"."name_norm" LIKE');
-
-  await repo.search("track", "%song%", { limit: 5, offset: 0 });
-  expect(state.queries[1]!.sql).toContain('"tracks"."title_norm" LIKE');
-  expect(state.queries[1]!.sql).toContain('"artists"."name_norm" LIKE');
+test.each(["album", "track"] as const)("%s search shares one deduplicated title-or-artist match set", async (kind) => {
+  await repo.search(kind, "%a%", { limit: 5, offset: 5 });
+  expect(state.queries).toHaveLength(1);
+  const query = state.queries[0]!;
+  const table = kind === "album" ? "albums" : "tracks";
+  expect(query.sql).toContain(`"${table}"."title_norm" LIKE`);
+  expect(query.sql).toContain('"artists"."name_norm" LIKE');
+  expect(query.sql.match(/\bunion\b/gi)).toHaveLength(1);
+  expect(query.sql).not.toContain("union all");
+  expect(query.sql).toContain('inner join "matching_ids"');
+  expect(query.sql).toContain('count(*) as "total" from "matching_ids"');
+  expect(query.sql).toContain(`order by "${table}"."title_norm", "${table}"."id"`);
+  expect(query.sql).toContain('order by "search_items"."title_norm", "search_items"."id"');
+  expect(query.params).toEqual(["%a%", "%a%", 5, 5]);
 });
 
-test("searchCount counts artists directly and releases through the matching ids", async () => {
-  state.rows = [[4]];
-  expect(await repo.searchCount("artist", "%a%")).toBe(4);
-  expect(state.queries[0]!.sql).toContain('from "artists"');
+test("search returns the total even when the requested page is empty", async () => {
+  state.rows = [[null, null, null, null, null, null, null, "7"]];
+  expect(await repo.search("album", "%a%", { limit: 5, offset: 10 })).toEqual({ items: [], total: 7 });
 
-  state.rows = [[2]];
-  expect(await repo.searchCount("album", "%a%")).toBe(2);
-  expect(state.queries[1]!.sql).toContain('from "albums"');
-  expect(state.queries[1]!.sql).toContain('"artists"."name_norm" LIKE');
+  state.rows = [[null, null, null, null, null, null, null, "0"]];
+  expect(await repo.search("track", "%none%", { limit: 5, offset: 0 })).toEqual({ items: [], total: 0 });
 });
 
 test("artistNames and artistsWithCounts use the artist table", async () => {

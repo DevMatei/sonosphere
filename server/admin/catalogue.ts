@@ -44,8 +44,7 @@ router.get<CatalogueSearch>("/api/admin/catalogue/search", async (c) => {
   const term = (c.q.get("q") || "").trim();
   const pg = paging(c.q, 25);
   const pattern = term ? like(norm(term)) : "%";
-  const [items, total] = await Promise.all([repo.search(kind, pattern, pg), repo.searchCount(kind, pattern)]);
-  return { items, total, ...pg };
+  return { ...(await repo.search(kind, pattern, pg)), ...pg };
 });
 
 // Looser than the normalised name: no accents, punctuation, "the" or "&", so near-identical spellings fall together.

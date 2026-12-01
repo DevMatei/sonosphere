@@ -18,7 +18,7 @@ import {
   type AnyColumn,
   type SQL,
 } from "drizzle-orm";
-import { alias, unionAll, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { alias, unionAll } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import {
   albumFolds,
@@ -143,35 +143,45 @@ function matchingReleaseIds(table: typeof albums | typeof tracks, pattern: strin
     );
 }
 
-function searchPage(table: ReturnType<typeof tableOf>, label: AnyPgColumn, filter: SQL, pg: Page) {
-  return db
-    .select({ id: table.id })
-    .from(table)
-    .where(filter)
-    .orderBy(label, table.id)
-    .limit(pg.limit)
-    .offset(pg.offset)
-    .as("search_page");
+function searchPage(kind: Kind, pattern: string, pg: Page) {
+  const table = tableOf(kind);
+  const label = kind === "artist" ? artists.nameNorm : kind === "album" ? albums.titleNorm : tracks.titleNorm;
+  const matchingIds =
+    kind === "artist"
+      ? db.select({ id: artists.id }).from(artists).where(matches(artists.nameNorm, pattern))
+      : matchingReleaseIds(kind === "album" ? albums : tracks, pattern);
+  const matched = db.$with("matching_ids", { id: table.id }).as(matchingIds.getSQL());
+  const page = db
+    .$with("search_page")
+    .as(
+      db
+        .select({ id: table.id })
+        .from(table)
+        .innerJoin(matched, eq(matched.id, table.id))
+        .orderBy(label, table.id)
+        .limit(pg.limit)
+        .offset(pg.offset)
+    );
+  return { matched, page };
 }
 
-export async function search(kind: Kind, pattern: string, pg: Page): Promise<CatalogueItem[]> {
+function searchItems(kind: Kind, page: ReturnType<typeof searchPage>["page"]) {
+  const ids = db.select({ id: page.id }).from(page);
   if (kind === "artist") {
-    const page = searchPage(artists, artists.nameNorm, matches(artists.nameNorm, pattern), pg);
-    const ids = db.select({ id: page.id }).from(page);
     const trackCounts = db
-      .select({ artistId: tracks.artistId, n: count().as("n") })
+      .select({ artistId: tracks.artistId, n: count().as("artist_track_count") })
       .from(tracks)
       .where(inArray(tracks.artistId, ids))
       .groupBy(tracks.artistId)
       .as("artist_track_counts");
     const albumCounts = db
-      .select({ artistId: albums.artistId, n: count().as("n") })
+      .select({ artistId: albums.artistId, n: count().as("artist_album_count") })
       .from(albums)
       .where(inArray(albums.artistId, ids))
       .groupBy(albums.artistId)
       .as("artist_album_counts");
     const plays = db
-      .select({ artistId: userArtists.artistId, n: tallyOf(userArtists.plays).as("n") })
+      .select({ artistId: userArtists.artistId, n: tallyOf(userArtists.plays).as("artist_play_count") })
       .from(userArtists)
       .where(inArray(userArtists.artistId, ids))
       .groupBy(userArtists.artistId)
@@ -180,30 +190,29 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
       .select({
         id: artists.id,
         name: artists.name,
-        artist: nothing,
+        artist: nothing.as("artist"),
         createdAt: artists.createdAt,
-        tracks: sql<number>`coalesce(${trackCounts.n}, 0)`.mapWith(Number),
-        albums: sql<number>`coalesce(${albumCounts.n}, 0)`.mapWith(Number),
-        scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number),
+        tracks: sql<number>`coalesce(${trackCounts.n}, 0)`.mapWith(Number).as("tracks"),
+        albums: sql<number>`coalesce(${albumCounts.n}, 0)`.mapWith(Number).as("albums"),
+        scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number).as("scrobbles"),
+        sortLabel: artists.nameNorm,
       })
       .from(artists)
       .innerJoin(page, eq(page.id, artists.id))
       .leftJoin(trackCounts, eq(trackCounts.artistId, artists.id))
       .leftJoin(albumCounts, eq(albumCounts.artistId, artists.id))
       .leftJoin(plays, eq(plays.artistId, artists.id))
-      .orderBy(artists.nameNorm, artists.id);
+      .as("search_items");
   }
   if (kind === "album") {
-    const page = searchPage(albums, albums.titleNorm, inArray(albums.id, matchingReleaseIds(albums, pattern)), pg);
-    const ids = db.select({ id: page.id }).from(page);
     const plays = db
-      .select({ albumId: userAlbums.albumId, n: tallyOf(userAlbums.plays).as("n") })
+      .select({ albumId: userAlbums.albumId, n: tallyOf(userAlbums.plays).as("album_play_count") })
       .from(userAlbums)
       .where(inArray(userAlbums.albumId, ids))
       .groupBy(userAlbums.albumId)
       .as("album_plays");
     const trackCounts = db
-      .select({ albumId: tracks.albumId, n: count().as("n") })
+      .select({ albumId: tracks.albumId, n: count().as("album_track_count") })
       .from(tracks)
       .where(inArray(tracks.albumId, ids))
       .groupBy(tracks.albumId)
@@ -214,21 +223,20 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
         name: albums.title,
         artist: artists.name,
         createdAt: albums.createdAt,
-        tracks: sql<number>`coalesce(${trackCounts.n}, 0)`.mapWith(Number),
-        albums: nothing,
-        scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number),
+        tracks: sql<number>`coalesce(${trackCounts.n}, 0)`.mapWith(Number).as("tracks"),
+        albums: nothing.as("albums"),
+        scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number).as("scrobbles"),
+        sortLabel: albums.titleNorm,
       })
       .from(albums)
       .innerJoin(artists, eq(artists.id, albums.artistId))
       .innerJoin(page, eq(page.id, albums.id))
       .leftJoin(plays, eq(plays.albumId, albums.id))
       .leftJoin(trackCounts, eq(trackCounts.albumId, albums.id))
-      .orderBy(albums.titleNorm, albums.id);
+      .as("search_items");
   }
-  const page = searchPage(tracks, tracks.titleNorm, inArray(tracks.id, matchingReleaseIds(tracks, pattern)), pg);
-  const ids = db.select({ id: page.id }).from(page);
   const plays = db
-    .select({ trackId: userTracks.trackId, n: tallyOf(userTracks.plays).as("n") })
+    .select({ trackId: userTracks.trackId, n: tallyOf(userTracks.plays).as("track_play_count") })
     .from(userTracks)
     .where(inArray(userTracks.trackId, ids))
     .groupBy(userTracks.trackId)
@@ -239,23 +247,38 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
       name: tracks.title,
       artist: artists.name,
       createdAt: tracks.createdAt,
-      tracks: nothing,
-      albums: nothing,
-      scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number),
+      tracks: nothing.as("tracks"),
+      albums: nothing.as("albums"),
+      scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number).as("scrobbles"),
+      sortLabel: tracks.titleNorm,
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .innerJoin(page, eq(page.id, tracks.id))
     .leftJoin(plays, eq(plays.trackId, tracks.id))
-    .orderBy(tracks.titleNorm, tracks.id);
+    .as("search_items");
 }
 
-export function searchCount(kind: Kind, pattern: string): Promise<number> {
-  if (kind === "artist") {
-    return total(db.select({ c: count() }).from(artists).where(matches(artists.nameNorm, pattern)));
-  }
-  const ids = matchingReleaseIds(kind === "album" ? albums : tracks, pattern).as("matching_ids");
-  return total(db.select({ c: count() }).from(ids));
+export async function search(
+  kind: Kind,
+  pattern: string,
+  pg: Page
+): Promise<{ items: CatalogueItem[]; total: number }> {
+  const { matched, page } = searchPage(kind, pattern, pg);
+  // Start from the count so an out-of-range page still returns the total.
+  const totals = db
+    .select({ n: count().as("total") })
+    .from(matched)
+    .as("search_total");
+  const results = searchItems(kind, page);
+  const { sortLabel, ...item } = results._.selectedFields;
+  const rows = await db
+    .with(matched, page)
+    .select({ item, total: totals.n })
+    .from(totals)
+    .leftJoin(results, sql`true`)
+    .orderBy(sortLabel, results.id);
+  return { items: rows.flatMap(({ item }) => (item ? [item] : [])), total: rows[0]?.total ?? 0 };
 }
 
 export const artistNames = (after: number, limit: number) =>
@@ -268,19 +291,19 @@ export const artistNames = (after: number, limit: number) =>
 
 export function artistsWithCounts(ids: number[]): Promise<DuplicateArtist[]> {
   const trackCounts = db
-    .select({ artistId: tracks.artistId, n: count().as("n") })
+    .select({ artistId: tracks.artistId, n: count().as("artist_track_count") })
     .from(tracks)
     .where(inArray(tracks.artistId, ids))
     .groupBy(tracks.artistId)
     .as("artist_track_counts");
   const albumCounts = db
-    .select({ artistId: albums.artistId, n: count().as("n") })
+    .select({ artistId: albums.artistId, n: count().as("artist_album_count") })
     .from(albums)
     .where(inArray(albums.artistId, ids))
     .groupBy(albums.artistId)
     .as("artist_album_counts");
   const plays = db
-    .select({ artistId: userArtists.artistId, n: tallyOf(userArtists.plays).as("n") })
+    .select({ artistId: userArtists.artistId, n: tallyOf(userArtists.plays).as("artist_play_count") })
     .from(userArtists)
     .where(inArray(userArtists.artistId, ids))
     .groupBy(userArtists.artistId)
