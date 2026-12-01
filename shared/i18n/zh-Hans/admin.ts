@@ -184,9 +184,6 @@ export default {
   tabBrowse: "编辑与合并",
   tabOrphans: "孤立条目",
   tabTags: "标签",
-  duplicatesIntro:
-    "名称仅在大小写、重音符号、标点、“the”或“&”上有差异的艺人。选择要保留的一位；其余艺人会连同其曲目、专辑、播放记录、标签、百科历史和留言一起合并进来。标题相同的曲目和专辑会被合并。",
-  noDuplicates: "没有疑似重复的艺人。",
   mergedArtistsInto: { other: "已将 {count} 位艺人合并到 {name}。" },
   mergeInto: "合并到 {name}",
   mergeCount: "合并 {count} 个",
@@ -797,4 +794,7 @@ export default {
     other:
       "专辑页面、其标签、维基页面和留言墙将被删除。其{count}条scrobble记录及其曲目将保留，但专辑本身将不复存在。此操作无法撤销。",
   },
+  duplicatePickerIntro: "查找重复的艺人，分别选中每个，然后选择要保留的艺人。",
+  pickArtistToKeep: "选择要保留的艺术家",
+  removeSelectedArtist: "从选定内容中删除 {name}",
 } satisfies Translation<typeof en>;

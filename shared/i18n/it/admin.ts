@@ -190,9 +190,6 @@ export default {
   tabBrowse: "Modifica e unisci",
   tabOrphans: "Orfani",
   tabTags: "Tag",
-  duplicatesIntro:
-    "Artisti i cui nomi differiscono solo per maiuscole, accenti, punteggiatura, “the” o “&”. Scegli quello da tenere: gli altri vengono uniti a lui con brani, album, scrobble, tag, cronologia della wiki e post in bacheca. Brani e album con lo stesso titolo vengono combinati.",
-  noDuplicates: "Nessun probabile duplicato.",
   mergedArtistsInto: { one: "Unito {count} artista in {name}.", other: "Uniti {count} artisti in {name}." },
   mergeInto: "Unisci in {name}",
   mergeCount: "Unisci {count}",
@@ -851,4 +848,8 @@ export default {
     other:
       "La pagina dell'album, i relativi tag, la pagina wiki e la bacheca verranno eliminati. Gli scrobble {count} e i brani rimarranno, senza l'album. Questa operazione non può essere annullata.",
   },
+  duplicatePickerIntro:
+    "Cerca gli artisti duplicati, seleziona ciascuno di essi, quindi scegli l'artista da mantenere.",
+  pickArtistToKeep: "Scegli l'artista da mantenere",
+  removeSelectedArtist: "Rimuovi {name} dalla selezione",
 } satisfies Translation<typeof en>;

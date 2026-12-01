@@ -189,9 +189,6 @@ export default {
   tabBrowse: "Sunting dan gabung",
   tabOrphans: "Orphan",
   tabTags: "Tag",
-  duplicatesIntro:
-    "Artis yang namanya hanya berbeda berdasarkan huruf besar/kecil, aksen, tanda baca, “the” atau “&”. Pilih yang disimpan; sisanya digabung ke dalamnya dengan lagu, album, scrobble, tag, riwayat wiki dan pos dindingnya. Lagu dan album dengan judul sama digabung.",
-  noDuplicates: "Tidak ada duplikat yang mungkin.",
   mergedArtistsInto: { one: "Menggabungkan {count} artis ke {name}.", other: "Menggabungkan {count} artis ke {name}." },
   mergeInto: "Gabung ke {name}",
   mergeCount: "Gabung {count}",
@@ -840,4 +837,8 @@ export default {
     other:
       "Halaman album, tag-tagnya, wiki, dan dindingnya akan dihapus. Data {count} scrobble dan lagu-lagunya tetap ada, tanpa album. Tindakan ini tidak dapat dibatalkan.",
   },
+  duplicatePickerIntro:
+    "Cari artis yang duplikat, pilih masing-masing, lalu tentukan artis mana yang akan dipertahankan.",
+  pickArtistToKeep: "Pilih artis yang ingin kamu simpan",
+  removeSelectedArtist: "Hapus {name} dari pilihan",
 } satisfies Translation<typeof en>;

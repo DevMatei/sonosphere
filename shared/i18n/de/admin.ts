@@ -190,9 +190,6 @@ export default {
   tabBrowse: "Bearbeiten und zusammenführen",
   tabOrphans: "Verwaiste Einträge",
   tabTags: "Tags",
-  duplicatesIntro:
-    "Künstler, deren Namen sich nur durch Groß-/Kleinschreibung, Akzente, Satzzeichen, „the“ oder „&“ unterscheiden. Wähle den, der bleiben soll; die anderen werden samt Titeln, Alben, Scrobbles, Tags, Wiki-Verlauf und Pinnwandbeiträgen in ihn zusammengeführt. Titel und Alben mit gleichem Namen werden kombiniert.",
-  noDuplicates: "Keine wahrscheinlichen Duplikate.",
   mergedArtistsInto: {
     one: "{count} Künstler in {name} zusammengeführt.",
     other: "{count} Künstler in {name} zusammengeführt.",
@@ -858,4 +855,8 @@ export default {
     other:
       "Die Albumseite, ihre Tags, das Wiki und die Pinnwand werden gelöscht. Die {count}-Scrobbles und die Titel bleiben erhalten, jedoch ohne Album. Dieser Vorgang kann nicht rückgängig gemacht werden.",
   },
+  duplicatePickerIntro:
+    "Suchen Sie nach doppelten Interpreten, wählen Sie jeden einzelnen aus und legen Sie dann fest, welchen Interpreten Sie behalten möchten.",
+  pickArtistToKeep: "Wähle den Künstler aus, den du behalten möchtest",
+  removeSelectedArtist: "{name} aus der Auswahl entfernen",
 } satisfies Translation<typeof en>;
