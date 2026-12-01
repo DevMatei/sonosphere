@@ -5,12 +5,13 @@ import type { Notifications, NotificationsRead } from "../../shared/notification
 import { Async, Avatar, Empty, Pager } from "../ui/base";
 import { NoticeText } from "../ui/notice";
 import { t } from "../i18n";
+import { updateUnreadCounts } from "../unread";
 
 export function Inbox() {
   const [sp] = useSearchParams();
   const page = Number(sp.get("page")) || 1;
   const q = useApi<Notifications>(`/notifications${qs({ page })}`);
-  const { me, updateUnread } = useAuth();
+  const { me } = useAuth();
   const userId = me?.id;
   useTitle(t("messages.inbox"));
 
@@ -25,7 +26,7 @@ export function Inbox() {
     async function acknowledge(retriesLeft: number) {
       try {
         const result = await api<NotificationsRead>("/notifications/read", { body: { ids: unread }, signal });
-        if (!signal.aborted) updateUnread?.(id, result.unread);
+        if (!signal.aborted) updateUnreadCounts(id, { unread: result.unread });
       } catch (error) {
         if (signal.aborted || !retriesLeft) return;
         const status = (error as { status?: number }).status;
@@ -40,7 +41,7 @@ export function Inbox() {
       clearTimeout(retry);
       controller.abort();
     };
-  }, [q.data, updateUnread, userId]);
+  }, [q.data, userId]);
 
   return (
     <div className="wrap page narrow">

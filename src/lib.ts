@@ -396,7 +396,6 @@ export function useApi<T>(path: string | null) {
 type Auth = {
   me: Me | null;
   setMe: Dispatch<SetStateAction<Me | null>>;
-  updateUnread?: (userId: number, unread: number) => void;
   refresh: () => void;
 };
 export const AuthContext = createContext<Auth>({ me: null, setMe: () => {}, refresh: () => {} });

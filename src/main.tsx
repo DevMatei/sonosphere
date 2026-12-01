@@ -29,6 +29,7 @@ import { Button, isServerLink, RouteLink } from "./kit";
 import { createRoot } from "react-dom/client";
 import { PageMetadata } from "./page-metadata";
 import { isSettingsTab, settingsTabs } from "./pages/settings/tabs";
+import { setUnreadViewer, updateUnreadCounts, useUnread } from "./unread";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
 import {
   BrowserRouter,
@@ -156,6 +157,7 @@ function HeaderAnnouncement() {
 
 function Header() {
   const { me } = useAuth();
+  const { unread, dm } = useUnread(me);
   const nav = useNavigate();
   const loc = useLocation();
   const [term, setTerm] = useState("");
@@ -211,8 +213,7 @@ function Header() {
       </header>
     );
 
-  const dmCount = me ? me.dm.unread + me.dm.requests : 0;
-  const badge = me ? me.unread + dmCount : 0;
+  const badge = unread + dm.unread + dm.requests;
   const menuButton = me && {
     label: t("common.userMenu", { name: me.username }),
     variant: "ghost" as const,
@@ -978,15 +979,13 @@ function App() {
 
   // API responses depend on the viewer, so a change of viewer refetches everything.
   const setMe = useCallback((value: SetStateAction<Me | null>) => {
+    if (typeof value !== "function") setUnreadViewer(value);
     setMeRaw((prev) => {
       const next = typeof value === "function" ? value(prev ?? null) : value;
       const previousId = prev === undefined ? boot?.user?.id : prev?.id;
       if (previousId !== next?.id || (prev && prev.username !== next?.username)) invalidateAll();
       return next;
     });
-  }, []);
-  const updateUnread = useCallback((userId: number, unread: number) => {
-    setMeRaw((me) => (me?.id === userId && me.unread !== unread ? { ...me, unread } : me));
   }, []);
   const refresh = useCallback(() => {
     setSessionError(false);
@@ -1035,15 +1034,11 @@ function App() {
       return;
     }
     if (e.t === "notification") {
-      const unread = e.unread;
-      setMeRaw((m) => m && { ...m, unread });
+      if (me) updateUnreadCounts(me.id, { unread: e.unread });
       return;
     }
     applyDmEvent(e);
-    if ("counts" in e) {
-      const counts = e.counts;
-      setMeRaw((m) => m && { ...m, dm: counts });
-    }
+    if (me && "counts" in e) updateUnreadCounts(me.id, { dm: e.counts });
   });
 
   // Keep the signed-in UI gated until its roles, banners and appearance are known.
@@ -1072,7 +1067,7 @@ function App() {
   return (
     <Theme theme={sonosphereTheme} mode={themePref}>
       <LinkProvider component={RouteLink}>
-        <AuthContext.Provider value={{ me, setMe, updateUnread, refresh }}>
+        <AuthContext.Provider value={{ me, setMe, refresh }}>
           <BrowserRouter>
             <PersonalShellTheme />
             <Favicon />

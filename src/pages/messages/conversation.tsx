@@ -6,6 +6,7 @@ import { Button } from "../../kit";
 import { api, invalidateAll, mutate, useApi, useAuth, useLive, userUrl } from "../../lib";
 import { ReportButton } from "../../ui/shoutbox";
 import { Username } from "../../ui/username";
+import { updateUnreadCounts } from "../../unread";
 import type { DmAccepted, DmCounts, DmDone, DmReacted, DmSent, DmUnsent, DmUser } from "../../../shared/dm";
 import { type ListReply, type ThreadReply, INBOX, REQUESTS, applyDmEvent, place, threadPath } from "../../dm";
 import {
@@ -55,7 +56,7 @@ function DirectTyping({
 
 export function Conversation({ id, back }: { id: number; back: string }) {
   const q = useApi<ThreadReply>(threadPath(id));
-  const { me, setMe } = useAuth();
+  const { me } = useAuth();
   const nav = useNavigate();
   const [picked, setPicked] = useState(0);
   const [reporting, setReporting] = useState(0);
@@ -68,7 +69,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
     d,
     myId
   );
-  const counted = (r: { counts: DmCounts }) => setMe({ ...me!, dm: r.counts });
+  const counted = (r: { counts: DmCounts }) => updateUnreadCounts(myId, { dm: r.counts });
   const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
   const who = useCallback((uid: number) => (uid === myId ? t("messages.you") : username), [myId, username]);
 

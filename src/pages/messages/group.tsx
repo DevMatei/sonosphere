@@ -5,6 +5,7 @@ import { Ico } from "../../icons";
 import { t } from "../../i18n";
 import { Button, Input, useConfirm } from "../../kit";
 import { api, invalidateAll, mutate, useApi, useAuth, useLive, userUrl } from "../../lib";
+import { updateUnreadCounts } from "../../unread";
 import { Avatar, useAction } from "../../ui/base";
 import { ReportButton } from "../../ui/shoutbox";
 import { UserLabels } from "../../ui/user-labels";
@@ -77,7 +78,7 @@ function GroupTyping({ id, scroller }: { id: number; scroller: RefObject<HTMLDiv
 export function GroupConversation({ id }: { id: number }) {
   const path = groupPath(id);
   const q = useApi<DmGroupPage>(path);
-  const { me, setMe } = useAuth();
+  const { me } = useAuth();
   const nav = useNavigate();
   const [info, setInfo] = useState(false);
   const [picked, setPicked] = useState(0);
@@ -125,7 +126,7 @@ export function GroupConversation({ id }: { id: number }) {
     mutate<DmGroupPage>(path, (x) => ({ ...x, group: { ...x.group, unread: 0 } }));
     mutate<ListReply>(INBOX, (x) => ({ ...x, groups: x.groups.map((i) => (i.id === id ? { ...i, unread: 0 } : i)) }));
     api<DmDone>(`${path}/read`, { body: { upTo: lastId } })
-      .then((r) => setMe({ ...me!, dm: r.counts }))
+      .then((r) => updateUnreadCounts(me!.id, { dm: r.counts }))
       // the unread marks were cleared before asking; a failure puts them back
       .catch(invalidateAll);
   });
@@ -241,7 +242,7 @@ export function GroupConversation({ id }: { id: number }) {
 }
 
 function GroupInfo({ d, onDone }: { d: DmGroupPage; onDone: () => void }) {
-  const { me, setMe } = useAuth();
+  const { me } = useAuth();
   const nav = useNavigate();
   const confirm = useConfirm();
   const act = useAction();
@@ -274,7 +275,7 @@ function GroupInfo({ d, onDone }: { d: DmGroupPage; onDone: () => void }) {
       danger: true,
       run: async () => {
         const r = await api<DmDone>(`${path}/leave`, { body: {} });
-        setMe({ ...me!, dm: r.counts });
+        updateUnreadCounts(me!.id, { dm: r.counts });
         applyDmEvent({ t: "dm-group-gone", groupId: g.id });
         nav("/messages", { replace: true });
       },
