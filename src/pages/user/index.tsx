@@ -41,7 +41,7 @@ import { ProfileCosmetics } from "../../ui/profile-cosmetics";
 import { ProfileShellTheme, profileAccentStyle } from "../../ui/profile-accent";
 import type { BlockResult } from "../../../shared/blocks";
 import type { UserEvents as UserEventList } from "../../../shared/events";
-import { reportType, type TopAlbum, type TopArtist, type TopTrack } from "../../../shared/listening";
+import { reportType, type RecentTrack, type TopAlbum, type TopArtist, type TopTrack } from "../../../shared/listening";
 import type { SuspendResult } from "../../../shared/reports";
 import type { ProfileCore as Profile, ProfileDetails, UserRecent, UserTop } from "../../../shared/users";
 import type { TasteLabel } from "../../../shared/recommend";
@@ -479,16 +479,13 @@ function Compatibility({ taste }: { taste: NonNullable<ProfileDetails["taste"]> 
   );
 }
 
+const renderScrobbleMenu = (row: RecentTrack) => <ScrobbleMenu row={row} />;
+
 function RecentTracks({ d, u, mine }: { d: UserRecent; u: Profile; mine: boolean }) {
   if ("hidden" in d) return <Empty>{tx("user.recentPrivate", { name: <Username user={u} /> })}</Empty>;
   if (d.items.length || d.nowPlaying)
     return (
-      <TrackList
-        items={d.items}
-        nowPlaying={d.nowPlaying}
-        time
-        timeActions={mine ? (r) => <ScrobbleMenu row={r} /> : undefined}
-      />
+      <TrackList items={d.items} nowPlaying={d.nowPlaying} time timeActions={mine ? renderScrobbleMenu : undefined} />
     );
   if (!mine) return <Empty>{t("user.noScrobbles")}</Empty>;
   return (
