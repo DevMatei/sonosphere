@@ -69,4 +69,6 @@ export default {
   connectAllow: "Sí, permitir acceso",
   connectCancel: "No, cancelar",
   connectMissingKey: "A este enlace le falta {param}.",
+  resetSentTitle: "Revisa tu correo electrónico",
+  usernameRules: "De 3 a 15 caracteres: letras, números, «-» y «_», y debe empezar por una letra",
 } satisfies Translation<typeof en>;

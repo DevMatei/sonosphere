@@ -67,4 +67,6 @@ export default {
   connectAllow: "نعم، اسمح بالوصول",
   connectCancel: "لا، إلغاء",
   connectMissingKey: "هذا الرابط ينقصه {param}.",
+  resetSentTitle: "تحقق من بريدك الإلكتروني",
+  usernameRules: "3–15 حرفًا: أحرف وأرقام و- و_، على أن يبدأ الاسم بحرف",
 } satisfies Translation<typeof en>;

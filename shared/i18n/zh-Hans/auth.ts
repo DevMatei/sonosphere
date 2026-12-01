@@ -64,4 +64,6 @@ export default {
   connectAllow: "是，允许访问",
   connectCancel: "不，取消",
   connectMissingKey: "此链接缺少 {param}。",
+  resetSentTitle: "请查看您的电子邮件",
+  usernameRules: "3–15个字符：字母、数字、- 和 _，且必须以字母开头",
 } satisfies Translation<typeof en>;

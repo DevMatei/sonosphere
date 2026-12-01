@@ -68,4 +68,6 @@ export default {
   connectAllow: "Ja, ge åtkomst",
   connectCancel: "Nej, avbryt",
   connectMissingKey: "Den här länken saknar sin {param}.",
+  resetSentTitle: "Kolla din e-post",
+  usernameRules: "3–15 tecken: bokstäver, siffror, - och _, och måste börja med en bokstav",
 } satisfies Translation<typeof en>;

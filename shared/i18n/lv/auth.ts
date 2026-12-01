@@ -68,4 +68,6 @@ export default {
   connectAllow: "Jā, atļaut piekļuvi",
   connectCancel: "Nē, atcelt",
   connectMissingKey: "Šai saitei trūkst {param}.",
+  resetSentTitle: "Pārbaudi savu e-pastu",
+  usernameRules: "3–15 rakstzīmes: burti, cipari, simboli „-“ un „_“, sākot ar burtu",
 } satisfies Translation<typeof en>;

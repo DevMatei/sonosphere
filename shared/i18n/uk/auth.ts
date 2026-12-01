@@ -70,4 +70,6 @@ export default {
   connectAllow: "Так, дозволити доступ",
   connectCancel: "Ні, скасувати",
   connectMissingKey: "У цьому посиланні бракує {param}.",
+  resetSentTitle: "Перевірте свою електронну пошту",
+  usernameRules: "3–15 символів: літери, цифри, - та _, починається з літери",
 } satisfies Translation<typeof en>;

@@ -67,4 +67,6 @@ export default {
   connectAllow: "Да, разрешить доступ",
   connectCancel: "Нет, отмена",
   connectMissingKey: "В этой ссылке нет параметра {param}.",
+  resetSentTitle: "Проверьте свою электронную почту",
+  usernameRules: "3–15 символов: буквы, цифры, символы «-» и «_», начиная с буквы",
 } satisfies Translation<typeof en>;

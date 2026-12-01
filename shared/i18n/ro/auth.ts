@@ -70,4 +70,6 @@ export default {
   connectAllow: "Da, permite accesul",
   connectCancel: "Nu, anulează",
   connectMissingKey: "Acestui link îi lipsește {param}.",
+  resetSentTitle: "Verifică-ți e-mailul",
+  usernameRules: "3–15 caractere: litere, cifre, - și _, începând cu o literă",
 } satisfies Translation<typeof en>;

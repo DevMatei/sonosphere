@@ -70,4 +70,6 @@ export default {
   connectAllow: "Evet, erişime izin ver",
   connectCancel: "Hayır, iptal et",
   connectMissingKey: "Bu bağlantıda {param} eksik.",
+  resetSentTitle: "E-postanı kontrol et",
+  usernameRules: "3–15 karakter: harfler, rakamlar, - ve _; harfle başlayan",
 } satisfies Translation<typeof en>;

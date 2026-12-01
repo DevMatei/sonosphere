@@ -66,4 +66,6 @@ export default {
   connectAllow: "네, 허용할게요",
   connectCancel: "아니요, 취소할게요",
   connectMissingKey: "이 링크에 {param}이(가) 없어요.",
+  resetSentTitle: "이메일을 확인해 주세요",
+  usernameRules: "3~15자: 영문자, 숫자, - 및 _로 구성되며, 영문자로 시작해야 함",
 } satisfies Translation<typeof en>;

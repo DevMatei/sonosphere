@@ -68,4 +68,6 @@ export default {
   connectAllow: "はい、許可します",
   connectCancel: "いいえ、キャンセル",
   connectMissingKey: "このリンクには{param}がありません。",
+  resetSentTitle: "メールを確認してください",
+  usernameRules: "3～15文字：英字、数字、- および _。先頭は英字でなければならない",
 } satisfies Translation<typeof en>;

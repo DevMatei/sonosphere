@@ -65,4 +65,6 @@ export default {
   connectAllow: "כן, לאפשר גישה",
   connectCancel: "לא, ביטול",
   connectMissingKey: "חסר בקישור הזה ה־{param}.",
+  resetSentTitle: 'בדוק את הדוא"ל שלך',
+  usernameRules: "3–15 תווים: אותיות, מספרים, - ו-_, מתחילים באות",
 } satisfies Translation<typeof en>;

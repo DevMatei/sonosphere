@@ -70,4 +70,6 @@ export default {
   connectAllow: "Ya, izinkan akses",
   connectCancel: "Tidak, batalkan",
   connectMissingKey: "Tautan ini kehilangan {param}-nya.",
+  resetSentTitle: "Periksa email Anda",
+  usernameRules: "3–15 karakter: huruf, angka, - dan _, dimulai dengan huruf",
 } satisfies Translation<typeof en>;
