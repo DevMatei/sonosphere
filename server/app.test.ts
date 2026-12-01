@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TITLES } from "../shared/titles";
 import { IMPORT_WORKER_PATH } from "../shared/import-worker";
+import { renderToString } from "react-dom/server";
+import { createElement } from "react";
+import GuidelinesDocument from "../src/pages/guidelines-document";
 
 type Viewer = {
   id: number;
@@ -112,6 +115,7 @@ beforeAll(async () => {
   mkdirSync(join(dist, "icons", "brand"), { recursive: true });
   writeFileSync(join(dist, "index.html"), shell("<!--app-shell--><!--/app-shell-->"));
   writeFileSync(join(dist, "home.html"), shell("__SHELL_HOME__"));
+  writeFileSync(join(dist, "guidelines.html"), renderToString(createElement(GuidelinesDocument)));
   writeFileSync(join(dist, "staff.json"), JSON.stringify({ scripts: ["assets/staff.js"] }));
   writeFileSync(join(dist, "assets", "app.js"), "console.log('app')");
   writeFileSync(join(dist, "assets", "staff.js"), "console.log('staff')");

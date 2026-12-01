@@ -6,9 +6,10 @@ import { guidelinesShell } from "./guidelines";
 
 const template =
   '<html lang="en"><body><div id="root"><!--app-shell--><header>Loading</header><!--/app-shell--></div></body></html>';
+const document = renderToString(<GuidelinesDocument />);
 
 test("guidelines replaces the loading shell with the exact hydration document", () => {
-  const html = guidelinesShell(template);
+  const html = guidelinesShell(template, document);
   const $ = load(html);
   expect($("#root").attr("data-ssr")).toBe("guidelines");
   expect(html).toContain(renderToString(<GuidelinesDocument />));
@@ -20,8 +21,8 @@ test("guidelines replaces the loading shell with the exact hydration document", 
 });
 
 test("guidelines fails closed when its insertion point is missing", () => {
-  expect(() => guidelinesShell('<div id="root"></div>')).toThrow("insertion point");
-  expect(() => guidelinesShell("<!--app-shell--><!--/app-shell-->")).toThrow("insertion point");
+  expect(() => guidelinesShell('<div id="root"></div>', document)).toThrow("insertion point");
+  expect(() => guidelinesShell("<!--app-shell--><!--/app-shell-->", document)).toThrow("insertion point");
 });
 
 test("the server document never imports browser startup, global i18n or database modules", async () => {
@@ -37,9 +38,23 @@ test("the server document never imports browser startup, global i18n or database
   }
 });
 
+test("the runtime guidelines helper needs no frontend files or React packages", async () => {
+  const result = await Bun.build({
+    entrypoints: ["server/guidelines.tsx"],
+    target: "bun",
+    packages: "external",
+    metafile: true,
+  });
+  expect(result.success).toBe(true);
+  expect(Object.keys(result.metafile!.inputs)).toEqual(["server/guidelines.tsx"]);
+  const output = await result.outputs[0].text();
+  expect(output).not.toContain("react");
+  expect(output).not.toContain("../src/");
+});
+
 test("the English document hydrates without replacing SSR nodes or recovering errors", async () => {
   const { parseHTML } = require("linkedom");
-  const { window } = parseHTML(guidelinesShell(template));
+  const { window } = parseHTML(guidelinesShell(template, document));
   window.document.normalize();
   const keys = ["window", "document", "navigator", "IS_REACT_ACT_ENVIRONMENT"] as const;
   const originals = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));

@@ -88,7 +88,8 @@ function compileShell(html: string, lang: Locale) {
 export async function appRoutes() {
   const { assets, html, guestHome } = await load();
   const renderShell = compileShell(html, "en");
-  const renderGuidelines = compileShell(guidelinesShell(html), "en");
+  const guidelines = await Bun.file(`${DIST}/guidelines.html`).text();
+  const renderGuidelines = compileShell(guidelinesShell(html, guidelines), "en");
   const guestShells = new Map(
     await Promise.all(
       LOCALES.map(async (locale) => {

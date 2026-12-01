@@ -10,6 +10,9 @@ import { scalarAsset, scalarBundle } from "../server/api-reference";
 import { IMPORT_WORKER_PATH } from "../shared/import-worker";
 import { logger } from "../shared/log";
 import { buildImportWorker } from "./import-worker";
+import { renderToString } from "react-dom/server";
+import { createElement } from "react";
+import GuidelinesDocument from "../src/pages/guidelines-document";
 
 const log = logger("build");
 
@@ -48,6 +51,7 @@ if (!result.success) {
 
 const relative = (path: string) => relativePath(resolve(out), path).replaceAll("\\", "/");
 await Bun.write(`${out}${IMPORT_WORKER_PATH}`, await buildImportWorker(true));
+await Bun.write(`${out}/guidelines.html`, renderToString(createElement(GuidelinesDocument)));
 
 // Bun inlines every font subset into the stylesheet, which blocks the first paint; as files, a browser fetches only
 // the subsets the page's text needs
