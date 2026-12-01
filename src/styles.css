@@ -5747,8 +5747,17 @@
   .dm-msgs li.mine {
     align-items: flex-end;
   }
+  .dm-bubble-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    max-width: min(calc(78% + 36px), 596px);
+  }
+  .dm-msgs li.mine .dm-bubble-row {
+    flex-direction: row-reverse;
+  }
   .dm-bubble {
-    max-width: min(78%, 560px);
+    min-width: 0;
     padding: 8px 13px;
     border: 0;
     border-radius: 4px;
@@ -5758,7 +5767,18 @@
     text-align: start;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    cursor: pointer;
+  }
+  .dm-actions-toggle.astryx-button {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    color: var(--ink-2);
+  }
+  .dm-actions-toggle.astryx-button:hover,
+  .dm-actions-toggle.astryx-button[aria-expanded="true"] {
+    background: var(--fill);
+    color: var(--ink);
   }
   .dm-msgs li.mine .dm-bubble {
     background: var(--accent);
@@ -5766,25 +5786,11 @@
   }
   .dm-bubble.gone,
   .dm-msgs li.mine .dm-bubble.gone {
+    max-width: min(78%, 560px);
     background: none;
     color: var(--muted);
     font-style: italic;
     box-shadow: inset 0 0 0 1px var(--line);
-    cursor: default;
-  }
-  .dm-bubble:focus,
-  .dm-bubble:focus-visible {
-    outline: none;
-  }
-  .dm-bubble:not(.gone):hover,
-  .dm-bubble:focus-visible,
-  .dm-bubble[aria-expanded="true"] {
-    background: color-mix(in srgb, var(--fill) 88%, var(--ink));
-  }
-  .dm-msgs li.mine .dm-bubble:not(.gone):hover,
-  .dm-msgs li.mine .dm-bubble:focus-visible,
-  .dm-msgs li.mine .dm-bubble[aria-expanded="true"] {
-    background: color-mix(in srgb, var(--accent) 82%, #000);
   }
   .dm-bubble a {
     color: inherit;

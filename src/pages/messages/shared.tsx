@@ -357,6 +357,7 @@ export const Bubble = memo(function Bubble({
   onUnsend,
   onReport,
   canReact,
+  reactionPending = false,
   onReact,
 }: {
   m: Msg;
@@ -370,6 +371,7 @@ export const Bubble = memo(function Bubble({
   onUnsend: (id: number) => void;
   onReport: (id: number) => void;
   canReact: boolean;
+  reactionPending?: boolean;
   onReact: (id: number, emoji: string) => void;
 }) {
   const text = links && !m.deleted ? m.body : null;
@@ -394,31 +396,40 @@ export const Bubble = memo(function Bubble({
     );
   return (
     <>
-      <div
-        role="button"
-        tabIndex={0}
-        className="dm-bubble"
-        title={clock(m.at)}
-        aria-expanded={open}
-        onClick={(e) => {
-          if (!(e.target instanceof Element && e.target.closest("a"))) onToggle(m.id);
-        }}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
-          e.preventDefault();
-          onToggle(m.id);
-        }}
-      >
-        {parsed?.body ?? m.body}
+      <div className="dm-bubble-row">
+        <div className="dm-bubble" title={clock(m.at)}>
+          {parsed?.body ?? m.body}
+        </div>
+        <Button
+          kind="dm-actions-toggle"
+          type="button"
+          aria-label={t("messages.messageActions")}
+          aria-expanded={open}
+          onClick={() => onToggle(m.id)}
+        >
+          <Ico.More />
+        </Button>
       </div>
       {links && parsed?.url && <LinkCard where={links} url={parsed.url} />}
-      <Reactions m={m} myId={myId} who={who} canReact={canReact} onReact={(emoji) => onReact(m.id, emoji)} />
+      <Reactions
+        m={m}
+        myId={myId}
+        who={who}
+        canReact={canReact && !reactionPending}
+        onReact={(emoji) => onReact(m.id, emoji)}
+      />
       {open && canReact && (
         <div className="dm-picker" role="group" aria-label={t("messages.react")}>
           {DM_REACTIONS.map((e) => {
             const on = m.reactions.some((r) => r.emoji === e && r.users.includes(myId));
             return (
-              <button type="button" key={e} aria-pressed={on} onClick={() => onReact(m.id, e)}>
+              <button
+                type="button"
+                key={e}
+                aria-pressed={on}
+                disabled={reactionPending}
+                onClick={() => onReact(m.id, e)}
+              >
                 {e}
               </button>
             );

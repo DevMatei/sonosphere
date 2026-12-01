@@ -24,6 +24,7 @@ export default {
   charsLeft: { one: "{count} character left", other: "{count} characters left" },
   backToConversations: "Back to conversations",
   moreActions: "More actions for this conversation",
+  messageActions: "Message actions",
   report: "Report",
   unsend: "Unsend",
   react: "React",
