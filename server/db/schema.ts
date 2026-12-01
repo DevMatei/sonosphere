@@ -654,6 +654,7 @@ export const tags = pgTable(
   (table) => [
     index("tags_name_trgm").using("gin", table.nameNorm.op("gin_trgm_ops")),
     index("tags_popular").on(table.useCount.desc(), table.name),
+    index("tags_chart").on(table.useCount.desc(), table.id).where(sql`${table.useCount} > 0`),
   ]
 );
 

@@ -188,9 +188,9 @@ test("tag charts read the maintained tagger counts", async () => {
   expect(await usedTagCount()).toBe(42);
 
   expect(state.queries[0]!.sql).toContain('"taggers"');
-  expect(state.queries[0]!.params).toEqual([0, 5, 5]);
-  expect(state.queries[1]!.params).toEqual([0, 18]);
-  expect(state.queries[2]!.sql).toContain('where "tags"."use_count" > $1');
+  expect(state.queries[0]!.params).toEqual([5, 5]);
+  expect(state.queries[1]!.params).toEqual([18]);
+  expect(state.queries[2]!.sql).toContain('where "tags"."use_count" > 0');
 });
 
 test("site totals use table statistics and cache for a day", async () => {

@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/bun";
 import { withLoved } from "../listening/loved";
-import { and, count, countDistinct, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { exclusive, getJson, setJson } from "../kv";
@@ -63,24 +63,25 @@ export async function weekTotals(userId: number, since: number, previous: number
   return (await getJson<NonNullable<Home["week"]>>(key)) ?? compute();
 }
 
+const usedTag = sql`${tags.useCount} > 0`;
+
 export function tagChart(limit: number, offset: number): Promise<ChartTag[]> {
   return db
     .select({ name: tags.name, count: tags.useCount, taggers: tags.taggers })
     .from(tags)
-    .where(gt(tags.useCount, 0))
+    .where(usedTag)
     .orderBy(desc(tags.useCount), tags.id)
     .limit(limit)
     .offset(offset);
 }
 
-export const usedTagCount = (): Promise<number> =>
-  total(db.select({ c: count() }).from(tags).where(gt(tags.useCount, 0)));
+export const usedTagCount = (): Promise<number> => total(db.select({ c: count() }).from(tags).where(usedTag));
 
 export const popularTags = (limit: number): Promise<TagCount[]> =>
   db
     .select({ name: tags.name, count: tags.useCount })
     .from(tags)
-    .where(gt(tags.useCount, 0))
+    .where(usedTag)
     .orderBy(desc(tags.useCount), tags.id)
     .limit(limit);
 

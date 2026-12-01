@@ -1,0 +1,1 @@
+CREATE INDEX "tags_chart" ON "tags" USING btree ("use_count" DESC NULLS LAST,"id") WHERE "tags"."use_count" > 0;
