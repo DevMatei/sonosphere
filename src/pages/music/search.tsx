@@ -19,6 +19,8 @@ const types = () => [
   ["users", t("music.listeners")],
 ];
 
+const noMusic = (d: SearchResults) => !d.artists.length && !d.albums.length && !d.tracks.length;
+
 export function SearchPage() {
   const [sp] = useSearchParams();
   const term = sp.get("q") || "";
@@ -68,10 +70,10 @@ export function SearchPage() {
         </p>
       );
     };
-    const inMain = allType ? [d.artists, d.albums, d.tracks] : [d.artists, d.albums, d.tracks, d.tags, d.users];
+    const social = !allType || noMusic(d);
     return (
       <>
-        {inMain.every((x) => !x.length) && (
+        {[d.artists, d.albums, d.tracks, d.tags, d.users].every((x) => !x.length) && (
           <Empty>{allType ? t("music.noMusicFound", { term }) : t("music.noResultsFound", { term })}</Empty>
         )}
         {d.artists.length > 0 && (
@@ -92,12 +94,12 @@ export function SearchPage() {
             {more("tracks", t("music.moreTracks"))}
           </Section>
         )}
-        {!allType && d.tags.length > 0 && (
+        {social && d.tags.length > 0 && (
           <Section title={t("music.tags")}>
             <TagChips tags={d.tags} />
           </Section>
         )}
-        {!allType && d.users.length > 0 && (
+        {social && d.users.length > 0 && (
           <Section title={t("music.listeners")}>
             <UserList items={d.users} />
           </Section>
@@ -130,12 +132,12 @@ export function SearchPage() {
             <Async q={q}>{results}</Async>
           </div>
           <aside className="side">
-            {type === "all" && q.data && q.data.tags.length > 0 && (
+            {type === "all" && q.data && !noMusic(q.data) && q.data.tags.length > 0 && (
               <Section title={t("music.tags")}>
                 <TagChips tags={q.data.tags} />
               </Section>
             )}
-            {type === "all" && q.data && q.data.users.length > 0 && (
+            {type === "all" && q.data && !noMusic(q.data) && q.data.users.length > 0 && (
               <Section title={t("music.listeners")}>
                 <UserList items={q.data.users.slice(0, 5)} avatar={40} />
               </Section>

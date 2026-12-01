@@ -128,3 +128,17 @@ test("reports when nothing matches", () => {
   );
   expect($(".main h2").length).toBe(0);
 });
+
+test("a search that matches only listeners and tags shows them instead of an empty state", () => {
+  reply = (path) =>
+    path?.startsWith("/search") ? { ...results, artists: [], albums: [], tracks: [], more: undefined } : null;
+  const $ = render("/search?q=edi");
+  expect($(".state.empty").length).toBe(0);
+  expect(
+    $(".main h2")
+      .map((_, h) => $(h).text())
+      .get()
+  ).toEqual(["Tags", "Listeners"]);
+  expect($(".main a[href='/user/edi']").length).toBeGreaterThan(0);
+  expect($(".side a[href='/user/edi']").length).toBe(0);
+});
