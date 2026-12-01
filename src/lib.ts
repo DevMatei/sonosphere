@@ -1,9 +1,18 @@
 import { fullTitle, titles } from "../shared/titles";
-import { createContext, startTransition, useContext, useDeferredValue, useEffect, useReducer, useRef } from "react";
+import {
+  createContext,
+  startTransition,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useReducer,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import type { DmClientMessage, DmEvent } from "../shared/dm";
 import type { Me } from "../shared/auth";
-import type { ListenMessage, ListeningEvent } from "../shared/live";
+import type { ListenMessage, ListeningEvent, SelfNowPlayingEvent } from "../shared/live";
 import type { NotificationEvent } from "../shared/notifications";
 export type { Ok, Me } from "../shared/auth";
 import { locale, t } from "./i18n";
@@ -514,6 +523,31 @@ let liveTimer: ReturnType<typeof setTimeout> | undefined;
 let livePing: ReturnType<typeof setInterval> | undefined;
 let subscriptionTimer: ReturnType<typeof setTimeout> | undefined;
 let listeningNames: string[] = [];
+let selfNowPlaying: SelfNowPlayingEvent | null = null;
+let nowPlayingTimer: ReturnType<typeof setTimeout> | undefined;
+const nowPlayingListeners = new Set<() => void>();
+
+function setSelfNowPlaying(event: SelfNowPlayingEvent | null) {
+  clearTimeout(nowPlayingTimer);
+  const remaining = event?.expiresAt ? event.expiresAt * 1000 - Date.now() : 0;
+  selfNowPlaying = remaining > 0 ? event : null;
+  if (remaining > 0) nowPlayingTimer = setTimeout(() => setSelfNowPlaying(null), remaining);
+  for (const listener of nowPlayingListeners) listener();
+}
+
+function subscribeNowPlaying(listener: () => void) {
+  nowPlayingListeners.add(listener);
+  return () => {
+    nowPlayingListeners.delete(listener);
+  };
+}
+
+export function useSelfNowPlaying(userId: number) {
+  return useSyncExternalStore(
+    subscribeNowPlaying,
+    () => selfNowPlaying?.userId === userId && (selfNowPlaying.expiresAt ?? 0) * 1000 > Date.now()
+  );
+}
 
 function scheduleSubscriptions() {
   clearTimeout(subscriptionTimer);
@@ -605,6 +639,17 @@ function liveOpen() {
       return;
     }
     if (m && typeof m === "object" && "t" in m && typeof m.t === "string") {
+      if (m.t === "self-now-playing") {
+        if (
+          liveIdentity &&
+          "userId" in m &&
+          m.userId === liveIdentity &&
+          "expiresAt" in m &&
+          (m.expiresAt === null || (typeof m.expiresAt === "number" && Number.isSafeInteger(m.expiresAt)))
+        )
+          setSelfNowPlaying({ t: m.t, userId: liveIdentity, expiresAt: m.expiresAt });
+        return;
+      }
       if (
         m.t === "listening" &&
         "name" in m &&
@@ -630,6 +675,7 @@ export function liveConnect(on: boolean, identity = 0) {
     const previous = sock;
     sock = null;
     previous?.close();
+    setSelfNowPlaying(null);
   }
   liveWanted = on;
   liveIdentity = identity;

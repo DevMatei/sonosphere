@@ -34,6 +34,7 @@ const state = {
   byName: new Map<string, unknown>(),
   byId: new Map<number, unknown>(),
   idCalls: [] as number[],
+  playingExpiry: (_userId: number): number | null | Promise<number | null> => null,
   canSee: true,
   nameCalls: [] as string[],
   published: [] as { channel: string; message: string }[],
@@ -63,6 +64,9 @@ mock.module("./kv", () => ({
   subscribe: (_channel: string, fn: (message: string) => void) => {
     state.subscriber = fn;
   },
+}));
+mock.module("./listening/now-playing", () => ({
+  nowPlayingExpiry: async (id: number) => state.playingExpiry(id),
 }));
 mock.module("./users/repo", () => ({
   findNames: async (names: string[]) => {
@@ -160,6 +164,7 @@ beforeEach(() => {
   state.byName = new Map();
   state.byId = new Map();
   state.idCalls = [];
+  state.playingExpiry = () => null;
   state.canSee = true;
   state.nameCalls = [];
   state.published = [];
@@ -424,6 +429,53 @@ test("fans out batched listening events", async () => {
   expect(sock.sent).toEqual([JSON.stringify({ t: "listening", userId: 206, name: "alice", change: "nowplaying" })]);
 });
 
+test("sends own now-playing state on open, change and reconnect without a listening subscription", async () => {
+  const activeUntil = Math.floor(Date.now() / 1000) + 60;
+  const readExpiry = mock((_id: number): number | null => activeUntil);
+  state.playingExpiry = readExpiry;
+  const own = socket({ userId: 207, actorId: 208 });
+  const anonymous = socket();
+  websocket.open(own as never);
+  websocket.open(anonymous as never);
+  await flush();
+  const playing = JSON.stringify({ t: "self-now-playing", userId: 207, expiresAt: activeUntil });
+  const stopped = JSON.stringify({ t: "self-now-playing", userId: 207, expiresAt: null });
+  expect(readExpiry.mock.calls).toEqual([[207]]);
+  expect(own.sent).toEqual([playing]);
+  expect(anonymous.sent).toEqual([]);
+
+  state.subscriber!(JSON.stringify({ ls: [{ u: 207, change: "scrobbles" }] }));
+  await flush();
+  expect(readExpiry).toHaveBeenCalledTimes(1);
+
+  readExpiry.mockReturnValue(null);
+  state.subscriber!(JSON.stringify({ ls: [{ u: 207, change: "scrobbles", nowPlayingChanged: true }] }));
+  await flush();
+  expect(own.sent).toEqual([playing, stopped]);
+
+  websocket.close(own as never);
+  const reconnected = socket({ userId: 207 });
+  readExpiry.mockReturnValue(activeUntil);
+  websocket.open(reconnected as never);
+  await flush();
+  expect(reconnected.sent).toEqual([playing]);
+  expect(own.sent).toEqual([playing, stopped]);
+});
+
+test("discards a now-playing snapshot when a more recent read finishes first", async () => {
+  const pending = Promise.withResolvers<number | null>();
+  state.playingExpiry = () => pending.promise;
+  const own = socket({ userId: 209 });
+  websocket.open(own as never);
+
+  state.playingExpiry = () => null;
+  state.subscriber!(JSON.stringify({ ls: [{ u: 209, change: "nowplaying" }] }));
+  await flush();
+  pending.resolve(Math.floor(Date.now() / 1000) + 60);
+  await flush();
+  expect(own.sent).toEqual([JSON.stringify({ t: "self-now-playing", userId: 209, expiresAt: null })]);
+});
+
 test("notifies listening change hooks and supports unsubscribing", () => {
   const seen: number[] = [];
   const stop = onListeningChange((id) => seen.push(id));
@@ -490,7 +542,7 @@ test("coalesces listening changes per user into one publish", async () => {
   expect(published()).toEqual([
     {
       ls: [
-        { u: 410, change: "scrobbles" },
+        { u: 410, change: "scrobbles", nowPlayingChanged: true },
         { u: 411, change: "nowplaying" },
         { u: 412, change: "scrobbles" },
       ],

@@ -2,9 +2,10 @@ import type { Server, ServerWebSocket } from "bun";
 import { sessionActorIds, viewerOf } from "./auth/session";
 import { crossSite, ipOf, tokenOf } from "./http";
 import { hits, publish, subscribe } from "./kv";
+import { nowPlayingExpiry } from "./listening/now-playing";
 import { findById, findNames, type User } from "./users/repo";
 import { canSee } from "./users/service";
-import type { ListeningEvent } from "../shared/live";
+import type { ListeningEvent, SelfNowPlayingEvent } from "../shared/live";
 import { logger } from "../shared/log";
 import * as Sentry from "@sentry/bun";
 
@@ -27,6 +28,7 @@ export type SocketData = {
 };
 type Sock = ServerWebSocket<SocketData>;
 const sockets = new Map<number, Set<Sock>>();
+const nowPlayingReads = new Map<number, Promise<number | null>>();
 const listeningSockets = new Map<number, Set<Sock>>();
 const anonymousByIp = new Map<string, number>();
 const MAX_PER_USER = 4;
@@ -129,7 +131,8 @@ export const websocket = {
       sockets.set(ws.data.userId, set);
     }
     set.add(ws);
-    if (!ws.data.userId) anonymousByIp.set(ws.data.ip, (anonymousByIp.get(ws.data.ip) ?? 0) + 1);
+    if (ws.data.userId) syncNowPlaying(ws.data.userId);
+    else anonymousByIp.set(ws.data.ip, (anonymousByIp.get(ws.data.ip) ?? 0) + 1);
   },
   message(ws: Sock, raw: string | Buffer) {
     const d = ws.data;
@@ -225,11 +228,12 @@ export const websocket = {
 };
 
 // a user's tabs may be connected to different processes, so events fan out through Valkey
+type ListeningChange = { u: number; change: ListeningEvent["change"]; nowPlayingChanged?: true };
 type Fanout =
   | { u: number; e?: object; bye?: true }
   | { us: number[]; e: object }
   | { listening: number; change: ListeningEvent["change"] }
-  | { ls: { u: number; change: ListeningEvent["change"] }[] }
+  | { ls: ListeningChange[] }
   | { profile: number };
 type ListeningTarget = Pick<User, "id" | "username" | "hideRecent" | "privateListening" | "banned">;
 const LISTENING_CACHE_MS = 60_000;
@@ -261,7 +265,8 @@ subscribe("live", (raw) => {
     return;
   }
   if ("ls" in m) {
-    for (const { u, change } of m.ls) {
+    for (const { u, change, nowPlayingChanged } of m.ls) {
+      if (change === "nowplaying" || nowPlayingChanged) syncNowPlaying(u);
       for (const fn of listeningSubscribers) fn(u);
       fanoutListening(u, change).catch((e) => {
         log.error("live listening fanout failed", { userId: u, error: e });
@@ -271,6 +276,7 @@ subscribe("live", (raw) => {
     return;
   }
   if ("listening" in m) {
+    if (m.change === "nowplaying") syncNowPlaying(m.listening);
     for (const fn of listeningSubscribers) fn(m.listening);
     fanoutListening(m.listening, m.change).catch((e) => {
       log.error("live listening fanout failed", { userId: m.listening, error: e });
@@ -308,6 +314,25 @@ function deliver(userId: number, text: string) {
       log.debug("could not send live update", { userId, error: e });
     }
   }
+}
+
+function syncNowPlaying(userId: number) {
+  if (!userId || !sockets.has(userId)) return;
+  const read = nowPlayingExpiry(userId);
+  nowPlayingReads.set(userId, read);
+  read
+    .then((expiresAt) => {
+      if (nowPlayingReads.get(userId) !== read) return;
+      const event: SelfNowPlayingEvent = { t: "self-now-playing", userId, expiresAt };
+      deliver(userId, JSON.stringify(event));
+    })
+    .catch((e) => {
+      log.error("could not read live now-playing state", { userId, error: e });
+      Sentry.captureException(e);
+    })
+    .finally(() => {
+      if (nowPlayingReads.get(userId) === read) nowPlayingReads.delete(userId);
+    });
 }
 
 export function push(userId: number, event: object) {
@@ -363,22 +388,27 @@ async function fanoutListening(userId: number, change: ListeningEvent["change"])
 }
 
 const listeningFlush = globalThis as {
-  __spinListeningPending?: Map<number, ListeningEvent["change"]>;
+  __spinListeningChanges?: Map<number, ListeningChange>;
   __spinListeningTimer?: ReturnType<typeof setTimeout>;
 };
-const pendingListeningChanges = (listeningFlush.__spinListeningPending ??= new Map());
+const pendingListeningChanges = (listeningFlush.__spinListeningChanges ??= new Map());
 
 function flushListeningChanges() {
   listeningFlush.__spinListeningTimer = undefined;
   if (!pendingListeningChanges.size) return;
-  const ls = [...pendingListeningChanges].map(([u, change]) => ({ u, change }));
+  const ls = [...pendingListeningChanges.values()];
   pendingListeningChanges.clear();
   send({ ls });
 }
 
 export function listeningChangedMany(userIds: Iterable<number>, change: ListeningEvent["change"]) {
-  for (const userId of userIds) {
-    if (pendingListeningChanges.get(userId) !== "scrobbles") pendingListeningChanges.set(userId, change);
+  for (const u of userIds) {
+    const pending = pendingListeningChanges.get(u);
+    if (!pending || pending.change === change) {
+      pendingListeningChanges.set(u, pending ?? { u, change });
+    } else {
+      pendingListeningChanges.set(u, { u, change: "scrobbles", nowPlayingChanged: true });
+    }
   }
   if (listeningFlush.__spinListeningTimer || !pendingListeningChanges.size) return;
   listeningFlush.__spinListeningTimer = setTimeout(flushListeningChanges, LISTENING_FLUSH_MS);
