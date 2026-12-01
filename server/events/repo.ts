@@ -253,10 +253,14 @@ export async function setAttendance(eventId: number, userId: number, status: Att
 }
 
 type PlaceField = "venue" | "city" | "country";
+type IndexedPlace = { row: EventPlace; name: string };
+type PlaceIndex = Map<string, IndexedPlace[]>;
+type PlaceSnapshot = { rows: EventPlace[]; index?: PlaceIndex };
+
 const placeFreshMs = 30 * 60_000;
 const placeMaxAgeMs = 24 * 60 * 60_000;
-const placeCache = new Map<PlaceField, { rows: EventPlace[]; loadedAt: number }>();
-const placeRefreshes = new Map<PlaceField, Promise<EventPlace[]>>();
+const placeCache = new Map<PlaceField, PlaceSnapshot & { loadedAt: number }>();
+const placeRefreshes = new Map<PlaceField, Promise<PlaceSnapshot>>();
 
 async function loadPlaces(field: PlaceField): Promise<EventPlace[]> {
   const col = events[field];
@@ -276,14 +280,29 @@ async function loadPlaces(field: PlaceField): Promise<EventPlace[]> {
     .orderBy(desc(n), asc(col));
 }
 
-function refreshPlaces(field: PlaceField): Promise<EventPlace[]> {
+function indexPlaces(rows: EventPlace[]): PlaceIndex {
+  const index: PlaceIndex = new Map();
+  for (const row of rows) {
+    const place = { row, name: row.name.toLowerCase() };
+    for (let i = 0; i + 3 <= place.name.length; i++) {
+      const gram = place.name.slice(i, i + 3);
+      const matches = index.get(gram);
+      if (!matches) index.set(gram, [place]);
+      else if (matches.at(-1) !== place) matches.push(place);
+    }
+  }
+  return index;
+}
+
+function refreshPlaces(field: PlaceField): Promise<PlaceSnapshot> {
   const pending = placeRefreshes.get(field);
   if (pending) return pending;
 
   const refresh = loadPlaces(field)
     .then((rows) => {
-      placeCache.set(field, { rows, loadedAt: Date.now() });
-      return rows;
+      const snapshot = { rows, index: field === "country" ? undefined : indexPlaces(rows), loadedAt: Date.now() };
+      placeCache.set(field, snapshot);
+      return snapshot;
     })
     .finally(() => placeRefreshes.delete(field));
   placeRefreshes.set(field, refresh);
@@ -291,26 +310,34 @@ function refreshPlaces(field: PlaceField): Promise<EventPlace[]> {
 }
 
 /** Places change slowly: after half an hour, serve the old list while one refresh runs behind it. */
-function cachedPlaces(field: PlaceField): Promise<EventPlace[]> {
+function cachedPlaces(field: PlaceField): Promise<PlaceSnapshot> {
   const cached = placeCache.get(field);
   if (!cached) return refreshPlaces(field);
   const age = Date.now() - cached.loadedAt;
-  if (age < placeFreshMs) return Promise.resolve(cached.rows);
+  if (age < placeFreshMs) return Promise.resolve(cached);
   if (age >= placeMaxAgeMs) return refreshPlaces(field);
   void refreshPlaces(field).catch(() => {});
-  return Promise.resolve(cached.rows);
+  return Promise.resolve(cached);
 }
 
 /** Suggestions for the add form, most used first. Countries come all at once (there are few). */
 export async function places(field: PlaceField, q: string): Promise<EventPlace[]> {
   if (field !== "country" && !canSuggestEventPlace(q)) return [];
-  const rows = await cachedPlaces(field);
-  if (field === "country") return rows;
+  const { rows, index } = await cachedPlaces(field);
+  if (!index) return rows;
 
   const query = q.toLowerCase();
+  // The smallest bucket is already in result order; verify the full substring within it.
+  let candidates = index.get(query.slice(0, 3));
+  if (!candidates) return [];
+  for (let i = 1; i + 3 <= query.length; i++) {
+    const matches = index.get(query.slice(i, i + 3));
+    if (!matches) return [];
+    if (matches.length < candidates.length) candidates = matches;
+  }
   const items: EventPlace[] = [];
-  for (const row of rows) {
-    if (!row.name.toLowerCase().includes(query)) continue;
+  for (const { row, name } of candidates) {
+    if (!name.includes(query)) continue;
     items.push(row);
     if (items.length === 8) break;
   }

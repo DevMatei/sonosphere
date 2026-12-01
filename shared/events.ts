@@ -41,5 +41,4 @@ export type AttendResult = { status: Attendance | null };
 export type EventPlace = { name: string; count: number; city?: string; country?: string };
 export type EventPlaces = { items: EventPlace[] };
 
-// An unanchored pattern needs an extractable trigram to avoid scanning the index.
 export const canSuggestEventPlace = (query: string) => /[\p{L}\p{N}]{3}/u.test(query);
