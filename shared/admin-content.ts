@@ -73,6 +73,7 @@ export type CatalogueDetails = {
 };
 export type CatalogueSearch = { items: CatalogueItem[]; total: number } & Paged;
 export type DuplicateArtist = { id: number; name: string; scrobbles: number; tracks: number; albums: number };
+export type DuplicateArtistSearch = { items: DuplicateArtist[] };
 export type CatalogueDuplicates = { groups: DuplicateArtist[][] };
 export type CatalogueMerged = { ok: true; merged?: number; moved?: number };
 export type OrphanItem = { id: number; name: string; artist: string | null; createdAt: number; basePlaycount: number };

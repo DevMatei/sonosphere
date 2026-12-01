@@ -2,6 +2,7 @@ import { beforeEach, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { sql } from "drizzle-orm";
 import type { Tx } from "../db/client";
+import { like } from "../util";
 
 type Query = { sql: string; params: unknown[] };
 const AT = 1_700_000_000;
@@ -81,7 +82,7 @@ mock.module("../http", () => ({
     throw Object.assign(new Error(key), { key });
   },
 }));
-mock.module("../util", () => ({ now: () => AT }));
+mock.module("../util", () => ({ like, now: () => AT }));
 mock.module("../site/audit", () => ({
   auditTx: async (...args: unknown[]) => {
     state.audits.push(args);
@@ -192,6 +193,27 @@ test("artistNames and artistsWithCounts use the artist table", async () => {
   state.rows = [[3, "Artist", 50, 2, 1]];
   expect(await repo.artistsWithCounts([3])).toEqual([{ id: 3, name: "Artist", scrobbles: 50, tracks: 2, albums: 1 }]);
   expect(state.queries[1]!.params).toEqual([3, 3, 3, 3]);
+});
+
+test("duplicate artist search bounds IDs before fetching counts and keeps ranked order", async () => {
+  state.handler = (query) =>
+    query.includes("limit")
+      ? [[2], [1]]
+      : [
+          [1, "The Beatles", 20, 2, 1],
+          [2, "Beatles", 10, 1, 0],
+        ];
+  expect((await repo.searchDuplicateArtists("beat_les", 25)).map(({ id }) => id)).toEqual([2, 1]);
+  expect(state.queries[0]!.sql).toContain('"name_norm" LIKE');
+  expect(state.queries[0]!.params).toEqual(["%beat\\_les%", "beat_les", 25]);
+  expect(state.queries[1]!.params).toEqual([2, 1, 2, 1, 2, 1, 2, 1]);
+});
+
+test("short duplicate artist searches use a prefix or exact name instead of a short contains pattern", async () => {
+  expect(await repo.searchDuplicateArtists("u2", 25)).toEqual([]);
+  expect(state.queries[0]!.params).toEqual(["u2%", "u2", 25]);
+  expect(await repo.searchDuplicateArtists("!!!", 25)).toEqual([]);
+  expect(state.queries[1]!.params).toEqual(["!!!", "!!!", 25]);
 });
 
 test("artistMove reports the target of a previous merge", async () => {

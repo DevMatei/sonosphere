@@ -59,7 +59,7 @@ import type {
 } from "../../shared/admin-content";
 import { auditTx } from "../site/audit";
 import { bad, missing } from "../http";
-import { now } from "../util";
+import { like, now } from "../util";
 import { getOrCreateTracksTx } from "../catalog/repo";
 import { movePairs, moveRefsTx, type ItemMove } from "../catalog/moves";
 import { moveEntriesTx, syncAlbumMainsTx, syncMainTx } from "../images/gallery";
@@ -288,6 +288,26 @@ export const artistNames = (after: number, limit: number) =>
     .where(gt(artists.id, after))
     .orderBy(asc(artists.id))
     .limit(limit);
+
+export async function searchDuplicateArtists(term: string, limit: number): Promise<DuplicateArtist[]> {
+  const exact = eq(artists.nameNorm, term);
+  const pattern = like(term);
+  // A short contains pattern has no usable trigrams; a word prefix can use the index.
+  const filter = /[\p{L}\p{N}]{3}/u.test(term)
+    ? matches(artists.nameNorm, pattern)
+    : /^[\p{L}\p{N}]/u.test(term)
+      ? matches(artists.nameNorm, pattern.slice(1))
+      : exact;
+  const rows = await db
+    .select({ id: artists.id })
+    .from(artists)
+    .where(filter)
+    .orderBy(desc(exact), artists.nameNorm)
+    .limit(limit);
+  if (!rows.length) return [];
+  const counts = new Map((await artistsWithCounts(rows.map((row) => row.id))).map((artist) => [artist.id, artist]));
+  return rows.flatMap(({ id }) => counts.get(id) ?? []);
+}
 
 export function artistsWithCounts(ids: number[]): Promise<DuplicateArtist[]> {
   const trackCounts = db

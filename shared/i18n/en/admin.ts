@@ -219,9 +219,9 @@ export default {
   tabBrowse: "Edit and merge",
   tabOrphans: "Orphans",
   tabTags: "Tags",
-  duplicatesIntro:
-    "Artists whose names only differ by case, accents, punctuation, “the” or “&”. Pick the one to keep; the rest are merged into it with their tracks, albums, scrobbles, tags, wiki history and wall posts. Tracks and albums with the same title are combined.",
-  noDuplicates: "No likely duplicates.",
+  duplicatePickerIntro: "Search for duplicate artists, select each one, then pick the artist to keep.",
+  pickArtistToKeep: "Pick the artist to keep",
+  removeSelectedArtist: "Remove {name} from the selection",
   mergedArtistsInto: { one: "Merged {count} artist into {name}.", other: "Merged {count} artists into {name}." },
   mergeInto: "Merge into {name}",
   mergeCount: "Merge {count}",

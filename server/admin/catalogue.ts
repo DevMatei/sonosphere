@@ -15,6 +15,7 @@ import type {
   CatalogueMerged,
   CatalogueSearch,
   DuplicateArtist,
+  DuplicateArtistSearch,
   Ok,
   OrphanList,
   OrphansDeleted,
@@ -45,6 +46,12 @@ router.get<CatalogueSearch>("/api/admin/catalogue/search", async (c) => {
   const pg = paging(c.q, 25);
   const pattern = term ? like(norm(term)) : "%";
   return { ...(await repo.search(kind, pattern, pg)), ...pg };
+});
+
+router.get<DuplicateArtistSearch>("/api/admin/catalogue/artist-search", async (c) => {
+  adminOnly(c);
+  const term = norm(clean(c.q.get("q")));
+  return { items: term ? await repo.searchDuplicateArtists(term, 25) : [] };
 });
 
 // Looser than the normalised name: no accents, punctuation, "the" or "&", so near-identical spellings fall together.
