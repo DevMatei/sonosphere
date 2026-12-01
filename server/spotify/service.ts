@@ -709,29 +709,46 @@ async function eachLink(links: repo.Link[], job: (link: repo.Link) => Promise<un
   await Promise.all(Array.from({ length: Math.min(TICK_WORKERS, links.length) }, run));
 }
 
-let busy = false;
-async function tick() {
-  if (busy) return;
-  busy = true;
-  try {
-    // one process polls at a time; the lock is generous since a slow round must not overlap the next
-    await exclusive("spotify", 5 * 60_000, async () => {
-      // a playing track is stale within a minute, while history catches up on later rounds
-      await eachLink(await repo.playingDue(now(), 50), mirrorPlaying);
-      await eachLink(await repo.dueLinks(now(), 25), importRecent);
-      await repo.dropStalePending(now() - PENDING_FOR);
-    });
-  } catch (e) {
-    log.error("Spotify polling loop failed", { error: e });
-    Sentry.captureException(e);
-  } finally {
-    busy = false;
-  }
+const NEXT_POLL = "spotify:next-poll-at";
+const MIN_POLL_MS = 15_000;
+const MAX_POLL_MS = 60_000;
+
+async function pollSpotify(): Promise<number> {
+  const upcoming = await getJson<number>(NEXT_POLL);
+  if (upcoming !== null && upcoming > Date.now()) return upcoming;
+  const next = await exclusive("spotify", 5 * 60_000, async () => {
+    const upcoming = await getJson<number>(NEXT_POLL);
+    if (upcoming !== null && upcoming > Date.now()) return upcoming;
+    await eachLink(await repo.playingDue(now(), 50), mirrorPlaying);
+    await eachLink(await repo.dueLinks(now(), 25), importRecent);
+    await repo.dropStalePending(now() - PENDING_FOR);
+    const due = await repo.nextPollAt();
+    const at = Date.now();
+    const delay = due === null ? MAX_POLL_MS : Math.max(MIN_POLL_MS, Math.min(MAX_POLL_MS, (due + 1) * 1000 - at));
+    await setJson(NEXT_POLL, at + delay, delay);
+    return at + delay;
+  });
+  return next ?? Date.now() + MIN_POLL_MS;
 }
 
 export function startSpotify() {
-  // kept on globalThis so a hot reload replaces the timer instead of adding one
-  const g = globalThis as { __spinSpotify?: ReturnType<typeof setInterval> };
-  clearInterval(g.__spinSpotify);
-  g.__spinSpotify = setInterval(tick, 15_000);
+  const g = globalThis as {
+    __spinSpotify?: ReturnType<typeof setTimeout>;
+    __spinSpotifyTick?: () => Promise<void>;
+  };
+  clearTimeout(g.__spinSpotify);
+  const tick = async () => {
+    let next = Date.now() + MIN_POLL_MS;
+    try {
+      next = await pollSpotify();
+    } catch (e) {
+      log.error("Spotify polling loop failed", { error: e });
+      Sentry.captureException(e);
+      next = Date.now() + MIN_POLL_MS;
+    } finally {
+      if (g.__spinSpotifyTick === tick) g.__spinSpotify = setTimeout(tick, Math.max(0, next - Date.now()));
+    }
+  };
+  g.__spinSpotifyTick = tick;
+  g.__spinSpotify = setTimeout(tick, MIN_POLL_MS);
 }

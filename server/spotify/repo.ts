@@ -103,6 +103,14 @@ export const playingDue = (at: number, limit: number): Promise<Link[]> =>
     .orderBy(asc(spotifyLinks.playingAt))
     .limit(limit);
 
+export async function nextPollAt(): Promise<number | null> {
+  const earliest = (column: typeof spotifyLinks.playingAt | typeof spotifyLinks.recentAt) =>
+    db.select({ at: column }).from(spotifyLinks).where(working()).orderBy(asc(column)).limit(1);
+  const [row] = await db.execute<{ at: number | null }>(sql`
+    SELECT least((${earliest(spotifyLinks.playingAt)}), (${earliest(spotifyLinks.recentAt)})) AS at`);
+  return row?.at ?? null;
+}
+
 export async function savePending(row: PendingAuth): Promise<void> {
   await db.insert(spotifyAuth).values(row);
 }
