@@ -152,6 +152,10 @@ export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> 
     .offset(offset);
 }
 
+const SEARCH_PLAYCOUNT_TTL = 30_000;
+const SEARCH_PLAYCOUNT_LIMIT = 2048;
+const searchPlaycounts = new Map<number, { count: number; expires: number }>();
+
 export async function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
   const realname = sql`lower(${users.realname})`;
   const pattern = like(term);
@@ -165,6 +169,26 @@ export async function searchUsers({ term, limit, offset }: Query): Promise<Found
     .limit(limit)
     .offset(offset);
 
-  const counts = await playcounts(rows.filter((row) => !row.privateListening).map((row) => row.id));
+  const counts = new Map<number, number>();
+  const missing: number[] = [];
+  const at = Date.now();
+  for (const row of rows) {
+    if (row.privateListening) continue;
+    const cached = searchPlaycounts.get(row.id);
+    if (cached && cached.expires > at) counts.set(row.id, cached.count);
+    else missing.push(row.id);
+  }
+  if (missing.length) {
+    const fresh = await playcounts(missing);
+    for (const id of missing) {
+      const count = fresh.get(id) ?? 0;
+      counts.set(id, count);
+      searchPlaycounts.delete(id);
+      searchPlaycounts.set(id, { count, expires: at + SEARCH_PLAYCOUNT_TTL });
+    }
+    while (searchPlaycounts.size > SEARCH_PLAYCOUNT_LIMIT) {
+      searchPlaycounts.delete(searchPlaycounts.keys().next().value!);
+    }
+  }
   return withCosmetics(rows.map(({ privateListening, ...row }) => ({ ...row, playcount: counts.get(row.id) ?? 0 })));
 }
