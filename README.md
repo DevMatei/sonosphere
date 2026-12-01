@@ -33,14 +33,20 @@ API keys are free for all users, with access to our supported Last.fm 2.0 and Li
 
 ## Local development
 
-To run Sonosphere locally, you need [Bun](https://bun.sh) and Postgres:
+Use [Bun](https://bun.sh) 1.4.5 (the version pinned in `Dockerfile`) and PostgreSQL 17. Start PostgreSQL, create a login for local development, then create a database owned by that login. The login must be able to run migrations; ask your PostgreSQL administrator to enable `pg_stat_statements` in the database if the login cannot create that extension.
+
+Copy `.env.example` to `.env` and set `DATABASE_URL` to match your local database and PostgreSQL authentication. For example, with a password-authenticated `sonosphere` login and database on the default port:
+
+```dotenv
+DATABASE_URL=postgres://sonosphere:your-local-password@localhost:5432/sonosphere
+```
 
 ```sh
 bun install
 bun run dev
 ```
 
-This starts the server on `:3000`, runs migrations, and loads the dev database.
+This runs migrations and starts the server on `:3000`. A new database starts empty by default. If you have compatible dev import files, put them in `data/import/` (or set `IMPORT_DIR` to their directory) before the first start to seed the database. Set `IMPORT=0` to skip automatic import.
 
 ## Contributing
 
