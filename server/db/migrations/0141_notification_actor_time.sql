@@ -1,0 +1,1 @@
+CREATE INDEX "notifications_user_type_actor_time" ON "notifications" USING btree ("user_id","type","actor_id","created_at");

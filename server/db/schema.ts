@@ -982,6 +982,7 @@ export const notifications = pgTable(
   },
   (table) => [
     index("notifications_user").on(table.userId, table.createdAt),
+    index("notifications_user_type_actor_time").on(table.userId, table.type, table.actorId, table.createdAt),
     index("notifications_owner").on(table.ownerId).where(sql`${table.ownerId} is not null`),
     index("notifications_unread_user").on(table.userId).where(sql`${table.read} = false`),
   ]
