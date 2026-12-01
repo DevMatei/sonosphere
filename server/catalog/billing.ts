@@ -27,45 +27,41 @@ const COMPANY = new Set([
 
 const knowledge = new Map<string, boolean>();
 const KNOWLEDGE_LIMIT = 20_000;
+type Answer = boolean | null;
+let queued = new Map<string, string>();
 
-/** Which names MusicBrainz knows as artists, or null while it can't be asked. */
-async function known(names: string[]): Promise<Set<string> | null> {
-  if (!mbdb.available()) return null;
-  const answers = new Map<string, boolean>();
-  const ask = names.filter((name) => {
-    const key = norm(name);
-    const cached = knowledge.get(key);
-    if (cached === undefined) return true;
-    answers.set(key, cached);
-    return false;
-  });
-  if (ask.length) {
-    try {
-      const found = await mbdb.knownArtists(ask);
-      for (const name of ask) {
-        const key = norm(name);
-        const exists = found.has(name);
-        answers.set(key, exists);
-        knowledge.set(key, exists);
-      }
-      for (const key of knowledge.keys()) {
-        if (knowledge.size <= KNOWLEDGE_LIMIT) break;
-        knowledge.delete(key);
-      }
-    } catch (e) {
-      if (mbdb.isConnectionError(e)) mbdb.pause(e);
-      else {
-        console.error("billing:", e);
-        Sentry.captureException(e);
-      }
-      return null;
+async function loadQueued(): Promise<void> {
+  const batch = queued;
+  queued = new Map();
+  try {
+    if (!mbdb.available()) return;
+    const found = await mbdb.knownArtists([...batch.values()]);
+    for (const [key, name] of batch) knowledge.set(key, found.has(name));
+    for (const key of knowledge.keys()) {
+      if (knowledge.size <= KNOWLEDGE_LIMIT) break;
+      knowledge.delete(key);
+    }
+  } catch (e) {
+    if (mbdb.isConnectionError(e)) mbdb.pause(e);
+    else {
+      console.error("billing:", e);
+      Sentry.captureException(e);
     }
   }
-  return new Set(names.filter((name) => answers.get(norm(name))));
 }
 
-// "Tyler, The Creator" and "Simon & Garfunkel" are one artist; only split when each part is a known artist and the whole isn't
-async function apart(name: string): Promise<string[]> {
+// Cached answers only: ingestion never waits for MusicBrainz; the first spelling queues a background fill for later plays.
+function known(name: string): Answer {
+  const key = norm(name);
+  const cached = knowledge.get(key);
+  if (cached !== undefined) return cached;
+  if (!mbdb.available()) return null;
+  if (!queued.size) queueMicrotask(() => void loadQueued());
+  queued.set(key, name);
+  return null;
+}
+
+function joint(name: string) {
   const bits = name.split(JOINT);
   const parts: string[] = [];
   const seps: string[] = [];
@@ -75,39 +71,58 @@ async function apart(name: string): Promise<string[]> {
     if (parts.length) seps.push(bits[i - 1]!);
     parts.push(part);
   }
-  if (parts.length < 2 || parts.some((p) => COMPANY.has(norm(p)))) return [name];
+  if (parts.length < 2 || parts.some((p) => COMPANY.has(norm(p)))) return { name, parts: [], pairs: [] };
   // "Kanye West; Kanye West" is a repeated tag, "Johnson & Johnson" a name
-  if (new Set(parts.map(norm)).size === 1 && !seps.every((s) => LIST.test(s))) return [name];
+  if (new Set(parts.map(norm)).size === 1 && !seps.every((s) => LIST.test(s))) return { name, parts: [], pairs: [] };
   // "Choir of King's College, Cambridge" has a comma of its own
-  const pair = (i: number) => (LIST.test(seps[i]!) ? `${parts[i]}${seps[i]!.trim()} ${parts[i + 1]}` : null);
-  const pairs = seps.map((_, i) => pair(i)).filter((p): p is string => p !== null);
-  const k = await known([name, ...parts, ...pairs]);
-  if (!k || k.has(name)) return [name];
+  const pairs = seps.map((sep, i) => (LIST.test(sep) ? `${parts[i]}${sep.trim()} ${parts[i + 1]}` : null));
+  return { name, parts, pairs };
+}
+
+// Only split when each part is a known artist and the whole isn't.
+function apart({ name, parts, pairs }: ReturnType<typeof joint>, answers: Map<string, Answer>): string[] {
+  if (!parts.length || answers.get(norm(name)) !== false) return [name];
   const out: string[] = [];
   for (let i = 0; i < parts.length; i++) {
-    const joined = i < seps.length ? pair(i) : null;
-    if (joined && k.has(joined)) {
-      out.push(joined);
-      i++;
-    } else out.push(parts[i]!);
+    const joined = pairs[i];
+    if (joined) {
+      const answer = answers.get(norm(joined));
+      if (answer === null || answer === undefined) return [name];
+      if (answer) {
+        out.push(joined);
+        i++;
+        continue;
+      }
+    }
+    out.push(parts[i]!);
   }
-  return out.every((p) => k.has(p)) ? out : [name];
+  return out.every((p) => answers.get(norm(p))) ? out : [name];
 }
 
 export async function billing(artist: string, track: string): Promise<Billing> {
-  let lead = artist;
-  let guests: string[] = [];
   const feat = FEAT.exec(artist);
-  // without MusicBrainz a "feat." still splits; with it, a name it knows whole ("ROUND TABLE featuring Nino") stays
-  if (feat && !(await known([artist]))?.has(artist)) {
-    lead = feat[1]!;
-    guests = await apart(feat[2]!);
-  }
-  const [first, ...rest] = await apart(lead);
   const titled = TITLE_FEAT.exec(track);
-  const named = titled ? await apart((titled[1] ?? titled[2])!.trim()) : [];
+  const whole = feat ? null : joint(artist);
+  const lead = feat && joint(feat[1]!);
+  const featured = feat && joint(feat[2]!);
+  const named = titled && joint((titled[1] ?? titled[2])!.trim());
+  const candidates = new Map<string, string>();
+  if (feat) candidates.set(norm(artist), artist);
+  for (const credit of [whole, lead, featured, named]) {
+    if (!credit?.parts.length) continue;
+    for (const name of [credit.name, ...credit.parts, ...credit.pairs]) {
+      if (name) candidates.set(norm(name), name);
+    }
+  }
+  const answers = new Map<string, Answer>();
+  for (const [key, name] of candidates) answers.set(key, known(name));
+  // Explicit features still split when a lookup fails.
+  const split = lead && !answers.get(norm(artist));
+  const [first, ...rest] = split ? apart(lead, answers) : whole ? apart(whole, answers) : [artist];
+  const guests = featured && split ? apart(featured, answers) : [];
+  const titleGuests = named ? apart(named, answers) : [];
   const seen = new Set([norm(first!)]);
-  const others = [...rest, ...guests, ...named].filter((g) => {
+  const others = [...rest, ...guests, ...titleGuests].filter((g) => {
     const n = norm(g);
     if (!n || seen.has(n)) return false;
     seen.add(n);

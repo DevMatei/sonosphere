@@ -30,6 +30,16 @@ mock.module("../metadata/mbdb", () => ({
 
 const { billing } = await import("./billing");
 
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+// Warm the background cache with a first pass, as later scrobbles would.
+const warm = async (...credits: [string, string][]) => {
+  for (const [artist, track] of credits) await billing(artist, track);
+  await settle();
+};
+
 beforeEach(() => {
   state.available = false;
   state.known = new Set();
@@ -55,6 +65,7 @@ test("a bare joint credit stays whole without MusicBrainz", async () => {
 test("a whole artist known to MusicBrainz keeps a featured name together", async () => {
   state.available = true;
   state.known = new Set(["ROUND TABLE featuring Nino"]);
+  await warm(["ROUND TABLE featuring Nino", "Song"]);
 
   expect(await billing("ROUND TABLE featuring Nino", "Song")).toEqual({
     artist: "ROUND TABLE featuring Nino",
@@ -65,6 +76,7 @@ test("a whole artist known to MusicBrainz keeps a featured name together", async
 test("a joint credit splits when MusicBrainz knows every act", async () => {
   state.available = true;
   state.known = new Set(["Artist One", "Artist Two"]);
+  await warm(["Artist One & Artist Two", ""]);
 
   expect(await billing("Artist One & Artist Two", "")).toEqual({
     artist: "Artist One",
@@ -75,6 +87,7 @@ test("a joint credit splits when MusicBrainz knows every act", async () => {
 test("a joint credit stays whole when only the combined name is known", async () => {
   state.available = true;
   state.known = new Set(["Simon & Garfunkel"]);
+  await warm(["Simon & Garfunkel", ""]);
 
   expect(await billing("Simon & Garfunkel", "")).toEqual({ artist: "Simon & Garfunkel", guests: [] });
 });
@@ -82,6 +95,7 @@ test("a joint credit stays whole when only the combined name is known", async ()
 test("a joint credit stays whole when one part is unknown", async () => {
   state.available = true;
   state.known = new Set(["Known One"]);
+  await warm(["Known One & Unknown Two", ""]);
 
   expect(await billing("Known One & Unknown Two", "")).toEqual({
     artist: "Known One & Unknown Two",
@@ -97,11 +111,13 @@ test("company names are never split", async () => {
     artist: "Willie Nelson & Family",
     guests: [],
   });
+  expect(state.asked).toEqual([]);
 });
 
 test("a comma pair known as one act stays together", async () => {
   state.available = true;
   state.known = new Set(["Choir of King's College, Cambridge"]);
+  await warm(["Choir of King's College, Cambridge", ""]);
 
   expect(await billing("Choir of King's College, Cambridge", "")).toEqual({
     artist: "Choir of King's College, Cambridge",
@@ -112,6 +128,7 @@ test("a comma pair known as one act stays together", async () => {
 test("a repeated list tag collapses to a single artist", async () => {
   state.available = true;
   state.known = new Set(["Kanye West"]);
+  await warm(["Kanye West; Kanye West", ""]);
 
   expect(await billing("Kanye West; Kanye West", "")).toEqual({ artist: "Kanye West", guests: [] });
 });
@@ -136,7 +153,6 @@ test("a bracketed with credit in the title is credited", async () => {
 
 test("a guest named in the artist and title is credited once", async () => {
   state.available = true;
-  state.known = new Set(["Artist A", "Guest B"]);
 
   expect(await billing("Artist A feat. Guest B", "Song (feat. Guest B)")).toEqual({
     artist: "Artist A",
@@ -164,6 +180,7 @@ test("a connection error pauses MusicBrainz and keeps the featured split", async
       artist: "Conn Artist",
       guests: ["Conn Guest"],
     });
+    await settle();
   } finally {
     console.error = logged;
   }
@@ -182,6 +199,7 @@ test("another lookup failure is reported and still returns a billing", async () 
       artist: "Other Artist",
       guests: ["Other Guest"],
     });
+    await settle();
   } finally {
     console.error = logged;
   }
@@ -192,11 +210,65 @@ test("another lookup failure is reported and still returns a billing", async () 
 test("known artists are remembered between calls", async () => {
   state.available = true;
   state.known = new Set(["Cache One", "Cache Two"]);
-
-  expect(await billing("Cache One & Cache Two", "")).toEqual({ artist: "Cache One", guests: ["Cache Two"] });
+  await warm(["Cache One & Cache Two", ""]);
   const asked = state.asked.length;
   expect(asked).toBeGreaterThan(0);
 
-  await billing("Cache One & Cache Two", "");
+  state.available = false;
+  expect(await billing("cache one & CACHE TWO", "")).toEqual({ artist: "cache one", guests: ["CACHE TWO"] });
   expect(state.asked).toHaveLength(asked);
+});
+
+test("plain credits need no artist lookup", async () => {
+  state.available = true;
+  expect(await billing("Solo Artist", "Song")).toEqual({ artist: "Solo Artist", guests: [] });
+  expect(state.asked).toEqual([]);
+});
+
+test("concurrent credits batch their lead, guest and title candidates", async () => {
+  state.available = true;
+  state.known = new Set(["Batch Lead", "Batch Partner", "Choir of Example, City", "Batch Guest", "Title Guest"]);
+  await Promise.all([
+    billing(
+      "Batch Lead & Batch Partner feat. Choir of Example, City & Batch Guest",
+      "Song (feat. Title Guest & Batch Partner)"
+    ),
+    billing("Batch Lead & Batch Guest", ""),
+  ]);
+  await settle();
+  expect(state.asked).toHaveLength(1);
+  expect(state.asked[0]!.filter((name) => name === "Batch Lead")).toHaveLength(1);
+
+  expect(
+    await billing(
+      "Batch Lead & Batch Partner feat. Choir of Example, City & Batch Guest",
+      "Song (feat. Title Guest & Batch Partner)"
+    )
+  ).toEqual({
+    artist: "Batch Lead",
+    guests: ["Batch Partner", "Choir of Example, City", "Batch Guest", "Title Guest"],
+  });
+});
+
+test("failed lookups are retried and fill the cache after a success", async () => {
+  state.available = true;
+  state.connectionError = true;
+  state.failure = new Error("connection lost");
+  state.known = new Set(["Retry One", "Retry Two"]);
+  const logged = console.error;
+  console.error = () => {};
+  try {
+    expect(await billing("Retry One & Retry Two", "")).toEqual({ artist: "Retry One & Retry Two", guests: [] });
+    await settle();
+  } finally {
+    console.error = logged;
+  }
+  expect(state.asked).toHaveLength(1);
+  expect(state.paused).toHaveLength(1);
+
+  state.failure = null;
+  expect(await billing("Retry One & Retry Two", "")).toEqual({ artist: "Retry One & Retry Two", guests: [] });
+  await settle();
+  expect(state.asked).toHaveLength(2);
+  expect(await billing("Retry One & Retry Two", "")).toEqual({ artist: "Retry One", guests: ["Retry Two"] });
 });
