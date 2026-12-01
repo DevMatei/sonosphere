@@ -24,6 +24,7 @@ const EMAIL_KIND_LABELS: Record<EmailKind, MessageKey> = {
   shout: "settings.emailKindShout",
   comment: "settings.emailKindComment",
   message: "settings.emailKindMessage",
+  eventChange: "settings.emailKindEventChange",
 };
 
 function BrowserNotifications({ userId }: { userId: number }) {

@@ -36,16 +36,16 @@ function render(me: Me) {
 }
 
 test("reflects the popup, digest and muted email preferences", () => {
-  const $ = render(makeMe({ emailNotify: "daily", emailMuted: ["shout"], notifyPopups: true }));
+  const $ = render(makeMe({ emailNotify: "daily", emailMuted: ["shout", "eventChange"], notifyPopups: true }));
   const checks = $("input[type=checkbox]");
-  expect(checks.length).toBe(5);
+  expect(checks.length).toBe(6);
   expect(checks.first().attr("checked")).toBeDefined();
   expect(
     checks
       .slice(1)
       .map((_, el) => $(el).attr("checked") !== undefined)
       .get()
-  ).toEqual([true, false, true, true]);
+  ).toEqual([true, false, true, true, false]);
   expect($("body").text()).toContain(t("settings.digestDaily"));
   expect($("body").text()).not.toContain(t("settings.digestWeekly"));
   expect($("a[href='/settings/account']").length).toBe(0);
@@ -75,7 +75,7 @@ test("keeps preferences editable while changes are queued", () => {
   const $ = render(makeMe({ emailNotify: "daily" }));
   expect(useAction).not.toHaveBeenCalled();
   const controls = $("input[type=checkbox], button[role=combobox]");
-  expect(controls.length).toBe(6);
+  expect(controls.length).toBe(7);
   controls.each((_, el) => {
     expect($(el).attr("aria-disabled")).not.toBe("true");
   });

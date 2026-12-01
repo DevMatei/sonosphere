@@ -14,6 +14,8 @@ const state = {
   mbEvents: [] as unknown[],
   mbCalls: [] as { from: string; to: string; only?: string[] }[],
   mbError: null as Error | null,
+  cancelled: [] as unknown[][],
+  noticeRows: [] as { id: number; userId: number }[],
   known: [] as string[],
   nextArtist: null as unknown[][] | null,
   theirs: [] as unknown[][],
@@ -28,7 +30,11 @@ const state = {
 
 const db = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
-  const query = sql.toLowerCase();
+  const query = sql.trim().toLowerCase();
+  if (query.startsWith('insert into "notifications"')) return { rows: state.noticeRows };
+  if (query.startsWith('select "id", "title" from "events"') && query.endsWith("for update")) {
+    return { rows: state.cancelled.splice(0) };
+  }
   if (query.startsWith("delete")) return { rows: [] };
   if (query.startsWith('select "mbid" from "artists"')) return { rows: state.known.map((mbid) => [mbid]) };
   if (query.includes('select "artists"."id", "artists"."name" from "user_artists"'))
@@ -77,6 +83,8 @@ mock.module("../catalog/artist-mbid", () => ({
 mock.module("../catalog/repo", () => ({
   getOrCreateArtistTx: async () => 1,
 }));
+const publishNotice = mock(() => {});
+mock.module("../notifications/repo", () => ({ publishNotice }));
 mock.module("@sentry/bun", () => ({
   captureException: (error: unknown) => {
     state.sentry.push(error);
@@ -124,6 +132,9 @@ beforeEach(() => {
   state.mbEvents = [];
   state.mbCalls = [];
   state.mbError = null;
+  state.cancelled = [];
+  state.noticeRows = [];
+  publishNotice.mockClear();
   state.known = [];
   state.nextArtist = null;
   state.theirs = [];
@@ -191,6 +202,23 @@ test("past events are only fetched for the most listened-to local artists", asyn
   expect(state.mbCalls).toHaveLength(2);
   expect(state.mbCalls[1]!.only).toEqual(["mbid-7"]);
   expect(state.queries.some((q) => q.sql.includes('order by "artists"."local_listeners" desc'))).toBe(true);
+});
+
+test("an explicit source cancellation notifies attendees once before deleting the event", async () => {
+  state.mbEvents = [{ gid: "cancelled-id", cancelled: true, lineup: [] }];
+  state.cancelled = [[12, "Cancelled show"]];
+  state.noticeRows = [{ id: 15, userId: 10 }];
+  startEventSync();
+
+  await tick(60_000);
+  state.kv.delete("events-mb-at");
+  await tick(60_000);
+
+  const writes = state.queries.filter(({ sql }) => /(?:insert into "notifications"|delete from "events")/.test(sql));
+  expect(writes).toHaveLength(2);
+  expect(JSON.parse(String(writes[0]!.params[2]))).toEqual({ eventId: 12, title: "Cancelled show", cancelled: true });
+  expect(writes[1]!.params).toEqual([12]);
+  expect(publishNotice).toHaveBeenCalledTimes(1);
 });
 
 test("a network failure in the daily sync is quiet", async () => {

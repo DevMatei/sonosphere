@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, or, sql } from "drizzl
 import { artistIdByMbid, updateArtistMbid } from "../catalog/artist-mbid";
 import { getOrCreateArtistTx } from "../catalog/repo";
 import { db, transact, type Tx } from "../db/client";
-import { artists, eventArtists, events, userArtists } from "../db/schema";
+import { artists, eventArtists, events, shouts, userArtists } from "../db/schema";
 import { exclusive, getJson, setJson } from "../kv";
 import * as mbdb from "../metadata/mbdb";
 import { want } from "../metadata/wanted";
@@ -12,6 +12,8 @@ import { validZone, wallTime } from "../time";
 import { zoneAt } from "./time";
 import { logger } from "../../shared/log";
 import * as Sentry from "@sentry/bun";
+import { changedEvent, eventNoticeFields, storeEventNotice } from "./notifications";
+import { publishNotice } from "../notifications/repo";
 
 const log = logger("events");
 
@@ -121,7 +123,7 @@ async function upsertPage(input: Found[]): Promise<number[]> {
   const page = [...new Map(input.map((event) => [event.sourceId, event])).values()];
   const source = page[0]!.source;
   const createdAt = now();
-  return transact(async (tx) => {
+  const { ids, notices } = await transact(async (tx) => {
     const rows = page
       .map((e) => ({
         source,
@@ -139,6 +141,20 @@ async function upsertPage(input: Found[]): Promise<number[]> {
         lon: e.lon,
       }))
       .sort((a, b) => a.sourceId.localeCompare(b.sourceId));
+    const existing = await tx
+      .select({ ...eventNoticeFields, sourceId: events.sourceId })
+      .from(events)
+      .where(
+        and(
+          eq(events.source, source),
+          inArray(
+            events.sourceId,
+            rows.map((row) => row.sourceId)
+          )
+        )
+      )
+      .orderBy(asc(events.sourceId))
+      .for("update");
     const columns = {
       title: events.title,
       venue: events.venue,
@@ -207,8 +223,41 @@ async function upsertPage(input: Found[]): Promise<number[]> {
     }
     if (changed.length) await tx.delete(eventArtists).where(inArray(eventArtists.eventId, changed));
     if (links.length) await tx.insert(eventArtists).values(links);
-    return [...new Set([...lineups.values()].flat())];
+    const incoming = new Map(rows.map((row) => [row.sourceId, row]));
+    const notices = [];
+    for (const before of existing) {
+      const after = incoming.get(before.sourceId!)!;
+      if (Math.max(before.startsAt, after.startsAt) < createdAt) continue;
+      const change = changedEvent(before, after);
+      if (change) notices.push(...(await storeEventNotice(tx, change)));
+    }
+    return { ids: [...new Set([...lineups.values()].flat())], notices };
   });
+  notices.forEach(publishNotice);
+  return ids;
+}
+
+async function cancelImportedEvents(source: Found["source"], sourceIds: string[]) {
+  if (!sourceIds.length) return;
+  const notices = await transact(async (tx) => {
+    const cancelled = await tx
+      .select({ id: events.id, title: events.title })
+      .from(events)
+      .where(and(eq(events.source, source), inArray(events.sourceId, sourceIds)))
+      .orderBy(asc(events.sourceId))
+      .for("update");
+    const notices = [];
+    for (const { id, title } of cancelled) {
+      notices.push(...(await storeEventNotice(tx, { eventId: id, title, cancelled: true })));
+    }
+    const ids = cancelled.map(({ id }) => id);
+    if (ids.length) {
+      await tx.delete(events).where(inArray(events.id, ids));
+      await tx.delete(shouts).where(and(eq(shouts.targetType, "event"), inArray(shouts.targetId, ids)));
+    }
+    return notices;
+  });
+  notices.forEach(publishNotice);
 }
 
 /** Drops events starting after `from` that the source no longer lists. */
@@ -258,7 +307,11 @@ function fromMb(e: mbdb.MbEvent): Found | null {
 async function syncMusicBrainz(): Promise<{ upcoming: number; past: number; dropped: number }> {
   const t = now();
   const soon = t - 2 * 86400;
-  const upcoming = await mbdb.events(day(soon), day(t + 548 * 86400));
+  const upcoming = await mbdb.events(day(soon), day(t + 548 * 86400), undefined, true);
+  await cancelImportedEvents(
+    "musicbrainz",
+    upcoming.filter((event) => event.cancelled).map((event) => event.gid)
+  );
   const known = await db
     .select({ mbid: artists.mbid })
     .from(artists)
@@ -268,7 +321,7 @@ async function syncMusicBrainz(): Promise<{ upcoming: number; past: number; drop
   const added = new Set<number>();
   const save = async (rows: typeof upcoming) => {
     const found = rows
-      .filter((e) => e.lineup.length)
+      .filter((e) => !e.cancelled && e.lineup.length)
       .map(fromMb)
       .filter((e) => e !== null);
     for (let i = 0; i < found.length; i += 100) {
@@ -329,7 +382,9 @@ type TmFailure = { failed: true; pause: number };
 const PAGE_CONCURRENCY = 4;
 
 /** `complete` is false when its 1,000-event paging limit cut the list short. */
-async function ticketmaster(name: string): Promise<{ pages: Found[][]; complete: boolean } | TmFailure> {
+async function ticketmaster(
+  name: string
+): Promise<{ pages: Found[][]; cancelled: string[]; complete: boolean } | TmFailure> {
   const failed = (pause = 0): TmFailure => ({ failed: true, pause });
   const key = looseKey(name);
   const size = 100;
@@ -337,7 +392,7 @@ async function ticketmaster(name: string): Promise<{ pages: Found[][]; complete:
   const t = now();
   const start = new Date(t * 1000).toISOString().slice(0, 19) + "Z";
   const end = new Date((t + 2 * 365 * 86400) * 1000).toISOString().slice(0, 19) + "Z";
-  type TmPage = { found: Found[]; totalPages: number };
+  type TmPage = { found: Found[]; cancelled: string[]; totalPages: number };
   const load = async (page: number): Promise<TmPage | TmFailure> => {
     const q = new URLSearchParams({
       apikey: TM_KEY,
@@ -364,17 +419,23 @@ async function ticketmaster(name: string): Promise<{ pages: Found[][]; complete:
     if (events !== undefined && !Array.isArray(events)) return failed();
     if (!events?.length && totalPages > 0) return failed();
     const found: Found[] = [];
+    const cancelled: string[] = [];
     for (const e of events ?? []) {
       if (!e?.id || !e.name) return failed();
+      if (e.dates?.status?.code === "cancelled") {
+        cancelled.push(e.id);
+        continue;
+      }
       const hit = tmFound(e, key);
       if (hit) found.push(hit);
     }
-    return { found, totalPages };
+    return { found, cancelled, totalPages };
   };
 
   const first = await load(0);
   if ("failed" in first) return first;
   const pages: Found[][] = [first.found];
+  const cancelled = first.cancelled;
   const last = Math.min(first.totalPages, maxPages);
   for (let start = 1; start < last; start += PAGE_CONCURRENCY) {
     const batch = await Promise.all(
@@ -383,9 +444,10 @@ async function ticketmaster(name: string): Promise<{ pages: Found[][]; complete:
     for (const page of batch) {
       if ("failed" in page) return page;
       pages.push(page.found);
+      cancelled.push(...page.cancelled);
     }
   }
-  return { pages, complete: first.totalPages <= maxPages };
+  return { pages, cancelled, complete: first.totalPages <= maxPages };
 }
 
 function tmFound(e: TmEvent, key: string): Found | null {
@@ -393,7 +455,7 @@ function tmFound(e: TmEvent, key: string): Found | null {
   const v = e._embedded?.venues?.[0];
   const start = e.dates?.start;
   if (!acts.some((a) => looseKey(a.name) === key)) return null;
-  if (e.dates?.status?.code === "cancelled" || !start?.localDate) return null;
+  if (!start?.localDate) return null;
   const lat = Number(v?.location?.latitude);
   const lon = Number(v?.location?.longitude);
   const has = Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon);
@@ -458,6 +520,7 @@ async function ticketmasterTick() {
   for (const page of found.pages) {
     for (const id of await upsertPage(page)) added.add(id);
   }
+  await cancelImportedEvents("ticketmaster", found.cancelled);
   // A partial page set can't prove an event is gone; leave the stored ones alone until a complete sync.
   if (found.complete) {
     const theirs = await db

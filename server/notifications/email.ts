@@ -13,6 +13,7 @@ import * as Sentry from "@sentry/bun";
 import { logger } from "../../shared/log";
 import type { EmailKind } from "../../shared/notifications";
 import { shoutLink } from "../../shared/notification-links";
+import { EVENT_CHANGE, eventNoticeDetails, eventNoticePath, type EventNotice } from "../../shared/event-notifications";
 
 const log = logger("notifications-email");
 
@@ -36,6 +37,24 @@ function describe(
   const title = str(data.title);
   const said = (named: ServerKey, anonymous: ServerKey) =>
     actor === null ? tr(locale, anonymous, { title }) : tr(locale, named, { who: actor, title });
+  if (type === EVENT_CHANGE) {
+    const change = data as EventNotice;
+    const { schedule, location } = eventNoticeDetails(change, locale);
+    const unknown = tr(locale, "mail.eventLocationUnknown");
+    const details = [
+      schedule && tr(locale, "mail.eventScheduleChange", { before: schedule[0], after: schedule[1] }),
+      location &&
+        tr(locale, "mail.eventLocationChange", { before: location[0] || unknown, after: location[1] || unknown }),
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return {
+      line: tr(locale, change.cancelled ? "mail.eventCancelled" : "mail.eventChanged", { title }),
+      detail: details || undefined,
+      url: SITE_URL + eventNoticePath(change),
+      button: tr(locale, change.cancelled ? "mail.seeEvents" : "mail.seeEvent"),
+    };
+  }
   if (type === "follow") {
     return {
       line: said("mail.followed", "mail.followedBySomeone"),

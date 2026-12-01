@@ -64,6 +64,28 @@ test("renders follow notices without a quote", () => {
   expect($(".muted").length).toBe(0);
 });
 
+test("event notices show the previous and new venue, while cancellations have no dead link", () => {
+  const event = { eventId: 3, title: "The gig" };
+  const $ = render(
+    notice({
+      type: "eventChange",
+      data: {
+        ...event,
+        location: [
+          { venue: "Old room", city: "Berlin", country: "" },
+          { venue: "New room", city: "Berlin", country: "" },
+        ],
+      },
+    })
+  );
+  expect($("a[href='/event/3']").text()).toBe("The gig");
+  expect($.text()).toContain("Location: Old room, Berlin to New room, Berlin.");
+
+  const cancelled = render(notice({ type: "eventChange", data: { ...event, cancelled: true } }));
+  expect(cancelled.text()).toBe("The gig was cancelled.");
+  expect(cancelled("a").length).toBe(0);
+});
+
 test("a catalogue reply links to the page it was posted on", () => {
   const $ = render(
     notice({ type: "shout", data: { link: "/event/3", shoutId: 42, title: "The gig", body: "See you there" } })

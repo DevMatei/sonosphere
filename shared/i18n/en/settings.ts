@@ -200,6 +200,7 @@ export default {
   emailKindShout: "Someone writes on your wall",
   emailKindComment: "Someone comments on your journal",
   emailKindMessage: "Someone sends you a message",
+  emailKindEventChange: "An event you’re going to or interested in changes",
 
   signInMethods: "Sign-in methods",
   linkedOk: "Connected. You can now log in with it.",

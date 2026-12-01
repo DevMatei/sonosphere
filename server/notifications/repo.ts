@@ -37,12 +37,16 @@ export async function notify(
     .values({ userId, type, actorId, ownerId, data: JSON.stringify(data), createdAt: now() })
     .returning();
   if (!added) throw new Error("The notification was not stored");
-  void deliverNotice(added, data).catch((error) =>
-    Sentry.captureException(error, { extra: { userId, notificationId: added.id } })
+  publishNotice(added);
+}
+
+export function publishNotice(added: typeof notifications.$inferSelect) {
+  void deliverNotice(added).catch((error) =>
+    Sentry.captureException(error, { extra: { userId: added.userId, notificationId: added.id } })
   );
 }
 
-async function deliverNotice(added: typeof notifications.$inferSelect, data: Record<string, unknown>) {
+async function deliverNotice(added: typeof notifications.$inferSelect) {
   const { userId, type } = added;
   const [notice] = await db
     .select({
@@ -64,7 +68,7 @@ async function deliverNotice(added: typeof notifications.$inferSelect, data: Rec
     unread: await unreadCount(userId),
   };
   push(userId, event);
-  if (type !== "message") void mailNotice(userId, type, notice.username, notice.owner, data);
+  if (type !== "message") void mailNotice(userId, type, notice.username, notice.owner, details(added.data));
 }
 
 export const notifiedSince = async (userId: number, type: string, actorId: number, since: number): Promise<boolean> =>

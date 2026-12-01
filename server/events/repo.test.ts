@@ -15,8 +15,9 @@ const state = {
   attendees: [] as unknown[][],
   places: [] as unknown[][],
   insertedEvent: [] as unknown[][],
-  updatedEvent: [] as unknown[][],
   deletedEvent: [] as unknown[][],
+  changedEvent: [] as unknown[][],
+  notices: [] as { id: number; userId: number }[],
   lineupCalls: [] as string[][],
   lineupIds: [] as number[],
   lineups: new Map<number, EventArtist[]>(),
@@ -24,12 +25,12 @@ const state = {
 
 const db = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
-  const query = sql.toLowerCase();
+  const query = sql.trim().toLowerCase();
   if (query.startsWith("insert into")) {
+    if (query.includes('"notifications"')) return { rows: state.notices };
     if (query.includes('"events"')) return { rows: state.insertedEvent };
     return { rows: [] };
   }
-  if (query.startsWith("update")) return { rows: state.updatedEvent };
   if (query.startsWith("delete")) {
     if (query.includes('"events"')) return { rows: state.deletedEvent };
     return { rows: [] };
@@ -40,6 +41,7 @@ const db = drizzle(async (sql, params) => {
   if (query.includes("union all")) return { rows: state.counts.map((c, idx) => ({ idx, c })) };
   if (query.includes('from "events"') && query.includes("group by")) return { rows: state.places };
   if (query.includes("count(*)")) return { rows: [[state.count]] };
+  if (query.endsWith("for update")) return { rows: state.changedEvent };
   if (query.includes('from "events"')) return { rows: state.events };
   return { rows: [] };
 });
@@ -54,6 +56,8 @@ mock.module("./lineup", () => ({
     return state.lineups;
   },
 }));
+const publishNotice = mock(() => {});
+mock.module("../notifications/repo", () => ({ publishNotice }));
 mock.module("../catalog/repo", () => ({
   getOrCreateArtistIdsTx: async (_tx: unknown, names: string[]) => {
     state.lineupCalls.push(names);
@@ -72,8 +76,10 @@ beforeEach(() => {
   state.attendees = [];
   state.places = [];
   state.insertedEvent = [];
-  state.updatedEvent = [];
   state.deletedEvent = [];
+  state.changedEvent = [];
+  state.notices = [];
+  publishNotice.mockClear();
   state.lineupCalls = [];
   state.lineupIds = [];
   state.lineups = new Map();
@@ -308,7 +314,7 @@ test("createEvent skips the line-up insert when no artist resolved", async () =>
 });
 
 test("updateEvent replaces the line-up only for the creator", async () => {
-  state.updatedEvent = [[12]];
+  state.changedEvent = [[12, "Old title", 100, "UTC", true, "Venue", "Berlin", "Germany"]];
   state.lineupIds = [5];
 
   expect(
@@ -329,12 +335,50 @@ test("updateEvent replaces the line-up only for the creator", async () => {
     )
   ).toBe(true);
 
-  expect(state.queries.map((q) => q.sql)).toEqual([
-    'update "events" set "title" = $1, "venue" = $2, "city" = $3, "country" = $4, "starts_at" = $5, "timezone" = $6, "description" = $7, "url" = $8 where ("events"."id" = $9 and "events"."creator_id" = $10) returning "id"',
+  expect(state.queries.slice(1).map((q) => q.sql)).toEqual([
+    'update "events" set "title" = $1, "venue" = $2, "city" = $3, "country" = $4, "starts_at" = $5, "timezone" = $6, "description" = $7, "url" = $8 where "events"."id" = $9',
     'delete from "event_artists" where "event_artists"."event_id" = $1',
     'insert into "event_artists" ("event_id", "artist_id", "position") values ($1, $2, $3) on conflict do nothing',
   ]);
-  expect(state.queries[0]!.params).toEqual(["New", "Venue", "Berlin", "Germany", 100, "UTC", "", "", 12, 7]);
+  expect(state.queries[0]!.params).toEqual([12, 7]);
+  expect(state.queries[1]!.params).toEqual(["New", "Venue", "Berlin", "Germany", 100, "UTC", "", "", 12]);
+  expect(publishNotice).not.toHaveBeenCalled();
+});
+
+test("updateEvent stores one notice for both material changes and skips a repeated edit", async () => {
+  const event = {
+    title: "New show",
+    venue: "New venue",
+    city: "Berlin",
+    country: "Germany",
+    startsAt: 200,
+    timezone: "UTC",
+    description: "",
+    url: "",
+  };
+  state.changedEvent = [[12, "Old show", 100, "UTC", true, "Old venue", "Berlin", "Germany"]];
+  state.notices = [{ id: 15, userId: 10 }];
+  expect(await repo.updateEvent(12, event, [], 7)).toBe(true);
+  state.changedEvent = [[12, "New show", 200, "UTC", true, "New venue", "Berlin", "Germany"]];
+  expect(await repo.updateEvent(12, event, [], 7)).toBe(true);
+
+  const inserts = state.queries.filter((query) => query.sql.includes('insert into "notifications"'));
+  expect(inserts).toHaveLength(1);
+  expect(inserts[0]!.params).toContain("going");
+  expect(inserts[0]!.params).toContain("interested");
+  expect(JSON.parse(String(inserts[0]!.params[2]))).toEqual({
+    eventId: 12,
+    title: "New show",
+    schedule: [
+      { startsAt: 100, timezone: "UTC", timeKnown: true },
+      { startsAt: 200, timezone: "UTC", timeKnown: true },
+    ],
+    location: [
+      { venue: "Old venue", city: "Berlin", country: "Germany" },
+      { venue: "New venue", city: "Berlin", country: "Germany" },
+    ],
+  });
+  expect(publishNotice).toHaveBeenCalledTimes(1);
 });
 
 test("updateEvent leaves another creator's event alone", async () => {
@@ -360,16 +404,18 @@ test("updateEvent leaves another creator's event alone", async () => {
 });
 
 test("deleteOwnEvent removes the event and its discussion", async () => {
+  state.changedEvent = [["Show"]];
   state.deletedEvent = [[12]];
 
   expect(await repo.deleteOwnEvent(12, 7)).toBe(true);
 
-  expect(state.queries.map((q) => q.sql)).toEqual([
+  expect(JSON.parse(String(state.queries[1]!.params[2]))).toEqual({ eventId: 12, title: "Show", cancelled: true });
+  expect(state.queries.slice(2).map((q) => q.sql)).toEqual([
     'delete from "events" where ("events"."id" = $1 and "events"."creator_id" = $2) returning "id"',
     'delete from "shouts" where ("shouts"."target_type" = $1 and "shouts"."target_id" = $2)',
   ]);
   expect(state.queries[0]!.params).toEqual([12, 7]);
-  expect(state.queries[1]!.params).toEqual(["event", 12]);
+  expect(state.queries[3]!.params).toEqual(["event", 12]);
 });
 
 test("deleteOwnEvent refuses another creator's event before touching discussions", async () => {

@@ -1,4 +1,6 @@
 import type { Paging } from "./users";
+import { EVENT_CHANGE } from "./event-notifications";
+
 export const INBOX_FILTERS = ["all", "unread", "messages", "activity"] as const;
 export type InboxFilter = (typeof INBOX_FILTERS)[number];
 export const isInboxFilter = (value: unknown): value is InboxFilter => INBOX_FILTERS.some((filter) => filter === value);
@@ -17,6 +19,7 @@ export const EMAIL_KINDS = [
   ["shout", "Someone writes on your wall"],
   ["comment", "Someone comments on your journal"],
   ["message", "Someone sends you a message"],
+  [EVENT_CHANGE, "An event you’re following changes"],
 ] as const;
 export type EmailKind = (typeof EMAIL_KINDS)[number][0];
 export const EMAIL_MODES = [

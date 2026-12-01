@@ -4,7 +4,8 @@ import type { Notification } from "../../shared/notifications";
 import { shoutLink } from "../../shared/notification-links";
 import { UserLabels } from "./user-labels";
 import { Username } from "./username";
-import { t, tx } from "../i18n";
+import { locale, t, tx } from "../i18n";
+import { EVENT_CHANGE, eventNoticeDetails, eventNoticePath, type EventNotice } from "../../shared/event-notifications";
 
 // `data` is free-form JSON, so anything that isn't a string reads as empty.
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -19,6 +20,25 @@ function Quote({ body }: { body: string }) {
 }
 
 export function NoticeText({ n, me }: { n: Notification; me: string }) {
+  if (n.type === EVENT_CHANGE) {
+    const change = n.data as EventNotice;
+    const { schedule, location } = eventNoticeDetails(change, locale());
+    const title = change.cancelled ? (
+      <strong>{change.title}</strong>
+    ) : (
+      <Link to={eventNoticePath(change)}>{change.title}</Link>
+    );
+    const unknown = t("messages.eventLocationUnknown");
+    return (
+      <span>
+        {tx(change.cancelled ? "messages.notifyEventCancelled" : "messages.notifyEventChange", { title })}
+        {schedule && <> {t("messages.eventScheduleChange", { before: schedule[0], after: schedule[1] })}</>}
+        {location && (
+          <> {t("messages.eventLocationChange", { before: location[0] || unknown, after: location[1] || unknown })}</>
+        )}
+      </span>
+    );
+  }
   const username = n.actor.username;
   const actor = username ? (
     <>

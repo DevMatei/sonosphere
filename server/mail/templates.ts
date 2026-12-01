@@ -15,19 +15,21 @@ type Part =
   | { p: string }
   | { button: string; url: string }
   | { small: string }
-  | { item: string; url: string; quote?: string };
+  | { item: string; url: string; quote?: string; detail?: string };
 
 function partText(x: Part): string[] {
   if ("p" in x) return [x.p, ""];
   if ("button" in x) return [`${x.button}: ${x.url}`, ""];
-  if ("item" in x) return [x.item, ...(x.quote ? [`  "${x.quote}"`] : []), `  ${x.url}`, ""];
+  if ("item" in x)
+    return [x.item, ...(x.detail ? [`  ${x.detail}`] : []), ...(x.quote ? [`  "${x.quote}"`] : []), `  ${x.url}`, ""];
   return [x.small, ""];
 }
 
 function partHtml(locale: Locale, x: Part): string {
   if ("p" in x) return `<p style="margin:0 0 16px;font-size:16px;line-height:1.5;color:${INK}">${esc(x.p)}</p>`;
   if ("item" in x) {
-    const quote = x.quote ? `<br><span style="color:${MUTED};font-size:14px">&ldquo;${esc(x.quote)}&rdquo;</span>` : "";
+    const detail = x.detail ? esc(x.detail) : x.quote ? `&ldquo;${esc(x.quote)}&rdquo;` : "";
+    const quote = detail ? `<br><span style="color:${MUTED};font-size:14px">${detail}</span>` : "";
     return `<p style="margin:0 0 14px;font-size:16px;line-height:1.5;color:${INK}"><a href="${esc(x.url)}" style="color:${INK};text-decoration:none">${esc(x.item)}</a>${quote}</p>`;
   }
   if ("button" in x) {
@@ -139,7 +141,7 @@ export const passwordSetMail = (locale: Locale, to: string, username: string) =>
     { button: tr(locale, "mail.resetPasswordButton"), url: `${SITE_URL}/forgot` },
   ]);
 
-export type NoticeLine = { line: string; url: string; quote?: string };
+export type NoticeLine = { line: string; url: string; quote?: string; detail?: string };
 
 export const noticeMail = (locale: Locale, to: string, n: NoticeLine & { button: string }) =>
   build(
@@ -147,7 +149,11 @@ export const noticeMail = (locale: Locale, to: string, n: NoticeLine & { button:
     to,
     n.line,
     n.line,
-    [...(n.quote ? [{ p: tr(locale, "mail.quoted", { text: n.quote }) }] : []), { button: n.button, url: n.url }],
+    [
+      ...(n.detail ? [{ p: n.detail }] : []),
+      ...(n.quote ? [{ p: tr(locale, "mail.quoted", { text: n.quote }) }] : []),
+      { button: n.button, url: n.url },
+    ],
     true
   );
 
@@ -165,7 +171,7 @@ export const digestMail = (
     tr(locale, weekly ? "mail.digestSubjectWeekly" : "mail.digestSubjectDaily", { count: lines.length + more }),
     tr(locale, "mail.digestHeading", { username }),
     [
-      ...lines.map((l) => ({ item: l.line, url: l.url, quote: l.quote })),
+      ...lines.map(({ line, ...rest }) => ({ ...rest, item: line })),
       ...(more ? [{ small: tr(locale, "mail.digestMore", { count: more }) }] : []),
       { button: tr(locale, "mail.openInbox"), url: `${SITE_URL}/inbox` },
     ],

@@ -9,6 +9,8 @@ import { like, now } from "../util";
 import { canSuggestEventPlace, type Attendance, type EventPlace, type EventSummary } from "../../shared/events";
 import type { PublicUser } from "../../shared/users";
 import { eventLineups } from "./lineup";
+import { changedEvent, eventNoticeFields, storeEventNotice } from "./notifications";
+import { publishNotice } from "../notifications/repo";
 
 /** Every field narrows the list. */
 export type Filter = {
@@ -210,17 +212,21 @@ export async function createEvent(e: NewEvent, artistNames: string[], creatorId:
 
 /** Replaces the editable fields and the line-up. Attendance and discussions stay as they are. */
 export async function updateEvent(id: number, e: NewEvent, artistNames: string[], creatorId: number): Promise<boolean> {
-  return transact(async (tx) => {
-    const [row] = await tx
-      .update(events)
-      .set(e)
+  const notices = await transact(async (tx) => {
+    const [before] = await tx
+      .select(eventNoticeFields)
+      .from(events)
       .where(and(eq(events.id, id), eq(events.creatorId, creatorId)))
-      .returning({ id: events.id });
-    if (!row) return false;
+      .for("update");
+    if (!before) return null;
+    await tx.update(events).set(e).where(eq(events.id, id));
     await tx.delete(eventArtists).where(eq(eventArtists.eventId, id));
     await setLineupTx(tx, id, artistNames);
-    return true;
+    const change = changedEvent(before, { ...e, timeKnown: before.timeKnown });
+    return change ? storeEventNotice(tx, change, creatorId) : [];
   });
+  notices?.forEach(publishNotice);
+  return notices !== null;
 }
 
 export async function deleteEventTx(tx: Tx, id: number, creatorId?: number): Promise<boolean> {
@@ -234,8 +240,21 @@ export async function deleteEventTx(tx: Tx, id: number, creatorId?: number): Pro
   return !!deleted;
 }
 
-export const deleteOwnEvent = (id: number, creatorId: number): Promise<boolean> =>
-  transact((tx) => deleteEventTx(tx, id, creatorId));
+export async function deleteOwnEvent(id: number, creatorId: number): Promise<boolean> {
+  const notices = await transact(async (tx) => {
+    const [event] = await tx
+      .select({ title: events.title })
+      .from(events)
+      .where(and(eq(events.id, id), eq(events.creatorId, creatorId)))
+      .for("update");
+    if (!event) return null;
+    const added = await storeEventNotice(tx, { eventId: id, title: event.title, cancelled: true }, creatorId);
+    await deleteEventTx(tx, id, creatorId);
+    return added;
+  });
+  notices?.forEach(publishNotice);
+  return notices !== null;
+}
 
 /** Null withdraws the answer. */
 export async function setAttendance(eventId: number, userId: number, status: Attendance | null): Promise<void> {

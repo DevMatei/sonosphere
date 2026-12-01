@@ -431,6 +431,7 @@ export async function trackList(rgid: string): Promise<ListedTrack[]> {
 /** Lineup is headliners first. */
 export type MbEvent = {
   gid: string;
+  cancelled?: boolean;
   name: string;
   date: string;
   time: string | null;
@@ -443,17 +444,24 @@ export type MbEvent = {
   lineup: { mbid: string; name: string }[];
 };
 
-/** Concerts and festivals not called off, optionally only those with one of `onlyArtists` (MusicBrainz ids) playing. */
-export async function events(from: string, to: string, onlyArtists?: string[]): Promise<MbEvent[]> {
+/** Concerts and festivals, optionally only those with one of `onlyArtists` (MusicBrainz ids) playing. */
+export async function events(
+  from: string,
+  to: string,
+  onlyArtists?: string[],
+  includeCancelled = false
+): Promise<MbEvent[]> {
   const byArtist = onlyArtists
     ? db()`AND e.id IN (SELECT x.event FROM event_artist_x x JOIN artist a ON a.id = x.artist WHERE a.gid = ANY(${onlyArtists}::uuid[]))`
     : db()``;
+  const cancellationFilter = includeCancelled ? db()`` : db()`AND NOT e.cancelled`;
+  const cancellationColumn = includeCancelled ? db()`e.cancelled,` : db()``;
   const rows = await db()<(Omit<MbEvent, "lineup"> & { lineup: MbEvent["lineup"] | null })[]>`
-    SELECT e.gid::text AS gid, e.name, e.date, e.time, e.type = 2 AS festival, e.venue, e.city, e.country, e.lat, e.lon,
+    SELECT e.gid::text AS gid, ${cancellationColumn} e.name, e.date, e.time, e.type = 2 AS festival, e.venue, e.city, e.country, e.lat, e.lon,
       (SELECT json_agg(json_build_object('mbid', a.gid::text, 'name', a.name) ORDER BY x.role, x.ord, a.name)
        FROM event_artist_x x JOIN artist a ON a.id = x.artist WHERE x.event = e.id) AS lineup
     FROM event_x e
-    WHERE e.date BETWEEN ${from} AND ${to} AND e.type IN (1, 2) AND NOT e.cancelled
+    WHERE e.date BETWEEN ${from} AND ${to} AND e.type IN (1, 2) ${cancellationFilter}
       ${byArtist}`;
   return rows.map((r) => ({
     ...r,

@@ -7,8 +7,9 @@ import { Avatar } from "./base";
 import { NoticeText } from "./notice";
 import { Username } from "./username";
 import type { DmUser } from "../../shared/dm";
+import { EVENT_CHANGE } from "../../shared/event-notifications";
 
-type Toast = { id: string; user: { username: string; image: string | null }; to?: string; body: ReactNode };
+type Toast = { id: string; user: { username: string; image: string | null } | null; to?: string; body: ReactNode };
 
 const MAX = 3;
 const SHOWN_MS = 6000;
@@ -41,10 +42,10 @@ export function Hud() {
     if (!me?.notifyPopups) return;
     if (e.t === "notification") {
       const n = e.notification;
-      if (!n.actor.username || n.type === "message" || pathname === "/inbox") return;
+      if (pathname === "/inbox" || n.type === "message" || (!n.actor.username && n.type !== EVENT_CHANGE)) return;
       add({
         id: `n${n.id}`,
-        user: { username: n.actor.username, image: n.actor.image },
+        user: n.actor.username ? { username: n.actor.username, image: n.actor.image } : null,
         body: <NoticeText n={n} me={me.username} />,
       });
     } else if (e.t === "dm" && e.message.from !== me.id) {
@@ -98,7 +99,7 @@ function HudItem({ toast, onDone }: { toast: Toast; onDone: () => void }) {
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
     >
-      <Avatar user={toast.user} size={32} plain />
+      {toast.user ? <Avatar user={toast.user} size={32} plain /> : <span className="avatar" aria-hidden="true" />}
       {toast.to ? (
         <Link className="hud-body" to={toast.to}>
           {toast.body}
