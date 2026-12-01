@@ -312,6 +312,8 @@ export function OAuthJoinPage() {
   );
 }
 
+const focusOnMount = (el: HTMLElement | null) => el?.focus();
+
 export function ForgotPage() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState("");
@@ -333,6 +335,9 @@ export function ForgotPage() {
       <h1 className="page-title">{t("auth.resetTitle")}</h1>
       {sent ? (
         <div className="card form">
+          <h2 tabIndex={-1} ref={focusOnMount}>
+            {t("auth.resetSentTitle")}
+          </h2>
           <p>{tx("auth.resetSent", { email: <strong>{sent}</strong> })}</p>
           <p className="muted small">{t("auth.resetSpam")}</p>
         </div>
