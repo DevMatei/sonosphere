@@ -69,6 +69,14 @@ test("the join form asks for an email and links the agreement", () => {
   expect($("a[href='/forgot']").length).toBe(0);
 });
 
+test("the join username field is described by its rules", () => {
+  const $ = render("/join", <AuthPage mode="join" />);
+  const rules = $("input[aria-label='Username']").attr("aria-describedby")?.split(" ") ?? [];
+  const hint = rules.map((id) => $(`[id='${id}']`).text()).join(" ");
+  expect(hint).toBe("3–15 characters: letters, numbers, - and _, starting with a letter");
+  expect($("input[aria-label='Username or email']").length).toBe(0);
+});
+
 test("OAuth failures are shown above the form", () => {
   const $ = render("/login?oauth=expired", <AuthPage mode="login" />);
   expect($("[role='alert']").text()).toBe("That sign-in took too long, or was started in another browser. Try again.");

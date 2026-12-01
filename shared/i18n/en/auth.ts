@@ -33,6 +33,7 @@ export default {
     "3 to 15 characters: letters, numbers, - and _, starting with a letter. You can set a password later in Settings, which some scrobbler apps need.",
   resetTitle: "Reset your password",
   resetSentTitle: "Check your email",
+  usernameRules: "3–15 characters: letters, numbers, - and _, starting with a letter",
   resetSent: "If an account uses {email}, a link to choose a new password is on its way. It works for one hour.",
   resetSpam:
     "Nothing after a few minutes? Check your spam folder, or make sure you used the address you signed up with.",

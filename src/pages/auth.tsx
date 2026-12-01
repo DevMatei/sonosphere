@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button, Input, Modal } from "../kit";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api, qs, TITLES, useApi, useAuth, useTitle } from "../lib";
@@ -8,6 +8,7 @@ import { oauthError as oauthErrorText, OAuthButtons } from "../ui/oauth";
 import { t, tx } from "../i18n";
 import { TotpChallenge } from "../ui/totp";
 import type { LoginResult } from "../../shared/totp";
+import { fitsUsername } from "../../shared/users";
 
 type Turnstile = {
   render: (el: HTMLElement, o: Record<string, unknown>) => string;
@@ -140,6 +141,7 @@ export function AuthPage({ mode }: { mode: "login" | "join" }) {
   const config = useApi<AuthConfig>("/auth/config").data;
   const oauthError = oauthErrorText(sp.get("oauth"));
   const login = mode === "login";
+  const rulesId = useId();
   useTitle(login ? TITLES.login : TITLES.join);
   if (me) return <Navigate to={next} replace />;
 
@@ -148,6 +150,7 @@ export function AuthPage({ mode }: { mode: "login" | "join" }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     act.run(async () => {
+      if (!login && !fitsUsername(f.username)) throw new Error(t("auth.usernameRules"));
       const turnstile = await robot.check();
       const r = await api<LoginResult>(`/auth/${login ? "login" : "signup"}`, { body: { ...f, turnstile, next } });
       if ("twoFactor" in r) {
@@ -192,8 +195,14 @@ export function AuthPage({ mode }: { mode: "login" | "join" }) {
             required
             autoFocus
             maxLength={login ? 200 : 15}
+            aria-describedby={login ? undefined : rulesId}
           />
         </label>
+        {!login && (
+          <p id={rulesId} className="muted small">
+            {t("auth.usernameRules")}
+          </p>
+        )}
         {!login && (
           <label>
             {t("auth.email")}

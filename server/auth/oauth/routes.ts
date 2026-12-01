@@ -12,7 +12,7 @@ import { clean, digest, rid } from "../../util";
 import * as Sentry from "@sentry/bun";
 import { loginBanned } from "../ips";
 import { emailTaken } from "../repo";
-import { fitsUsername } from "../../account/username-policy";
+import { fitsUsername } from "../../../shared/users";
 import { checkNewAccount, createAccount, me, startSession } from "../service";
 import { PROVIDERS, providerById, providerLabel, type Provider } from "./providers";
 import { startLogin } from "../totp";

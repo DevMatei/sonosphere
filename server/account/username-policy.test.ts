@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import { fitsUsername } from "../../shared/users";
 
 mock.module("../db/client", () => ({
   db: {},
@@ -10,22 +11,22 @@ const policy = await import("./username-policy");
 const checkUsername: (name: unknown, shortest?: number) => asserts name is string = policy.checkUsername;
 
 test("usernames start with a letter and fit the length limit", () => {
-  expect(policy.fitsUsername("abc")).toBe(true);
-  expect(policy.fitsUsername("A_1-b")).toBe(true);
-  expect(policy.fitsUsername("a".repeat(15))).toBe(true);
-  expect(policy.fitsUsername("a".repeat(16))).toBe(false);
-  expect(policy.fitsUsername("ab")).toBe(false);
-  expect(policy.fitsUsername("1abc")).toBe(false);
-  expect(policy.fitsUsername("_abc")).toBe(false);
-  expect(policy.fitsUsername("ab c")).toBe(false);
-  expect(policy.fitsUsername("ab.c")).toBe(false);
-  expect(policy.fitsUsername("ébc")).toBe(false);
+  expect(fitsUsername("abc")).toBe(true);
+  expect(fitsUsername("A_1-b")).toBe(true);
+  expect(fitsUsername("a".repeat(15))).toBe(true);
+  expect(fitsUsername("a".repeat(16))).toBe(false);
+  expect(fitsUsername("ab")).toBe(false);
+  expect(fitsUsername("1abc")).toBe(false);
+  expect(fitsUsername("_abc")).toBe(false);
+  expect(fitsUsername("ab c")).toBe(false);
+  expect(fitsUsername("ab.c")).toBe(false);
+  expect(fitsUsername("ébc")).toBe(false);
 });
 
 test("the shortest length is configurable", () => {
-  expect(policy.fitsUsername("a", 1)).toBe(true);
-  expect(policy.fitsUsername("ab", 3)).toBe(false);
-  expect(policy.fitsUsername("ab", 2)).toBe(true);
+  expect(fitsUsername("a", 1)).toBe(true);
+  expect(fitsUsername("ab", 3)).toBe(false);
+  expect(fitsUsername("ab", 2)).toBe(true);
 });
 
 test("checkUsername rejects non-strings and too-short names with the minimum in the message", () => {
