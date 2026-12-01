@@ -62,6 +62,19 @@ export function CosmeticsAdmin({ name }: { name: string }) {
       <Async q={q}>
         {(d) => (
           <div className="form">
+            <div className="row">
+              <Button
+                kind="btn ghost"
+                type="button"
+                disabled={act.busy || d.catalog.every((c) => ids.includes(c.id))}
+                onClick={() => setIds(d.catalog.map((c) => c.id))}
+              >
+                {t("admin.selectAll")}
+              </Button>
+              <Button kind="btn ghost" type="button" disabled={act.busy || !ids.length} onClick={() => setIds([])}>
+                {t("admin.deselectAll")}
+              </Button>
+            </div>
             <div className="w-full min-w-0 grid gap-5">
               {COSMETIC_SLOTS.map((slot) => (
                 <fieldset key={slot} className="m-0 min-w-0 border-0 p-0">

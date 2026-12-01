@@ -349,6 +349,7 @@ export default {
   showingNewest: "(showing the newest {count})",
   selectNone: "Select none",
   selectAll: "Select all",
+  deselectAll: "Deselect all",
   deleteSelected: "Delete {count} selected",
   nothingToClean: "Nothing to clean up.",
   selectItem: "Select {name}",
