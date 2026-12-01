@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { t } from "../i18n";
 import type { ImportJob } from "../../shared/imports";
 import { active, ImportPage, ImportReading, ImportUploadRecovery } from "./import";
+import { canImportFile, FilePreview } from "../ui/import-file-preview";
 
 const job = (status: ImportJob["status"]) => ({ status }) as ImportJob;
 
@@ -31,8 +32,27 @@ test("renders both import sources while the current job is loading", () => {
   expect($("section").filter((_, el) => $(el).text().includes(t("player.importFromLastfm"))).length).toBe(1);
   expect($("section").filter((_, el) => $(el).text().includes(t("player.importFile"))).length).toBe(1);
   expect($("input[type=file]").length).toBe(1);
+  expect($("a[download='sample-scrobbles.csv']").text()).toBe(t("player.importCsvDownloadSample"));
   expect($("fieldset").attr("disabled")).toBeDefined();
   expect($("form.import-row input").attr("aria-disabled")).toBe("true");
+});
+
+test("shows missing timestamps and requires eligible plays for scrobbles only", () => {
+  const preview = {
+    kind: "scrobbles" as const,
+    total: 1,
+    sample: [{ artist: "Artist", album: "Album", track: "Track" }],
+    dates: { missing: 1, outside: 0 },
+  };
+  const $ = load(
+    renderToStaticMarkup(
+      <FilePreview preview={preview} kind="scrobbles" busy={false} onUpdate={() => {}} onDirty={() => {}} />
+    )
+  );
+  expect($("[role=status]").text()).toBe(t("player.importNoEligibleRows"));
+  expect($(".c-time").text()).toBe("");
+  expect(canImportFile(preview, "scrobbles")).toBe(false);
+  expect(canImportFile(preview, "loved")).toBe(true);
 });
 
 test("announces the reading state", () => {

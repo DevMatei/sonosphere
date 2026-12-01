@@ -35,3 +35,5 @@ export type ImportReceipt = Pick<ImportJob, "id" | "kind" | "status" | "lastfmUs
 export type ImportHistory = { receipts: ImportReceipt[]; next: number | null };
 export const IMPORT_MAX = 3_000_000;
 export const IMPORT_CHUNK = 1_000;
+export const OLDEST_SCROBBLE = 946684800;
+export const SCROBBLE_FUTURE_GRACE = 3600;

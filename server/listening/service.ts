@@ -16,7 +16,7 @@ import { coverNowPlaying } from "../metadata/service";
 import * as repo from "./repo";
 import { listeningChanged } from "../realtime";
 import { scoreQueued } from "./suspicion";
-import type { ImportRow } from "../../shared/imports";
+import { OLDEST_SCROBBLE, SCROBBLE_FUTURE_GRACE, type ImportRow } from "../../shared/imports";
 import {
   type Blasts,
   daysBetween,
@@ -40,7 +40,7 @@ export type ScrobbleInput = {
   artistMbid?: string | null;
 };
 
-export const OLDEST = 946684800;
+export const OLDEST = OLDEST_SCROBBLE;
 
 const UPLOAD = /^(.+?)\s+[-–—]\s+(.+)$/;
 const uploads = new Map<string, { artist: string; track: string } | null>();
@@ -195,7 +195,7 @@ export async function scrobbleMany(
   const pending: { index: number; input: ScrobbleInput; playedAt: number }[] = [];
   inputs.forEach((input, index) => {
     const ts = Math.floor(Number(input.timestamp) || at);
-    if (ts > at + 3600) checked[index] = refused("timestampInFuture");
+    if (ts > at + SCROBBLE_FUTURE_GRACE) checked[index] = refused("timestampInFuture");
     else if (ts < OLDEST) checked[index] = refused("timestampTooOld");
     else pending.push({ index, input, playedAt: ts });
   });

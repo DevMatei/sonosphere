@@ -1,5 +1,10 @@
 import { useEffect, useRef } from "react";
-import { IMPORT_WORKER_PATH, type ImportWorkerReply, type ImportWorkerRequest } from "../shared/import-worker";
+import {
+  IMPORT_WORKER_PATH,
+  type CsvOptions,
+  type ImportWorkerReply,
+  type ImportWorkerRequest,
+} from "../shared/import-worker";
 import { locale, t } from "./i18n";
 
 const PARSE_DEADLINE = 120_000;
@@ -53,23 +58,30 @@ function openWorker() {
 
 export function useImportFile() {
   const current = useRef<ReturnType<typeof openWorker> | null>(null);
+  const pending = useRef<ReturnType<typeof openWorker> | null>(null);
   const clear = () => {
     current.current?.close();
+    pending.current?.close();
     current.current = null;
+    pending.current = null;
   };
   useEffect(() => clear, []);
 
-  const read = async (file: File) => {
-    clear();
+  const read = async (file: File, csv?: CsvOptions) => {
+    if (!csv) clear();
     const worker = openWorker();
-    current.current = worker;
+    pending.current?.close();
+    pending.current = worker;
     try {
-      const result = await worker.request({ file: file.slice(), name: file.name, locale: locale() });
-      if ("preview" in result) return result.preview;
-      throw new Error("error" in result ? result.error : t("player.importReadFailed"));
-    } catch (error) {
-      if (current.current === worker) clear();
-      throw error;
+      const result = await worker.request({ file: file.slice(), name: file.name, locale: locale(), csv });
+      if ("error" in result) throw new Error(result.error);
+      if (!("preview" in result) || pending.current !== worker) throw new ImportReadError();
+      current.current?.close();
+      current.current = worker;
+      return result.preview;
+    } finally {
+      if (pending.current === worker) pending.current = null;
+      if (current.current !== worker) worker.close();
     }
   };
   const chunk = async (n: number) => {

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { SPOTIFY_MIN_SECONDS, type ImportPreview } from "../../shared/import-worker";
+import { SPOTIFY_MIN_SECONDS, type CsvOptions, type ImportPreview } from "../../shared/import-worker";
 import { IMPORT_CHUNK, type ImportJob, type ImportRow, type ImportState } from "../../shared/imports";
 import { Spinner } from "../icons";
 import { Button, Input, Select } from "../kit";
 import { CANCEL_LASTFM_DOWNLOAD, importLastfm, type LastfmKind } from "../lastfm-import";
-import { api, dateTime, num, TITLES, useTitle } from "../lib";
+import { api, num, TITLES, useTitle } from "../lib";
 import { t, tx } from "../i18n";
 import { Section, useAction } from "../ui/base";
+import { canImportFile, FilePreview } from "../ui/import-file-preview";
 import { ImportReadError, useImportFile } from "../use-import-file";
 import { ImportHistorySection, importSource } from "./import-history";
 
@@ -273,6 +274,9 @@ export function ImportPage() {
   const imp = useAction();
   const cancel = useAction();
   const fileImport = useImportFile();
+  const sourceFile = useRef<File | null>(null);
+  const [previewDirty, setPreviewDirty] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState(0);
   const [parsed, setParsed] = useState<ImportPreview | null>(null);
   const [fileName, setFileName] = useState("");
   const [progress, setProgress] = useState("");
@@ -316,20 +320,27 @@ export function ImportPage() {
     });
   };
 
-  const pick = (file?: File) => {
+  const pick = (file?: File, csv?: CsvOptions) => {
     if (!file || busy) return;
     setParsing(true);
     imp
       .run(async () => {
         setFileName(file.name);
-        setParsed(null);
+        if (!csv) {
+          sourceFile.current = null;
+          setParsed(null);
+          setPreviewDirty(false);
+        }
         setProgress("");
         try {
-          const data = await fileImport.read(file);
-          setWhat(data.kind);
+          const data = await fileImport.read(file, csv);
+          sourceFile.current = file;
+          if (!csv) setWhat(data.kind);
+          setPreviewDirty(false);
+          setPreviewVersion((value) => value + 1);
           setParsed(data);
         } catch (error) {
-          if (fileInput.current) fileInput.current.value = "";
+          if (!csv && fileInput.current) fileInput.current.value = "";
           throw error;
         }
       })
@@ -338,7 +349,7 @@ export function ImportPage() {
 
   // Rows go up in chunks; once all are there the server takes over and the page can be closed.
   const runImport = () => {
-    if (!parsed || busy || upload.current) return;
+    if (!parsed || busy || upload.current || previewDirty || !canImportFile(parsed, what)) return;
     const aborter = new AbortController();
     const { signal } = aborter;
     setProgress("");
@@ -361,6 +372,7 @@ export function ImportPage() {
           signal.throwIfAborted();
           setJob(started.job);
           fileImport.clear();
+          sourceFile.current = null;
           setParsed(null);
           setProgress("");
           if (fileInput.current) fileInput.current.value = "";
@@ -368,6 +380,7 @@ export function ImportPage() {
           if (signal.aborted) return;
           reloadJob();
           if (error instanceof ImportReadError) {
+            sourceFile.current = null;
             setParsed(null);
             setProgress("");
             if (fileInput.current) fileInput.current.value = "";
@@ -478,6 +491,12 @@ export function ImportPage() {
                 timestamp: <code>timestamp</code>,
               })}
             </p>
+            <a
+              href="data:text/csv;charset=utf-8,artist%2Calbum%2Ctrack%2Ctimestamp%0AExample%20Artist%2CExample%20Album%2CExample%20Track%2C2024-01-02T12%3A34%3A56Z%0A"
+              download="sample-scrobbles.csv"
+            >
+              {t("player.importCsvDownloadSample")}
+            </a>
             <p>{t("player.spotifyFileIntro", { count: SPOTIFY_MIN_SECONDS })}</p>
             <div className="import-row">
               <label>
@@ -513,25 +532,21 @@ export function ImportPage() {
                     user: fromUser ?? "",
                   })}
                 </p>
-                <table className="chartlist compact">
-                  <tbody>
-                    {parsed.sample.map((r, i) => (
-                      <tr key={i}>
-                        <td className="c-name">
-                          <span className="strong">{r.track}</span>
-                          <span className="muted">
-                            {r.artist}
-                            {r.album && ` · ${r.album}`}
-                          </span>
-                        </td>
-                        <td className="c-time">
-                          {r.timestamp ? dateTime(r.timestamp) : r.score || what === "loved" ? "" : t("player.now")}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Button kind="btn" type="button" loading={uploading} onClick={runImport}>
+                <FilePreview
+                  key={previewVersion}
+                  preview={parsed}
+                  kind={what}
+                  busy={busy}
+                  onUpdate={(settings) => pick(sourceFile.current ?? undefined, settings)}
+                  onDirty={setPreviewDirty}
+                />
+                <Button
+                  kind="btn"
+                  type="button"
+                  loading={uploading}
+                  disabled={busy || previewDirty || !canImportFile(parsed, what)}
+                  onClick={runImport}
+                >
                   {t("player.importItems", { items: items(parsed.total) })}
                 </Button>
               </>

@@ -101,6 +101,25 @@ test("requests later chunks through the same worker", async () => {
   expect(worker.terminated).toBe(true);
 });
 
+test("keeps the applied preview's chunks after a CSV correction fails", async () => {
+  const api = mount();
+  FakeWorker.onPost = (worker) => worker.reply({ preview: { kind: "scrobbles", total: 1, sample: [] } });
+  const source = file("history.csv");
+  await api.read(source);
+  const initial = FakeWorker.last!;
+
+  FakeWorker.onPost = (worker) => worker.reply({ error: "Unable to parse" });
+  await expect(
+    api.read(source, { header: true, mapping: { artist: 0, album: -1, track: 1, timestamp: 2 }, offset: "+00:00" })
+  ).rejects.toThrow("Unable to parse");
+  expect(initial.terminated).toBe(false);
+  expect(FakeWorker.last?.terminated).toBe(true);
+
+  const rows = [{ artist: "A", track: "T", album: "" }];
+  FakeWorker.onPost = (worker) => worker.reply({ rows });
+  expect(await api.chunk(0)).toEqual(rows);
+});
+
 test("a malformed reply ends the read and removes the worker", async () => {
   FakeWorker.onPost = (worker) => worker.reply({ rows: [] });
   const api = mount();

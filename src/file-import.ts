@@ -1,4 +1,10 @@
-import { SPOTIFY_MIN_SECONDS } from "../shared/import-worker";
+import {
+  CSV_OFFSET,
+  CSV_PREVIEW_COLUMNS,
+  SPOTIFY_MIN_SECONDS,
+  type CsvOptions,
+  type CsvPreview,
+} from "../shared/import-worker";
 import { IMPORT_MAX, type ImportKind, type ImportRow } from "../shared/imports";
 import { locale, t } from "./i18n";
 import { MAX_IMPORT_FILE_BYTES, openImportZip } from "./import-zip";
@@ -9,9 +15,10 @@ export type ImportFile = {
   rows: ImportRow[];
   username?: string | null;
   spotify?: true;
+  csv?: CsvPreview;
 };
 
-function* parseCsv(text: string): Generator<string[]> {
+function* parseCsv(text: string): Generator<string[], void> {
   let row: string[] = [];
   let cell = "";
   let start = 0;
@@ -90,40 +97,93 @@ function importLimit() {
   return new Error(t("player.historyTooBig", { max: IMPORT_MAX.toLocaleString(locale()) }));
 }
 
-function csvColumns(names: string[]) {
-  const at = (name: string) => names.lastIndexOf(name);
-  return {
-    artist: at("artist"),
-    album: at("album"),
-    track: at("track"),
-    title: at("title"),
-    name: at("name"),
-    timestamp: at("timestamp"),
-    date: at("date"),
-    played: at("played_at"),
-    uts: at("uts"),
-  };
+const CSV_FIELDS = {
+  artist: ["artist", "artist_name", "artistname"],
+  track: ["track", "title", "name", "track_name", "trackname"],
+  album: ["album", "album_name", "albumname"],
+  timestamp: ["timestamp", "date", "played_at", "playedat", "uts", "time"],
+};
+
+function csvTimestamp(raw: string, offset: string) {
+  const value = raw.trim();
+  if (!value) return undefined;
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(value)) return toStamp(value);
+  const iso =
+    /^(\d{4}-\d\d-\d\d)(?:[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(\.\d{1,3})?)?(Z|[+-]\d\d:?\d\d)?)?$/i.exec(value);
+  if (!iso) {
+    if (/^\d{4}-\d\d-\d\d/.test(value) || !/[a-z]{3}/i.test(value)) return undefined;
+    const hasZone = /(?:GMT|UTC|[+-]\d{4}|[+-]\d\d:\d\d|\b[ECMP][SD]T)\b/i.test(value);
+    return toStamp(hasZone ? value : `${value} GMT${offset}`);
+  }
+  const [, date, hours = "00", minutes = "00", seconds = "00", fraction = "", zone] = iso;
+  const utc = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(utc) || new Date(utc).toISOString().slice(0, 10) !== date) return undefined;
+  return toStamp(`${date}T${hours}:${minutes}:${seconds}${fraction}${zone ?? offset}`);
 }
 
-function csvImportRows(body: string): ImportRow[] {
-  const rows: ImportRow[] = [];
-  let columns: ReturnType<typeof csvColumns> | undefined;
-  for (const row of parseCsv(body)) {
-    if (!columns) {
-      const header = row.map((h) => h.trim().toLowerCase());
-      const hasHeader = header.includes("artist");
-      columns = csvColumns(hasHeader ? header : ["artist", "album", "track", "timestamp"]);
-      if (hasHeader) continue;
+function csvImport(body: string, kind: ImportFile["kind"], options?: CsvOptions): ImportFile {
+  const records = parseCsv(body);
+  const first = records.next().value;
+  if (!first) throw new Error(t("player.fileNothingFound"));
+  const names = first.map((value) => value.trim().toLowerCase());
+  const column = (field: keyof typeof CSV_FIELDS) => {
+    for (const alias of CSV_FIELDS[field]) {
+      const index = names.lastIndexOf(alias);
+      if (index >= 0) return index;
     }
-    const artist = text(row[columns.artist]);
-    const track = text(row[columns.track] ?? row[columns.title] ?? row[columns.name]);
-    if (!artist || !track) continue;
+    return -1;
+  };
+  const header = column("artist") >= 0 || (column("track") >= 0 && column("timestamp") >= 0);
+  const settings = options ?? {
+    header,
+    mapping: header
+      ? { artist: column("artist"), track: column("track"), album: column("album"), timestamp: column("timestamp") }
+      : { artist: 0, album: 1, track: 2, timestamp: 3 },
+    offset: "+00:00",
+  };
+  const { mapping, offset } = settings;
+  let width = first.length;
+  let missingNames = 0;
+  const rows: ImportRow[] = [];
+  const rawSample: string[][] = [first];
+  const selected = Object.values(mapping).filter((index) => index !== -1);
+  const distinct = new Set(selected).size === selected.length;
+  const mappingValid = mapping.artist >= 0 && mapping.track >= 0 && distinct;
+  const offsetValid = CSV_OFFSET.test(offset);
+  const add = (row: string[]) => {
+    width = Math.max(width, row.length);
+    if (!mappingValid || !offsetValid) return;
+    const artist = text(row[mapping.artist]);
+    const track = text(row[mapping.track]);
+    if (!artist || !track) {
+      missingNames++;
+      return;
+    }
     if (rows.length === IMPORT_MAX) throw importLimit();
-    const album = text(row[columns.album]);
-    const timestamp = toStamp(row[columns.timestamp] ?? row[columns.date] ?? row[columns.played] ?? row[columns.uts]);
-    rows.push({ artist, track, album, timestamp });
+    rows.push({
+      artist,
+      track,
+      album: text(row[mapping.album]),
+      timestamp: csvTimestamp(row[mapping.timestamp] ?? "", offset),
+    });
+  };
+  if (!settings.header) add(first);
+  for (const row of records) {
+    if (rawSample.length < 4) rawSample.push(row);
+    add(row);
   }
-  return rows;
+  const columnsValid = [mapping.artist, mapping.track].every((index) => Number.isInteger(index) && index < width);
+  return {
+    kind,
+    rows,
+    csv: {
+      options: settings,
+      columnCount: width,
+      rawSample: rawSample.map((row) => row.slice(0, CSV_PREVIEW_COLUMNS).map((cell) => cell.slice(0, 120))),
+      missingNames,
+      mappingValid: mappingValid && offsetValid && columnsValid,
+    },
+  };
 }
 
 function parseJson(body: string): unknown {
@@ -228,7 +288,7 @@ async function parseZip(file: File): Promise<ImportFile> {
   return checkedImport({ kind: "listenbrainz", rows: [...listens, ...feedback], username });
 }
 
-export async function parseImportFile(file: File): Promise<ImportFile> {
+export async function parseImportFile(file: File, csv?: CsvOptions, preview = false): Promise<ImportFile> {
   const name = file.name.toLowerCase();
   if (name.endsWith(".zip")) return parseZip(file);
 
@@ -239,8 +299,9 @@ export async function parseImportFile(file: File): Promise<ImportFile> {
   {
     const body = await file.text();
     isLoved ||= /"lovedtracks"/.test(body.slice(0, 2000));
-    if (!name.endsWith(".json") && !/^\s*[[{]/.test(body)) {
-      return checkedImport({ kind: isLoved ? "loved" : "scrobbles", rows: csvImportRows(body) });
+    if (name.endsWith(".csv") || (!name.endsWith(".json") && !/^\s*[[{]/.test(body))) {
+      const result = csvImport(body, isLoved ? "loved" : "scrobbles", csv);
+      return preview ? result : checkedImport({ kind: result.kind, rows: result.rows });
     }
     json = parseJson(body);
   }

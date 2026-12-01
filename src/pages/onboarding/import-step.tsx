@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { IMPORT_CHUNK, type ImportJob, type ImportState } from "../../../shared/imports";
-import type { ImportPreview } from "../../../shared/import-worker";
+import type { CsvOptions, ImportPreview } from "../../../shared/import-worker";
 import { useImportFile } from "../../use-import-file";
 import { t } from "../../i18n";
 import { Button, Input } from "../../kit";
 import { importLastfm } from "../../lastfm-import";
 import { api, num } from "../../lib";
+import { canImportFile, FilePreview } from "../../ui/import-file-preview";
 import { useAction } from "../../ui/base";
 import { active, ImportReading, ImportUploadRecovery, useImportJob } from "../import";
 import { Rise, Stage } from "./parts";
@@ -16,7 +17,9 @@ function useImporter(onStart: () => void) {
   const [job, setJob, statusNote, uploadReady, reloadJob] = useImportJob();
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [parsing, setParsing] = useState(false);
-  const [selection, setSelection] = useState<{ name: string; preview: ImportPreview } | null>(null);
+  const [selection, setSelection] = useState<{ file: File; preview: ImportPreview } | null>(null);
+  const [previewDirty, setPreviewDirty] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState(0);
   const confirming = useRef(false);
   const fileImport = useImportFile();
   const action = useAction();
@@ -56,20 +59,29 @@ function useImporter(onStart: () => void) {
       }
     });
 
-  const fromFile = (file: File) => {
+  const fromFile = (file: File, csv?: CsvOptions) => {
     if (busy) return;
-    setSelection(null);
+    if (!csv) setSelection(null);
     setParsing(true);
     void action
       .run(async () => {
-        const preview = await fileImport.read(file);
-        setSelection({ name: file.name, preview });
+        const preview = await fileImport.read(file, csv);
+        setSelection({ file, preview });
+        setPreviewDirty(false);
+        setPreviewVersion((value) => value + 1);
       })
       .finally(() => setParsing(false));
   };
 
   const confirmFile = () => {
-    if (!selection || busy || confirming.current) return;
+    if (
+      !selection ||
+      busy ||
+      confirming.current ||
+      previewDirty ||
+      !canImportFile(selection.preview, selection.preview.kind)
+    )
+      return;
     confirming.current = true;
     void action.run(async () => {
       try {
@@ -113,6 +125,9 @@ function useImporter(onStart: () => void) {
     fromLastfm,
     fromFile,
     confirmFile,
+    previewDirty,
+    setPreviewDirty,
+    previewVersion,
   };
 }
 
@@ -193,12 +208,18 @@ function ImportForm({
   onFile,
   selection,
   onConfirm,
+  previewVersion,
+  previewDirty,
+  onPreviewDirty,
 }: {
   busy: boolean;
   loading: boolean;
   onLastfm: (user: string) => void;
-  onFile: (file: File) => void;
-  selection: { name: string; preview: ImportPreview } | null;
+  onFile: (file: File, csv?: CsvOptions) => void;
+  selection: { file: File; preview: ImportPreview } | null;
+  previewDirty: boolean;
+  previewVersion: number;
+  onPreviewDirty: (dirty: boolean) => void;
   onConfirm: () => void;
 }) {
   const [user, setUser] = useState("");
@@ -253,26 +274,24 @@ function ImportForm({
               items: t(selection.preview.kind === "loved" ? "player.lovedCount" : "player.scrobbleCount", {
                 count: selection.preview.total,
               }),
-              file: selection.name,
+              file: selection.file.name,
             })}
           </p>
-          <table className="chartlist compact">
-            <tbody>
-              {selection.preview.sample.map((row, i) => (
-                <tr key={i}>
-                  <td className="c-name">
-                    <span className="strong">{row.track}</span>
-                    <span className="muted">
-                      {row.artist}
-                      {row.album && ` · ${row.album}`}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <FilePreview
+            key={previewVersion}
+            preview={selection.preview}
+            kind={selection.preview.kind}
+            busy={busy}
+            onUpdate={(settings) => onFile(selection.file, settings)}
+            onDirty={onPreviewDirty}
+          />
           <div className="ob-import-row">
-            <Button kind="btn" type="button" disabled={busy} onClick={onConfirm}>
+            <Button
+              kind="btn"
+              type="button"
+              disabled={busy || previewDirty || !canImportFile(selection.preview, selection.preview.kind)}
+              onClick={onConfirm}
+            >
               {t("player.importItems", {
                 items: t(selection.preview.kind === "loved" ? "player.lovedCount" : "player.scrobbleCount", {
                   count: selection.preview.total,
@@ -332,6 +351,9 @@ export default function ImportStep({
           onFile={importer.fromFile}
           selection={importer.selection}
           onConfirm={importer.confirmFile}
+          previewDirty={importer.previewDirty}
+          previewVersion={importer.previewVersion}
+          onPreviewDirty={importer.setPreviewDirty}
         />
         {importer.parsing && <ImportReading />}
         {importer.statusNote}
