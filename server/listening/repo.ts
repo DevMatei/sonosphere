@@ -918,7 +918,7 @@ export async function milestonePlays(userId: number, ns: number[], viewerId = 0)
     )
     SELECT id, rn::int AS n
     FROM ranked
-    WHERE rn IN (${wanted})
+    WHERE rn <= ${milestones.at(-1)!}::bigint AND rn IN (${wanted})
     ORDER BY rn
   `);
   if (!hits.length) return [];
