@@ -223,16 +223,33 @@ ship() {
     fi
     return 1
   fi
-  if [ -z "$live" ] || ! git -C $SRC diff --quiet "$live" "$1" -- deploy/Caddyfile; then
-    timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return $?
-  fi
-  timed "Cloudflare cache purge" purge_cloudflare || return $?
 }
 
 prune_images() {
-  docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f
+  docker image ls sonosphere --format '{{.Tag}}' | grep -v live | tail -n +4 | sed 's/^/sonosphere:/' | xargs -r docker rmi -f &&
   docker image prune -f > /dev/null
 }
+
+post_release() (
+  [ -r "$STATE/post.pending" ] || return 0
+  read -r release prior < "$STATE/post.pending"
+  [ "$release" = "$1" ] || return 0
+  waiting_to_retry post "$release" && return 0
+  if (
+    git -C "$SRC" checkout -q --detach "$release" || exit 1
+    if [ -z "$prior" ] || ! git -C "$SRC" diff --quiet "$prior" "$release" -- deploy/Caddyfile; then
+      timed "Caddy reload" $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile || exit 1
+    fi
+    timed "Cloudflare cache purge" purge_cloudflare && prune_images
+  ) > "$STATE/post.log" 2>&1; then
+    cat "$STATE/post.log"
+    rm -f "$STATE/post.pending" "$STATE/post.failed" "$STATE/post.retry" "$STATE/post.attempts" "$STATE/post.log"
+  else
+    cat "$STATE/post.log"
+    notify 15548997 "Post-deploy work failed for ${release}; the release is still live" "$STATE/post.log"
+    mark_failed post "$release"
+  fi
+)
 
 fetch() {
   git -C $SRC cat-file -e "$1^{commit}" 2>/dev/null || git_ -C $SRC fetch -q --depth 50 "https://$REPO" main
@@ -252,19 +269,21 @@ deploy() {
   started=$(date +%s)
   if ! (ship "$head") > $LOG 2>&1; then
     cat $LOG
-    retire
     notify 15548997 "Deploy failed: $what (the live site was left as it was)" $LOG
     mark_failed deploy "$head"
     return
   fi
   cat $LOG
+  if ! printf '%s %s\n' "$head" "$live" > "$STATE/post.pending"; then
+    notify 15548997 "Could not record post-deploy work for $what"
+  fi
   if ! mark_deployed deploy "$head"; then
     notify 15548997 "Deployed $what but could not update the deployment marker; stopping retries"
     exit 1
   fi
   notify 5763719 "Deployed $what in $(( $(date +%s) - started ))s"
   retire
-  prune_images
+  post_release "$head"
   # A container can't replace itself, so a throwaway one does it.
   $COMPOSE build -q deployer && docker run -d --rm -v /run/user/1001/docker.sock:/var/run/docker.sock -v $A:$A \
     sonosphere-deployer $COMPOSE up -d deployer > /dev/null
@@ -350,6 +369,7 @@ while true; do
       [ $(( $(date +%s) - waiting_since )) -lt 300 ] && pause=1
     fi
   fi
+  post_release "$(cat "$A/deployed" 2>/dev/null)"
   bot=$(git ls-remote "$BOT_REPO" refs/heads/main | cut -f1)
   if [ -s $A/bot.env ] && [ -n "$bot" ] && [ "$bot" != "$(cat $A/bot.deployed 2>/dev/null)" ] && ! waiting_to_retry bot "$bot"; then
     deploy_bot "$bot"

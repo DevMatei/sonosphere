@@ -44,7 +44,7 @@ case "$*" in
   'manifest inspect '*:docs) exit 1;;
   'image inspect '*org.opencontainers.image.revision*) echo candidate;;
   'image inspect '*sonosphere:live) echo previous-image;;
-  'compose '*'/deploy/backup.sh deploy '*)
+  'compose '*'run --rm --no-deps -T backup sh /deploy/backup.sh deploy '*)
     [ "$scenario" != backup_failure ] || exit 1
     cp "$fixture/source.db" "$fixture/dumps/spin-${args##* }-deploy.dump";;
   'exec -i spin-preflight-db pg_restore '*) cat > "$fixture/trial.db";;
@@ -55,7 +55,12 @@ case "$*" in
   'inspect '*spin-preflight) echo false;;
   'compose '*'ps -q app') printf 'old-a\nold-b\n';;
   'compose '*'ps -aq app') printf 'old-a\nold-b\nnew-a\nnew-b\n';;
-  'compose '*'up -d --wait --no-deps --no-recreate --scale app=4 app') [ "$scenario" != unhealthy_replica ];;
+  'compose '*'up -d --wait --wait-timeout 120 --no-deps --no-recreate --scale app=4 app') [ "$scenario" != unhealthy_replica ];;
+  'compose '*'exec -T caddy caddy reload '*)
+    if [ "$scenario" = post_reload_failure ] && [ ! -e "$fixture/reload_failed" ]; then
+      touch "$fixture/reload_failed"
+      exit 1
+    fi;;
   'tag sonosphere:candidate sonosphere:live') echo candidate > "$fixture/live";;
   'tag previous-image sonosphere:live') echo previous-image > "$fixture/live";;
   'run -d --rm '*sonosphere-deployer*'up -d deployer')
@@ -75,13 +80,14 @@ run_poll() {
   test "$status" = "$1"
 }
 
-for scenario in backup_failure preflight_failure unhealthy_replica unwritable_marker wrong_marker same_sha no_migrations migrations docs_only pending_release; do
+for scenario in backup_failure preflight_failure unhealthy_replica unwritable_marker wrong_marker same_sha no_migrations migrations docs_only pending_release post_reload_failure; do
   export scenario
   export main_head=candidate
   echo "Deploy fixture: $scenario"
   : > "$fixture/calls"
   echo previous-image > "$fixture/live"
   rm -f "$fixture/source/"{deployed,deploy.deployed} "$fixture/source/state/"{deploy.failed,deploy.retry,deploy.attempts}
+  rm -f "$fixture/source/state/"post.*
   case "$scenario" in
     docs_only|pending_release) main_head=docs;;
     same_sha) echo candidate > "$fixture/source/deployed";;
@@ -132,7 +138,7 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       test ! -s "$fixture/calls";;
     same_sha) test ! -s "$fixture/calls";;
     no_migrations)
-      assert_call 'up -d --wait --no-deps --no-recreate --scale app=4 app'
+      assert_call 'up -d --wait --wait-timeout 120 --no-deps --no-recreate --scale app=4 app'
       test "$(grep -n 'stop old-a old-b' "$fixture/calls" | cut -d: -f1)" -gt \
         "$(grep -n -- '--scale app=4' "$fixture/calls" | cut -d: -f1)"
       assert_call 'rm -f old-a old-b'
@@ -151,9 +157,21 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
         "$(grep -n 'backup.sh deploy' "$fixture/calls" | cut -d: -f1)"
       assert_call 'caddy reload'
       test "$(cat "$fixture/live")" = candidate;;
+    post_reload_failure)
+      test "$(cat "$fixture/live")" = candidate
+      test "$(cat "$fixture/source/deployed")" = candidate
+      test "$(cat "$fixture/source/state/post.failed")" = candidate
+      test ! -e "$fixture/source/state/deploy.failed"
+      echo 0 > "$fixture/source/state/post.retry"
+      : > "$fixture/calls"
+      run_poll 0
+      assert_call 'caddy reload'
+      no_call 'pull -q'
+      no_call '/deploy/backup.sh deploy'
+      test ! -e "$fixture/source/state/post.pending";;
   esac
   case "$scenario" in
-    *_failure|unhealthy_replica)
+    backup_failure|preflight_failure|unhealthy_replica)
       test "$(cat "$fixture/source/state/deploy.failed")" = candidate
       test ! -e "$fixture/source/deployed"
       no_call 'up -d deployer';;
