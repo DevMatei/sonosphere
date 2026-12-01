@@ -1,4 +1,4 @@
-import { count, eq, gte, lt, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { db, type Conn } from "../db/client";
 import { mailLog } from "../db/schema";
 import { Router } from "../http";
@@ -15,8 +15,8 @@ router.get("/api/mail/:token/logo.png", async (c) => {
   if (valid(token)) {
     await db
       .update(mailLog)
-      .set({ openedAt: sql`coalesce(${mailLog.openedAt}, ${now()})`, opens: sql`${mailLog.opens} + 1` })
-      .where(eq(mailLog.token, token));
+      .set({ openedAt: now(), opens: 1 })
+      .where(and(eq(mailLog.token, token), isNull(mailLog.openedAt)));
   }
   return new Response(logo, { headers: { "Content-Type": "image/png", "Cache-Control": "private, no-store" } });
 });
