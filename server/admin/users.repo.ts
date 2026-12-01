@@ -68,9 +68,6 @@ const against = (userId: SQL | typeof users.id, username: SQL | typeof users.use
     and(eq(reports.targetType, "user"), eq(reports.targetId, userId)),
     eq(jsonField(reports.snapshot, "author"), username)
   );
-// a query on users alone renders its columns bare, which a subquery would bind to its own table
-const userId = sql`${users}.${sql.identifier("id")}`;
-const username = sql`${users}.${sql.identifier("username")}`;
 const playsOf = (id: SQL) =>
   sql<number>`(SELECT COALESCE(SUM(${userTracks.plays}), 0) FROM ${userTracks} WHERE ${userTracks.userId} = ${id})`.mapWith(
     Number
@@ -97,14 +94,13 @@ type UserFilter =
   | "probation";
 type UserSort = "username" | "registered" | "scrobbles" | "reports" | "login";
 const notBanned = eq(users.banned, false);
-const FILTERS: Record<UserFilter, SQL | undefined> = {
+const FILTERS: Record<Exclude<UserFilter, "reported">, SQL | undefined> = {
   all: undefined,
   staff: and(eq(users.isAdmin, true), notBanned),
   admins: and(eq(users.isAdmin, true), ne(users.role, "moderator"), notBanned),
   moderators: and(eq(users.isAdmin, true), eq(users.role, "moderator"), notBanned),
   suspended: and(eq(users.suspended, true), notBanned),
   banned: eq(users.banned, true),
-  reported: sql`EXISTS (SELECT 1 FROM ${reports} WHERE ${reports.status} = 'open' AND ${against(userId, username)})`,
   unconfirmed: and(isNull(users.emailVerifiedAt), notLike(users.email, "%.invalid")),
   probation: and(probationSql, notBanned),
 };
@@ -127,10 +123,12 @@ export async function listUsers(q: UserQuery) {
           matches(users.realname, p),
           q.searchEmail ? matches(users.email, p) : undefined
         );
-  const where = and(FILTERS[q.filter], search);
+  const { filter } = q;
+  const reported = filter === "reported";
+  const where = and(reported ? undefined : FILTERS[filter], search);
   const order = q.ascending ? asc : desc;
   const plays = db
-    .select({ userId: userTracks.userId, n: sum(userTracks.plays).mapWith(Number).as("n") })
+    .select({ userId: userTracks.userId, total: sum(userTracks.plays).as("play_count") })
     .from(userTracks)
     .groupBy(userTracks.userId)
     .as("user_plays");
@@ -153,15 +151,17 @@ export async function listUsers(q: UserQuery) {
     )
     .as("report_pairs");
   const reportCounts = db
-    .select({ userId: reportPairs.userId, n: count().as("n") })
+    .select({ userId: reportPairs.userId, total: count().as("report_count") })
     .from(reportPairs)
     .groupBy(reportPairs.userId)
     .as("user_reports");
+  const joinedReports = reported || q.sort === "reports";
+  const openReports = sql<number>`coalesce(${reportCounts.total}, 0)`.mapWith(Number);
   const sortKeys = {
     username: sql`${users.usernameNorm}`,
     registered: sql`${users.registeredAt}`,
-    scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number),
-    reports: sql<number>`coalesce(${reportCounts.n}, 0)`.mapWith(Number),
+    scrobbles: sql`coalesce(${plays.total}, 0)`,
+    reports: openReports,
     login: sql`${logins.last}`,
   };
   const sortValue = sql`${sortKeys[q.sort]}`.as("sort_value");
@@ -186,42 +186,50 @@ export async function listUsers(q: UserQuery) {
       profileAccentEnd: users.profileAccentEnd,
       sortValue,
       total: sql<number>`count(*) over ()`.mapWith(Number).as("total"),
+      openReports: (joinedReports ? openReports : sql<null>`NULL`).as("open_reports"),
     })
     .from(users)
     .$dynamic();
   if (q.sort === "scrobbles") pageQuery = pageQuery.leftJoin(plays, eq(plays.userId, users.id));
-  else if (q.sort === "reports") pageQuery = pageQuery.leftJoin(reportCounts, eq(reportCounts.userId, users.id));
   else if (q.sort === "login") pageQuery = pageQuery.leftJoin(logins, eq(logins.userId, users.id));
+  if (reported) pageQuery = pageQuery.innerJoin(reportCounts, eq(reportCounts.userId, users.id));
+  else if (joinedReports) pageQuery = pageQuery.leftJoin(reportCounts, eq(reportCounts.userId, users.id));
   const page = pageQuery
     .where(where)
     .orderBy(order(sortValue), desc(users.id))
     .limit(q.limit)
     .offset(q.offset)
     .as("page");
-  const { sortValue: pageSort, total: pageTotal, ...columns } = page._.selectedFields;
+  const { sortValue: pageSort, total: pageTotal, openReports: pageOpenReports, ...columns } = page._.selectedFields;
   const sortedNumber = sql<number>`${pageSort}`.mapWith(Number);
   const rows = await db
-    .select({ ...columns, sortValue: sortedNumber, total: pageTotal })
+    .select({ ...columns, sortValue: sortedNumber, total: pageTotal, openReports: pageOpenReports })
     .from(page)
     .orderBy(order(pageSort), desc(page.id));
   const ids = rows.map((r) => r.id);
   const [pagePlays, pageLogins, pageReportCounts, spotify, discord, lastfm, trusted] = ids.length
     ? await Promise.all([
-        db
-          .select({ userId: userTracks.userId, n: sum(userTracks.plays).mapWith(Number) })
-          .from(userTracks)
-          .where(inArray(userTracks.userId, ids))
-          .groupBy(userTracks.userId),
-        db
-          .select({ userId: sessions.userId, last: max(sessions.createdAt) })
-          .from(sessions)
-          .where(inArray(sessions.userId, ids))
-          .groupBy(sessions.userId),
-        db
-          .select({ userId: reportPairs.userId, n: count() })
-          .from(reportPairs)
-          .where(inArray(reportPairs.userId, ids))
-          .groupBy(reportPairs.userId),
+        q.sort === "scrobbles"
+          ? []
+          : db
+              .select({ userId: userTracks.userId, n: sum(userTracks.plays).mapWith(Number) })
+              .from(userTracks)
+              .where(inArray(userTracks.userId, ids))
+              .groupBy(userTracks.userId),
+        q.sort === "login"
+          ? []
+          : db
+              .select({ userId: sessions.userId, last: max(sessions.createdAt) })
+              .from(sessions)
+              .where(inArray(sessions.userId, ids))
+              .groupBy(sessions.userId),
+        joinedReports
+          ? []
+          : db
+              .select({ userId: reportPairs.userId, n: count() })
+              .from(reportPairs)
+              .where(inArray(reportPairs.userId, ids))
+              .groupBy(reportPairs.userId),
         db.select({ userId: spotifyLinks.userId }).from(spotifyLinks).where(inArray(spotifyLinks.userId, ids)),
         db
           .select({ userId: oauthAccounts.userId })
@@ -248,11 +256,11 @@ export async function listUsers(q: UserQuery) {
   addLink(discord, "discord");
   addLink(lastfm, "lastfm");
   const trustedOfId = new Set(trusted.map((r) => r.userId));
-  const items = rows.map(({ sortValue, total: _total, ...row }) => ({
+  const items = rows.map(({ sortValue, total: _total, openReports, ...row }) => ({
     ...row,
-    scrobbles: q.sort === "scrobbles" ? Number(sortValue) : (playsOfId.get(row.id) ?? 0),
-    openReports: q.sort === "reports" ? Number(sortValue) : (reportsOfId.get(row.id) ?? 0),
-    lastLogin: q.sort === "login" ? (sortValue === null ? null : Number(sortValue)) : (loginOfId.get(row.id) ?? null),
+    scrobbles: q.sort === "scrobbles" ? sortValue : (playsOfId.get(row.id) ?? 0),
+    openReports: openReports ?? reportsOfId.get(row.id) ?? 0,
+    lastLogin: q.sort === "login" ? sortValue : (loginOfId.get(row.id) ?? null),
     probation: !row.isAdmin && !trustedOfId.has(row.id),
     links: linksOfId.get(row.id) ?? [],
   }));

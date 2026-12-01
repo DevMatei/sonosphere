@@ -39,6 +39,7 @@ const state = {
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: state.counts.shift() ?? 0 }] };
+  if (query.includes(') "page" order by')) return { rows: state.rows };
   if (query.includes('from "user_tracks"') && query.includes('group by "user_tracks"."user_id"')) {
     return { rows: state.plays };
   }
@@ -152,6 +153,7 @@ const alice = {
   dmPolicy: "requests",
 } as never;
 const actor = { id: 1, username: "admin" };
+const listUser = [9, "alice", "Alice", null, null, false, 100, false, "user", false, false, true, null, null, null];
 
 beforeEach(() => {
   state.rows = [];
@@ -180,9 +182,8 @@ beforeEach(() => {
 });
 
 test("listUsers maps rows, applies the filter and caches summary values", async () => {
-  state.rows = [
-    [9, "alice", "Alice", null, null, true, 100, false, "user", false, false, true, "sans", "rose", null, "alice", 1],
-  ];
+  const row = [9, "alice", "Alice", null, null, true, 100, false, "user", false, false, true, "sans", "rose", null];
+  state.rows = [[...row, "alice", 1, null]];
   state.plays = [[9, 4]];
   state.logins = [[9, 42]];
   state.reportCounts = [[9, 2]];
@@ -238,6 +239,74 @@ test("listUsers can search email addresses for admins", async () => {
   expect(query.sql).toContain("order by");
 });
 
+test.each([
+  {
+    sort: "scrobbles",
+    aggregate: "user_plays",
+    source: "user_tracks",
+    sortValue: "14",
+    metric: "scrobbles",
+    value: 14,
+  },
+  {
+    sort: "reports",
+    aggregate: "user_reports",
+    source: "report_pairs",
+    sortValue: "0",
+    metric: "openReports",
+    value: 0,
+  },
+  { sort: "login", aggregate: "user_logins", source: "sessions", sortValue: null, metric: "lastLogin", value: null },
+] as const)("listUsers reuses the joined aggregate when sorting by $sort", async (example) => {
+  const { sort, aggregate, source, sortValue, metric, value } = example;
+  state.rows = [[...listUser, sortValue, 12, sort === "reports" ? "0" : null]];
+
+  const result = await repo.listUsers({
+    filter: "all",
+    sort,
+    ascending: false,
+    pattern: "%ali%",
+    searchEmail: false,
+    limit: 5,
+    offset: 10,
+  });
+
+  expect(result.total).toBe(12);
+  expect(result.rows[0]![metric]).toBe(value);
+  const [page, ...details] = state.queries;
+  expect(page!.sql).toContain(`"${aggregate}" on`);
+  expect(page!.sql).toContain('order by "sort_value" desc, "users"."id" desc limit');
+  expect(page!.sql).toEndWith('order by "sort_value" desc, "page"."id" desc');
+  expect(page!.params.slice(-3)).toEqual(["%ali%", 5, 10]);
+  expect(details.some(({ sql }) => sql.includes(`"${source}"`))).toBe(false);
+});
+
+test("listUsers filters and counts reported accounts with the same aggregate", async () => {
+  state.rows = [[...listUser, "14", 1, "2"]];
+
+  const result = await repo.listUsers({
+    filter: "reported",
+    sort: "scrobbles",
+    ascending: true,
+    pattern: null,
+    searchEmail: false,
+    limit: 5,
+    offset: 0,
+  });
+
+  expect(result.rows[0]!.openReports).toBe(2);
+  expect(result.rows[0]!.scrobbles).toBe(14);
+  const [page, ...details] = state.queries;
+  expect(page!.sql).toContain("inner join (select");
+  expect(page!.sql).toContain('"user_reports" on');
+  expect(page!.sql).toContain('coalesce("report_count", 0)');
+  expect(page!.sql).toContain('coalesce("play_count", 0)');
+  expect(page!.sql).toContain(" union ");
+  expect(page!.sql).not.toContain("exists");
+  expect(page!.params.filter((param) => param === "open")).toHaveLength(2);
+  expect(details.some(({ sql }) => sql.includes('"reports"'))).toBe(false);
+});
+
 test("contentCounts returns scrobbles, shouts and journals", async () => {
   state.rows = [[4, 2, 1]];
 
@@ -251,9 +320,7 @@ test("contentCounts returns scrobbles, shouts and journals", async () => {
 });
 
 test("userSummary reads every count and uses the list cache when it is fresh", async () => {
-  state.rows = [
-    [9, "alice", "Alice", null, null, false, 100, false, "user", false, false, true, null, null, null, "alice", 1],
-  ];
+  state.rows = [[...listUser, 100, 1, null]];
   state.plays = [[9, 4]];
   state.logins = [[9, 42]];
   state.reportCounts = [[9, 0]];
