@@ -120,6 +120,35 @@ mock.module("./service", () => ({
   },
 }));
 
+const feedPath = "/api/me/event-calendar";
+let feedToken: string | null = null;
+let tokenCount = 0;
+
+mock.module("../mail", () => ({ SITE_URL: "https://sonosphere.test" }));
+mock.module("./calendar-repo", () => ({
+  hasCalendarFeed: async () => !!feedToken,
+  createCalendarFeed: async () => (feedToken = String(++tokenCount).padStart(64, "0")),
+  revokeCalendarFeed: async () => {
+    feedToken = null;
+  },
+  attendingCalendar: async (token: string) => (token === feedToken ? [] : null),
+  calendarEvent: async (id: number) =>
+    id === 12
+      ? {
+          id,
+          title: "Show",
+          venue: "Hall",
+          city: "Berlin",
+          country: "Germany",
+          startsAt: 1_700_000_000,
+          createdAt: 1_600_000_000,
+          timeKnown: true,
+          timezone: "Europe/Berlin",
+          description: "",
+        }
+      : null,
+}));
+
 const { router } = await import("./routes");
 
 const request = (path: string, method = "GET", body?: Record<string, unknown>) =>
@@ -137,6 +166,7 @@ const request = (path: string, method = "GET", body?: Record<string, unknown>) =
 const json = async <T>(response: Response) => (await response.json()) as T;
 
 beforeEach(() => {
+  feedToken = null;
   state.user = member;
   state.actor = member;
   state.visible = { ...member, id: 8, username: "visible" } as Viewer;
@@ -400,4 +430,40 @@ test("attendance still needs a confirmed account", async () => {
 
   expect((await request("/api/event/12/attend", "POST", { status: "going" })).status).toBe(403);
   expect(state.calls).toEqual([]);
+});
+
+test("downloads a public event as an iCalendar attachment", async () => {
+  state.user = state.actor = null;
+  const response = await request("/api/event/12/calendar.ics");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/calendar; charset=utf-8");
+  expect(response.headers.get("content-disposition")).toBe('attachment; filename="event-12.ics"');
+  expect(await response.text()).toContain("SUMMARY:Show\r\n");
+  expect((await request("/api/event/999/calendar.ics")).status).toBe(404);
+});
+
+test("a subscription needs its current token even when signed in", async () => {
+  expect((await request("/api/calendar/attending.ics")).status).toBe(404);
+  const first = await json<{ url: string }>(await request(feedPath, "POST"));
+  expect(await json(await request(feedPath))).toEqual({ active: true });
+  state.user = state.actor = null;
+  const feed = await request(first.url.replace("https://sonosphere.test", ""));
+  expect(feed.status).toBe(200);
+  expect(feed.headers.get("cache-control")).toBe("private, no-store");
+  expect(await feed.text()).toContain("END:VCALENDAR\r\n");
+  expect((await request(feedPath, "POST")).status).toBe(401);
+
+  state.user = state.actor = member;
+  const replacement = await json<{ url: string }>(await request(feedPath, "POST"));
+  expect((await request(first.url.replace("https://sonosphere.test", ""))).status).toBe(404);
+  expect((await request(feedPath, "DELETE")).status).toBe(200);
+  expect((await request(replacement.url.replace("https://sonosphere.test", ""))).status).toBe(404);
+  expect(await json(await request(feedPath))).toEqual({ active: false });
+});
+
+test("impersonation cannot manage a private subscription", async () => {
+  state.user = state.visible;
+  expect((await request(feedPath)).status).toBe(403);
+  expect((await request(feedPath, "POST")).status).toBe(403);
+  expect((await request(feedPath, "DELETE")).status).toBe(403);
 });

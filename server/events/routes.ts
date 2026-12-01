@@ -1,6 +1,9 @@
+import { SITE_URL } from "../mail";
+import { calendar } from "./calendar";
+import * as feeds from "./calendar-repo";
 import { requireItem } from "../catalog/service";
-import { confirmed, need, poster } from "../guards";
-import { bad, fail, oneOf, paging, Router, throttle } from "../http";
+import { confirmed, need, owner, poster } from "../guards";
+import { bad, fail, missing, oneOf, paging, Router, throttle } from "../http";
 import { requireVisibleUser } from "../users/service";
 import { clean, norm, now } from "../util";
 import * as repo from "./repo";
@@ -109,3 +112,54 @@ router.post<AttendResult>("/api/event/:id/attend", async (c) => {
   await repo.setAttendance(e.id, u.id, status);
   return { status };
 });
+
+const site = new URL(SITE_URL);
+
+function calendarResponse(data: Parameters<typeof calendar>[0], filename: string): Response {
+  return new Response(calendar(data, site), {
+    headers: {
+      "Content-Type": "text/calendar; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
+router.get(
+  "/api/event/:id/calendar\\.ics",
+  async (c) => {
+    const id = Number(c.params[0]);
+    if (!Number.isInteger(id) || id < 1 || id > 2_147_483_647) return missing("eventNotFound");
+    const event = await feeds.calendarEvent(id);
+    if (!event) return missing("eventNotFound");
+    return calendarResponse([event], `event-${id}.ics`);
+  },
+  { sessionless: true }
+);
+
+router.get("/api/me/event-calendar", async (c) => ({ active: await feeds.hasCalendarFeed(owner(c).id) }));
+
+router.post("/api/me/event-calendar", async (c) => {
+  const token = await feeds.createCalendarFeed(owner(c).id);
+  const url = new URL("/api/calendar/attending.ics", site);
+  url.searchParams.set("token", token);
+  return { url: url.href };
+});
+
+router.delete("/api/me/event-calendar", async (c) => {
+  await feeds.revokeCalendarFeed(owner(c).id);
+  return { ok: true };
+});
+
+router.get(
+  "/api/calendar/attending\\.ics",
+  async (c) => {
+    const token = c.q.get("token");
+    if (!token || !/^[0-9a-f]{64}$/.test(token)) return missing("notFound");
+    const events = await feeds.attendingCalendar(token);
+    if (!events) return missing("notFound");
+    return calendarResponse(events, "sonosphere-attending.ics");
+  },
+  { sessionless: true }
+);

@@ -7,6 +7,7 @@ import { Button, Input } from "../kit";
 import { qs, TITLES, useApi, useAuth, useParam, useTitle } from "../lib";
 import { logger } from "../../shared/log";
 import { Async, Pager } from "../ui/base";
+import { EventCalendar } from "../ui/event-calendar";
 import { EventList } from "../ui/events";
 
 const CountryInput = lazy(() => import("../ui/country").then((m) => ({ default: m.CountryInput })));
@@ -187,6 +188,7 @@ export function EventsPage() {
           )}
         </form>
       </div>
+      {me && !me.impersonating && <EventCalendar key={me.id} />}
       <Async q={q}>
         {(d) => (
           <>

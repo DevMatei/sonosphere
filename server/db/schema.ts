@@ -1008,6 +1008,13 @@ export const eventAttendance = pgTable(
   ]
 );
 
+export const eventCalendarFeeds = pgTable("event_calendar_feeds", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+});
+
 export const playlists = pgTable(
   "playlists",
   {

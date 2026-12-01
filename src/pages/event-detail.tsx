@@ -111,6 +111,9 @@ export function EventPage() {
                       t("events.interested")
                     )}
                   </Button>
+                  <Button kind="btn ghost" href={`/api/event/${e.id}/calendar.ics`} download>
+                    {t("events.downloadCalendar")}
+                  </Button>
                   {e.mine ? (
                     <>
                       <Button kind="btn ghost" href={`/event/${e.id}/edit`}>
