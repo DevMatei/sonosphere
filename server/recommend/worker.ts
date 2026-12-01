@@ -133,9 +133,17 @@ async function refreshUser(id: number, expired: () => boolean): Promise<boolean>
   return true;
 }
 
+// the scrobble id the queue has already been filled up to, per process
+let queuedMark = -1;
+
 /** Processes due work with a soft time budget. Returns true when there may be more left to do. */
 export async function refreshTaste(budgetMs = 200): Promise<boolean> {
-  await repo.queueChanged();
+  // The queue is a watermark over the scrobble log, so it is only worth re-reading when the log grew.
+  const mark = await repo.scrobbleMark();
+  if (mark !== queuedMark) {
+    queuedMark = mark;
+    await repo.queueChanged();
+  }
   const deadline = performance.now() + budgetMs;
   const expired = () => performance.now() >= deadline;
   for (;;) {

@@ -3,13 +3,25 @@ import { db } from "../db/client";
 import { userLabels, userLabelAssignments, users } from "../db/schema";
 import { adminOnly } from "../guards";
 import { bad, missing, Router } from "../http";
+import { getJson, setJson } from "../kv";
 import { audit } from "../site/audit";
 import { inviterNames } from "../invites/repo";
 import { INVITE_TIERS, tierFor } from "../../shared/invites";
 import { LABEL_ICONS, type LabelDirectory, type UserLabel } from "../../shared/user-labels";
 
 export const router = new Router({ jsonOnly: true });
+
+const STAMP = "user-labels:stamp";
+const DIRECTORY_MS = 5 * 60_000;
+
+/** Bumped whenever a label or an assignment changes, which retires every cached copy. */
+const stamp = async () => (await getJson<number>(STAMP)) ?? 0;
+const directoryChanged = () => setJson(STAMP, Date.now(), 24 * 3600_000);
+
 async function directory(includeBanned = false): Promise<LabelDirectory> {
+  const key = `user-labels:${includeBanned ? "all" : "public"}:${await stamp()}`;
+  const cached = await getJson<LabelDirectory>(key);
+  if (cached) return cached;
   const labels = await db.select().from(userLabels).orderBy(userLabels.id);
   const assignments = await db
     .select({ name: users.username, labelId: userLabelAssignments.labelId })
@@ -17,19 +29,29 @@ async function directory(includeBanned = false): Promise<LabelDirectory> {
     .innerJoin(users, eq(users.id, userLabelAssignments.userId))
     .where(includeBanned ? undefined : eq(users.banned, false))
     .orderBy(asc(userLabelAssignments.position), userLabelAssignments.labelId);
-  const directory: Record<string, number[]> = Object.create(null);
-  for (const row of assignments) (directory[row.name.toLowerCase()] ??= []).push(row.labelId);
-  return { labels: labels as UserLabel[], users: directory };
+  const users_: Record<string, number[]> = Object.create(null);
+  for (const row of assignments) (users_[row.name.toLowerCase()] ??= []).push(row.labelId);
+  const built = { labels: labels as UserLabel[], users: users_ };
+  await setJson(key, built, DIRECTORY_MS);
+  return built;
 }
+
+/** The cached directory is shared, so anything that adds to it starts from its own copy. */
+const copied = (d: LabelDirectory): LabelDirectory => ({
+  labels: [...d.labels],
+  users: Object.fromEntries(Object.entries(d.users).map(([name, ids]) => [name, [...ids]])),
+});
+
 // Invite tiers show as labels too, after any staff ones.
 router.get<LabelDirectory>("/api/user-labels", async () => {
   const [base, inviters] = await Promise.all([directory(), inviterNames()]);
+  const directory_ = copied(base);
   const tiers = INVITE_TIERS.map((t, i) => ({ id: -1 - i, text: t.role, icon: "medal" as const, color: t.color }));
   for (const { name, invited } of inviters) {
     const tier = tierFor(invited);
-    if (tier >= 0) (base.users[name.toLowerCase()] ??= []).push(tiers[tier]!.id);
+    if (tier >= 0) (directory_.users[name.toLowerCase()] ??= []).push(tiers[tier]!.id);
   }
-  return { labels: [...base.labels, ...tiers], users: base.users };
+  return { labels: [...directory_.labels, ...tiers], users: directory_.users };
 });
 router.get<LabelDirectory>("/api/admin/user-labels", (c) => {
   adminOnly(c);
@@ -47,6 +69,7 @@ router.post("/api/admin/user-labels", async (c) => {
   const actor = adminOnly(c);
   const value = definition(c.body);
   const [row] = await db.insert(userLabels).values(value).returning();
+  await directoryChanged();
   await audit(actor, {
     action: "user-label.create",
     targetType: "user-label",
@@ -65,6 +88,7 @@ router.patch("/api/admin/user-labels/:id", async (c) => {
     .where(eq(userLabels.id, Number(c.params[0]) || 0))
     .returning();
   if (!row) missing("tagNotFound");
+  await directoryChanged();
   await audit(actor, {
     action: "user-label.edit",
     targetType: "user-label",
@@ -81,6 +105,7 @@ router.delete("/api/admin/user-labels/:id", async (c) => {
     .where(eq(userLabels.id, Number(c.params[0]) || 0))
     .returning();
   if (!row) missing("tagNotFound");
+  await directoryChanged();
   await audit(actor, { action: "user-label.delete", targetType: "user-label", targetId: row.id, label: row.text });
   return { ok: true };
 });
@@ -111,6 +136,7 @@ router.patch("/api/admin/users/:name/labels", async (c) => {
         .insert(userLabelAssignments)
         .values(ids.map((labelId, position) => ({ userId: user.id, labelId, position })));
   });
+  await directoryChanged();
   await audit(actor, {
     action: "user.labels",
     targetType: "user",
