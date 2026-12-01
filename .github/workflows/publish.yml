@@ -29,7 +29,7 @@ jobs:
   # Start fast checks first so slower suites only consume runners for revisions that pass the gate.
   gate:
     needs: changes
-    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') && (github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot') }}
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot')) }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -39,7 +39,8 @@ jobs:
 
   suites:
     needs: gate
-    if: github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'
+    # Called releases skip the change classifier, so check the gate result explicitly.
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -68,7 +69,7 @@ jobs:
 
   build:
     needs: [gate, suites]
-    if: ${{ needs.gate.result == 'success' && needs.suites.result == 'success' }}
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
