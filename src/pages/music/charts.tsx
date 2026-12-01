@@ -3,7 +3,7 @@ import { t } from "../../i18n";
 import { Button } from "../../kit";
 import { Link, useSearchParams } from "react-router-dom";
 import { albumUrl, artistUrl, num, qs, tagUrl, TITLES, trackUrl, useApi, useParam, useTitle } from "../../lib";
-import { Art, Async, DateRange, Empty, Pager, Section, useRange } from "../../ui/base";
+import { Art, Async, DateRange, Empty, ErrorBox, Pager, Section, useRange } from "../../ui/base";
 import { EventList } from "../../ui/events";
 import { RankList, TrackList } from "../../ui/lists";
 import { TagChips } from "../../ui/tags";
@@ -111,6 +111,55 @@ function ChartCol(props: ChartColProps) {
   );
 }
 
+function OverviewCols({ data, p }: { data: ChartsOverviewData; p: string }) {
+  return (
+    <div className="cols">
+      <div className="main">
+        <div className="cols even">
+          <ChartCol
+            title={t("music.topTracksTitle")}
+            moreLabel={t("music.moreTopTracks")}
+            kind="track"
+            items={data.tracks}
+            more={`/charts?kind=tracks${p}`}
+          />
+          <ChartCol
+            title={t("music.topArtistsTitle")}
+            moreLabel={t("music.moreTopArtists")}
+            kind="artist"
+            items={data.artists}
+            more={`/charts?kind=artists${p}`}
+          />
+        </div>
+        <div className="cols even">
+          <ChartCol
+            title={t("music.topAlbumsTitle")}
+            moreLabel={t("music.moreTopAlbums")}
+            kind="album"
+            items={data.albums}
+            more={`/charts?kind=albums${p}`}
+          />
+          <ChartCol
+            title={t("music.topTagsTitle")}
+            moreLabel={t("music.moreTopTags")}
+            kind="tag"
+            items={data.tags}
+            more="/charts?kind=tags"
+          />
+        </div>
+      </div>
+      <aside className="side">
+        <Section title={t("music.comingUp")} more="/events">
+          <EventList items={data.events} />
+        </Section>
+        <Section title={t("music.popularTags")} more="/charts?kind=tags">
+          <TagChips tags={data.popularTags} />
+        </Section>
+      </aside>
+    </div>
+  );
+}
+
 function ChartsOverview() {
   const [period, setPeriod] = useParam("period", "overall");
   const q = useApi<ChartsOverviewData>(`/charts/overview${qs({ period })}`);
@@ -139,50 +188,8 @@ function ChartsOverview() {
           </Button>
         ))}
       </p>
-      <div className="cols">
-        <div className="main">
-          <div className="cols even">
-            <ChartCol
-              title={t("music.topTracksTitle")}
-              moreLabel={t("music.moreTopTracks")}
-              kind="track"
-              items={q.data?.tracks ?? []}
-              more={`/charts?kind=tracks${p}`}
-            />
-            <ChartCol
-              title={t("music.topArtistsTitle")}
-              moreLabel={t("music.moreTopArtists")}
-              kind="artist"
-              items={q.data?.artists ?? []}
-              more={`/charts?kind=artists${p}`}
-            />
-          </div>
-          <div className="cols even">
-            <ChartCol
-              title={t("music.topAlbumsTitle")}
-              moreLabel={t("music.moreTopAlbums")}
-              kind="album"
-              items={q.data?.albums ?? []}
-              more={`/charts?kind=albums${p}`}
-            />
-            <ChartCol
-              title={t("music.topTagsTitle")}
-              moreLabel={t("music.moreTopTags")}
-              kind="tag"
-              items={q.data?.tags ?? []}
-              more="/charts?kind=tags"
-            />
-          </div>
-        </div>
-        <aside className="side">
-          <Section title={t("music.comingUp")} more="/events">
-            <EventList items={q.data?.events ?? []} />
-          </Section>
-          <Section title={t("music.popularTags")} more="/charts?kind=tags">
-            <TagChips tags={q.data?.popularTags ?? []} />
-          </Section>
-        </aside>
-      </div>
+      {q.error && <ErrorBox error={q.error} onRetry={q.reload} />}
+      {q.data && <OverviewCols data={q.data} p={p} />}
     </div>
   );
 }

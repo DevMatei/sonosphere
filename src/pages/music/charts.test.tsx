@@ -15,13 +15,14 @@ Object.defineProperty(globalThis, "localStorage", {
 const lib = await import("../../lib");
 
 let reply: (path: string | null) => unknown = () => null;
+let failure: Error | null = null;
 const paths: (string | null)[] = [];
 
 mock.module("../../lib", () => ({
   ...lib,
   useApi: (path: string | null) => {
     paths.push(path);
-    return { data: reply(path), error: null, loading: false, reload: () => {}, setData: () => {} };
+    return { data: failure ? null : reply(path), error: failure, loading: false, reload: () => {}, setData: () => {} };
   },
   useAuth: () => ({ me: null, setMe: () => {}, refresh: () => {} }),
   useTitle: () => {},
@@ -89,6 +90,7 @@ function render(url: string) {
 }
 
 beforeEach(() => {
+  failure = null;
   paths.length = 0;
   reply = (path) => (path?.startsWith("/charts") ? overview : null);
 });
@@ -115,6 +117,15 @@ test("overview shows empty states when a period has no listening", () => {
   expect(paths).toContain("/charts/overview?period=7day");
   expect($(".state.empty").length).toBe(5);
   expect($(".state.empty").first().text()).toBe("Nothing charted for this period yet.");
+});
+
+test("a failed overview shows an error with retry instead of empty charts", () => {
+  failure = Object.assign(new Error("Server unavailable"), { status: 503 });
+  const $ = render("/charts");
+  expect($(".state.error").text()).toContain("Server unavailable");
+  expect($(".state.error button").text()).toBe("Try again");
+  expect($(".state.empty").length).toBe(0);
+  expect($(".main section").length).toBe(0);
 });
 
 test("a kind in the query renders the paged list instead of the overview", () => {

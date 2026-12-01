@@ -36,12 +36,20 @@ export function Art({ image, kind = "album" }: { image?: string | null; kind?: "
 }
 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="state empty">{children}</div>;
-function ErrorBox({ error }: { error: ApiError }) {
+export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
   const heading = error.status === 404 ? t("common.nothingHere") : t("common.somethingWrong");
   const message = error.message.replace(/\.$/, "") === heading.replace(/\.$/, "") ? "" : error.message;
   return (
     <div className="state error">
       <strong>{heading}</strong> {message}
+      {onRetry && (
+        <>
+          {" "}
+          <Button kind="link" type="button" onClick={onRetry}>
+            {t("common.tryAgain")}
+          </Button>
+        </>
+      )}
     </div>
   );
 }
