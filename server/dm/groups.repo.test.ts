@@ -51,6 +51,7 @@ const state = {
   executeRows: [] as unknown[],
   removed: false,
   reportMessage: null as unknown[][] | null,
+  reportBatch: [] as unknown[][],
   near: [] as unknown[][],
   peopleNames: [] as unknown[][],
 };
@@ -86,6 +87,7 @@ const db = drizzle(async (sql, params) => {
   if (query.includes("for update")) return { rows: state.lock ? [[1]] : [] };
   if (query.includes('"users"."username"') && query.includes('from "dm_group_members"') && !query.includes("order by"))
     return { rows: state.peopleNames };
+  if (query.includes("join lateral") && query.includes('"report_message"')) return { rows: state.reportBatch };
   if (query.includes('"dm_groups"."title"') && query.includes('from "dm_group_messages"'))
     return { rows: state.reportMessage ?? [] };
   if (query.includes('from "dm_group_members"') && query.includes('inner join "users"')) {
@@ -603,4 +605,24 @@ test("reportedMessageTx builds a group report with event lines and members", asy
 
 test("reportedMessageTx returns null for a missing or event line", async () => {
   expect(await repo.reportedMessageTx(db as never, 9)).toBeNull();
+});
+
+test("reportedMessagesTx keeps group transcripts separate and includes isolated targets", async () => {
+  state.reportBatch = [
+    [9, 3, 8, "Jo", "reported", "Band", 8, "started the group", "created", "Sam"],
+    [9, 3, 8, "Jo", "reported", "Band", 10, "next", null, "Sam"],
+    [20, 4, 7, "Sam", "alone", "", null, null, null, null],
+  ];
+  state.peopleNames = [
+    [3, 7, "Sam"],
+    [3, 8, "Jo"],
+    [4, 7, "Sam"],
+  ];
+
+  const found = await repo.reportedMessagesTx(db as never, [9, 20]);
+  expect(found.get(9)?.text).toContain("(started the group)\n>> Jo: reported\nSam: next");
+  expect(found.get(20)?.text).toContain(">> Sam: alone");
+  expect(found.get(20)?.participants).toEqual([7]);
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[0]!.params).toEqual([5, 5, 9, 20]);
 });

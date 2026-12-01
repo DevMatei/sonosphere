@@ -87,6 +87,7 @@ const db = {
 mock.module("../db/client", () => ({ db, transact: async <T>(fn: (tx: Tx) => Promise<T>) => fn(db as Tx) }));
 mock.module("../dm/repo", () => ({
   reportedMessageTx: async () => state.messages.dm ?? null,
+  reportedMessagesTx: async () => new Map(),
   softDeleteTx: async () => {
     state.calls.push("softDeleteDm");
     return { id: 1, threadId: 2, userLo: 3, userHi: 4 };
@@ -94,6 +95,7 @@ mock.module("../dm/repo", () => ({
 }));
 mock.module("../dm/groups.repo", () => ({
   reportedMessageTx: async () => state.messages.group ?? null,
+  reportedMessagesTx: async () => new Map(),
   softDeleteTx: async () => {
     state.calls.push("softDeleteGroup");
     return { id: 5, groupId: 6 };
@@ -355,6 +357,25 @@ test("unknown or missing report targets are null", async () => {
 
   state.rows.wikis = [];
   expect(await repo.reportTarget("wiki", 1)).toBeNull();
+});
+
+test("reportTargets groups targets and reuses the page and author lookups", async () => {
+  state.rows.shouts = [[{ id: 1, authorId: 7, targetType: "artist", targetId: 2, body: "Hi", deleted: false }]];
+  state.rows.artists = [[{ id: 2, name: "Glass Harbor" }]];
+  state.rows.events = [[{ id: 6, creatorId: 7, title: "Harbor Night", description: "Music" }]];
+  state.rows.users = [[{ id: 7, username: "Alice" }]];
+  const { live, authors } = await repo.reportTargets([
+    { targetType: "shout", targetId: 1 },
+    { targetType: "shout", targetId: 1 },
+    { targetType: "event", targetId: 6 },
+    { targetType: "event", targetId: 8 },
+  ]);
+
+  expect(live.size).toBe(2);
+  expect(live.get("shout:1")).toMatchObject({ author: "Alice", link: "/music/Glass+Harbor/+shoutbox" });
+  expect(live.get("event:6")).toMatchObject({ author: "Alice", link: "/event/6" });
+  expect(authors.get(7)?.username).toBe("Alice");
+  expect(state.queries.map(({ table }) => table).sort()).toEqual(["artists", "events", "shouts", "users"]);
 });
 
 test("removing content dispatches to the right delete helper", async () => {

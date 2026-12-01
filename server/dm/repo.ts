@@ -1,5 +1,6 @@
 import {
   and,
+  asc,
   between,
   count,
   countDistinct,
@@ -457,6 +458,69 @@ export async function reportedMessageTx(conn: Conn, id: number): Promise<Reporte
     where: `Direct message between ${await name(m.userLo)} and ${await name(m.userHi)}`,
     link: `/admin/messages/${m.threadId}`,
   };
+}
+
+export async function reportedMessagesTx(conn: Conn, ids: number[]): Promise<Map<number, ReportedMessage>> {
+  if (!ids.length) return new Map();
+  const target = alias(dmMessages, "report_message");
+  const near = conn
+    .select({ id: dmMessages.id, sender: dmMessages.senderId, body: dmMessages.body })
+    .from(dmMessages)
+    .where(
+      and(
+        eq(dmMessages.threadId, target.threadId),
+        between(dmMessages.id, sql`${target.id} - 200`, sql`${target.id} + 200`)
+      )
+    )
+    .orderBy(desc(dmMessages.id))
+    .limit(11)
+    .as("near");
+  const rows = await conn
+    .select({
+      id: target.id,
+      threadId: target.threadId,
+      sender: target.senderId,
+      body: target.body,
+      lo: dmThreads.userLo,
+      hi: dmThreads.userHi,
+      near: { id: near.id, sender: near.sender, body: near.body },
+    })
+    .from(target)
+    .innerJoin(dmThreads, eq(dmThreads.id, target.threadId))
+    .innerJoinLateral(near, sql`true`)
+    .where(inArray(target.id, ids))
+    .orderBy(asc(target.id), asc(near.id));
+  if (!rows.length) return new Map();
+
+  const userIds = [...new Set(rows.flatMap((r) => [r.sender, r.lo, r.hi, r.near.sender]))];
+  const people = await conn
+    .select({ id: users.id, name: users.username })
+    .from(users)
+    .where(inArray(users.id, userIds));
+  const names = new Map(people.map(({ id, name }) => [id, name]));
+  const nameOf = (id: number) => names.get(id) ?? "(deleted)";
+  return new Map(
+    [...Map.groupBy(rows, (row) => row.id)].map(([id, group]) => {
+      const { sender, body, threadId, lo, hi } = group[0]!;
+      const position = group.findIndex((row) => row.near.id === id);
+      const lines = group.slice(Math.max(0, position - 5), position + 6).map(({ near }) => {
+        const marker = near.id === id ? ">> " : "";
+        return `${marker}${nameOf(near.sender)}: ${near.body}`;
+      });
+      return [
+        id,
+        {
+          authorId: sender,
+          author: nameOf(sender),
+          participants: [lo, hi],
+          threadId,
+          text: `${body}\n\n--- conversation around it ---\n${lines.join("\n")}`,
+          where: `Direct message between ${nameOf(lo)} and ${nameOf(hi)}`,
+          link: `/admin/messages/${threadId}`,
+        },
+      ];
+    })
+  );
 }
 
 export const threadOfTx = async (tx: Tx, a: number, b: number): Promise<Thread | null> =>

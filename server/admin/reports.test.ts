@@ -77,17 +77,13 @@ mock.module("../kv", () => ({
   hitWindows: async () => 0,
   rateWindows: async () => [],
 }));
-mock.module("../users/repo", () => ({
-  findByIds: async (...args: unknown[]) => {
-    state.calls.push(["findUser", ...args]);
-    return state.author ? [state.author] : [];
-  },
-}));
+const targetKey = ({ targetType, targetId }: { targetType: string; targetId: number }) => `${targetType}:${targetId}`;
 mock.module("../moderation/repo", () => ({
-  reportTarget: async (...args: unknown[]) => {
-    state.calls.push(["target", ...args]);
-    return state.live;
-  },
+  reportTargetKey: targetKey,
+  reportTargets: async (rows: ReturnType<typeof report>[]) => ({
+    live: new Map(rows.map((r) => [targetKey(r), state.live])),
+    authors: new Map(state.author ? [[state.author.id, state.author]] : []),
+  }),
   snapshotOf: () => state.snapshot,
 }));
 mock.module("../dm/groups.repo", () => ({

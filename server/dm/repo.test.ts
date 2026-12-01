@@ -87,6 +87,7 @@ const state = {
   message: null as MessageRow | null,
   softRow: [] as unknown[][],
   reportRow: [] as unknown[][],
+  reportBatch: [] as unknown[][],
   messages: [] as MessageRow[],
   near: [] as MessageRow[],
   names: new Map<number, string>(),
@@ -118,6 +119,7 @@ const db = drizzle(async (sql, params) => {
   }
   if (query.includes('from "user_equipped"')) return { rows: state.equipped };
   if (query.includes('from "users"')) return { rows: state.people };
+  if (query.includes("join lateral") && query.includes('"report_message"')) return { rows: state.reportBatch };
   if (query.includes('from "dm_threads" "t"')) return { rows: state.threads };
   if (query.includes("distinct on")) return { rows: state.messages };
   if (query.includes('select "dm_messages"."id", "dm_messages"."thread_id", "dm_messages"."deleted_at"'))
@@ -533,6 +535,25 @@ test("reportedMessageTx returns null when the message does not exist", async () 
   state.reportRow = [];
 
   expect(await repo.reportedMessageTx(db as never, 9)).toBeNull();
+});
+
+test("reportedMessagesTx reads several reports and their authors in two queries", async () => {
+  state.reportBatch = [
+    [105, 3, 8, "reported", 7, 8, 100, 7, "before"],
+    [105, 3, 8, "reported", 7, 8, 105, 8, "reported"],
+    [106, 4, 8, "another", 7, 8, 106, 8, "another"],
+  ];
+  state.people = [
+    [7, "Sam"],
+    [8, "Jo"],
+  ];
+
+  const found = await repo.reportedMessagesTx(db as never, [105, 106]);
+  expect([...found.keys()]).toEqual([105, 106]);
+  expect(found.get(105)?.text).toContain("Sam: before\n>> Jo: reported");
+  expect(found.get(106)?.text).toContain(">> Jo: another");
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[0]!.params).toEqual([11, 105, 106]);
 });
 
 test("threadOfTx reads a thread inside the transaction", async () => {
