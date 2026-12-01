@@ -71,10 +71,11 @@ test("renders scrobbles with the library tabs and bulk controls for the owner", 
 });
 
 test("hides scrobble selection controls from other viewers", () => {
-  useLibraryData();
+  useLibraryData({ ...recentPage(), nowPlaying: null, shareable: true });
   const $ = renderPage(<Library name="alice" mine={false} />, { route: "/user/alice/library" });
   expect($(".bulk-bar").length).toBe(0);
   expect($("tr#scrobble-7").length).toBe(1);
+  expect($("tr#scrobble-7 .scrobble-menu-trigger").length).toBe(1);
 });
 
 test("filters rows for the artist tab and links into the artist library", () => {
@@ -95,6 +96,7 @@ test("shows the private-history message when the API hides the library", () => {
   const $ = renderPage(<Library name="alice" mine={false} />, { route: "/user/alice/library" });
   expect($(".state.empty").text()).toContain("user.historyPrivate");
   expect($(".bulk-bar").length).toBe(0);
+  expect($(".scrobble-menu-trigger").length).toBe(0);
 });
 
 test("shows an empty artist library for a period with no plays", () => {

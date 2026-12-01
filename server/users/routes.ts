@@ -54,11 +54,12 @@ router.get<UserRecent>("/api/user/recent", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q);
   if (!canSee(u, c.user)) return { items: [], total: 0, hidden: true, ...pg };
+  const shareable = !u.banned && canSee(u, null);
   if (c.q.has("scrobble")) {
     const id = int(c.q.get("scrobble"));
     if (!positiveId(id)) return { items: [], total: 0, nowPlaying: null, ...pg };
     const plays = await listening.recentPlay(u.id, id, c.user?.id);
-    return { ...plays, nowPlaying: null, ...pg };
+    return { ...plays, nowPlaying: null, shareable, ...pg };
   }
   const [from, to] = range(c.q);
   const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id };
@@ -72,14 +73,14 @@ router.get<UserRecent>("/api/user/recent", async (c) => {
       return bad("invalidCursor");
     }
     const plays = await listening.recentPage(scope, pg.limit, 0, { playedAt, id });
-    return { ...plays, nowPlaying: null, limit: pg.limit, page: 1, offset: 0 };
+    return { ...plays, nowPlaying: null, shareable, limit: pg.limit, page: 1, offset: 0 };
   }
   if (pg.offset > MAX_LIBRARY_OFFSET) return { items: [], nowPlaying: null, ...pg };
   const [plays, nowPlaying] = await Promise.all([
     listening.recentPage(scope, pg.limit, pg.offset),
     pg.page === 1 && !from ? listening.nowPlaying(u.id, c.user?.id) : null,
   ]);
-  return { ...plays, nowPlaying, ...pg };
+  return { ...plays, nowPlaying, shareable, ...pg };
 });
 
 router.get<UserTop>("/api/user/top", async (c) => {

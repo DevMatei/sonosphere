@@ -255,16 +255,18 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
     [picked, pick]
   );
 
-  const timeActions = useCallback(
-    (row: RecentTrack) => <ScrobbleMenu row={row} onSelect={() => pick(row.id, true)} />,
-    [pick]
-  );
-
   const data = q.data;
+  const shareable = data && "shareable" in data && data.shareable;
+  const timeActions = useCallback(
+    (row: RecentTrack) => (
+      <ScrobbleMenu row={row} shareable={!!shareable} onSelect={mine ? () => pick(row.id, true) : undefined} />
+    ),
+    [mine, pick, shareable]
+  );
   const selecting = mine && !q.loading && picked !== null;
   const actions = selecting ? rowActions : undefined;
   const selectRow = selecting ? onSelect : undefined;
-  const menu = mine && !q.loading && !selecting ? timeActions : undefined;
+  const menu = (mine || shareable) && !q.loading && !selecting ? timeActions : undefined;
   const list = useMemo(() => {
     if (!data) return null;
     if ("hidden" in data) return <Empty>{tx("user.historyPrivate", { name: <Username name={name} /> })}</Empty>;

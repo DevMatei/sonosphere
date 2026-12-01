@@ -55,7 +55,7 @@ export type Profile = ProfileCore & ProfileDetails;
 
 export type UserRecent = Paging & { items: RecentTrack[]; total?: number; before?: string } & (
     | { hidden: true }
-    | { nowPlaying: NowPlaying | null }
+    | { nowPlaying: NowPlaying | null; shareable?: boolean }
   );
 export type UserTop<T extends TopArtist | TopAlbum | TopTrack = TopArtist | TopAlbum | TopTrack> = Paging & {
   items: T[];

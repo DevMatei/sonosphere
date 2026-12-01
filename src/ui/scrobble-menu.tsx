@@ -4,22 +4,38 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { EditIcon, CheckIcon, DeleteIcon, MoreIcon } from "../icons";
 import { Button, Input, Modal, Select, useConfirm } from "../kit";
-import { api, dateTime, invalidateAll, refreshListening, useApi, useAuth, userUrl } from "../lib";
+import { api, copyText, dateTime, invalidateAll, refreshListening, useApi, useAuth, userUrl } from "../lib";
 import { useAction } from "./base";
 import { t, tx } from "../i18n";
 import type { Ok } from "../../shared/auth";
 import type { EditScope, RecentTrack, ScopeCounts, ScrobbleEdited } from "../../shared/listening";
+import { scrobbleUrl } from "../../shared/paths";
 
 type Scope = "one" | EditScope;
 const toScope = (v: string): Scope => (v === "track" || v === "album" || v === "artist" ? v : "one");
 
-export function ScrobbleMenu({ row, onSelect }: { row: RecentTrack; onSelect?: () => void }) {
+export function ScrobbleMenu({
+  row,
+  onSelect,
+  shareable = false,
+}: {
+  row: RecentTrack;
+  onSelect?: () => void;
+  shareable?: boolean;
+}) {
   const { me } = useAuth();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const confirm = useConfirm();
-  if (me?.username !== row.user) return null;
+  const mine = me?.username === row.user;
+  if (!mine && !shareable) return null;
+
+  const copy = async () => {
+    const url = new URL(scrobbleUrl(row.user, row.id), window.location.origin);
+    setCopied(await copyText(url.href));
+  };
 
   const changed = () => refreshListening(row.user);
   const remove = () =>
@@ -38,7 +54,7 @@ export function ScrobbleMenu({ row, onSelect }: { row: RecentTrack; onSelect?: (
       },
     });
 
-  const menuItems = (
+  const ownerItems = mine && (
     <>
       <DropdownMenuItem
         className="scrobble-menu-item"
@@ -65,6 +81,20 @@ export function ScrobbleMenu({ row, onSelect }: { row: RecentTrack; onSelect?: (
     </>
   );
 
+  const menuItems = (
+    <>
+      {shareable && (
+        <DropdownMenuItem
+          className="scrobble-menu-item"
+          label={<span className="small">{copied ? t("common.copied") : t("common.copyLink")}</span>}
+          hasCloseOnSelect={false}
+          onClick={copy}
+        />
+      )}
+      {ownerItems}
+    </>
+  );
+
   return (
     <>
       <DropdownMenu
@@ -73,7 +103,10 @@ export function ScrobbleMenu({ row, onSelect }: { row: RecentTrack; onSelect?: (
         hasChevron={false}
         menuWidth={176}
         isMenuOpen={menuOpen}
-        onOpenChange={setMenuOpen}
+        onOpenChange={(open) => {
+          setMenuOpen(open);
+          if (open) setCopied(false);
+        }}
         button={{
           label: t("player.scrobbleActions", { title: row.title }),
           variant: "ghost",
@@ -93,7 +126,10 @@ export function ScrobbleMenu({ row, onSelect }: { row: RecentTrack; onSelect?: (
         menuWidth={176}
         menuContent={menuItems}
         onOpenChange={(open) => {
-          if (open) setMenuOpen(false);
+          if (open) {
+            setMenuOpen(false);
+            setCopied(false);
+          }
         }}
       >
         {null}

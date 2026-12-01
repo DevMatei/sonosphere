@@ -6,7 +6,7 @@ import { featureCatalog } from "../../shared/i18n/features";
 import { SITE_URL } from "../mail";
 import { canSee, canSeeCharts, requireVisibleUser } from "../users/service";
 import { norm } from "../util";
-import { albumUrl, artistUrl, scrobbleAnchor, trackUrl, userUrl } from "../../shared/paths";
+import { albumUrl, artistUrl, scrobbleUrl, trackUrl, userUrl } from "../../shared/paths";
 import { rss, type Feed, type FeedItem } from "./xml";
 
 export const router = new Router();
@@ -69,7 +69,7 @@ router.get("/api/feeds/:name/:kind", async (c) => {
     link += "/library";
     const plays = await recentForFeed({ userId: u.id, from: 0, to: FOREVER }, 50);
     for (const play of plays) {
-      const url = absolute(`${link}#${scrobbleAnchor(play.id)}`);
+      const url = absolute(scrobbleUrl(u.username, play.id));
       items.push({
         id: `sonosphere:scrobble:${play.id}`,
         title: `${play.artist} - ${play.title}`,
