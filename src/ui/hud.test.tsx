@@ -11,9 +11,11 @@ import type { Notification, NotificationEvent } from "../../shared/notifications
 import { setupDom, teardownDom } from "./test-dom";
 
 let live: ((event: LiveEvent) => void) | null = null;
+const request = mock(async (_path: string, _options: unknown) => ({ ok: true }));
 
 mock.module("../lib", () => ({
   ...lib,
+  api: request,
   useApi: () => ({ data: null, error: null, loading: false, reload: () => {}, setData: () => {} }),
   useLive: (fn: (event: LiveEvent) => void) => {
     live = fn;
@@ -21,6 +23,19 @@ mock.module("../lib", () => ({
 }));
 
 const { Hud } = await import("./hud");
+const { useReportScrobbleReceipt } = await import("./scrobble-receipt");
+
+function ReportReceipt() {
+  const report = useReportScrobbleReceipt();
+  return (
+    <button
+      type="button"
+      onClick={() => report({ deleted: 8, receipt: { id: "receipt", expiresAt: Date.now() + 60000, removed: 8 } })}
+    >
+      Report receipt
+    </button>
+  );
+}
 
 const viewer = {
   id: 1,
@@ -81,6 +96,7 @@ async function mount({ me = viewer, path = "/home" } = {}) {
       <lib.AuthContext.Provider value={{ me, setMe: mock(), refresh: mock() }}>
         <MemoryRouter initialEntries={[path]}>
           <Hud />
+          <ReportReceipt />
         </MemoryRouter>
       </lib.AuthContext.Provider>
     )
@@ -104,6 +120,16 @@ afterEach(async () => {
 
 afterAll(() => mock.restore());
 afterAll(teardownDom);
+
+test("a bulk receipt is visible with notification popups off and can be undone", async () => {
+  const { document } = await mount({ me: { ...viewer, notifyPopups: false } });
+  await click(document.querySelector("#root > button")!);
+  expect(document.querySelector(".hud-body")?.textContent).toBe("Scrobbles deleted: 8");
+  await click(document.querySelector(".hud button")!);
+  expect(request).toHaveBeenCalledWith("/scrobbles/undo", { body: { id: "receipt" } });
+  expect(document.querySelector(".hud-body")?.textContent).toBe("Scrobble change undone");
+  expect(document.querySelector(".hud button")).toBeNull();
+});
 
 test("adds a notification popup only for the inbox-visible, signed-in viewer", async () => {
   let page = await mount({ me: { ...viewer, notifyPopups: false } as Me });

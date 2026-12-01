@@ -152,8 +152,9 @@ export type CorrectionScopePreview = ScopeCounts & {
   sourceAlbum: string | null;
   examples: Record<EditScope, CorrectionExample[]>;
 };
-export type ScrobbleEdited = { ok: true; changed: number };
-export type ScrobblesDeleted = { deleted: number };
+export type ScrobbleReceipt = { id: string; expiresAt: number; removed: number };
+export type ScrobbleEdited = { ok: true; changed: number; receipt?: ScrobbleReceipt | null };
+export type ScrobblesDeleted = { deleted: number; receipt: ScrobbleReceipt | null };
 export type LovedImported = { accepted: number; ignored: number };
 export type Loved = { loved: boolean };
 export type ExportRow = { artist: string; album: string | null; track: string; timestamp: number };

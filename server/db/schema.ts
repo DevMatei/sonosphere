@@ -657,6 +657,31 @@ export const scrobbles = pgTable(
   ]
 );
 
+export const scrobbleReceipts = pgTable(
+  "scrobble_receipts",
+  {
+    id: text().primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: big("expires_at").notNull(),
+  },
+  (t) => [index("scrobble_receipts_expiry").on(t.expiresAt), index("scrobble_receipts_user").on(t.userId)]
+);
+
+export const scrobbleReceiptRows = pgTable(
+  "scrobble_receipt_rows",
+  {
+    receiptId: text("receipt_id")
+      .notNull()
+      .references(() => scrobbleReceipts.id, { onDelete: "cascade" }),
+    scrobbleId: integer("scrobble_id").notNull(),
+    original: jsonb().notNull(),
+    editedVersion: text("edited_version"),
+  },
+  (t) => [primaryKey({ columns: [t.receiptId, t.scrobbleId] })]
+);
+
 export const userLastScrobbles = pgTable("user_last_scrobbles", {
   userId: integer("user_id")
     .primaryKey()

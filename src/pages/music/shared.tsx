@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { api, imageUrl, invalidateAll, qs } from "../../lib";
 import { useAction } from "../../ui/base";
 import { ImageWithFallback } from "../../ui/image";
+import { useReportScrobbleReceipt } from "../../ui/scrobble-receipt";
 import type { Recommended } from "../../../shared/home";
 import type { ImageSaved } from "../../../shared/images";
 import type { EditScope, ScrobblesDeleted } from "../../../shared/listening";
@@ -90,6 +91,7 @@ export function RemoveScrobbles({
   count: number;
 }) {
   const confirm = useConfirm();
+  const reportReceipt = useReportScrobbleReceipt();
   if (!count) return null;
   const params = { count, name: <b>{name}</b> };
   const body =
@@ -105,7 +107,8 @@ export function RemoveScrobbles({
       action: t("music.removeScrobblesAction", { count }),
       danger: true,
       run: async () => {
-        await api<ScrobblesDeleted>("/scrobbles/delete-by", { body: { scope, id } });
+        const result = await api<ScrobblesDeleted>("/scrobbles/delete-by", { body: { scope, id } });
+        reportReceipt(result);
         invalidateAll();
       },
     });

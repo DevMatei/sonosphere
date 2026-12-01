@@ -31,6 +31,8 @@ import {
   lovedTracks,
   meta,
   nowPlaying as playing,
+  scrobbleReceipts,
+  scrobbleReceiptRows,
   scrobbles,
   suspicionQueue,
   taggings,
@@ -58,6 +60,8 @@ import { clean, first, norm, now } from "../util";
 import { FOREVER } from "./period";
 import { SCROBBLE_CHANGE_LOCK } from "./change-lock";
 import { lifetimeRecentKey, recentTotals } from "./recent-cache";
+import { captureDeleted, finishReceipt, lockReceipts, startReceipt } from "./receipts";
+import { fail } from "../http";
 import { listeningChanged, listeningChangedMany } from "../realtime";
 import type {
   CorrectionExample,
@@ -71,6 +75,7 @@ import type {
   NowPlaying,
   RecentTrack,
   ScopeCounts,
+  ScrobblesDeleted,
   SeriesPoint,
   TopAlbum,
   TopArtist,
@@ -2025,22 +2030,34 @@ export async function deleteScrobble(userId: number, id: number): Promise<boolea
   return gone.length > 0;
 }
 
-export async function deleteScrobbles(userId: number, ids: number[]): Promise<number> {
-  const gone = await db
-    .delete(scrobbles)
-    .where(and(eq(scrobbles.userId, userId), inArray(scrobbles.id, ids)))
-    .returning({ id: scrobbles.id });
-  return gone.length;
+async function deleteWithReceipt(userId: number, match: SQL): Promise<ScrobblesDeleted> {
+  return transactRetry(async (tx) => {
+    await lockReceipts(tx, userId);
+    const receiptId = await startReceipt(tx, userId);
+    const deleted = await captureDeleted(
+      tx,
+      receiptId,
+      sql`
+      DELETE FROM ${scrobbles} AS play WHERE play.user_id = ${userId} AND ${match}
+    `
+    );
+    return { deleted, receipt: await finishReceipt(tx, receiptId, deleted, deleted) };
+  });
 }
 
-export async function deleteScrobblesBy(userId: number, scope: EditScope, itemId: number): Promise<number> {
-  const col = scope === "track" ? scrobbles.trackId : scope === "album" ? scrobbles.albumId : scrobbles.artistId;
-  // Count inside the delete statement: one artist can hold a whole history, and RETURNING would ship every id back.
-  const [r] = await db.execute<{ n: number }>(
-    sql`WITH gone AS (DELETE FROM ${scrobbles} WHERE ${scrobbles.userId} = ${userId} AND ${col} = ${itemId} RETURNING 1)
-        SELECT count(*)::int AS n FROM gone`
+export function deleteScrobbles(userId: number, ids: number[]): Promise<ScrobblesDeleted> {
+  return deleteWithReceipt(
+    userId,
+    sql`play.id IN (${sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`, `
+    )})`
   );
-  return r?.n ?? 0;
+}
+
+export function deleteScrobblesBy(userId: number, scope: EditScope, itemId: number): Promise<ScrobblesDeleted> {
+  const col = { track: sql`play.track_id`, album: sql`play.album_id`, artist: sql`play.artist_id` }[scope];
+  return deleteWithReceipt(userId, sql`${col} = ${itemId}`);
 }
 
 const CLEAR_BATCH = 500;
@@ -2060,6 +2077,8 @@ export async function deleteAllScrobbles(
   for (;;) {
     const batch = await transactRetry(async (tx) => {
       await tx.execute(sql`SET LOCAL statement_timeout = 0`);
+      await lockReceipts(tx, userId);
+      await tx.delete(scrobbleReceipts).where(eq(scrobbleReceipts.userId, userId));
       const ids = tx
         .select({ id: scrobbles.id })
         .from(scrobbles)
@@ -2141,7 +2160,7 @@ const REFILE_BATCH_SIZE = 1000;
 
 type RefileTarget = { id: number; trackId: number; albumId: number | null; playedAt: number };
 
-async function applyRefileBatch(tx: Conn, userId: number, artistId: number, targets: RefileTarget[]): Promise<number> {
+async function applyRefileBatch(tx: Tx, userId: number, artistId: number, targets: RefileTarget[], receiptId: string) {
   const values = sql.join(
     targets.map((r) => sql`(${r.id}::int, ${r.trackId}::int, ${r.albumId}::int, ${r.playedAt}::int)`),
     sql`, `
@@ -2154,7 +2173,10 @@ async function applyRefileBatch(tx: Conn, userId: number, artistId: number, targ
     SELECT id, track_id, played_at FROM ${winners}
     ON CONFLICT (track_id, played_at) DO NOTHING
   `);
-  await tx.execute(sql`
+  const removed = await captureDeleted(
+    tx,
+    receiptId,
+    sql`
     WITH discarded AS (
       SELECT play.id FROM (${accepted}) AS winner
       JOIN ${scrobbles} AS play USING (track_id, played_at)
@@ -2166,22 +2188,34 @@ async function applyRefileBatch(tx: Conn, userId: number, artistId: number, targ
     )
     DELETE FROM ${scrobbles} AS play USING discarded
     WHERE play.id = discarded.id AND play.user_id = ${userId}
+  `
+  );
+  const [updated] = await tx.execute<{ count: number }>(sql`
+    WITH originals AS MATERIALIZED (
+      SELECT play.id, to_jsonb(play) AS original
+      FROM (${accepted}) AS winner JOIN ${scrobbles} AS play ON play.id = winner.id
+      WHERE play.user_id = ${userId}
+    ), edited AS (
+      UPDATE ${scrobbles} AS play
+      SET track_id = winner.track_id, artist_id = ${artistId}, album_id = winner.album_id
+      FROM (${accepted}) AS winner JOIN originals ON originals.id = winner.id
+      WHERE play.user_id = ${userId} AND play.id = winner.id
+      RETURNING play.id, play.xmin::text AS version, originals.original
+    ), saved AS (
+      INSERT INTO ${scrobbleReceiptRows} (receipt_id, scrobble_id, original, edited_version)
+      SELECT ${receiptId}, id, original, version FROM edited
+      RETURNING 1
+    )
+    SELECT count(*)::int AS count FROM saved
   `);
-  const updated = await tx.execute<{ id: number }>(sql`
-    UPDATE ${scrobbles} AS play
-    SET track_id = winner.track_id, artist_id = ${artistId}, album_id = winner.album_id
-    FROM (${accepted}) AS winner
-    WHERE play.user_id = ${userId} AND play.id = winner.id
-    RETURNING play.id
-  `);
-  return updated.length;
+  return { changed: updated!.count, removed };
 }
 
 /**
  * Applies the same correction to every play of the listener's that shares `src`'s track, album or artist.
  * Returns how many plays were changed. The caller checks that `src` has an album when the scope is "album".
  */
-export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<number> {
+export async function refileScrobbles(src: Scrobble, edit: BulkEdit) {
   let shared: SQL;
   if (edit.scope === "track") shared = eq(scrobbles.trackId, src.trackId);
   else if (edit.scope === "album") shared = eq(scrobbles.albumId, src.albumId ?? 0);
@@ -2189,6 +2223,13 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
 
   return transactRetry(async (tx) => {
     await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+    await lockReceipts(tx, src.userId);
+    const [current] = await tx.select().from(scrobbles).where(own(src.userId, src.id)).for("update");
+    if (!current) fail(404, "scrobbleNotFound");
+    if (current.trackId !== src.trackId || current.artistId !== src.artistId || current.albumId !== src.albumId) {
+      fail(409, "scrobbleEditConflict");
+    }
+    const receiptId = await startReceipt(tx, src.userId);
     await tx.execute(sql`
       CREATE TEMP TABLE refile_winners (
         id int NOT NULL, track_id int NOT NULL, played_at int NOT NULL,
@@ -2218,6 +2259,7 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
     }
 
     let changed = 0;
+    let removed = 0;
     let after: number | undefined;
     const newTracks = new Map<string, number>();
     while (true) {
@@ -2269,11 +2311,24 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
         if (winners.has(play)) losers.push(r.id);
         else winners.set(play, { id: r.id, trackId, albumId, playedAt: r.playedAt });
       }
-      if (losers.length) await tx.delete(scrobbles).where(inArray(scrobbles.id, losers));
-      changed += await applyRefileBatch(tx, src.userId, artistId, [...winners.values()]);
+      if (losers.length) {
+        removed += await captureDeleted(
+          tx,
+          receiptId,
+          sql`
+          DELETE FROM ${scrobbles} AS play WHERE play.id IN (${sql.join(
+            losers.map((id) => sql`${id}`),
+            sql`, `
+          )})
+        `
+        );
+      }
+      const batch = await applyRefileBatch(tx, src.userId, artistId, [...winners.values()], receiptId);
+      changed += batch.changed;
+      removed += batch.removed;
       if (rows.length < REFILE_BATCH_SIZE) break;
     }
-    return changed;
+    return { changed, receipt: await finishReceipt(tx, receiptId, changed + removed, removed) };
   });
 }
 

@@ -8,6 +8,7 @@ import { Art, Async, DateRange, Empty, Section, Stat, useAction, useRange } from
 import { BarChart, weekTrend } from "../../ui/charts";
 import { Grid, RankList, TrackList, type TrackRow } from "../../ui/lists";
 import { ScrobbleMenu } from "../../ui/scrobble-menu";
+import { useReportScrobbleReceipt } from "../../ui/scrobble-receipt";
 import type { RecentTrack, ScrobblesDeleted, TopAlbum, TopArtist, TopTrack } from "../../../shared/listening";
 import type { UserArtistLibrary, UserRecent, UserTop } from "../../../shared/users";
 import { scrobbleAnchor } from "../../../shared/paths";
@@ -203,6 +204,7 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
   const anchor = useRef<number | null>(null);
   const [confirm, setConfirm] = useState(false);
   const bulk = useAction();
+  const reportReceipt = useReportScrobbleReceipt();
 
   const rows = useMemo(() => classifyRows(q.data, kind), [q.data, kind]);
   const recentIds = rows.kind === "scrobbles" ? rows.ids : undefined;
@@ -279,7 +281,8 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
 
   const removePicked = () =>
     bulk.run(async () => {
-      await api<ScrobblesDeleted>("/scrobbles/delete", { body: { ids: [...picked!] } });
+      const result = await api<ScrobblesDeleted>("/scrobbles/delete", { body: { ids: [...picked!] } });
+      reportReceipt(result);
       stopPicking();
       invalidateAll();
     });

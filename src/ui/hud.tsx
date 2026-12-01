@@ -5,6 +5,7 @@ import { t, tx } from "../i18n";
 import { useAuth, useLive } from "../lib";
 import { Avatar } from "./base";
 import { NoticeText } from "./notice";
+import { ScrobbleReceiptItem, useScrobbleReceipts } from "./scrobble-receipt";
 import { Username } from "./username";
 import type { DmUser } from "../../shared/dm";
 import { EVENT_CHANGE } from "../../shared/event-notifications";
@@ -31,6 +32,7 @@ function message(from: DmUser, body: string, where?: string) {
 export function Hud() {
   const { me } = useAuth();
   const { pathname } = useLocation();
+  const { receipts, dropReceipt } = useScrobbleReceipts();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const add = (toast: Toast) => {
     if (toast.to === pathname) return;
@@ -67,9 +69,12 @@ export function Hud() {
     }
   });
 
-  if (!toasts.length) return null;
+  if (!toasts.length && !receipts.length) return null;
   return (
-    <ol className="hud" aria-live="polite">
+    <ol className={receipts.length ? "hud hud-with-receipts" : "hud"} aria-live="polite">
+      {receipts.map((notice) => (
+        <ScrobbleReceiptItem key={notice.key} notice={notice} drop={dropReceipt} />
+      ))}
       {toasts.map((toast) => (
         <HudItem key={toast.id} toast={toast} onDone={() => drop(toast.id)} />
       ))}

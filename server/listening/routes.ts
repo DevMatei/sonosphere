@@ -6,6 +6,7 @@ import { charge } from "../kv";
 import { listeningChanged } from "../realtime";
 import { clean } from "../util";
 import * as repo from "./repo";
+import { undoReceipt } from "./receipts";
 import { editScrobble, editScrobbles, importLoved, scrobbleMany, setNowPlaying, type ScrobbleInput } from "./service";
 import type { Ok } from "../../shared/auth";
 import type {
@@ -75,30 +76,44 @@ router.patch<ScrobbleEdited>("/api/scrobble/:id", async (c) => {
   const s = await ownScrobble(c);
   const scope = oneOf(c.body.scope, SCOPES);
   // with a scope, the same correction goes to every play sharing this one's track, album or artist
-  let changed = 1;
-  if (scope) changed = await editScrobbles(s, scope, c.body);
-  else await editScrobble(s.id, c.body);
+  if (scope) {
+    const result = await editScrobbles(s, scope, c.body);
+    listeningChanged(s.userId, "scrobbles");
+    return { ok: true, ...result };
+  }
+  await editScrobble(s.id, c.body);
   listeningChanged(s.userId, "scrobbles");
-  return { ok: true, changed };
+  return { ok: true, changed: 1 };
 });
 
 router.post<ScrobblesDeleted>("/api/scrobbles/delete", async (c) => {
   const u = need(c);
-  const raw = Array.isArray(c.body.ids) ? c.body.ids : [];
-  const ids = raw.map(Number).filter(Number.isInteger).slice(0, 1000);
+  const ids = (Array.isArray(c.body.ids) ? c.body.ids : [])
+    .map(int)
+    .filter((id): id is number => id !== null && id > 0 && id <= 2147483647)
+    .slice(0, 1000);
   if (!ids.length) bad("pickLeastOneScrobble");
-  const deleted = await repo.deleteScrobbles(u.id, ids);
-  if (deleted) listeningChanged(u.id, "scrobbles");
-  return { deleted };
+  const result = await repo.deleteScrobbles(u.id, ids);
+  if (result.deleted) listeningChanged(u.id, "scrobbles");
+  return result;
 });
 
 router.post<ScrobblesDeleted>("/api/scrobbles/delete-by", async (c) => {
   const u = need(c);
   const scope = oneOf(c.body.scope, SCOPES) ?? bad("chooseWhatRemoveScrobbles");
   const item = await requireItem(scope, c.body.id, [scope]);
-  const deleted = await repo.deleteScrobblesBy(u.id, scope, item.row.id);
-  if (deleted) listeningChanged(u.id, "scrobbles");
-  return { deleted };
+  const result = await repo.deleteScrobblesBy(u.id, scope, item.row.id);
+  if (result.deleted) listeningChanged(u.id, "scrobbles");
+  return result;
+});
+
+router.post<Ok>("/api/scrobbles/undo", async (c) => {
+  const u = need(c);
+  const id = c.body.id;
+  if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) return missing("scrobbleUndoUnavailable");
+  await undoReceipt(u.id, id);
+  listeningChanged(u.id, "scrobbles");
+  return { ok: true };
 });
 
 router.post<LovedImported>("/api/love/import", async (c) => {

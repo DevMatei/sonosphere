@@ -3198,6 +3198,11 @@
     font-size: 14px;
     line-height: 1.4;
   }
+  .hud-with-receipts {
+    max-height: 50dvh;
+    overflow-y: auto;
+    pointer-events: auto;
+  }
   .hud-body {
     flex: 1;
     min-width: 0;

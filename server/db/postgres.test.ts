@@ -323,16 +323,83 @@ integration(
       track: "Corrected",
       album: "Second",
     });
-    expect(changed).toBe(2);
+    expect(changed).toMatchObject({ changed: 2, receipt: { removed: 1 } });
     const remaining = await fresh`SELECT id, track_id, played_at FROM scrobbles WHERE user_id = 1 ORDER BY played_at`;
     expect([...remaining]).toEqual([
       { id: 1, track_id: 2, played_at: 10 },
       { id: 2, track_id: 2, played_at: 11 },
     ]);
     expect(await tally(fresh)).toEqual(["album:2:2", "artist:3:2", "track:2:2"]);
+
+    const { undoReceipt } = await import("../listening/receipts");
+    await undoReceipt(1, changed.receipt!.id);
+    expect(await tally(fresh)).toEqual([
+      "album:1:2",
+      "album:2:1",
+      "artist:1:2",
+      "artist:2:2",
+      "artist:3:1",
+      "track:1:2",
+      "track:2:1",
+    ]);
+    await expect(undoReceipt(1, changed.receipt!.id)).rejects.toMatchObject({ status: 404 });
   },
   30_000
 );
+
+integration("bulk-delete undo is owned, atomic on collision, and expires", async () => {
+  const { undoReceipt, pruneScrobbleReceipts } = await import("../listening/receipts");
+  await fresh`INSERT INTO scrobbles (id, user_id, track_id, artist_id, album_id, played_at, source, sent_track)
+    VALUES (501, 1, 1, 1, 1, 1001, 'fixture', 'Raw title'), (502, 1, 1, 1, 1, 1002, 'fixture', NULL)`;
+  const { deleted, receipt } = await listening.deleteScrobbles(1, [501, 502, 502]);
+  expect(deleted).toBe(2);
+  const id = receipt!.id;
+  await expect(undoReceipt(2, id)).rejects.toMatchObject({ status: 404 });
+  await fresh`INSERT INTO scrobbles (id, user_id, track_id, artist_id, played_at) VALUES (503, 1, 1, 1, 1001)`;
+  await expect(undoReceipt(1, id)).rejects.toMatchObject({ status: 409 });
+  expect([...(await fresh`SELECT id FROM scrobbles WHERE id IN (501, 502, 503)`)]).toEqual([{ id: 503 }]);
+  await fresh`DELETE FROM scrobbles WHERE id = 503`;
+  const outcomes = await Promise.allSettled([undoReceipt(1, id), undoReceipt(1, id)]);
+  expect(outcomes.map((outcome) => outcome.status).sort()).toEqual(["fulfilled", "rejected"]);
+  expect([...(await fresh`SELECT id, source, sent_track FROM scrobbles WHERE id IN (501, 502) ORDER BY id`)]).toEqual([
+    { id: 501, source: "fixture", sent_track: "Raw title" },
+    { id: 502, source: "fixture", sent_track: null },
+  ]);
+  const scoped = await listening.deleteScrobblesBy(1, "track", 1);
+  expect(scoped.deleted).toBeGreaterThanOrEqual(2);
+  await undoReceipt(1, scoped.receipt!.id);
+  const expiring = await listening.deleteScrobbles(1, [501, 502]);
+  await fresh`UPDATE scrobble_receipts SET expires_at = 0 WHERE id = ${expiring.receipt!.id}`;
+  await expect(undoReceipt(1, expiring.receipt!.id)).rejects.toMatchObject({ status: 404 });
+  await pruneScrobbleReceipts(client.db);
+  expect(await fresh`SELECT id FROM scrobble_receipts WHERE id = ${expiring.receipt!.id}`).toHaveLength(0);
+});
+
+integration("scoped edit receipts span batches and reject subsequent edits even if values match", async () => {
+  const { undoReceipt } = await import("../listening/receipts");
+  await fresh`INSERT INTO scrobbles (id, user_id, track_id, artist_id, album_id, played_at)
+    SELECT 10000 + n, 1, 1, 1, 1, 10000 + n FROM generate_series(1, 1001) AS n`;
+  const source = (await listening.findScrobble(1, 10001))!;
+  const edited = await listening.refileScrobbles(source, {
+    scope: "track",
+    artist: "Other",
+    track: "Corrected",
+    album: "Second",
+  });
+  expect(edited.changed).toBeGreaterThanOrEqual(1001);
+  await fresh`UPDATE scrobbles SET source = 'changed' WHERE id = 11001`;
+  await fresh`UPDATE scrobbles SET source = 'web' WHERE id = 11001`;
+  await expect(undoReceipt(1, edited.receipt!.id)).rejects.toMatchObject({ status: 409 });
+  const [remaining] =
+    await fresh`SELECT count(*)::int AS n FROM scrobbles WHERE id BETWEEN 10001 AND 11001 AND track_id = 2`;
+  expect(remaining?.n).toBe(1001);
+  const removed = await listening.deleteScrobblesBy(1, "track", 2);
+  await undoReceipt(1, removed.receipt!.id);
+  const [reinstated] =
+    await fresh`SELECT count(*)::int AS n FROM scrobbles WHERE id BETWEEN 10001 AND 11001 AND track_id = 2`;
+  expect(reinstated?.n).toBe(1001);
+  await fresh`DELETE FROM scrobbles WHERE id BETWEEN 10001 AND 11001`;
+});
 
 integration("people's latest tracks follow scrobble changes and current privacy", async () => {
   const { lastTracks } = await import("../users/repo");

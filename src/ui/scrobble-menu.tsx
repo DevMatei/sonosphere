@@ -12,6 +12,7 @@ import type { CorrectionScopePreview, EditScope, RecentTrack, ScrobbleEdited } f
 import { scrobbleUrl } from "../../shared/paths";
 
 import { CorrectionPreview } from "./scrobble-correction-preview";
+import { useReportScrobbleReceipt } from "./scrobble-receipt";
 
 type Scope = "one" | EditScope;
 const toScope = (v: string): Scope => (v === "track" || v === "album" || v === "artist" ? v : "one");
@@ -147,6 +148,7 @@ function EditScrobble({ row, onClose, onSaved }: { row: RecentTrack; onClose: ()
   const [scope, setScope] = useState<Scope>("one");
   const act = useAction();
   const counts = useApi<CorrectionScopePreview>(`/scrobble/${row.id}/scope`).data;
+  const reportReceipt = useReportScrobbleReceipt();
 
   const field = (k: keyof typeof f, label: string) => (
     <label>
@@ -170,11 +172,14 @@ function EditScrobble({ row, onClose, onSaved }: { row: RecentTrack; onClose: ()
   const save = (e: FormEvent) => {
     e.preventDefault();
     act.run(async () => {
-      await api<ScrobbleEdited>(`/scrobble/${row.id}`, {
+      const result = await api<ScrobbleEdited>(`/scrobble/${row.id}`, {
         method: "PATCH",
         body: scope === "one" ? f : { ...f, scope },
       });
-      if (scope !== "one") invalidateAll();
+      if (scope !== "one") {
+        reportReceipt(result);
+        invalidateAll();
+      }
       onSaved();
       onClose();
     });

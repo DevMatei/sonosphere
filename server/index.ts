@@ -21,6 +21,7 @@ import { drainImageDeletes, sweepUnused } from "./images/repo";
 import { warmStandings } from "./home/repo";
 import { startDm } from "./dm/routes";
 import { dropExpiredNowPlaying, ensureTallies, verifyTallies } from "./listening/repo";
+import { pruneScrobbleReceipts } from "./listening/receipts";
 import { upgrade, websocket, type SocketData } from "./realtime";
 import { publicPlayingOpenApi, publicPlayingRoutes, publicPlayingWebsocket } from "./listening/public";
 import { startTasteWorker } from "./recommend/worker";
@@ -166,6 +167,12 @@ const server = Bun.serve<SocketData>({
 const readinessServer = serveReadinessSocket(process.env.READINESS_SOCKET, checkReadiness);
 
 const housekeeping = [
+  {
+    name: "scrobble-receipts",
+    every: 60_000,
+    budget: 60_000,
+    run: () => pruneScrobbleReceipts(housekeepingDb),
+  },
   { name: "tokens", every: 10 * 60_000, budget: 60_000, run: () => dropStaleTokens(housekeepingDb) },
   {
     name: "email-tokens",

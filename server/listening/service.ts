@@ -469,7 +469,7 @@ export async function editScrobble(id: number, input: ScrobbleInput): Promise<vo
 }
 
 /** Names are used as typed (no community corrections). Returns how many plays changed. */
-export async function editScrobbles(src: repo.Scrobble, scope: EditScope, input: ScrobbleInput): Promise<number> {
+export async function editScrobbles(src: repo.Scrobble, scope: EditScope, input: ScrobbleInput) {
   if (scope === "album" && !src.albumId) bad("scrobbleNoAlbumEdit");
   const artist = clean(input.artist) || bad("artistRequired");
   const track = clean(input.track);
