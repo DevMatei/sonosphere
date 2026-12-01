@@ -1,4 +1,10 @@
 export default {
+  sessionBrowserOnOs: "{browser} on {os}",
+  signOutSessionLabel: "Sign out {device}, {activity}",
+  signOutSessionTitle: "Sign out this session?",
+  signOutSessionBody: "This will end the session for {device} ({activity}).",
+  signOutOtherSessionsTitle: "Sign out all other devices?",
+  signOutOtherSessionsBody: "This will end every other web session for your account. This device will stay signed in.",
   pixelCassette: "Pocket Cassette",
   pixelTapeLoop: "Tape Loop",
   pixelStereo: "Stereo Hearts",
