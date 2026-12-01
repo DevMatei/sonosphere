@@ -13,17 +13,21 @@ const services = [
   ["youtube", "YouTube", "youtube", "#ff0033"],
 ] as const;
 
+// Finished answers only; a pending one is asked again while the menu is open.
+const found = new Map<string, TrackLinksLookup>();
+
 export function OpenIn({ artist, title }: { artist: string; title: string }) {
-  return <TrackLinksMenu key={JSON.stringify([artist, title])} artist={artist} title={title} />;
+  const key = JSON.stringify([artist, title]);
+  return <TrackLinksMenu key={key} cacheKey={key} artist={artist} title={title} />;
 }
 
-function TrackLinksMenu({ artist, title }: { artist: string; title: string }) {
-  const [result, setResult] = useState<TrackLinksLookup | null>(null);
+function TrackLinksMenu({ cacheKey, artist, title }: { cacheKey: string; artist: string; title: string }) {
+  const [result, setResult] = useState<TrackLinksLookup | null>(found.get(cacheKey) ?? null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!open) return;
+    if (!open || found.has(cacheKey)) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const deadline = Date.now() + 12_000;
@@ -33,7 +37,10 @@ function TrackLinksMenu({ artist, title }: { artist: string; title: string }) {
         const links = await api<TrackLinksLookup>(`/track/links${qs({ artist, track: title })}`);
         if (!active) return;
         setResult(links);
-        if (!links.pending) return;
+        if (!links.pending) {
+          found.set(cacheKey, links);
+          return;
+        }
         if (Date.now() < deadline) {
           timer = setTimeout(load, 750);
           return;
@@ -48,7 +55,7 @@ function TrackLinksMenu({ artist, title }: { artist: string; title: string }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [artist, title, open, retry]);
+  }, [cacheKey, artist, title, open, retry]);
   const external = { target: "_blank", rel: "noopener noreferrer" } as const;
   const listed = result ? services.filter(([key]) => result[key]) : [];
   const button = {
