@@ -1828,9 +1828,9 @@ async function rebuildTallies(conn: Conn = db, run: TxRunner = transactRetry): P
       sql`, `
     )})`;
     await run(async (tx) => {
-      // The same advisory lock scrobble writes take in shared mode: a chunk never races ingestion, but the
-      // tables stay open to readers and the next chunk waits for no full-table lock.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${SCROBBLE_CHANGE_LOCK})`);
+      // Not every scrobble write takes the change lock, so only a table lock keeps a chunk from racing them; it still
+      // lets readers through.
+      await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
       await tx.delete(userArtists).where(inArray(userArtists.userId, chunk));
       await tx.execute(sql`
         INSERT INTO ${userArtists} (user_id, artist_id, plays)

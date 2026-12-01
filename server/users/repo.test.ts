@@ -71,7 +71,6 @@ const personRow = (overrides: { privateListening?: boolean; id?: number } = {}) 
   "US",
   "pic",
   overrides.privateListening ?? false,
-  42,
   true,
   [{ slot: "frame", id: "frame.laurel", options: {} }],
   "Song",
@@ -79,8 +78,8 @@ const personRow = (overrides: { privateListening?: boolean; id?: number } = {}) 
   123,
 ];
 
-test("follower pages load playcounts, follow state, cosmetics and last track in one query", async () => {
-  state.rows = [[personRow()]];
+test("follower pages load follow state, cosmetics and last track in one query and batch the playcounts", async () => {
+  state.rows = [[personRow()], [[2, 42]]];
 
   const [person] = await repo.followerPage(9, 25, 0, 9);
 
@@ -99,7 +98,8 @@ test("follower pages load playcounts, follow state, cosmetics and last track in 
     isFollowing: true,
     lastTrack: { title: "Song", artist: "Artist", playedAt: 123 },
   });
-  expect(state.queries).toHaveLength(1);
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[1]!.sql).toContain('from "user_tracks"');
   const sql = state.queries[0]!.sql.toLowerCase();
   expect(sql).toContain("left join lateral");
   expect(sql).toContain("user_equipped");
@@ -148,10 +148,11 @@ test("following and unfollowing forget cached counts", async () => {
 });
 
 test("private listeners appear without their play count unless viewing themselves", async () => {
-  state.rows = [[personRow({ privateListening: true })], [personRow({ privateListening: true })]];
+  state.rows = [[personRow({ privateListening: true })], [personRow({ privateListening: true })], [[2, 42]]];
   const [hidden] = await repo.followerPage(9, 25, 0, 9);
   const [own] = await repo.followerPage(9, 25, 0, 2);
 
   expect(hidden).not.toHaveProperty("playcount");
   expect(own.playcount).toBe(42);
+  expect(state.queries).toHaveLength(3);
 });

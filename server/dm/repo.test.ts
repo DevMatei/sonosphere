@@ -270,13 +270,13 @@ test("listThreads filters by box, clearing and cursor", async () => {
   expect(await repo.listThreads(7, "requests", 500, 20)).toHaveLength(2);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('"dm_threads"."status" =');
+  expect(query!.sql).toContain(`"dm_threads"."status" = 'request'`);
   expect(query!.sql).toContain('"requester_id" <>');
   expect(query!.sql).toContain('"dm_threads"."last_message_id" > case');
   expect(query!.sql).not.toContain("dm_messages");
   expect(query!.sql).toContain('"dm_threads"."last_at" <');
   expect(query!.sql).toContain('order by "dm_threads"."last_at" desc');
-  expect(query!.params).toEqual([7, 7, "request", 7, 7, 500, 20]);
+  expect(query!.params).toEqual([7, 7, 7, 7, 500, 20]);
 });
 
 test("listThreads shows the inbox an accepted thread or one you started", async () => {
