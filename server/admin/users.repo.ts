@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   gte,
   inArray,
   isNotNull,
@@ -376,11 +377,16 @@ const threadsOf = (id: number) => or(eq(dmThreads.userLo, id), eq(dmThreads.user
 
 // Staff actions on the account, on its profile, or reading its conversations.
 export function userHistory(id: number, limit: number): Promise<AuditRow[]> {
-  const theirThreads = db.select({ id: dmThreads.id }).from(dmThreads).where(threadsOf(id));
+  const isTheirThread = exists(
+    db
+      .select({ id: dmThreads.id })
+      .from(dmThreads)
+      .where(and(eq(dmThreads.id, auditLog.targetId), threadsOf(id)))
+  );
   const where = or(
     eq(auditLog.subjectId, id),
     and(eq(auditLog.targetType, "user"), eq(auditLog.targetId, id)),
-    and(eq(auditLog.targetType, "dm_thread"), inArray(auditLog.targetId, theirThreads))
+    and(eq(auditLog.targetType, "dm_thread"), isTheirThread)
   );
   return auditRows(where, limit, 0);
 }
