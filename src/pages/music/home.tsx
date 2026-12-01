@@ -113,6 +113,8 @@ let friendsRefreshFailed = false;
 
 function FriendsListening({ me }: { me: string }) {
   const [friends, setFriends] = useState<FriendActivity[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const retry = useRef<() => void>(() => {});
   const section = useRef<HTMLElement>(null);
   const onScreen = useRef(true);
   useEffect(() => {
@@ -126,26 +128,33 @@ function FriendsListening({ me }: { me: string }) {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [friends.length > 0]);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     let pending = false;
-    const refresh = async () => {
-      if (document.hidden || !onScreen.current || pending) return;
+    const load = async (force = false) => {
+      if (pending || (!force && (document.hidden || !onScreen.current))) return;
       pending = true;
+      if (force) setStatus("loading");
       await api<Friends>("/home/friends", { signal: controller.signal })
         .then((r) => {
           friendsRefreshFailed = false;
-          if (!controller.signal.aborted) setFriends(r.items);
+          if (controller.signal.aborted) return;
+          setFriends(r.items);
+          setStatus("ready");
         })
         .catch((e) => {
-          if (controller.signal.aborted || friendsRefreshFailed) return;
+          if (controller.signal.aborted) return;
+          setStatus("failed");
+          if (friendsRefreshFailed) return;
           friendsRefreshFailed = true;
           log.debug("could not refresh friends listening", { error: e });
         });
       pending = false;
     };
-    void refresh();
+    const refresh = () => void load();
+    retry.current = () => void load(true);
+    void load(true);
     const timer = setInterval(refresh, FRIENDS_EVERY);
     document.addEventListener("visibilitychange", refresh);
     return () => {
@@ -154,7 +163,6 @@ function FriendsListening({ me }: { me: string }) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
-  if (!friends.length) return null;
   return (
     <Section
       sectionRef={section}
@@ -162,41 +170,53 @@ function FriendsListening({ me }: { me: string }) {
       more={`${userUrl(me)}/following`}
       moreLabel={t("music.following")}
     >
-      <ul className="feed">
-        {friends.slice(0, 8).map((f) => (
-          <li key={f.user.username}>
-            <Avatar user={f.user} />
-            <div className="grow">
-              <span>
-                <Link className="strong" to={userUrl(f.user.username)}>
-                  <Username user={f.user} />
-                </Link>
-                <UserLabels name={f.user.username} />
-              </span>
-              <span className="muted">
-                {tx("music.trackByArtist", {
-                  track: <Link to={trackUrl(f.track.artist, f.track.title)}>{f.track.title}</Link>,
-                  artist: <Link to={artistUrl(f.track.artist)}>{f.track.artist}</Link>,
-                })}
-              </span>
-            </div>
-            {f.nowPlaying ? (
-              <span className="np small">
-                {t("music.scrobblingNow")}{" "}
-                <i className="eq">
-                  <i />
-                  <i />
-                  <i />
-                </i>
-              </span>
-            ) : (
-              "playedAt" in f.track && (
-                <span className="muted small">{date(f.track.playedAt, { day: "numeric", month: "short" })}</span>
-              )
-            )}
-          </li>
-        ))}
-      </ul>
+      <div role="status">
+        {status === "loading" && <p className="muted">{t("common.loading")}</p>}
+        {status === "failed" && <p>{t("music.friendsListeningFailed")}</p>}
+        {status === "ready" && !friends.length && <p className="muted">{t("music.friendsListeningEmpty")}</p>}
+      </div>
+      {status === "failed" && (
+        <Button kind="btn ghost" onClick={() => retry.current()}>
+          {t("common.tryAgain")}
+        </Button>
+      )}
+      {!!friends.length && (
+        <ul className="feed">
+          {friends.slice(0, 8).map((f) => (
+            <li key={f.user.username}>
+              <Avatar user={f.user} />
+              <div className="grow">
+                <span>
+                  <Link className="strong" to={userUrl(f.user.username)}>
+                    <Username user={f.user} />
+                  </Link>
+                  <UserLabels name={f.user.username} />
+                </span>
+                <span className="muted">
+                  {tx("music.trackByArtist", {
+                    track: <Link to={trackUrl(f.track.artist, f.track.title)}>{f.track.title}</Link>,
+                    artist: <Link to={artistUrl(f.track.artist)}>{f.track.artist}</Link>,
+                  })}
+                </span>
+              </div>
+              {f.nowPlaying ? (
+                <span className="np small">
+                  {t("music.scrobblingNow")}{" "}
+                  <i className="eq">
+                    <i />
+                    <i />
+                    <i />
+                  </i>
+                </span>
+              ) : (
+                "playedAt" in f.track && (
+                  <span className="muted small">{date(f.track.playedAt, { day: "numeric", month: "short" })}</span>
+                )
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </Section>
   );
 }

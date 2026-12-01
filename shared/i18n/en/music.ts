@@ -184,6 +184,8 @@ export default {
   playMix: "Play your mix",
   playRecommendations: "Play your recommendations",
   friendsListening: "Friends' listening",
+  friendsListeningEmpty: "No recent listening from people you follow.",
+  friendsListeningFailed: "Couldn't load friends' listening.",
   following: "Following",
   trackByArtist: "{track} by {artist}",
   scrobblingNow: "Scrobbling now",
