@@ -594,22 +594,32 @@ test("sets anonymous edge caching and answers conditional requests", async () =>
   }
 });
 
-test("answers conditional requests from the cached ETag without serialising again", async () => {
+test("answers anonymous conditional requests without invoking the handler or serialising again", async () => {
   const router = new Router();
   let serialisations = 0;
+  let calls = 0;
   const payload = {
     toJSON: () => {
       serialisations++;
       return { charts: [] };
     },
   };
-  router.get("/api/expensive", () => payload, { edgeMaxAge: 60 });
+  router.get(
+    "/api/expensive",
+    () => {
+      calls++;
+      return payload;
+    },
+    { edgeMaxAge: 60 }
+  );
   state.user = null;
   state.actor = null;
 
   const first = await handle(router, "/api/expensive");
   expect(first.status).toBe(200);
+  expect(first.headers.get("cache-control")).toBe("private, no-cache");
   expect(serialisations).toBe(1);
+  expect(calls).toBe(1);
   const etag = first.headers.get("etag")!;
 
   const revalidated = await handle(router, "/api/expensive", { headers: { "if-none-match": etag } });
@@ -621,6 +631,7 @@ test("answers conditional requests from the cached ETag without serialising agai
   const stale = await handle(router, "/api/expensive", { headers: { "if-none-match": '"other"' } });
   expect(stale.status).toBe(200);
   expect(serialisations).toBe(2);
+  expect(calls).toBe(2);
 });
 
 test("still sets an ETag when Cloudflare caching is off", async () => {
