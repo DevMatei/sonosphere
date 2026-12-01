@@ -28,6 +28,7 @@ import {
   Older,
   moreButton,
   useMarkRead,
+  JumpToLatest,
   useMessagePane,
   useTypingScroll,
 } from "./shared";
@@ -85,7 +86,10 @@ export function GroupConversation({ id }: { id: number }) {
   const g = d?.group;
   const myId = me!.id;
   const members = g?.members;
-  const { scroller, older, olderFailed, loadOlder, lastId } = useMessagePane<DmGroupMessage, DmGroupPage>(path, d);
+  const { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest } = useMessagePane<
+    DmGroupMessage,
+    DmGroupPage
+  >(path, d, myId);
 
   useLive((e) => {
     if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
@@ -169,7 +173,7 @@ export function GroupConversation({ id }: { id: number }) {
           <GroupInfo key={d.group.id} d={d} onDone={() => setInfo(false)} />
         </div>
       ) : (
-        <div className="dm-scroll" ref={scroller}>
+        <div className="dm-scroll" ref={scroller} onScroll={onScroll}>
           <Older more={d.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
           {!d.more && (
             <p className="dm-start muted small">
@@ -218,6 +222,7 @@ export function GroupConversation({ id }: { id: number }) {
           <GroupTyping id={id} scroller={scroller} />
         </div>
       )}
+      {!info && <JumpToLatest show={unseen} onJump={jumpToLatest} />}
       {!info &&
         (d.can ? (
           <Composer

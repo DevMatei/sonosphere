@@ -5809,6 +5809,10 @@
     padding: 16px 18px;
     overscroll-behavior: contain;
   }
+  .dm-jump.dm-jump {
+    align-self: center;
+    margin-block: 6px;
+  }
   .dm-start {
     text-align: center;
     max-width: 440px;

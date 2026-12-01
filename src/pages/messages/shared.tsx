@@ -177,24 +177,52 @@ export const moreButton = () =>
 type Paged<M> = { messages: M[]; more: boolean };
 
 // Stick to the newest message, but hold the view still when earlier messages are prepended.
-export function useMessagePane<M extends { id: number }, T extends Paged<M>>(path: string, data: T | null) {
+const nearBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+
+export function useMessagePane<M extends { id: number; from: number }, T extends Paged<M>>(
+  path: string,
+  data: T | null,
+  myId: number
+) {
   const scroller = useRef<HTMLDivElement>(null);
   const keep = useRef<number | null>(null);
+  const pinned = useRef(true);
+  const seenLast = useRef(0);
   const [older, setOlder] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
-  const lastId = data?.messages.at(-1)?.id ?? 0;
+  const [unseen, setUnseen] = useState(false);
+  const last = data?.messages.at(-1);
+  const lastId = last?.id ?? 0;
   const firstId = data?.messages[0]?.id ?? 0;
 
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    const arrived = seenLast.current !== 0 && lastId !== seenLast.current;
+    seenLast.current = lastId;
     if (keep.current != null) {
       el.scrollTop = el.scrollHeight - keep.current;
       keep.current = null;
-    } else {
+    } else if (!arrived || pinned.current || last?.from === myId) {
       el.scrollTop = el.scrollHeight;
+      setUnseen(false);
+    } else {
+      setUnseen(true);
     }
   }, [lastId, firstId]);
+
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    pinned.current = nearBottom(el);
+    if (pinned.current) setUnseen(false);
+  };
+
+  const jumpToLatest = () => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    setUnseen(false);
+  };
 
   const loadOlder = async () => {
     if (older) return;
@@ -215,7 +243,7 @@ export function useMessagePane<M extends { id: number }, T extends Paged<M>>(pat
     }
   };
 
-  return { scroller, older, olderFailed, loadOlder, lastId };
+  return { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest };
 }
 
 export function useTypingScroll(scroller: RefObject<HTMLDivElement | null>, count: number) {
@@ -224,7 +252,7 @@ export function useTypingScroll(scroller: RefObject<HTMLDivElement | null>, coun
     if (previous.current === count) return;
     previous.current = count;
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && nearBottom(el)) el.scrollTop = el.scrollHeight;
   }, [count, scroller]);
 }
 
@@ -460,6 +488,15 @@ export const DayDivider = ({ prev, at }: { prev: Msg | undefined; at: number }) 
       <span>{dayLabel(at)}</span>
     </div>
   ) : null;
+
+export function JumpToLatest({ show, onJump }: { show: boolean; onJump: () => void }) {
+  if (!show) return null;
+  return (
+    <Button kind="btn small dm-jump" type="button" onClick={onJump}>
+      {t("messages.newMessagesBelow")}
+    </Button>
+  );
+}
 
 export function Older({
   more,

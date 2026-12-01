@@ -18,6 +18,7 @@ import {
   moreButton,
   setBlocked,
   useMarkRead,
+  JumpToLatest,
   useMessagePane,
   useTypingScroll,
 } from "./shared";
@@ -62,7 +63,11 @@ export function Conversation({ id, back }: { id: number; back: string }) {
   const thread = d?.thread;
   const myId = me!.id;
   const username = thread?.user.username ?? "";
-  const { scroller, older, olderFailed, loadOlder, lastId } = useMessagePane(threadPath(id), d);
+  const { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest } = useMessagePane(
+    threadPath(id),
+    d,
+    myId
+  );
   const counted = (r: { counts: DmCounts }) => setMe({ ...me!, dm: r.counts });
   const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
   const who = useCallback((uid: number) => (uid === myId ? t("messages.you") : username), [myId, username]);
@@ -209,7 +214,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
           />
         </DropdownMenu>
       </Head>
-      <div className="dm-scroll" ref={scroller}>
+      <div className="dm-scroll" ref={scroller} onScroll={onScroll}>
         <Older more={d.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
         {!d.more && (
           <p className="dm-start muted small">{tx("messages.startWith", { name: <Username user={other} /> })}</p>
@@ -245,6 +250,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
         </ol>
         <DirectTyping id={id} myId={myId} other={other} scroller={scroller} />
       </div>
+      <JumpToLatest show={unseen} onJump={jumpToLatest} />
       {footer}
       {reporting > 0 && <ReportButton type="dm" id={reporting} open onClose={() => setReporting(0)} />}
     </>

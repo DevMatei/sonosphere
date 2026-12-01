@@ -28,6 +28,7 @@ export default {
   react: "React",
   loading: "Loading…",
   showEarlier: "Show earlier messages",
+  newMessagesBelow: "New messages below",
   earlierFailed: "Couldn't load earlier messages.",
   backToMessages: "Back to messages",
   wantsToMessage: "{name} wants to message you.",
