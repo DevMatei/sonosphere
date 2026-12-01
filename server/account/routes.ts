@@ -12,7 +12,7 @@ import type { UsernameChanged, UsernameStatus } from "../../shared/account";
 import { countryName } from "../../shared/countries";
 import { isLocale } from "../../shared/i18n/core";
 import { profileLinks } from "../../shared/profile-links";
-import { PLAYBACK_SOURCES } from "../../shared/playback";
+import { PLAYBACK_SOURCES, type PlaybackSource } from "../../shared/playback";
 import { isUsernameFont } from "../../shared/username-fonts";
 import { profileColors } from "./profile-accent";
 import { listeningChanged, listeningProfileChanged } from "../realtime";
@@ -27,7 +27,7 @@ import { EMAIL_KINDS, EMAIL_MODES } from "../../shared/notifications";
 import { clean, now } from "../util";
 import * as repo from "./repo";
 import type { ProfileSaved, ScrobblesCleared } from "../../shared/account";
-import type { MeResponse, Ok } from "../../shared/auth";
+import type { Me, MeResponse, Ok } from "../../shared/auth";
 
 export const router = new Router();
 
@@ -57,8 +57,7 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
   const usernameFont = b.usernameFont;
   if (usernameFont !== undefined && !isUsernameFont(usernameFont)) return bad("chooseUsernameFontFromList");
   const colors = profileColors(b.profileAccent, b.profileAccentEnd);
-  const profileLinksJson =
-    b.links === undefined ? undefined : JSON.stringify(profileLinks(b.links) ?? bad("invalidProfileLinks"));
+  const links = b.links === undefined ? undefined : (profileLinks(b.links) ?? bad("invalidProfileLinks"));
   const email = b.email === undefined ? undefined : clean(b.email, 200).toLowerCase();
   if (email !== undefined && !validEmail(email)) bad("enterValidEmailAddress");
   const nextEmail = email !== u.email ? email : undefined;
@@ -70,7 +69,8 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
   const givenCountry = b.country == null ? undefined : clean(b.country, 60);
   const country = givenCountry && givenCountry !== u.country ? countryName(givenCountry) : givenCountry;
   if (givenCountry && !country) bad("pickCountryFromList");
-  const publicFields = { realname, pronouns, about, country, profileLinks: profileLinksJson, usernameFont, ...colors };
+  const publicChanges = { realname, pronouns, about, country, usernameFont, ...colors };
+  const publicFields = { ...publicChanges, profileLinks: links === undefined ? undefined : JSON.stringify(links) };
 
   const dmPolicy = b.dmPolicy === undefined ? undefined : (oneOf(b.dmPolicy, POLICIES) ?? bad("pickWhoMessage"));
   const emailNotify =
@@ -80,26 +80,24 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
           b.emailNotify,
           EMAIL_MODES.map((m) => m[0])
         ) ?? bad("pickHowOftenGetEmails"));
-  let emailMuted: string | undefined;
+  let emailMuted: string[] | undefined;
   if (Array.isArray(b.emailMuted)) {
     const picked: unknown[] = b.emailMuted;
-    emailMuted = EMAIL_KINDS.map((k) => k[0])
-      .filter((k) => picked.includes(k))
-      .join(",");
+    emailMuted = EMAIL_KINDS.map((k) => k[0]).filter((k) => picked.includes(k));
   }
   const theme = b.theme === undefined ? undefined : (oneOf(b.theme, ["light", "system", "dark"]) ?? bad("pickTheme"));
-  const locale = b.locale === undefined || b.locale === "" || isLocale(b.locale) ? b.locale : bad("pickLanguage");
-  let playbackOrder: string | undefined;
+  const locale: Me["locale"] | undefined =
+    b.locale === undefined ? undefined : b.locale === "" ? "" : isLocale(b.locale) ? b.locale : bad("pickLanguage");
+  let playbackOrder: PlaybackSource[] | undefined;
   if (b.playbackOrder !== undefined) {
     const picked = b.playbackOrder;
     const whole =
       Array.isArray(picked) &&
       picked.length === PLAYBACK_SOURCES.length &&
       PLAYBACK_SOURCES.every((s) => picked.includes(s));
-    playbackOrder = whole ? picked.join(",") : bad("pickPlaybackSource");
+    playbackOrder = whole ? (picked as PlaybackSource[]) : bad("pickPlaybackSource");
   }
-  const fields = {
-    ...publicFields,
+  const preferences = {
     useProfileTheme,
     hideRecent: b.hideRecent === undefined ? undefined : bool(b.hideRecent, u.hideRecent),
     privateListening: b.privateListening === undefined ? undefined : bool(b.privateListening, u.privateListening),
@@ -112,6 +110,13 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
     locale,
     playbackOrder,
   };
+  const fields = {
+    ...publicFields,
+    ...preferences,
+    emailMuted: emailMuted?.join(","),
+    playbackOrder: playbackOrder?.join(","),
+  };
+  const saved: ProfileSaved = { user: { id: u.id, ...publicChanges, links, ...preferences, pendingEmail: nextEmail } };
   const publicKeys = Object.keys(publicFields) as (keyof typeof publicFields)[];
   const hasPublicFields = publicKeys.some((key) => publicFields[key] !== undefined);
   const validatePublicChanges = (current: Viewer) => {
@@ -140,12 +145,12 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
   const listeningFieldsChanged = fields.hideRecent !== undefined || fields.privateListening !== undefined;
 
   if (!hasPublicFields && nextEmail === undefined && emailNotify === undefined) {
-    const updated = await repo.updateProfile(db, u, fields);
+    await repo.updateProfile(db, u, fields);
     if (listeningFieldsChanged) listeningProfileChanged(u.id);
-    return { user: await me(updated, c.actor) };
+    return saved;
   }
 
-  const updated = await transact(async (tx) => {
+  await transact(async (tx) => {
     const current = await repo.lockProfile(tx, u.id);
     validatePublicChanges(current);
 
@@ -158,11 +163,10 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
     const digestAt = emailNotify !== undefined && emailNotify !== current.emailNotify ? now() : undefined;
     const updated = await repo.updateProfile(tx, current, { ...fields, digestAt });
     await recordChange(u.id, "realname", current.realname, updated.realname, tx);
-    return updated;
   });
   if (listeningFieldsChanged) listeningProfileChanged(u.id);
   if (nextEmail !== undefined) wakeDelivery();
-  return { user: await me(updated, c.actor) };
+  return saved;
 });
 
 router.post<MeResponse>("/api/me/stop-impersonating", async (c) => {

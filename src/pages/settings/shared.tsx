@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Input } from "../../kit";
-import { api, useAuth } from "../../lib";
+import { api, mergeProfile, useAuth } from "../../lib";
 import { t } from "../../i18n";
 import { errorText, useAction } from "../../ui/base";
 import { PasswordToConfirm } from "../../ui/totp";
 import type { ProfileEdit, ProfileSaved } from "../../../shared/account";
 
 export function useSaveProfile() {
-  const { setMe } = useAuth();
+  const { me, setMe } = useAuth();
   const act = useAction();
   const save = (body: ProfileEdit) =>
     act.run(async () => {
       const r = await api<ProfileSaved>("/me", { method: "PATCH", body });
-      setMe(r.user);
+      setMe(mergeProfile(me, r.user));
       return t("settings.saved");
     });
   return { act, save };
@@ -38,7 +38,7 @@ export function useQueuedProfileSave() {
     saving.current = true;
     try {
       const r = await api<ProfileSaved>("/me", { method: "PATCH", body });
-      setMe(r.user);
+      setMe((current) => (current && current.id === r.user.id ? { ...current, ...r.user } : current));
       setNote(
         <p className="form-ok" role="status">
           {t("settings.saved")}

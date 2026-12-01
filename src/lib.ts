@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
+import type { ProfileSaved } from "../shared/account";
 import type { DmClientMessage, DmEvent } from "../shared/dm";
 import type { Me } from "../shared/auth";
 import type {
@@ -400,6 +401,16 @@ type Auth = {
 };
 export const AuthContext = createContext<Auth>({ me: null, setMe: () => {}, refresh: () => {} });
 export const useAuth = () => useContext(AuthContext);
+
+export function mergeProfile(viewer: Me | null, user: ProfileSaved["user"]) {
+  return (current: Me | null) =>
+    current &&
+    current.id === user.id &&
+    current.id === viewer?.id &&
+    current.impersonating?.by === viewer.impersonating?.by
+      ? { ...current, ...user }
+      : current;
+}
 
 export { enc, dec, artistUrl, albumUrl, trackUrl, userUrl, tagUrl } from "../shared/paths";
 export const { artistTitle, journalTitle, releaseTitle, searchTitle, tagTitle, TITLES, userTitle } = titles(

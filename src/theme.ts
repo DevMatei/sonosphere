@@ -1,6 +1,8 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
+import type { ProfileSaved } from "../shared/account";
 import { logger } from "../shared/log";
+import { api, mergeProfile, type Me } from "./lib";
 
 export type ThemePref = "light" | "system" | "dark";
 const log = logger("theme");
@@ -34,6 +36,18 @@ export async function changeTheme(theme: ThemePref, update?: () => void) {
     return;
   }
   await document.startViewTransition(() => flushSync(change)).updateCallbackDone;
+}
+
+export async function saveTheme(theme: ThemePref, viewer: Me, setMe: Dispatch<SetStateAction<Me | null>>) {
+  await changeTheme(theme, () => setMe(mergeProfile(viewer, { id: viewer.id, theme })));
+  try {
+    const { user } = await api<ProfileSaved>("/me", { method: "PATCH", body: { theme } });
+    setMe(mergeProfile(viewer, user));
+  } catch (error) {
+    const rollback = mergeProfile(viewer, { id: viewer.id, theme: viewer.theme });
+    setMe((current) => (current?.theme === theme ? rollback(current) : current));
+    throw error;
+  }
 }
 
 function startingTheme(): ThemePref {

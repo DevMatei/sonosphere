@@ -179,13 +179,19 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
 
     const saved = await patch({ email, hideRecent: true });
     expect(saved.status).toBe(200);
-    expect((await saved.json()).user).toMatchObject({ email: original.email, pendingEmail: email, hideRecent: true });
+    expect(await saved.json()).toEqual({ user: { id: original.id, pendingEmail: email, hideRecent: true } });
     expect(await changeTokens()).toMatchObject([{ kind: "change-approve", userId: original.id }]);
     expect(await approvalMail()).toHaveLength(1);
 
     const theme = await patch({ theme: "dark" });
     expect(theme.status).toBe(200);
-    expect((await theme.json()).user).toMatchObject({ theme: "dark", pendingEmail: email, hideRecent: true });
+    expect(await theme.json()).toEqual({ user: { id: original.id, theme: "dark" } });
+    expect(await expectViewer(sid, "profileuser")).toMatchObject({
+      email: original.email,
+      pendingEmail: email,
+      hideRecent: true,
+      theme: "dark",
+    });
   });
 
   test("Google OAuth completes a verified signup and signs the linked user in on their next visit", async () => {

@@ -7,6 +7,7 @@ const calls: unknown[] = [];
 
 mock.module("../../lib", () => ({
   useAuth: () => ({ me: null, setMe }),
+  mergeProfile: () => () => null,
   api: async (_path: string, options: { body: unknown }) => {
     calls.push(options.body);
     return { user: { id: 1 } };

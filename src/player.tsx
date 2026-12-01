@@ -17,7 +17,7 @@ import {
 import { Button } from "./kit";
 import { t, type MessageKey } from "./i18n";
 import { Link, useNavigate } from "react-router-dom";
-import { api, artistUrl, imageUrl, qs, trackUrl, useAuth } from "./lib";
+import { api, artistUrl, imageUrl, mergeProfile, qs, trackUrl, useAuth } from "./lib";
 import { errorText } from "./ui/base";
 import { Mark } from "./ui/brand";
 import { ImageWithFallback } from "./ui/image";
@@ -867,7 +867,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const reorder = (next: PlaybackSource[], selected?: PlaybackSource) => {
     const previous = orderRef.current;
-    if (!meRef.current) return;
+    const viewer = meRef.current;
+    if (!viewer) return;
     const s = ref.current;
     const restart = (preferred?: PlaybackSource) => {
       if (s.index >= 0) start(s.queue, s.index, live(s.status) ? progress.get().position : from.current, preferred);
@@ -885,7 +886,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (writes !== orderSave.current) return;
       return api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
         .then((r) => {
-          if (writes === orderSave.current && n === writes.n) setMe(r.user);
+          if (writes === orderSave.current && n === writes.n) setMe(mergeProfile(viewer, r.user));
         })
         .catch(() => {
           if (writes !== orderSave.current || n !== writes.n) return;

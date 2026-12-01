@@ -1,10 +1,9 @@
 import { Moon, Sun } from "../icons";
 import { useEffect, useState } from "react";
-import { api, useAuth } from "../lib";
-import { changeTheme } from "../theme";
+import { useAuth } from "../lib";
+import { changeTheme, saveTheme } from "../theme";
 import { t } from "../i18n";
 import { useAction } from "./base";
-import type { ProfileSaved } from "../../shared/account";
 
 const isDark = () =>
   getComputedStyle(document.documentElement).colorScheme === "dark" ||
@@ -34,19 +33,8 @@ export function ThemeToggle() {
   const toggle = () =>
     act.run(async () => {
       const theme = isDark() ? "light" : "dark";
-      if (!me) {
-        await changeTheme(theme);
-        return;
-      }
-      const previous = me;
-      await changeTheme(theme, () => setMe({ ...me, theme }));
-      try {
-        const saved = await api<ProfileSaved>("/me", { method: "PATCH", body: { theme } });
-        setMe(saved.user);
-      } catch (error) {
-        setMe(previous);
-        throw error;
-      }
+      if (me) await saveTheme(theme, me, setMe);
+      else await changeTheme(theme);
     });
   const label = dark ? t("common.switchToLight") : t("common.switchToDark");
   return (

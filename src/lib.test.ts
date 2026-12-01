@@ -12,6 +12,7 @@ import {
   eventTime,
   imageUrl,
   invalidate,
+  mergeProfile,
   mutate,
   num,
   periods,
@@ -20,6 +21,7 @@ import {
   short,
 } from "./lib";
 import { t } from "./i18n";
+import { makeMe } from "./pages/test-fixtures";
 
 let fetchMock: ReturnType<typeof spyOn> | undefined;
 
@@ -63,6 +65,28 @@ test("api JSON-encodes bodies and lets an explicit method win", async () => {
   expect(init?.method).toBe("PATCH");
   expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
   expect(init?.body).toBe(JSON.stringify({ name: "Listener" }));
+});
+
+test("profile patches merge into the latest effective viewer and keep live state", () => {
+  const viewer = makeMe({ impersonating: { by: "admin" } });
+  const savedTheme = mergeProfile(viewer, { id: viewer.id, theme: "dark" });
+  const savedProfile = mergeProfile(viewer, { id: viewer.id, about: "Updated" });
+  const latest = {
+    ...viewer,
+    impersonating: { by: "admin" },
+    unread: 4,
+    dm: { unread: 3, requests: 1 },
+    openReports: 5,
+    pendingEmail: "next@example.test",
+  };
+  expect(savedTheme(savedProfile(latest))).toEqual({ ...latest, about: "Updated", theme: "dark" });
+
+  const owner = makeMe({ id: viewer.id + 1 });
+  const ownSession = { ...viewer, impersonating: null };
+  expect(savedTheme(null)).toBeNull();
+  expect(savedTheme(owner)).toBe(owner);
+  expect(savedTheme(ownSession)).toBe(ownSession);
+  expect(mergeProfile(viewer, { id: owner.id, theme: "dark" })(owner)).toBe(owner);
 });
 
 test("api sends raw bodies and custom headers without adding a JSON content type", async () => {
