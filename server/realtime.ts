@@ -236,6 +236,12 @@ const LISTENING_CACHE_MS = 60_000;
 const LISTENING_FLUSH_MS = 100;
 const listeningTargets = new Map<number, { user: ListeningTarget; expires: number }>();
 const listeningSubscribers = new Set<(userId: number) => void>();
+const profileSubscribers = new Set<(userId: number) => void>();
+
+export function onListeningProfileChange(fn: (userId: number) => void) {
+  profileSubscribers.add(fn);
+}
+
 export function onListeningChange(fn: (userId: number) => void) {
   listeningSubscribers.add(fn);
   return () => {
@@ -251,6 +257,7 @@ subscribe("live", (raw) => {
   }
   if ("profile" in m) {
     listeningTargets.delete(m.profile);
+    for (const fn of profileSubscribers) fn(m.profile);
     return;
   }
   if ("ls" in m) {

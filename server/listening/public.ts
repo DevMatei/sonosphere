@@ -1,7 +1,7 @@
 import type { Server, ServerWebSocket } from "bun";
 import { HttpError, ipOf } from "../http";
 import { hits } from "../kv";
-import { onListeningChange, type SocketData } from "../realtime";
+import { onListeningChange, onListeningProfileChange, type SocketData } from "../realtime";
 import { findById, findByName, type User } from "../users/repo";
 import { canSee } from "../users/service";
 import { nowPlaying } from "./repo";
@@ -107,6 +107,7 @@ const connectionsByIp = new Map<string, number>();
 const socketConnections = new Map<ServerWebSocket<SocketData>, Connection>();
 const SNAPSHOT_MS = 15_000;
 const snapshots = new Map<number, { expiresAt: number; value: ReturnType<typeof loadSnapshot> }>();
+const identities = new Map<number, { expiresAt: number; user: Promise<User> }>();
 
 function errorResponse(error: unknown) {
   if (!(error instanceof HttpError)) {
@@ -151,8 +152,16 @@ function originOf(req: Request) {
   return url.origin;
 }
 
-async function loadSnapshot(userId: number) {
-  const user = publicUser(await findById(userId));
+function streamUser(userId: number) {
+  const at = Date.now();
+  const cached = identities.get(userId);
+  if (cached && cached.expiresAt > at) return cached.user;
+  const user = findById(userId).then(publicUser);
+  identities.set(userId, { user, expiresAt: at + SNAPSHOT_MS });
+  return user;
+}
+
+async function loadSnapshot(user: User) {
   const track = await nowPlaying(user.id);
   return { username: user.username, track };
 }
@@ -161,7 +170,7 @@ function streamSnapshot(userId: number) {
   const at = Date.now();
   const cached = snapshots.get(userId);
   if (cached && cached.expiresAt > at) return cached.value;
-  const value = loadSnapshot(userId);
+  const value = streamUser(userId).then(loadSnapshot);
   snapshots.set(userId, { value, expiresAt: at + SNAPSHOT_MS });
   return value;
 }
@@ -192,6 +201,7 @@ function remove(c: Connection) {
   if (!set.size) {
     connections.delete(c.userId);
     snapshots.delete(c.userId);
+    identities.delete(c.userId);
   }
   const count = connectionsByIp.get(c.ip) ?? 0;
   if (count <= 1) connectionsByIp.delete(c.ip);
@@ -247,9 +257,15 @@ async function refresh(c: Connection) {
   }
 }
 
-onListeningChange((userId) => {
+function refreshUser(userId: number) {
   snapshots.delete(userId);
   for (const c of connections.get(userId) ?? []) void refresh(c);
+}
+
+onListeningChange(refreshUser);
+onListeningProfileChange((userId) => {
+  identities.delete(userId);
+  refreshUser(userId);
 });
 
 // Heartbeats keep proxies from buffering idle streams; snapshots also catch privacy changes and expiry.
@@ -298,7 +314,7 @@ async function publicNowPlaying(req: Request, server?: Server<SocketData>): Prom
       return Response.json({ error: "Expected a WebSocket" }, { status: 426, headers: CORS });
     }
     if (url.pathname !== streamPath)
-      return Response.json(snapshot(await loadSnapshot(user.id), originOf(req)), { headers: CORS });
+      return Response.json(snapshot(await loadSnapshot(user), originOf(req)), { headers: CORS });
     checkCapacity(ipOf(req));
     let connection: Connection | undefined;
     let dispose = () => {};
