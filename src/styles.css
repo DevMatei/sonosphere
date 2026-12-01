@@ -1439,7 +1439,7 @@
   }
   .astryx-text-input,
   .astryx-text-area {
-    border: 1px solid var(--edge);
+    border: 1px solid var(--control-edge);
     background: var(--card);
     border-radius: 0;
     box-shadow: none;
@@ -5106,6 +5106,7 @@
     --fill: light-dark(#e6e0d2, #232429);
     --fill-hover: light-dark(#d9d2c3, #303137);
     --edge: light-dark(#bfb7a5, #45464f);
+    --control-edge: light-dark(#8a8272, #6f707a);
   }
   .chip,
   .hero .chip,
@@ -5137,7 +5138,7 @@
   .astryx-selector,
   .native-input,
   .search-field {
-    border: 1px solid var(--edge);
+    border: 1px solid var(--control-edge);
     background: var(--card);
     box-shadow: inset 0 1px 3px var(--inset);
   }
@@ -5477,7 +5478,7 @@
     min-height: 28px;
     padding: 2px 3px;
     background: var(--card);
-    border: 1px solid var(--edge);
+    border: 1px solid var(--control-edge);
     box-shadow: inset 0 1px 2px var(--inset);
     cursor: text;
   }
@@ -7530,6 +7531,7 @@
     --fill: var(--profile-fill);
     --fill-hover: var(--profile-fill-hover);
     --edge: var(--profile-edge);
+    --control-edge: var(--muted);
     --line: var(--profile-line);
     --ink: light-dark(#171215, #fff8fc);
     --ink-2: light-dark(#352a30, #f1e6ed);
