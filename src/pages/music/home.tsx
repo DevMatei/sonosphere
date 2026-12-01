@@ -97,9 +97,15 @@ function Recs() {
 
 function HomeFeed({ name }: { name: string }) {
   const [hidden, setHidden] = useState(welcomeHidden);
+  const [dismissed, setDismissed] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (dismissed) heading.current?.focus();
+  }, [dismissed]);
 
   const dismiss = () => {
     setHidden(true);
+    setDismissed(true);
     try {
       localStorage.setItem(WELCOME_KEY, "0");
     } catch (e) {
@@ -109,7 +115,11 @@ function HomeFeed({ name }: { name: string }) {
 
   return (
     <>
-      {!hidden && (
+      {hidden ? (
+        <h1 ref={heading} tabIndex={-1} className="sr-only">
+          {t("common.navHome")}
+        </h1>
+      ) : (
         <div className="welcome relative pe-10 mb-6">
           <Button kind="bare welcome-x" aria-label={t("music.dismiss")} onClick={dismiss}>
             <Ico.X />
