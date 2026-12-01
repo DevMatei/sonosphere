@@ -16,7 +16,12 @@ export const router = new Router({ jsonOnly: true });
 
 router.get<Changelog>("/api/changelog", async (c) => {
   const pg = paging(c.q, 10, 30);
-  return { items: await repo.posts(pg.limit, pg.offset), total: await repo.postCount(), limit: pg.limit };
+  const [items, total] = await Promise.all([repo.posts(pg.limit, pg.offset), repo.postCount()]);
+  return { items, total, limit: pg.limit };
+});
+
+router.get<ChangelogPost>("/api/changelog/:id", async (c) => {
+  return (await repo.findPost(postId(c.params[0]!))) ?? missing("changelogPostNotFound");
 });
 
 router.get<ChangelogCommits>("/api/admin/changelog/commits", async (c) => {

@@ -1,13 +1,19 @@
-import { count, desc, eq } from "drizzle-orm";
-import type { ChangelogPost, ChangelogText } from "../../shared/changelog";
+import { count, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import type { Changelog, ChangelogPost, ChangelogText } from "../../shared/changelog";
 import { db, transact } from "../db/client";
 import { changelogPosts } from "../db/schema";
 import { auditTx } from "../site/audit";
 import { first, now } from "../util";
 
-export const posts = (limit: number, offset: number): Promise<ChangelogPost[]> =>
+const EXCERPT_LENGTH = 1500;
+
+export const posts = (limit: number, offset: number): Promise<Changelog["items"]> =>
   db
-    .select()
+    .select({
+      ...getTableColumns(changelogPosts),
+      body: sql<string>`left(${changelogPosts.body}, ${EXCERPT_LENGTH})`,
+      truncated: sql<boolean>`length(${changelogPosts.body}) > ${EXCERPT_LENGTH}`,
+    })
     .from(changelogPosts)
     .orderBy(desc(changelogPosts.createdAt), desc(changelogPosts.id))
     .limit(limit)

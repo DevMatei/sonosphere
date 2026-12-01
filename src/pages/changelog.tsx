@@ -1,8 +1,9 @@
-import type { Changelog as ChangelogData } from "../../shared/changelog";
+import { useState } from "react";
+import type { Changelog as ChangelogData, ChangelogPost } from "../../shared/changelog";
 import { t } from "../i18n";
 import { Button } from "../kit";
-import { qs, TITLES, useApi, useAuth, useParam, useTitle } from "../lib";
-import { Async, Empty, Pager } from "../ui/base";
+import { api, qs, TITLES, useApi, useAuth, useParam, useTitle } from "../lib";
+import { Async, Empty, Pager, useAction } from "../ui/base";
 import { ChangelogArticle } from "../ui/changelog-post";
 
 export function Changelog() {
@@ -41,17 +42,7 @@ export function Changelog() {
                 {data.items.length ? (
                   <div className="border-t border-site-line">
                     {data.items.map((post) => (
-                      <ChangelogArticle
-                        key={post.id}
-                        post={post}
-                        actions={
-                          admin && (
-                            <Button kind="btn ghost small" href={`/admin/changelog/${post.id}/edit`}>
-                              {t("dev.changelogEdit")}
-                            </Button>
-                          )
-                        }
-                      />
+                      <Post key={post.id} post={post} admin={admin} />
                     ))}
                   </div>
                 ) : (
@@ -64,5 +55,37 @@ export function Changelog() {
         )}
       </div>
     </div>
+  );
+}
+
+function Post({ post, admin }: { post: ChangelogData["items"][number]; admin: boolean }) {
+  const [full, setFull] = useState<ChangelogPost | null>(null);
+  const read = useAction();
+  return (
+    <ChangelogArticle
+      post={full ?? post}
+      actions={
+        admin && (
+          <Button kind="btn ghost small" href={`/admin/changelog/${post.id}/edit`}>
+            {t("dev.changelogEdit")}
+          </Button>
+        )
+      }
+      afterBody={
+        post.truncated &&
+        !full && (
+          <>
+            <Button
+              kind="btn ghost small"
+              loading={read.busy}
+              onClick={() => read.run(async () => setFull(await api<ChangelogPost>(`/changelog/${post.id}`)))}
+            >
+              {t("music.readMore")}
+            </Button>
+            {read.note}
+          </>
+        )
+      }
+    />
   );
 }

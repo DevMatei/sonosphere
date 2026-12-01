@@ -67,7 +67,7 @@ beforeEach(() => {
 });
 
 test("posts lists newest first with the requested limit and offset", async () => {
-  state.rows = [[4, "Release notes", "A long enough changelog body.", "admin", "editor", 200, 150]];
+  state.rows = [[4, "Release notes", "A long enough changelog body.", "admin", "editor", 200, 150, false]];
 
   expect(await repo.posts(10, 20)).toEqual([
     {
@@ -78,6 +78,7 @@ test("posts lists newest first with the requested limit and offset", async () =>
       editor: "editor",
       createdAt: 200,
       updatedAt: 150,
+      truncated: false,
     },
   ]);
 
@@ -85,7 +86,7 @@ test("posts lists newest first with the requested limit and offset", async () =>
   const [query] = state.queries;
   expect(query!.sql).toContain('from "changelog_posts"');
   expect(query!.sql).toContain('order by "changelog_posts"."created_at" desc, "changelog_posts"."id" desc');
-  expect(query!.params).toEqual([10, 20]);
+  expect(query!.params).toEqual([1500, 1500, 10, 20]);
 });
 
 test("postCount reads the table count and falls back to zero", async () => {
