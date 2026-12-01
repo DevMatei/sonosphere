@@ -5,6 +5,16 @@ export default {
   signOutSessionBody: "This will end the session for {device} ({activity}).",
   signOutOtherSessionsTitle: "Sign out all other devices?",
   signOutOtherSessionsBody: "This will end every other web session for your account. This device will stay signed in.",
+  browserNotifications: "Browser notifications",
+  browserNotificationsHint:
+    "Get alerts for new messages on this browser when Sonosphere is open in the background and still connected. A closed or suspended tab cannot deliver alerts. While Sonosphere is visible, use the in-app alerts instead.",
+  browserNotificationsUnsupported: "Browser notifications are unavailable in this browser.",
+  browserNotificationsBlocked:
+    "Notifications are blocked. To enable them, allow notifications in your browser’s site settings.",
+  browserNotificationsEnable: "Enable browser notifications",
+  browserNotificationsDisable: "Disable browser notifications",
+  browserNotificationPreviews: "Show message previews",
+  browserNotificationPreviewsHint: "Include message text in alerts. It may be visible on your lock screen.",
   pixelCassette: "Pocket Cassette",
   pixelTapeLoop: "Tape Loop",
   pixelStereo: "Stereo Hearts",

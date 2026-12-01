@@ -1,5 +1,6 @@
 import { CloseIcon, RightIcon, SearchIcon, MoreIcon, Spinner } from "./icons";
 import { registerPwa } from "./pwa";
+import { showDmBrowserNotification } from "./browser-notifications";
 import {
   Component,
   lazy,
@@ -1123,6 +1124,11 @@ function App() {
     }
     applyDmEvent(e);
     if (me && "counts" in e) updateUnreadCounts(me.id, { dm: e.counts });
+    if (me && !me.impersonating && (e.t === "dm" || e.t === "dm-group")) {
+      void showDmBrowserNotification(me.id, e).catch((error) => {
+        log.debug("could not display browser notification", { error });
+      });
+    }
   });
 
   // Keep the signed-in UI gated until its roles, banners and appearance are known.

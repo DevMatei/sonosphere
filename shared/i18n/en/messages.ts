@@ -1,4 +1,6 @@
 export default {
+  browserNotificationTitle: "Sonosphere",
+  browserNotificationBody: "You have a new message.",
   today: "Today",
   yesterday: "Yesterday",
   justYou: "Just you",

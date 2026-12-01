@@ -15,6 +15,21 @@ let latestLocale;
 const localeUpdates = new Map();
 let offlineWrite = Promise.resolve();
 
+self.addEventListener("notificationclick", (event) => {
+  const path = event.notification.data?.dmUrl;
+  if (typeof path !== "string" || !/^\/messages\/(?:g\/)?\d+$/.test(path)) return;
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const url = new URL(path, self.location.origin).href;
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const existing = windows.find((client) => client.url === url);
+      if (existing) await existing.focus();
+      else await self.clients.openWindow(url);
+    })()
+  );
+});
+
 function queueOfflineWrite(write) {
   const pending = offlineWrite.then(write);
   offlineWrite = pending.catch(() => {});

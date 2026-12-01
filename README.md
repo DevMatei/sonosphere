@@ -25,6 +25,12 @@ If you're not ready to fully make the switch to Sonosphere, we've got you covere
 
 And finally, if you have a history of scrobbles and loved tracks somewhere else, you can import them into Sonosphere with one click. In the spirit of open data and portability, we allow users to [import data](https://sonosphere.fm/import) from Last.fm, ListenBrainz, Spotify, CSV, or JSON and [export](https://sonosphere.fm/settings/data) their entire history back out as CSV or JSON anytime.
 
+## Browser notifications for messages
+
+In **Settings → Notifications**, you can enable browser notifications for direct and group messages. This is an opt-in setting for your account in the current browser. Message previews are off by default; turn them on only if you want message text to appear in alerts, including on your lock screen where supported.
+
+When the tab is visible, Sonosphere uses its in-app alerts according to your settings. A hidden tab can show browser alerts while it is still running and connected. Sonosphere does not use Web Push: a suspended tab, a closed tab, or a closed browser cannot receive new alerts. Messages missed while disconnected are available in your inbox when you return.
+
 ## Free API
 
 Sonosphere will always be free to use, including our API. We believe that charging for access to your own data is a violation not only of the basic principles of data ownership, but of the open web itself. Service providers - including us - have no right to hold your data hostage, demanding money merely to integrate it into your own projects.
