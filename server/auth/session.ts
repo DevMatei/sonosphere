@@ -73,6 +73,13 @@ export function clearSessionViewerCache() {
   viewers.clear();
 }
 
+export function invalidateSessionViewer(userId: number) {
+  for (const [hash, entry] of viewers) {
+    if (entry.user.id === userId) viewers.delete(hash);
+  }
+  actAsTargets.delete(userId);
+}
+
 function rememberViewer(hash: string, user: User) {
   if (viewers.size >= 50_000) {
     const at = now();

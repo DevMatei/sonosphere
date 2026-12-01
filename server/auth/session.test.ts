@@ -210,6 +210,16 @@ test("a revoked or banned session drops the cached viewer", async () => {
   expect(state.queries).toHaveLength(4);
 });
 
+test("profile invalidation refreshes all sessions belonging to the changed user", async () => {
+  await session.sessionUser("first-token");
+  await session.sessionUser("second-token");
+  state.session = { ...baseUser, theme: "dark", hideRecent: true, lastSeenAt: 0 };
+  session.invalidateSessionViewer(baseUser.id);
+  expect(await session.sessionUser("first-token")).toMatchObject({ theme: "dark", hideRecent: true });
+  expect(await session.sessionUser("second-token")).toMatchObject({ theme: "dark", hideRecent: true });
+  expect(state.queries.slice(-2).every((query) => query.sql.includes('"users"."about"'))).toBe(true);
+});
+
 test("an old session is touched with the request's address and browser", async () => {
   state.session = { ...baseUser, lastSeenAt: 0 };
   const request = new Request("https://sonosphere.test/", { headers: { "user-agent": "Test browser" } });

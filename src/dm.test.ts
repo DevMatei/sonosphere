@@ -11,6 +11,9 @@ mock.module("./lib", () => ({
   invalidate: (path: string) => {
     invalidated.push(path);
   },
+  invalidateMatching: (predicate: (path: string) => boolean) => {
+    for (const path of store.keys()) if (predicate(path)) invalidated.push(path);
+  },
 }));
 
 const dm = await import("./dm");
@@ -67,6 +70,15 @@ test("builds inbox, request and thread paths", () => {
   expect(dm.REQUESTS).toBe("/dm?box=requests");
   expect(dm.threadPath(7)).toBe("/dm/thread/7");
   expect(dm.groupPath("8")).toBe("/dm/group/8");
+});
+
+test("unblocking refreshes relationship-sensitive data without unrelated requests", () => {
+  const paths = ["/dm", "/blocks", "/dm/thread/9", "/dm/group/4", "/user?name=Other", "/user?name=someone", "/charts"];
+  for (const path of paths) store.set(path, {});
+  invalidated.length = 0;
+  dm.refreshUnblockedUser("other", "/dm/thread/9");
+  expect(invalidated).toEqual(paths.slice(0, 5));
+  store.clear();
 });
 
 test("moves a conversation between the inbox and request lists", () => {

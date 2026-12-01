@@ -56,7 +56,7 @@ test("renders the offline page in English by default", async () => {
 
 test("uses the language picked in the app before the browser's", async () => {
   const arabic = await offline({ "accept-language": "en-US" }, "?lang=ar");
-  expect(arabic.headers.get("content-language")).toBeNull();
+  expect(arabic.headers.get("content-language")).toBe("ar");
   const html = await arabic.text();
   expect(html).toContain('<html lang="ar" dir="rtl">');
   expect(html).toContain("أنت غير متصل");

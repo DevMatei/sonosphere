@@ -17,7 +17,7 @@ import { isUsernameFont } from "../../shared/username-fonts";
 import { profileColors } from "./profile-accent";
 import { listeningChanged, listeningProfileChanged } from "../realtime";
 import { bad, bool, fail, limitWindows, oneOf, Router, throttle, tokenOf, type Viewer } from "../http";
-import { clearActAsCookie } from "../auth/session";
+import { clearActAsCookie, invalidateSessionViewer } from "../auth/session";
 import { isAdmin } from "../site/roles";
 import { audit, auditTx } from "../site/audit";
 import { deleteAllScrobbles, exportLoved, exportScrobbles } from "../listening/repo";
@@ -146,6 +146,7 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
 
   if (!hasPublicFields && nextEmail === undefined && emailNotify === undefined) {
     await repo.updateProfile(db, u, fields);
+    invalidateSessionViewer(u.id);
     if (listeningFieldsChanged) listeningProfileChanged(u.id);
     return saved;
   }
@@ -164,6 +165,7 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
     const updated = await repo.updateProfile(tx, current, { ...fields, digestAt });
     await recordChange(u.id, "realname", current.realname, updated.realname, tx);
   });
+  invalidateSessionViewer(u.id);
   if (listeningFieldsChanged) listeningProfileChanged(u.id);
   if (nextEmail !== undefined) wakeDelivery();
   return saved;

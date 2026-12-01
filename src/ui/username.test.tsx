@@ -21,7 +21,7 @@ test("renders a plain username without any name effect", () => {
   expect($(".cos-pixel-letter").length).toBe(0);
 });
 
-test("the name prop wins over the user, and a font is applied inline", () => {
+test("the name prop wins over the user without loading its font during server rendering", () => {
   const $ = render(
     <Username
       user={{ username: "owner", cosmetics: [] }}
@@ -33,7 +33,7 @@ test("the name prop wins over the user, and a font is applied inline", () => {
   );
   expect($(".credit-name").text()).toBe("guest");
   expect($(".credit-name").attr("title")).toBe("credited");
-  expect($(".credit-name").attr("style")).toContain('font-family:\"Inter\"');
+  expect($(".credit-name").attr("style")).toBeUndefined();
 });
 
 test("a missing appearance falls back to the plain name while it loads", () => {

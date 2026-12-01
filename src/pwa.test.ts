@@ -7,6 +7,7 @@ let register: ReturnType<typeof mock>;
 let postMessage: ReturnType<typeof mock>;
 let ready: Promise<{ active: { postMessage: (message: unknown) => void } | null }>;
 let listeners: Map<string, LoadListener>;
+let workerListeners: Map<string, LoadListener>;
 let consoleError: ReturnType<typeof spyOn> | undefined;
 
 beforeEach(() => {
@@ -16,12 +17,15 @@ beforeEach(() => {
   postMessage = mock();
   ready = Promise.resolve({ active: { postMessage } });
   listeners = new Map();
+  workerListeners = new Map();
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
     value: {
       serviceWorker: {
         register,
         ready,
+        controller: { postMessage },
+        addEventListener: (event: string, listener: LoadListener) => workerListeners.set(event, listener),
       },
     },
   });
@@ -54,6 +58,13 @@ test("waits for the page load before registering", async () => {
 
   listeners.get("load")?.();
   expect(register).toHaveBeenCalledTimes(1);
+});
+
+test("sends the locale when a new service worker takes control", () => {
+  registerPwa();
+  expect(workerListeners.has("controllerchange")).toBe(true);
+  workerListeners.get("controllerchange")?.();
+  expect(postMessage).toHaveBeenCalledWith({ offlineLocale: "en" });
 });
 
 test("does nothing without service worker support or a secure context", () => {
