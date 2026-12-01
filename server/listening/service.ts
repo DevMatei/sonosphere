@@ -8,7 +8,7 @@ import { tr, type ErrorKey } from "../i18n";
 import { getJson, setJson } from "../kv";
 import { readNames, namesVersion, writeNames } from "./names-cache";
 import type { Locale } from "../../shared/i18n/core";
-import { saveRecordingMbids, tracksOfRecordings } from "../listenbrainz/repo";
+import { saveRecordingMbids } from "../listenbrainz/repo";
 import { clean, norm, now } from "../util";
 import * as Sentry from "@sentry/bun";
 import * as mbdb from "../metadata/mbdb";
@@ -470,19 +470,17 @@ export async function importLoved(userId: number, list: unknown[], tx?: Tx): Pro
     const artist = clean(t.artist);
     const track = clean(t.track);
     if (!artist || !track) continue;
-    const ts = Math.floor(Number(t.timestamp));
     const fixed = correct(artist, track);
-    entries.push({ artist: fixed.artist, track: fixed.track, lovedAt: ts > OLDEST && ts <= now() ? ts : now() });
+    entries.push({ artist: fixed.artist, track: fixed.track, lovedAt: importLoveTime(t.timestamp) });
   }
   return repo.loveTracks(userId, entries, tx);
 }
 
 export async function importListenBrainz(
   userId: number,
-  rows: ImportRow[],
+  plays: ImportRow[],
   tx: Tx
 ): Promise<{ accepted: number; latest: number }> {
-  const plays = rows.filter((r) => !r.score);
   let accepted = 0;
   let latest = 0;
   if (plays.length) {
@@ -496,24 +494,11 @@ export async function importListenBrainz(
     await saveRecordingMbids(pairs, tx);
     accepted += results.filter((r) => r.accepted).length;
   }
-  // Feedback names only a recording MBID, so a love can only be restored when that recording was imported above.
-  // A -1 score is a dislike; there is nowhere to store it, so it is left out.
-  const loves = rows.filter((r) => r.score === 1 && r.recordingMbid);
-  if (loves.length) accepted += await importFeedback(userId, loves, tx);
   return { accepted, latest };
 }
 
-async function importFeedback(userId: number, rows: ImportRow[], tx: Tx): Promise<number> {
-  const found = await tracksOfRecordings(
-    rows.map((r) => r.recordingMbid!),
-    tx
-  );
-  const entries: { trackId: number; lovedAt: number }[] = [];
-  for (const r of rows) {
-    const trackId = found.get(r.recordingMbid!);
-    if (!trackId) continue;
-    const ts = Math.floor(Number(r.timestamp));
-    entries.push({ trackId, lovedAt: ts > OLDEST && ts <= now() ? ts : now() });
-  }
-  return entries.length ? repo.loveTracksByIds(userId, entries, tx) : 0;
+export function importLoveTime(timestamp: unknown) {
+  const at = now();
+  const ts = Math.floor(Number(timestamp));
+  return ts > OLDEST && ts <= at ? ts : at;
 }

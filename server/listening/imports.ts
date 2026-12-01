@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { db, importDb, importTransact, importTransactRetry, transact, type Conn } from "../db/client";
-import { importChunks, importJobs } from "../db/schema";
+import { importChunks, importFeedback, importJobs, lovedTracks, recordingMbids } from "../db/schema";
 import { need } from "../guards";
 import { bad, fail, int, missing, Router, throttle } from "../http";
 import { attempt, exclusive } from "../kv";
@@ -9,7 +9,7 @@ import { lastfmCall } from "../metadata/sources";
 import { clean, now, UUID } from "../util";
 import { listeningChanged } from "../realtime";
 import * as Sentry from "@sentry/bun";
-import { importListenBrainz, importLoved, scrobbleMany } from "./service";
+import { importListenBrainz, importLoveTime, importLoved, scrobbleMany } from "./service";
 import {
   IMPORT_CHUNK,
   IMPORT_MAX,
@@ -297,6 +297,37 @@ async function lastfmStep(j: StepJob) {
   }
 }
 
+async function finishFile(j: StepJob) {
+  await importTransact(async (tx) => {
+    await checkpointImport(j, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" }, tx);
+    if (j.kind !== "listenbrainz") return;
+    const [result] = await tx.execute<{ count: number }>(sql`
+      WITH added AS (
+        INSERT INTO ${lovedTracks} (user_id, track_id, created_at)
+        SELECT ${j.userId}, ${recordingMbids.trackId}, min(${importFeedback.lovedAt})
+        FROM ${importFeedback}
+        JOIN ${recordingMbids} ON ${recordingMbids.mbid} = ${importFeedback.mbid}
+        WHERE ${importFeedback.jobId} = ${j.id}
+        GROUP BY ${recordingMbids.trackId}
+        ON CONFLICT DO NOTHING
+        RETURNING 1
+      )
+      SELECT count(*)::int AS count FROM added
+    `);
+    if (result?.count)
+      await tx
+        .update(importJobs)
+        .set({ accepted: j.accepted + result.count })
+        .where(eq(importJobs.id, j.id));
+    await tx.delete(importFeedback).where(eq(importFeedback.jobId, j.id));
+  });
+}
+
+async function clearStagedImport(tx: Conn, jobId: number) {
+  await tx.delete(importChunks).where(eq(importChunks.jobId, jobId));
+  await tx.delete(importFeedback).where(eq(importFeedback.jobId, jobId));
+}
+
 async function fileStep(j: StepJob, size: number) {
   const n = Math.floor(j.cursor / IMPORT_CHUNK);
   const offset = j.cursor % IMPORT_CHUNK;
@@ -313,7 +344,7 @@ async function fileStep(j: StepJob, size: number) {
     .where(thisChunk);
   if (!chunk) {
     if (j.done < j.total) throw new Error(`Import ${j.id} is missing chunk ${n} after ${j.done} of ${j.total} rows`);
-    await checkpointImport(j, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" }, importDb);
+    await finishFile(j);
     return 0;
   }
   const slice = chunk.rows;
@@ -325,10 +356,9 @@ async function fileStep(j: StepJob, size: number) {
     if (j.kind === "loved") {
       accepted = await importLoved(j.userId, slice, tx);
     } else {
-      const dated = slice.filter((r) => {
-        if (j.kind === "listenbrainz" && r.score) return true;
-        return r.timestamp !== undefined && Number.isSafeInteger(r.timestamp) && r.timestamp > 0;
-      });
+      const dated = slice.filter(
+        (r) => !r.score && r.timestamp !== undefined && Number.isSafeInteger(r.timestamp) && r.timestamp > 0
+      );
       if (j.kind === "listenbrainz") {
         const result = await importListenBrainz(j.userId, dated, tx);
         accepted = result.accepted;
@@ -349,6 +379,12 @@ async function fileStep(j: StepJob, size: number) {
       },
       tx
     );
+    if (j.kind === "listenbrainz") {
+      const feedback = slice.flatMap(({ score, recordingMbid: mbid, timestamp }) =>
+        score === 1 && mbid ? [{ jobId: j.id, mbid, lovedAt: importLoveTime(timestamp) }] : []
+      );
+      if (feedback.length) await tx.insert(importFeedback).values(feedback).onConflictDoNothing();
+    }
     if (end) await tx.delete(importChunks).where(thisChunk);
     return j.kind === "listenbrainz" ? latest > 0 : j.kind !== "loved" && accepted > 0;
   });
@@ -378,7 +414,7 @@ async function step(j: StepJob, size: number) {
     try {
       await importTransact(async (tx) => {
         await checkpointImport(j, terminal ? { status: "failed", failures, error } : { failures }, tx);
-        if (terminal) await tx.delete(importChunks).where(eq(importChunks.jobId, j.id));
+        if (terminal) await clearStagedImport(tx, j.id);
       });
     } catch (error) {
       if (!(error instanceof ImportMoved)) throw error;
@@ -547,7 +583,7 @@ router.delete<ImportState>("/api/import/:id", async (c) => {
       .set({ status: "cancelled", updatedAt: now() })
       .where(and(eq(importJobs.id, j.id), inArray(importJobs.status, ACTIVE)))
       .returning({ id: importJobs.id });
-    if (cancelled) await tx.delete(importChunks).where(eq(importChunks.jobId, j.id));
+    if (cancelled) await clearStagedImport(tx, j.id);
   });
   return { job: shown((await latest(j.userId))!) };
 });

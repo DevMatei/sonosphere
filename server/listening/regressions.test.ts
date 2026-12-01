@@ -3,7 +3,17 @@ import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { IMPORT_CHUNK, type ImportState } from "../../shared/imports";
 import { parseImportFile } from "../../src/file-import";
-import { importChunks, importJobs, sessions, userAlbums, userArtists, users, userTracks } from "../db/schema";
+import {
+  importChunks,
+  importFeedback,
+  importJobs,
+  lovedTracks,
+  sessions,
+  userAlbums,
+  userArtists,
+  users,
+  userTracks,
+} from "../db/schema";
 import { digest, now } from "../util";
 
 const testUrl = process.env.LISTENING_TEST_DATABASE_URL;
@@ -241,6 +251,27 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect(await json(await user.request("/api/import"))).toMatchObject({
       job: { status: "done", done: 1, accepted: 1 },
     });
+  });
+
+  test("restores ListenBrainz feedback that precedes its play mapping in another slice", async () => {
+    const user = await listener("early-feedback");
+    const recordingMbid = crypto.randomUUID();
+    const [job] = await db
+      .insert(importJobs)
+      .values({ userId: user.id, kind: "listenbrainz", status: "queued", total: 2, createdAt: now(), updatedAt: now() })
+      .returning({ id: importJobs.id });
+    await db.insert(importChunks).values([
+      { jobId: job!.id, n: 0, rows: [{ artist: "", track: "", album: "", score: 1, recordingMbid, timestamp: AT }] },
+      { jobId: job!.id, n: 1, rows: [{ ...song, recordingMbid, timestamp: AT + 1 }] },
+    ]);
+    for (let i = 0; i < 3; i++) await runImportRound();
+    expect(await json(await user.request("/api/import"))).toMatchObject({
+      job: { status: "done", done: 2, accepted: 2 },
+    });
+    expect(await db.select().from(lovedTracks).where(eq(lovedTracks.userId, user.id))).toMatchObject([
+      { createdAt: AT },
+    ]);
+    expect(await db.select().from(importFeedback).where(eq(importFeedback.jobId, job!.id))).toEqual([]);
   });
 
   test("fails an incomplete staged import instead of proceeding to loved tracks", async () => {

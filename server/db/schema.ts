@@ -1665,6 +1665,18 @@ export const importChunks = pgTable(
   (table) => [primaryKey({ columns: [table.jobId, table.n], name: "import_chunks_pk" })]
 );
 
+export const importFeedback = pgTable(
+  "import_feedback",
+  {
+    jobId: integer("job_id")
+      .notNull()
+      .references(() => importJobs.id, { onDelete: "cascade" }),
+    mbid: text().notNull(),
+    lovedAt: integer("loved_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.jobId, table.mbid] })]
+);
+
 // A row means the listener asked for plays to be logged from their Discord status.
 export const discordPresence = pgTable("discord_presence", {
   userId: integer("user_id")

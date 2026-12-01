@@ -105,9 +105,9 @@ export async function recordingsOf(trackIds: number[]): Promise<Map<number, stri
   return new Map(rows.map((r) => [r.trackId, r.mbid]));
 }
 
-export async function tracksOfRecordings(mbids: string[], conn: Conn = db): Promise<Map<string, number>> {
+export async function tracksOfRecordings(mbids: string[]): Promise<Map<string, number>> {
   if (!mbids.length) return new Map();
-  const rows = await conn
+  const rows = await db
     .select({ mbid: recordingMbids.mbid, trackId: recordingMbids.trackId })
     .from(recordingMbids)
     .where(inArray(recordingMbids.mbid, [...new Set(mbids)]));
