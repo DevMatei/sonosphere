@@ -887,14 +887,14 @@ export const tagCount = (pattern: string | null): Promise<number> =>
 export async function deleteAlbum(id: number, actor: Actor, entry: (scrobbles: number) => AuditEntry): Promise<void> {
   await transactRetry(async (tx) => {
     await tx.select({ id: albums.id }).from(albums).where(eq(albums.id, id)).for("update");
-    const moved = await tx
-      .update(scrobbles)
-      .set({ albumId: null })
-      .where(eq(scrobbles.albumId, id))
-      .returning({ id: scrobbles.id });
+    // Count inside the update: a popular album can hold millions of plays, and RETURNING would ship every id back.
+    const [moved] = await tx.execute<{ n: number }>(
+      sql`WITH moved AS (UPDATE ${scrobbles} SET ${scrobbles.albumId} = NULL WHERE ${scrobbles.albumId} = ${id} RETURNING 1)
+          SELECT count(*)::int AS n FROM moved`
+    );
     await tx.update(nowPlaying).set({ albumId: null }).where(eq(nowPlaying.albumId, id));
     await tx.delete(albums).where(eq(albums.id, id));
-    await auditTx(tx, actor, entry(moved.length));
+    await auditTx(tx, actor, entry(moved?.n ?? 0));
   });
 }
 

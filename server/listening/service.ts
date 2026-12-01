@@ -346,10 +346,14 @@ export async function stats(userId: number, offset: number, z: Zone, viewerId = 
     from: Date.UTC(year, 0, 0) / 1000,
     to: Date.UTC(year + 1, 0, 2) / 1000,
   };
-  const [rows, summary] = await Promise.all([repo.series(dayScope, "day", clock), repo.streakSummary(userId, clock)]);
+  const [rows, summary, topArtists] = await Promise.all([
+    repo.series(dayScope, "day", clock),
+    repo.streakSummary(userId, clock),
+    repo.topArtists(scope, 10),
+  ]);
   const days = rows.map((r) => ({ date: String(r.k), count: r.c })).filter((d) => d.date.startsWith(`${year}-`));
   const plays = days.reduce((sum, d) => sum + d.count, 0);
-  const top = plays ? (await repo.topArtists(scope, 10)).items : [];
+  const top = plays ? topArtists.items : [];
   return {
     year,
     firstYear: summary.firstYear ?? localNow.getUTCFullYear(),
@@ -363,12 +367,12 @@ export async function stats(userId: number, offset: number, z: Zone, viewerId = 
 }
 
 export async function milestones(userId: number, viewerId = 0): Promise<Milestones> {
-  const [total, firsts] = await Promise.all([repo.recentTotal({ userId }), repo.firstPlays(userId, viewerId)]);
-  const items = await repo.milestonePlays(
-    userId,
-    MILESTONES.filter((n) => n <= total),
-    viewerId
-  );
+  const [total, firsts, milestones] = await Promise.all([
+    repo.recentTotal({ userId }),
+    repo.firstPlays(userId, viewerId),
+    repo.milestonePlays(userId, MILESTONES, viewerId),
+  ]);
+  const items = milestones.filter((m) => m.n <= total);
   return {
     total,
     items: items.sort((a, b) => b.n - a.n),

@@ -51,8 +51,11 @@ export const recommended = async (userId: number, viewerId: number): Promise<Sta
 // Alternates between the user's own library and their recommendations.
 export async function mix(userId: number, viewerId: number): Promise<StationTrack[]> {
   const half = BATCH / 2;
-  const fresh = (await recommendedPicks(userId, viewerId)).slice(0, half);
-  const known = await libraryPicks(userId, viewerId, half);
+  const [recommended, known] = await Promise.all([
+    recommendedPicks(userId, viewerId),
+    libraryPicks(userId, viewerId, half),
+  ]);
+  const fresh = recommended.slice(0, half);
   const out: StationTrack[] = [];
   for (let i = 0; i < half; i++) {
     const mine = known[i];

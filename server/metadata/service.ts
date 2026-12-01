@@ -157,8 +157,7 @@ async function findCover(
   if (lf?.picture && (await offer("album", albumId, await showPicture(lf.picture)))) return;
   const s = await spotify();
   if (s?.picture && (await offer("album", albumId, await showPicture(s.picture)))) return;
-  const borrowed = await repo.borrowBaseCover(albumId);
-  if (!borrowed && !(await hasRoom("album", albumId))) await repo.setAlbum(albumId, { coverAt: null });
+  await repo.borrowBaseCover(albumId);
 }
 const COVERS_PAUSED = "meta-pause:covers";
 
@@ -276,9 +275,9 @@ async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null, 
 async function fillTrack(id: number, artist: string, row?: TrackRow): Promise<void> {
   try {
     const t = row ?? (await repo.trackRow(id));
-    // a track filed with its album (from a scrobble) shows that album's cover: fill the album if nobody has
-    if (t?.albumId && (await repo.claim("album", t.albumId, now() - MONTH))) await fillAlbum(t.albumId, artist);
     if (!t || (t.duration && t.albumId)) return;
+    // a track filed with its album (from a scrobble) shows that album's cover: fill the album if nobody has
+    if (t.albumId && (await repo.claim("album", t.albumId, now() - MONTH))) await fillAlbum(t.albumId, artist);
     const mb = await src.mbTrack(artist, t.title);
     let lf: src.LfTrack | null = null;
     if (!mb?.album || !mb.seconds)

@@ -227,23 +227,32 @@ const SHAPE_TTL = 60_000;
 const CACHE_WAIT = 250;
 const CACHE_POLL = 25;
 
+const loading = new Map<string, Promise<unknown>>();
+
 async function cached<T>(key: string, load: () => Promise<T>, ttl = GEO_TTL): Promise<T> {
   const hit = await getJson<T>(key);
   if (hit) return hit;
-  const fresh = await exclusive(`compat:cache:${key}`, 5000, async () => {
-    const again = await getJson<T>(key);
-    if (again) return again;
-    const value = await load();
-    await setJson(key, value, ttl);
-    return value;
-  });
-  if (fresh !== null) return fresh;
-  for (let waited = 0; waited < CACHE_WAIT; waited += CACHE_POLL) {
-    await Bun.sleep(CACHE_POLL);
-    const value = await getJson<T>(key);
-    if (value) return value;
-  }
-  return load();
+  const pending = loading.get(key) as Promise<T> | undefined;
+  if (pending) return pending;
+  const loadOnce = async (): Promise<T> => {
+    const fresh = await exclusive(`compat:cache:${key}`, 5000, async () => {
+      const again = await getJson<T>(key);
+      if (again) return again;
+      const value = await load();
+      await setJson(key, value, ttl);
+      return value;
+    });
+    if (fresh !== null) return fresh;
+    for (let waited = 0; waited < CACHE_WAIT; waited += CACHE_POLL) {
+      await Bun.sleep(CACHE_POLL);
+      const value = await getJson<T>(key);
+      if (value) return value;
+    }
+    return load();
+  };
+  const started = loadOnce().finally(() => loading.delete(key));
+  loading.set(key, started);
+  return started;
 }
 
 type CountScope = { userId?: number; artistId?: number; albumId?: number; trackId?: number };
@@ -496,8 +505,10 @@ const methods: Record<string, Method> = {
     if (u.id !== me?.id && (u.hideRecent || u.privateListening)) {
       return { recenttracks: { track: [], "@attr": attr({ user: u.username }, c.pg, 0) } };
     }
-    const r = await recentWithArt({ userId: u.id, from, to }, c.pg.limit, c.pg.offset);
-    const np = c.pg.page === 1 ? await nowPlaying(u.id) : null;
+    const [r, np] = await Promise.all([
+      recentWithArt({ userId: u.id, from, to }, c.pg.limit, c.pg.offset),
+      c.pg.page === 1 ? nowPlaying(u.id) : null,
+    ]);
     const plays = r.items.map((t) =>
       playShape(c, t, { date: { uts: String(t.playedAt), "#text": shortDate(t.playedAt) } })
     );
