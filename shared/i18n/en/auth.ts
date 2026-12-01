@@ -35,6 +35,7 @@ export default {
     "3 to 15 characters: letters, numbers, - and _, starting with a letter. You can set a password later in Settings, which some scrobbler apps need.",
   resetTitle: "Reset your password",
   resetSentTitle: "Check your email",
+  totpCodeHint: "Enter the 6-digit code from your authenticator app, or one of your saved recovery codes.",
   usernameRules: "3–15 characters: letters, numbers, - and _, starting with a letter",
   resetSent: "If an account uses {email}, a link to choose a new password is on its way. It works for one hour.",
   resetSpam:
