@@ -4,12 +4,6 @@ on:
   push:
     branches:
       - main
-    paths:
-      - "src/**"
-      - "server/**"
-      - "shared/**"
-      - "scripts/translate.ts"
-      - ".github/workflows/auto-translate.yml"
   workflow_dispatch:
 
 permissions:
