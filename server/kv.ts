@@ -651,7 +651,7 @@ async function claim(name: string, ttlMs: number): Promise<Lock | null> {
   };
 }
 
-const held = new Set<() => Promise<void>>();
+const held = new Set<Promise<void>>();
 let closing = false;
 
 /**
@@ -666,20 +666,25 @@ export async function exclusive<T>(name: string, ttlMs: number, job: () => Promi
     await lock.release();
     return null;
   }
-  held.add(lock.release);
+  const settled = Promise.withResolvers<void>();
+  held.add(settled.promise);
   const renewing = setInterval(lock.renew, ttlMs / 3);
   try {
     return await job();
   } finally {
     clearInterval(renewing);
-    held.delete(lock.release);
-    await lock.release();
+    try {
+      await lock.release();
+    } finally {
+      held.delete(settled.promise);
+      settled.resolve();
+    }
   }
 }
 
-export const releaseAll = () => {
+export const drainLeases = () => {
   closing = true;
-  return Promise.all([...held].map((r) => r())).then(() => {});
+  return Promise.all([...held]).then(() => {});
 };
 
 // subscriptions need their own connection and do not survive a reconnect, so they are remade on every connect

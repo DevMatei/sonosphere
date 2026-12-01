@@ -16,7 +16,7 @@ import { deliver } from "./mail";
 import { drainServer, startBackgroundJobs, stopBackgroundJobs, type HousekeepingJob } from "./background-jobs";
 import { dropOldMailLog } from "./mail/routes";
 import { syncCorrections } from "./corrections/service";
-import { exclusive, releaseAll } from "./kv";
+import { drainLeases, exclusive } from "./kv";
 import { sweepUnused } from "./images/repo";
 import { warmStandings } from "./home/repo";
 import { startDm } from "./dm/routes";
@@ -224,7 +224,7 @@ process.once("SIGTERM", () => {
   readinessServer?.stop(true);
   void drainServer(
     (force) => server.stop(force),
-    releaseAll,
+    drainLeases,
     () => process.exit(0)
   );
 });

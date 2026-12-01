@@ -109,19 +109,19 @@ export function startBackgroundJobs({ housekeeping, corrections, expirePlaying, 
   corrections().catch(report);
 }
 
-export async function drainServer(stop: (force?: boolean) => Promise<void>, release: Job, exit: () => void) {
+export async function drainServer(stop: (force?: boolean) => Promise<void>, drainWork: Job, exit: () => void) {
   const forced = setTimeout(exit, 10_000);
   const drained = setTimeout(() => void stop(true).catch(() => {}), 2000);
   let releaseDeadline: ReturnType<typeof setTimeout> | undefined;
-  const freed = Promise.race([
-    release().catch(() => {}),
+  const drainedWork = Promise.race([
+    drainWork().catch(() => {}),
     new Promise((resolve) => {
       releaseDeadline = setTimeout(resolve, 2000);
     }),
   ]);
   try {
     await stop().then(
-      () => freed,
+      () => drainedWork,
       () => {}
     );
   } finally {

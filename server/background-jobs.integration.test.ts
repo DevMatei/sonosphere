@@ -33,6 +33,7 @@ afterAll(async () => {
 function replica(source: string, name: string) {
   return Bun.spawn([process.execPath, "--no-env-file", "-e", source], {
     env: { VALKEY_URL: process.env.VALKEY_URL!, JOB_NAME: name },
+    stdin: "pipe",
     stdout: "pipe",
     stderr: "inherit",
   });
@@ -74,21 +75,26 @@ integration(
   10_000
 );
 
-integration("shutdown releases a running replica's lease and stops new jobs there", async () => {
+integration("shutdown stops new jobs and retains the lease until the writer settles", async () => {
   const name = `regression:${crypto.randomUUID()}`;
   const owner = replica(
-    `import { exclusive, releaseAll } from './server/kv';
+    `import { drainLeases, exclusive } from './server/kv';
+     let drained;
      await exclusive(process.env.JOB_NAME, 30000, async () => {
-       await releaseAll();
+       drained = drainLeases();
        console.log(await exclusive('another-job', 30000, async () => 'unexpected') === null ? 'closed' : 'ran');
-       await Bun.sleep(30000);
-     });`,
+       await Bun.stdin.text();
+     });
+     await drained;`,
     name
   );
   const reader = owner.stdout.getReader();
   try {
     expect(new TextDecoder().decode((await reader.read()).value).trim()).toBe("closed");
     const { exclusive } = await import("./kv");
+    expect(await exclusive(name, 1500, async () => "early")).toBeNull();
+    owner.stdin.end();
+    expect(await owner.exited).toBe(0);
     expect(await exclusive(name, 1500, async () => "ran")).toBe("ran");
   } finally {
     reader.releaseLock();
