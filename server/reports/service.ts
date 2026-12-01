@@ -12,12 +12,12 @@ type NewReport = { type: string; id: number; reason: string; detail: string };
 
 export async function fileReport(reporter: Viewer, r: NewReport): Promise<void> {
   if (!oneOf(r.reason, REASONS)) bad("pickReason");
+  const filed = await repo.filedSince(reporter.id, now() - 3600);
+  if (filed >= HOURLY_LIMIT) fail(429, "thatsLotReportsHourTry");
   const t = (await reportTarget(r.type, r.id)) ?? missing("contentNotFound");
   // a direct message can only be reported by someone who is in that conversation
   if ((r.type === "dm" || r.type === "group") && !t.participants?.includes(reporter.id)) missing("contentNotFound");
   if (t.authorId === reporter.id) bad("cantReportOwnContent");
-  const filed = await repo.filedSince(reporter.id, now() - 3600);
-  if (filed >= HOURLY_LIMIT) fail(429, "thatsLotReportsHourTry");
   // the snapshot keeps what was reported readable after the content itself is gone
   const snapshot = JSON.stringify({ author: t.author, text: t.text, whole: true, where: t.where, link: t.link });
   const filing = { reason: r.reason, detail: r.detail, snapshot };
