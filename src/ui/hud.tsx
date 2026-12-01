@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Ico } from "../icons";
+import { CloseIcon } from "../icons";
 import { t, tx } from "../i18n";
 import { useAuth, useLive } from "../lib";
 import { Avatar } from "./base";
@@ -107,7 +107,7 @@ function HudItem({ toast, onDone }: { toast: Toast; onDone: () => void }) {
         <div className="hud-body">{toast.body}</div>
       )}
       <button type="button" className="hud-x" aria-label={t("music.dismiss")} onClick={onDone}>
-        <Ico.X />
+        <CloseIcon />
       </button>
     </li>
   );

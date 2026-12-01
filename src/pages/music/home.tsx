@@ -1,4 +1,4 @@
-import { Ico, Spinner } from "../../icons";
+import { CloseIcon, HeartIcon, Spinner } from "../../icons";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { SiteBanner } from "../../banner";
 import { t, tx } from "../../i18n";
@@ -85,7 +85,7 @@ function HomeFeed({ name }: { name: string }) {
       {!hidden && (
         <div className="welcome relative pe-10 mb-6">
           <Button kind="bare welcome-x" aria-label={t("music.dismiss")} onClick={dismiss}>
-            <Ico.X />
+            <CloseIcon />
           </Button>
           <h1 className="text-[24px] m-0 mb-2 max-[600px]:text-[20px]">{t("music.welcome", { name })}</h1>
           <p className="m-0 text-site-ink-2 max-w-[62ch]">{t("music.welcomeBody")}</p>
@@ -248,7 +248,7 @@ function FriendLoves({ items }: { items: FriendLove[] }) {
             <span className="muted">- {love.artist}</span>
             <br />
             <span className="muted small">
-              <Ico.Heart on />{" "}
+              <HeartIcon on />{" "}
               <Link to={userUrl(love.user)}>
                 <Username name={love.user} />
               </Link>

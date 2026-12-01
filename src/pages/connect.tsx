@@ -1,4 +1,4 @@
-import { Arrow, Ico } from "../icons";
+import { Arrow, CheckIcon } from "../icons";
 import { useState } from "react";
 import { Button } from "../kit";
 import { t, tx } from "../i18n";
@@ -48,7 +48,7 @@ export function Connect() {
       return (
         <div className="card">
           <p className="form-ok">
-            <Ico.Check /> {t("auth.connectDone", { app: app.name })}
+            <CheckIcon /> {t("auth.connectDone", { app: app.name })}
           </p>
           <p>{t("auth.connectClose")}</p>
         </div>

@@ -17,7 +17,7 @@ import type {
 } from "../../shared/admin";
 import type { MeResponse } from "../../shared/auth";
 import { countryNameOf } from "../../shared/countries";
-import { Ico } from "../icons";
+import { LeftIcon, RightIcon } from "../icons";
 import { Button, Textarea } from "../kit";
 import { ago, api, dateTime, num, qs, useApi, useAuth, userUrl, useTitle } from "../lib";
 import { Async, Avatar, Section, Stat } from "../ui/base";
@@ -99,7 +99,7 @@ export function UserDetail() {
       {modal}
       <p className="small">
         <Link to="/admin/users">
-          <Ico.Left /> {t("admin.allUsers")}
+          <LeftIcon /> {t("admin.allUsers")}
         </Link>
       </p>
       <Async q={q}>
@@ -274,7 +274,7 @@ export function UserDetail() {
                 </div>
                 {!u.banned && (
                   <Button kind="btn ghost small" href={userUrl(u.username)}>
-                    {t("admin.viewProfile")} <Ico.Right />
+                    {t("admin.viewProfile")} <RightIcon />
                   </Button>
                 )}
                 {role === "admin" && !staffTarget && !locked && !u.banned && (

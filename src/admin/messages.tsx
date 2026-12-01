@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Ico } from "../icons";
+import { LeftIcon } from "../icons";
 import { Button, SearchField, Select, Textarea } from "../kit";
 import { ago, api, date, dateTime, num, qs, useApi, useAuth, useTitle } from "../lib";
 import { Async, Avatar, Empty, Pager, Section, errorText } from "../ui/base";
@@ -366,7 +366,7 @@ export function Transcript() {
       <>
         <p className="small">
           <Link to="/admin/messages">
-            <Ico.Left /> {t("admin.allConversations")}
+            <LeftIcon /> {t("admin.allConversations")}
           </Link>
         </p>
         {error ? <Empty>{error}</Empty> : <p className="muted">{t("admin.loading")}</p>}
@@ -382,7 +382,7 @@ export function Transcript() {
       {modal}
       <p className="small">
         <Link to="/admin/messages">
-          <Ico.Left /> {t("admin.allConversations")}
+          <LeftIcon /> {t("admin.allConversations")}
         </Link>
       </p>
       <div className={USER_HEAD}>

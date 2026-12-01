@@ -1,4 +1,4 @@
-import { Ico } from "../../icons";
+import { ChevronIcon, LeftIcon, RightIcon } from "../../icons";
 import { useEffect, useState, type FormEvent } from "react";
 import { t } from "../../i18n";
 import { Button, SearchField } from "../../kit";
@@ -63,7 +63,7 @@ export function SearchPage() {
       return (
         <p className="more-link">
           <Button kind="link" onClick={() => setType(k)}>
-            {label} <Ico.Chevron />
+            {label} <ChevronIcon />
           </Button>
         </p>
       );
@@ -158,10 +158,10 @@ function PagerSimple({ page, more }: { page: number; more: boolean }) {
   return (
     <>
       <Button disabled={page <= 1} onClick={() => setPage(String(page - 1))}>
-        <Ico.Left /> {t("music.previous")}
+        <LeftIcon /> {t("music.previous")}
       </Button>
       <Button disabled={!more} onClick={() => setPage(String(page + 1))}>
-        {t("music.next")} <Ico.Right />
+        {t("music.next")} <RightIcon />
       </Button>
     </>
   );

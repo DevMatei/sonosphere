@@ -1,7 +1,7 @@
 import { Activity, useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
-import { Ico } from "../../icons";
+import { ChevLeftIcon } from "../../icons";
 import { t } from "../../i18n";
 import { Button, Input, useConfirm } from "../../kit";
 import { api, invalidateAll, mutate, useApi, useAuth, useLive, userUrl } from "../../lib";
@@ -164,7 +164,7 @@ export function GroupConversation({ id }: { id: number }) {
     <>
       <header className="dm-head">
         <Link to="/messages" className="dm-back" aria-label={t("messages.backToConversations")}>
-          <Ico.ChevLeft />
+          <ChevLeftIcon />
         </Link>
         <button type="button" className="dm-who dm-who-group" onClick={() => setInfo(!info)} aria-expanded={info}>
           <GroupAvatar g={g} myId={myId} size={36} />

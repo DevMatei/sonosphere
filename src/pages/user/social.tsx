@@ -1,4 +1,4 @@
-import { Ico } from "../../icons";
+import { HeartIcon, LeftIcon } from "../../icons";
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Username } from "../../ui/username";
 import { Button, Input } from "../../kit";
@@ -99,7 +99,7 @@ export function Loved({ name }: { name: string }) {
             <Pager total={d.total} limit={d.limit} />
           </>
         ) : (
-          <Empty>{tx("user.noLovedTracks", { heart: <Ico.Heart /> })}</Empty>
+          <Empty>{tx("user.noLovedTracks", { heart: <HeartIcon /> })}</Empty>
         )
       }
     </Async>
@@ -328,7 +328,7 @@ export function UserTags({ name }: { name: string }) {
           <div className="toolbar">
             <h2>{tx("user.taggedBy", { tag: <Link to={tagUrl(tag)}>{tag}</Link>, name: <Username name={name} /> })}</h2>
             <Button kind="link" onClick={() => setTag("")}>
-              <Ico.Left /> {t("user.allTags")}
+              <LeftIcon /> {t("user.allTags")}
             </Button>
           </div>
           <ul className="plain">

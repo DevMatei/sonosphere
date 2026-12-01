@@ -1,4 +1,4 @@
-import { Ico } from "../icons";
+import { PlusIcon, CloseIcon } from "../icons";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { t } from "../i18n";
 import { Button } from "../kit";
@@ -33,7 +33,7 @@ function ItemTagger({ type, id, tags, myTags }: TaggerProps) {
       {state.tags.length ? <TagChips tags={state.tags} /> : <span className="muted">{t("music.noTags")}</span>}
       {me && !open && (
         <Button kind="chip add" onClick={() => setOpen(true)}>
-          <Ico.Plus /> {state.myTags.length ? t("music.editMyTags") : t("music.addTags")}
+          <PlusIcon /> {state.myTags.length ? t("music.editMyTags") : t("music.addTags")}
         </Button>
       )}
       {me && open && (
@@ -146,7 +146,7 @@ function TagInput({
                 title={t("music.remove")}
                 onClick={() => save({ tag }, "/tags/remove")}
               >
-                <Ico.X />
+                <CloseIcon />
               </button>
             </span>
           ))}

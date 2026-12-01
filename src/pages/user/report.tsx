@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Ico } from "../../icons";
+import { UpIcon, DownIcon, LeftIcon, RightIcon } from "../../icons";
 import { Username } from "../../ui/username";
 import { Button } from "../../kit";
 import { Link } from "react-router-dom";
@@ -26,7 +26,7 @@ function Delta({ now, before }: { now: number; before: number }) {
   const pct = Math.round((now / before - 1) * 100);
   return (
     <span>
-      {pct >= 0 ? <Ico.Up /> : <Ico.Down />} {t("user.percent", { pct: Math.abs(pct) })}{" "}
+      {pct >= 0 ? <UpIcon /> : <DownIcon />} {t("user.percent", { pct: Math.abs(pct) })}{" "}
       <span className="muted">{t("user.vsPrevious")} </span>
     </span>
   );
@@ -273,10 +273,10 @@ export function Report({ name, type }: { name: string; type: ReportTab }) {
         {type !== "all" && (
           <span className="row">
             <Button kind="btn ghost small" onClick={() => setOffset(String(offset + 1))}>
-              <Ico.Left /> {t("user.earlier")}
+              <LeftIcon /> {t("user.earlier")}
             </Button>
             <Button kind="btn ghost small" disabled={offset === 0} onClick={() => setOffset(String(offset - 1))}>
-              {t("user.later")} <Ico.Right />
+              {t("user.later")} <RightIcon />
             </Button>
           </span>
         )}

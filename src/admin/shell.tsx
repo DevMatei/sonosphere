@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes } from "react-router-dom";
-import { Ico } from "../icons";
+import { ShieldIcon } from "../icons";
 import { useAuth, useTitle } from "../lib";
 import { Empty, Pane } from "../ui/base";
 import { COUNT, cx, useRole, type AdminKey, type Role } from "./common";
@@ -77,7 +77,7 @@ export function AdminPage() {
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h1 className="page-title mb-0">{t("admin.title")}</h1>
         <span className={roleTag(role)}>
-          <Ico.Shield /> {t(SIGNED_IN_AS[role])}
+          <ShieldIcon /> {t(SIGNED_IN_AS[role])}
         </span>
       </div>
       <div className={LAYOUT}>

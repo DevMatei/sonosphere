@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { periodOptions, titleOptions } from "../../charts/constants";
 import { settingsLines } from "../../charts/options";
 import { t } from "../../i18n";
-import { Ico } from "../../icons";
+import { ChevDownIcon } from "../../icons";
 import { Button, Input, Select } from "../../kit";
 import { api, TITLES, useAuth, useTitle } from "../../lib";
 import { DatePicker } from "../../datepicker";
@@ -100,7 +100,7 @@ function Fold({ title, open, children }: { title: string; open: boolean; childre
     <details className="chart-fold" open={initial}>
       <summary>
         {title}
-        <Ico.ChevDown />
+        <ChevDownIcon />
       </summary>
       {children}
     </details>

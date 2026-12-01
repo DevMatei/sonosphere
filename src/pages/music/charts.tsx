@@ -1,4 +1,4 @@
-import { Ico } from "../../icons";
+import { RightIcon } from "../../icons";
 import { t } from "../../i18n";
 import { Button } from "../../kit";
 import { Link, useSearchParams } from "react-router-dom";
@@ -103,7 +103,7 @@ function ChartCol(props: ChartColProps) {
             />
           )}
           <Link className="more" to={more}>
-            {moreLabel} <Ico.Right />
+            {moreLabel} <RightIcon />
           </Link>
         </>
       )}

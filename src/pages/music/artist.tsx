@@ -1,4 +1,4 @@
-import { Ico, Spinner } from "../../icons";
+import { PlusIcon, Spinner } from "../../icons";
 import { Credits } from "../../ui/credits";
 import { useState } from "react";
 import { t } from "../../i18n";
@@ -154,7 +154,7 @@ function Overview({ a, base }: { a: ArtistData; base: string }) {
           {a.events.length ? <EventList items={a.events} /> : <p className="muted">{t("music.noArtistEvents")}</p>}
           <p className={SIDE_LINKS}>
             <Link to="/events/add">
-              <Ico.Plus /> {t("music.addEvent")}
+              <PlusIcon /> {t("music.addEvent")}
             </Link>
             <Link to="/events">{t("music.viewAllEvents")}</Link>
           </p>

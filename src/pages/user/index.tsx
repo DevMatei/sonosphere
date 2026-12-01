@@ -1,4 +1,4 @@
-import { Arrow, Ico } from "../../icons";
+import { Arrow, RightIcon } from "../../icons";
 import { FeedLinks } from "../../ui/feed-links";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
@@ -344,7 +344,7 @@ function UserEvents({ name }: { name: string }) {
           <Empty>
             {t("user.noEvents")}{" "}
             <Link to="/events">
-              {t("user.findEvents")} <Ico.Right />
+              {t("user.findEvents")} <RightIcon />
             </Link>
           </Empty>
         )

@@ -2,7 +2,7 @@
 // "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm".
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { Ico } from "./icons";
+import { ChevLeftIcon, ChevDownIcon, ChevronIcon, CalendarIcon } from "./icons";
 import { locale, t } from "./i18n";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -353,11 +353,11 @@ export function DatePicker({
             disabled={noPrev}
             onClick={() => go(addMonths(cur, mode === "days" ? -1 : -12))}
           >
-            <Ico.ChevLeft />
+            <ChevLeftIcon />
           </button>
           <button type="button" className="dp-title" aria-live="polite" onClick={toggleMode}>
             {mode === "days" ? cur.toLocaleDateString(language, { month: "long", year: "numeric" }) : year}
-            <Ico.ChevDown />
+            <ChevDownIcon />
           </button>
           <button
             type="button"
@@ -366,7 +366,7 @@ export function DatePicker({
             disabled={noNext}
             onClick={() => go(addMonths(cur, mode === "days" ? 1 : 12))}
           >
-            <Ico.Chevron />
+            <ChevronIcon />
           </button>
         </div>
         {calendar ? (
@@ -485,7 +485,7 @@ export function DatePicker({
         aria-label={t("common.fieldValue", { label, value: shown || hint })}
         onClick={() => (open ? close() : show())}
       >
-        <Ico.Calendar />
+        <CalendarIcon />
         <span className={shown ? "" : "ph"}>{shown || hint}</span>
       </button>
       {open && createPortal(popup, document.body)}

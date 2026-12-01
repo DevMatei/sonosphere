@@ -1,7 +1,7 @@
 import { lazy, useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { EventList as Events } from "../../shared/events";
-import { Ico } from "../icons";
+import { PlusIcon } from "../icons";
 import { t } from "../i18n";
 import { Button, Input } from "../kit";
 import { qs, TITLES, useApi, useAuth, useParam, useTitle } from "../lib";
@@ -123,7 +123,7 @@ export function EventsPage() {
       <div className="toolbar">
         <h1 className="page-title">{t("events.title")}</h1>
         <Button kind="btn" href="/events/add">
-          <Ico.Plus /> {t("events.addEvent")}
+          <PlusIcon /> {t("events.addEvent")}
         </Button>
       </div>
       <div className="toolbar">

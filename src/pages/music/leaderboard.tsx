@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Ico } from "../../icons";
+import { LeftIcon } from "../../icons";
 import { locale, t } from "../../i18n";
 import { Button } from "../../kit";
 import { artistUrl, num, qs, TITLES, useApi, useAuth, useParam, userUrl, useTitle } from "../../lib";
@@ -270,7 +270,7 @@ function BoardPage({ board }: { board: LeaderBoard }) {
     <div className="wrap page">
       <p className="small">
         <Link to={`/leaderboards${qs({ period: period === "7day" ? undefined : period })}`}>
-          <Ico.Left /> {t("music.allLeaderboards")}
+          <LeftIcon /> {t("music.allLeaderboards")}
         </Link>
       </p>
       <h1 className="page-title">{boardTitle(board)}</h1>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { USERNAME_FONTS, type UsernameFont } from "../../shared/username-fonts";
-import { Ico } from "../icons";
+import { ChevDownIcon } from "../icons";
 import { t } from "../i18n";
 import { Username } from "./username";
 
@@ -70,7 +70,7 @@ export function UsernameFontPicker({
         onClick={() => setOpen(!open)}
       >
         <Username name={label(selected)} font={value} />
-        <Ico.ChevDown />
+        <ChevDownIcon />
       </button>
       {open && !disabled && (
         <div className="username-font-popover" role="dialog" aria-label={t("settings.chooseUsernameFont")}>

@@ -1,4 +1,14 @@
-import { Ico, DotsSixVertical } from "./icons";
+import {
+  CloseIcon,
+  ScrobbleIcon,
+  PrevIcon,
+  PauseIcon,
+  PlayIcon,
+  NextIcon,
+  CheckIcon,
+  ChevDownIcon,
+  DotsSixVertical,
+} from "./icons";
 import {
   createContext,
   useCallback,
@@ -1193,7 +1203,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               aria-hidden={!track}
             >
               <button type="button" className="vplayer-x" aria-label={t("player.closePlayer")} onClick={close}>
-                <Ico.X />
+                <CloseIcon />
               </button>
               <div className="vplayer-screen">
                 <div
@@ -1240,7 +1250,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                   <div className="vplayer-meta">
                     {state.station && (
                       <small>
-                        <Ico.Scrobble /> {state.station.title}
+                        <ScrobbleIcon /> {state.station.title}
                       </small>
                     )}
                     <TrackMeta
@@ -1261,7 +1271,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                     disabled={!live(state.status)}
                     onClick={prev}
                   >
-                    <Ico.Prev />
+                    <PrevIcon />
                   </button>
                   <button
                     type="button"
@@ -1269,10 +1279,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                     disabled={!live(state.status)}
                     onClick={toggle}
                   >
-                    {state.playing ? <Ico.Pause /> : <Ico.Play />}
+                    {state.playing ? <PauseIcon /> : <PlayIcon />}
                   </button>
                   <button type="button" aria-label={t("player.nextTrack")} disabled={!hasNext} onClick={next}>
-                    <Ico.Next />
+                    <NextIcon />
                   </button>
                   <ExternalLink
                     track={track}
@@ -1350,7 +1360,7 @@ function TrackMeta({
         {menu}
         {scrobbled && (
           <em>
-            · <Ico.Check /> {t("player.scrobbled")}
+            · <CheckIcon /> {t("player.scrobbled")}
           </em>
         )}
       </span>
@@ -1426,7 +1436,7 @@ function SourceMenu({
           setOpen(!open);
         }}
       >
-        {label} <Ico.ChevDown />
+        {label} <ChevDownIcon />
       </button>
       {open && (
         <span className="vplayer-source-menu">
@@ -1478,7 +1488,7 @@ function SourceMenu({
                       }}
                     >
                       <span>{name}</span>
-                      {playing === item && <Ico.Check aria-label={t("player.sourcePlaying")} />}
+                      {playing === item && <CheckIcon aria-label={t("player.sourcePlaying")} />}
                     </button>
                   )}
                 </li>
@@ -1664,11 +1674,11 @@ export function PlayButton({ queue, index = 0, label }: { queue: PTrack[]; index
       <Button kind="btn" onClick={click}>
         {active ? (
           <>
-            <Ico.Pause /> {t("player.pause")}
+            <PauseIcon /> {t("player.pause")}
           </>
         ) : (
           <>
-            <Ico.Play /> {label}
+            <PlayIcon /> {label}
           </>
         )}
       </Button>
@@ -1679,7 +1689,7 @@ export function PlayButton({ queue, index = 0, label }: { queue: PTrack[]; index
       aria-label={active ? t("player.pause") : t("player.playTitle", { title: track.title })}
       onClick={click}
     >
-      {active ? <Ico.Pause /> : <Ico.Play />}
+      {active ? <PauseIcon /> : <PlayIcon />}
     </Button>
   );
 }
@@ -1721,11 +1731,11 @@ export function StationButton({
       <Button kind={ghost ? "btn ghost" : "btn"} type="button" loading={busy} onClick={click}>
         {active ? (
           <>
-            <Ico.Pause /> {t("player.pause")}
+            <PauseIcon /> {t("player.pause")}
           </>
         ) : (
           <>
-            <Ico.Scrobble /> {label}
+            <ScrobbleIcon /> {label}
           </>
         )}
       </Button>
@@ -1758,7 +1768,7 @@ export function StationRow({ type, label }: { type: "library" | "recommended" | 
         aria-label={active ? t("player.pause") : label}
         onClick={click}
       >
-        {active ? <Ico.Pause /> : <Ico.Play />}
+        {active ? <PauseIcon /> : <PlayIcon />}
       </Button>
       <span>
         {label}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Ico } from "../icons";
+import { CheckIcon } from "../icons";
 import { Button, Input } from "../kit";
 import { api, useApi } from "../lib";
 import { Async, Section, useAction } from "../ui/base";
@@ -81,7 +81,7 @@ export function CosmeticsAdmin({ name }: { name: string }) {
                           }
                         >
                           <CosmeticIcon item={c} />
-                          {ids.includes(c.id) && <Ico.Check />}
+                          {ids.includes(c.id) && <CheckIcon />}
                           {cosmeticName(c)}
                         </Button>
                       ))}

@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import type { ProfileLink } from "../../shared/profile-links";
-import { Ico, DotsSixVertical } from "../icons";
+import { CloseIcon, PlusIcon, DotsSixVertical } from "../icons";
 import { Button, Input } from "../kit";
 import { t } from "../i18n";
 import { ProfileLinkIcon } from "./profile-link-icon";
@@ -88,7 +88,7 @@ export function ProfileLinksEditor({
                 aria-label={t("settings.linkRemove", { n: index + 1 })}
                 onClick={() => onChange(links.filter((_, i) => i !== index))}
               >
-                <Ico.X />
+                <CloseIcon />
               </Button>
             </li>
           ))}
@@ -101,7 +101,7 @@ export function ProfileLinksEditor({
           disabled={links.length >= MAX_LINKS}
           onClick={() => onChange([...links, { label: "", url: "" }])}
         >
-          <Ico.Plus /> {t("settings.addLink")}
+          <PlusIcon /> {t("settings.addLink")}
         </Button>
       </div>
     </fieldset>

@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { Attendance, AttendResult, EventOk, EventPage as EventData } from "../../shared/events";
-import { Ico } from "../icons";
+import { ExternalIcon, CheckIcon, EditIcon } from "../icons";
 import { t, tx } from "../i18n";
 import { Button, useConfirm } from "../kit";
 import { api, eventTime, num, TITLES, useApi, useAuth, userUrl, useTitle } from "../lib";
@@ -17,7 +17,7 @@ function Source({ e }: { e: EventData }) {
   const site = SOURCES[e.source];
   const out = (label: string) => (
     <a href={e.url} target="_blank" rel="nofollow noopener noreferrer">
-      {label} <Ico.External />
+      {label} <ExternalIcon />
     </a>
   );
   if (site) {
@@ -96,7 +96,7 @@ export function EventPage() {
                   >
                     {going ? (
                       <>
-                        <Ico.Check /> {t("events.going")}
+                        <CheckIcon /> {t("events.going")}
                       </>
                     ) : (
                       t("events.imGoing")
@@ -109,7 +109,7 @@ export function EventPage() {
                   >
                     {interested ? (
                       <>
-                        <Ico.Check /> {t("events.interested")}
+                        <CheckIcon /> {t("events.interested")}
                       </>
                     ) : (
                       t("events.interested")
@@ -118,7 +118,7 @@ export function EventPage() {
                   {e.mine ? (
                     <>
                       <Button kind="btn ghost" href={`/event/${e.id}/edit`}>
-                        <Ico.Edit /> {t("events.editEvent")}
+                        <EditIcon /> {t("events.editEvent")}
                       </Button>
                       <Button kind="btn ghost" onClick={askDelete}>
                         {t("events.deleteEvent")}

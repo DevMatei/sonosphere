@@ -7,7 +7,7 @@ import { Async, Empty, Section, useAction } from "../../ui/base";
 import { ImageWithFallback } from "../../ui/image";
 import { Shoutbox } from "../../ui/shoutbox";
 import { useConfirm } from "../../kit";
-import { Ico } from "../../icons";
+import { ThumbsUpIcon, ThumbsDownIcon, DeleteIcon, ChevLeftIcon, ChevronIcon } from "../../icons";
 import { UploadImage } from "./shared";
 import { IMAGE_EDGES, type GalleryImage, type GalleryList, type GalleryVote } from "../../../shared/images";
 
@@ -129,7 +129,7 @@ function VoteButtons({
         disabled={!canVote || busy}
         onClick={() => onVote(1)}
       >
-        <Ico.ThumbsUp on={item.mine === 1} />
+        <ThumbsUpIcon on={item.mine === 1} />
         {counts && <span className="gallery-vote-count">{item.up}</span>}
       </button>
       {!counts && <span className="gallery-score">{item.score}</span>}
@@ -142,7 +142,7 @@ function VoteButtons({
         onClick={() => onVote(-1)}
       >
         {counts && <span className="gallery-vote-count">{item.down}</span>}
-        <Ico.ThumbsDown on={item.mine === -1} />
+        <ThumbsDownIcon on={item.mine === -1} />
       </button>
     </>
   );
@@ -178,7 +178,7 @@ function GalleryItem({
               title={t("music.removeImage")}
               onClick={remove}
             >
-              <Ico.Delete />
+              <DeleteIcon />
             </button>
           )}
         </div>
@@ -265,7 +265,7 @@ function GalleryPhoto({
         <div className="photo-backdrop" style={{ backgroundImage: `url(${imageUrl(item.image, "small")})` }} />
         {prev && (
           <Link className="photo-nav photo-prev" to={`${base}/+images/${prev.image}`} aria-label={t("music.previous")}>
-            <Ico.ChevLeft />
+            <ChevLeftIcon />
           </Link>
         )}
         <ImageWithFallback
@@ -278,7 +278,7 @@ function GalleryPhoto({
         />
         {next && (
           <Link className="photo-nav photo-next" to={`${base}/+images/${next.image}`} aria-label={t("music.next")}>
-            <Ico.Chevron />
+            <ChevronIcon />
           </Link>
         )}
       </div>
@@ -298,7 +298,7 @@ function GalleryPhoto({
               title={t("music.removeImage")}
               onClick={remove}
             >
-              <Ico.Delete />
+              <DeleteIcon />
             </button>
           )}
         </div>

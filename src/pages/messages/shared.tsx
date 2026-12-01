@@ -12,7 +12,7 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import { clearSentDraft } from "../../composer";
-import { Ico } from "../../icons";
+import { SendIcon, ChevLeftIcon, MoreIcon } from "../../icons";
 import { locale, t } from "../../i18n";
 import { Button } from "../../kit";
 import { api, date, liveSend, mutate, userUrl } from "../../lib";
@@ -136,7 +136,7 @@ export function Composer({
           loading={sending}
           disabled={!text.trim() || sending}
         >
-          <Ico.Send />
+          <SendIcon />
         </Button>
       </div>
       {text.length > max - 200 && (
@@ -150,7 +150,7 @@ export function Head({ user, back, children }: { user: DmUser; back: string; chi
   return (
     <header className="dm-head">
       <Link to={back} className="dm-back" aria-label={t("messages.backToConversations")}>
-        <Ico.ChevLeft />
+        <ChevLeftIcon />
       </Link>
       <Link to={userUrl(user.username)} className="dm-who">
         <Avatar user={user} size={36} plain />
@@ -171,7 +171,7 @@ export const moreButton = () =>
     label: t("messages.moreActions"),
     variant: "secondary",
     className: "more-btn",
-    children: <Ico.More />,
+    children: <MoreIcon />,
   }) as const;
 
 type Paged<M> = { messages: M[]; more: boolean };
@@ -407,7 +407,7 @@ export const Bubble = memo(function Bubble({
           aria-expanded={open}
           onClick={() => onToggle(m.id)}
         >
-          <Ico.More />
+          <MoreIcon />
         </Button>
       </div>
       {links && parsed?.url && <LinkCard where={links} url={parsed.url} />}

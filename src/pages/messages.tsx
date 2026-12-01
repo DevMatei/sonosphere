@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Ico } from "../icons";
+import { ChatIcon, PlusIcon } from "../icons";
 import { t } from "../i18n";
 import { Button } from "../kit";
 import { ago, api, useApi, useAuth, useTitle } from "../lib";
@@ -45,7 +45,7 @@ export function MessagesPage({ view }: { view: View }) {
   } else {
     pane = (
       <div className="dm-blank muted">
-        <Ico.Chat />
+        <ChatIcon />
         <p>{requests ? t("messages.chooseRequest") : t("messages.chooseConversation")}</p>
       </div>
     );
@@ -97,7 +97,7 @@ export function MessagesPage({ view }: { view: View }) {
               aria-label={t("messages.newMessage")}
               title={t("messages.newMessage")}
             >
-              <Ico.Plus />
+              <PlusIcon />
             </Button>
           </div>
           <nav className="tabs dm-tabs">

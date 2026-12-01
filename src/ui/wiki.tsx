@@ -1,4 +1,4 @@
-import { Ico } from "../icons";
+import { RightIcon } from "../icons";
 import { useState, type FormEvent } from "react";
 import { t, tx } from "../i18n";
 import { Button } from "../kit";
@@ -24,7 +24,7 @@ export function WikiSummary({
       <p className="muted">
         {t("music.noWikiYet")}{" "}
         <Link to={to}>
-          {t("music.startIt")} <Ico.Right />
+          {t("music.startIt")} <RightIcon />
         </Link>
       </p>
     );
@@ -37,7 +37,7 @@ export function WikiSummary({
     <p className={`max-w-[72ch] leading-[1.6] ${flush ? "m-0" : "mb-[26px]"}`}>
       {text}
       <Link to={to}>
-        {short ? t("music.readMore") : t("music.viewWiki")} <Ico.Right />
+        {short ? t("music.readMore") : t("music.viewWiki")} <RightIcon />
       </Link>
     </p>
   );

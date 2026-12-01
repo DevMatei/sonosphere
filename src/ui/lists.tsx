@@ -1,4 +1,4 @@
-import { Ico } from "../icons";
+import { HeartIcon, StarIcon, DiscIcon, MusicIcon, ThumbsDownIcon, CheckIcon, PlusIcon } from "../icons";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "../kit";
 import { Link, useNavigate } from "react-router-dom";
@@ -48,7 +48,7 @@ export function LoveButton({
       title={on ? t("user.unlove") : t("user.love")}
       onClick={toggle}
     >
-      <Ico.Heart on={on} />
+      <HeartIcon on={on} />
     </Button>
   );
 }
@@ -495,9 +495,9 @@ export function Grid<T extends CardItem>({
 }
 
 const REC_KIND = {
-  artist: { Badge: Ico.Star, color: "bg-[#f08a1c]" },
-  album: { Badge: Ico.Disc, color: "bg-[#2e9d5b]" },
-  track: { Badge: Ico.Music, color: "bg-[#2f7fd6]" },
+  artist: { Badge: StarIcon, color: "bg-[#f08a1c]" },
+  album: { Badge: DiscIcon, color: "bg-[#2e9d5b]" },
+  track: { Badge: MusicIcon, color: "bg-[#2f7fd6]" },
 };
 const recTitle = (kind: keyof typeof REC_KIND) => {
   if (kind === "artist") return t("user.typeArtist");
@@ -546,7 +546,7 @@ export function Dismiss({ kind, id }: { kind: DislikeKind; id: number }) {
       title={label}
       onClick={toggle}
     >
-      <Ico.ThumbsDown on={on} />
+      <ThumbsDownIcon on={on} />
     </Button>
   );
 }
@@ -668,11 +668,11 @@ export function FollowButton({
     <Button kind={on ? "btn ghost" : "btn"} onClick={toggle}>
       {on ? (
         <>
-          <Ico.Check /> {t("user.following")}
+          <CheckIcon /> {t("user.following")}
         </>
       ) : (
         <>
-          <Ico.Plus /> {t("user.follow")}
+          <PlusIcon /> {t("user.follow")}
         </>
       )}
     </Button>

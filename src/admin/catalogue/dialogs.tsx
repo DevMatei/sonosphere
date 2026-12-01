@@ -13,7 +13,7 @@ import type {
   Tracklist,
   TracklistTrack,
 } from "../../../shared/admin-content";
-import { Ico, DotsSixVertical } from "../../icons";
+import { CloseIcon, DotsSixVertical } from "../../icons";
 
 type KindKeys = Record<string, AdminKey>;
 const RENAME_KIND: KindKeys = { artist: "admin.renameArtist", album: "admin.renameAlbum", track: "admin.renameTrack" };
@@ -356,7 +356,7 @@ function TracklistForm({ item, initial, close, done }: TracklistProps & { initia
                 aria-label={t("admin.removeTrack", { name: track.name })}
                 onClick={() => setList(list.filter((x) => x.id !== track.id))}
               >
-                <Ico.X />
+                <CloseIcon />
               </Button>
             </li>
           ))}

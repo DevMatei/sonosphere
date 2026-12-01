@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { StaffUserLink, StaffUserList } from "../../shared/admin";
-import { Ico } from "../icons";
+import { SpotifyIcon, DiscordIcon, LastfmIcon, SortUpIcon, SortDownIcon } from "../icons";
 import { SearchField, Select } from "../kit";
 import { ago, date, dateTime, num, qs, useApi, useTitle } from "../lib";
 import { Async, Avatar, Empty, Pager } from "../ui/base";
@@ -36,9 +36,9 @@ const USER_FILTERS = [
 const defaultDir = (key: string) => (key === "username" ? "asc" : "desc");
 
 const LINKS: Record<StaffUserLink, () => [ReactNode, string]> = {
-  spotify: () => [<Ico.Spotify />, t("admin.linkedTo", { name: "Spotify" })],
-  discord: () => [<Ico.Discord />, t("admin.linkedTo", { name: "Discord" })],
-  lastfm: () => [<Ico.Lastfm />, t("admin.importedFrom", { name: "Last.fm" })],
+  spotify: () => [<SpotifyIcon />, t("admin.linkedTo", { name: "Spotify" })],
+  discord: () => [<DiscordIcon />, t("admin.linkedTo", { name: "Discord" })],
+  lastfm: () => [<LastfmIcon />, t("admin.importedFrom", { name: "Last.fm" })],
 };
 
 function UserLinks({ links }: { links: StaffUserLink[] }) {
@@ -86,7 +86,7 @@ export function Users() {
       <th className={cls} aria-sort={ariaSort}>
         <button type="button" className={sortButton(on)} onClick={() => sortBy(key)}>
           {label}
-          {on && (dir === "asc" ? <Ico.SortUp /> : <Ico.SortDown />)}
+          {on && (dir === "asc" ? <SortUpIcon /> : <SortDownIcon />)}
         </button>
       </th>
     );

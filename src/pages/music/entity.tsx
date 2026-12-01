@@ -1,4 +1,4 @@
-import { Ico } from "../../icons";
+import { ChevronIcon, RightIcon } from "../../icons";
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { t } from "../../i18n";
@@ -107,7 +107,7 @@ export function MusicHero({
         >
           <span className="mhero-open-label">
             {imageCount ? t("music.photoCount", { count: imageCount }) : t("music.images")}
-            <Ico.Chevron />
+            <ChevronIcon />
           </span>
         </Link>
       ) : null}
@@ -212,7 +212,7 @@ export function ByArtist({ name, image }: { name: string; image?: string | null 
         <span>
           <strong className="text-[18px] group-hover:underline">{name}</strong>
           <span className="text-[14px] text-site-link">
-            {t("music.viewArtist")} <Ico.Right />
+            {t("music.viewArtist")} <RightIcon />
           </span>
         </span>
       </Link>
@@ -290,7 +290,7 @@ function TrendingList() {
         <header className="flex items-baseline gap-3 mb-[18px]">
           <h2 className="flex-1 text-[24px] text-site-ink">{t("music.trendingTracks")}</h2>
           <Link className="more text-site-link font-medium hover:underline" to="/charts?kind=tracks">
-            {t("music.viewAllTrending")} <Ico.Right />
+            {t("music.viewAllTrending")} <RightIcon />
           </Link>
         </header>
         <ol className={TRENDING_LIST}>

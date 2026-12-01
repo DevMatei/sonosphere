@@ -1,4 +1,4 @@
-import { Ico } from "../../icons";
+import { PlusIcon, LeftIcon } from "../../icons";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Input } from "../../kit";
 import { Markdown, MdEditor, plainMd } from "../../md";
@@ -41,7 +41,7 @@ export function Journal({ name, mine }: { name: string; mine: boolean }) {
         <div className="toolbar">
           <h2>{t("user.yourJournal")}</h2>
           <Button kind="btn" href={`${base}/new`}>
-            <Ico.Plus /> {t("user.writePost")}
+            <PlusIcon /> {t("user.writePost")}
           </Button>
         </div>
       )}
@@ -115,7 +115,7 @@ export function JournalPost({ name, id, mine }: { name: string; id: number; mine
         <article className="narrow-col journal-post">
           <p>
             <Link to={base}>
-              <Ico.Left /> {t("user.nameJournal", { name })}
+              <LeftIcon /> {t("user.nameJournal", { name })}
             </Link>
           </p>
           <h1 className="page-title">{j.title}</h1>

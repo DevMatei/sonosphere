@@ -1,4 +1,4 @@
-import { Ico } from "../icons";
+import { MoveUpIcon, MoveDownIcon } from "../icons";
 import { useState, type FormEvent } from "react";
 import { t, tx } from "../i18n";
 import { Button, Input, Textarea, useConfirm } from "../kit";
@@ -186,7 +186,7 @@ function PlaylistView({ id }: { id: string }) {
                                 disabled={reorderPending || r.position === 1}
                                 onClick={() => moveEntry(r.entryId, r.position - 1)}
                               >
-                                <Ico.MoveUp />
+                                <MoveUpIcon />
                               </Button>
                               <Button
                                 kind="link small"
@@ -195,7 +195,7 @@ function PlaylistView({ id }: { id: string }) {
                                 disabled={reorderPending || r.position === tracks.length}
                                 onClick={() => moveEntry(r.entryId, r.position + 1)}
                               >
-                                <Ico.MoveDown />
+                                <MoveDownIcon />
                               </Button>
                               <RemoveTrackButton
                                 key={r.entryId}

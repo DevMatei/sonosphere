@@ -2,7 +2,7 @@ import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu"
 import { useState } from "react";
 import type { TrackLinks as Links } from "../../shared/catalog";
 import { t } from "../i18n";
-import { Ico } from "../icons";
+import { ExternalIcon } from "../icons";
 import { api, qs } from "../lib";
 import { BrandIcon } from "./profile-link-icon";
 
@@ -41,7 +41,7 @@ export function OpenIn({ artist, title }: { artist: string; title: string }) {
     label: t("music.openIn"),
     variant: "secondary",
     className: "btn ghost sq",
-    children: <Ico.External />,
+    children: <ExternalIcon />,
   } as const;
   return (
     <DropdownMenu

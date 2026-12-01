@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { Ico } from "./icons";
+import { EyedropperIcon } from "./icons";
 import { t } from "./i18n";
 
 type Hsv = { h: number; s: number; v: number };
@@ -217,7 +217,7 @@ export function ColorPicker({
         />
         {dropper && (
           <button type="button" className="dp-nav" aria-label={t("common.pickScreenColor")} onClick={sample}>
-            <Ico.Eyedropper />
+            <EyedropperIcon />
           </button>
         )}
       </div>

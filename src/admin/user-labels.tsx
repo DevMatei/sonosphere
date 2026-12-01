@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Ico } from "../icons";
+import { MoveUpIcon, MoveDownIcon } from "../icons";
 import { Link } from "react-router-dom";
 import { Button, Input, Select } from "../kit";
 import { api, invalidateAll, useApi } from "../lib";
@@ -159,7 +159,7 @@ export function ManageUserLabels({ name }: { name: string }) {
                   onClick={() => move(index, -1)}
                   aria-label={t("admin.moveUp", { name: label.text })}
                 >
-                  <Ico.MoveUp />
+                  <MoveUpIcon />
                 </Button>
                 <Button
                   kind="btn ghost small"
@@ -167,7 +167,7 @@ export function ManageUserLabels({ name }: { name: string }) {
                   onClick={() => move(index, 1)}
                   aria-label={t("admin.moveDown", { name: label.text })}
                 >
-                  <Ico.MoveDown />
+                  <MoveDownIcon />
                 </Button>
                 <Button kind="link small" disabled={act.busy} onClick={() => assign(ids.filter((n) => n !== id))}>
                   {t("admin.remove")}

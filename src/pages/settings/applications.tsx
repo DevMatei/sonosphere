@@ -39,7 +39,7 @@ import type {
   SpotifySynced,
 } from "../../../shared/spotify";
 import type { MusicConnectBody, MusicKind, MusicStatus } from "../../../shared/music";
-import { Arrow, Ico, Spinner } from "../../icons";
+import { Arrow, ChevDownIcon, ChevronIcon, Spinner } from "../../icons";
 import { Async, Section, useAction } from "../../ui/base";
 import { CheckOption } from "./shared";
 
@@ -755,7 +755,7 @@ function Service({
           <span className="muted small">{blurb}</span>
         </span>
         {badge}
-        <Ico.ChevDown />
+        <ChevDownIcon />
       </button>
       {shown && <div className="service-body">{children}</div>}
     </div>
@@ -822,7 +822,7 @@ const ApiAppsList = memo(function ApiAppsList({
         <li key={a.id}>
           <details className="api-app">
             <summary>
-              <Ico.Chevron />
+              <ChevronIcon />
               <b>{a.name}</b>
               <span className="muted small">{a.apiKey.slice(0, 8)}…</span>
             </summary>
@@ -857,7 +857,7 @@ const ApiAppsList = memo(function ApiAppsList({
         <li>
           <details className="api-app" onToggle={(e) => onAddingChange(e.currentTarget.open)}>
             <summary>
-              <Ico.Chevron />
+              <ChevronIcon />
               <b>{t("settings.newApiAccount")}</b>
             </summary>
             {adding && (
@@ -998,7 +998,7 @@ function Relay({ onCreated }: { onCreated: () => void }) {
     >
       <summary>
         {t("settings.relayTitle")}
-        <Ico.ChevDown />
+        <ChevDownIcon />
       </summary>
       <p>{t("settings.relayIntro")}</p>
       <p className="muted small">{t("settings.relayPrivacy")}</p>

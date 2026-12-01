@@ -1,4 +1,4 @@
-import { Ico } from "../icons";
+import { LeftIcon, RightIcon } from "../icons";
 import { clearSentDraft } from "../composer";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button, Modal, Select, Textarea } from "../kit";
@@ -195,10 +195,10 @@ function Wall({ type, id, limit = 20, word = "post", shoutId }: ShoutboxProps & 
             {d.total > limit && (
               <div className="row">
                 <Button kind="btn ghost small" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                  <Ico.Left /> {t("messages.newer")}
+                  <LeftIcon /> {t("messages.newer")}
                 </Button>
                 <Button kind="btn ghost small" disabled={page * limit >= d.total} onClick={() => setPage(page + 1)}>
-                  {t("messages.older")} <Ico.Right />
+                  {t("messages.older")} <RightIcon />
                 </Button>
               </div>
             )}

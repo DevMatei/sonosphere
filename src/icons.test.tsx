@@ -1,11 +1,24 @@
 import { expect, test } from "bun:test";
 import { load } from "cheerio";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Arrow, Ico, Spinner, arrowed } from "./icons";
+import {
+  Arrow,
+  PlayIcon,
+  LeftIcon,
+  RightIcon,
+  ChevronIcon,
+  ChevDownIcon,
+  HeartIcon,
+  ThumbsUpIcon,
+  ThumbsDownIcon,
+  DiscordIcon,
+  Spinner,
+  arrowed,
+} from "./icons";
 import { t } from "./i18n";
 
 test("icons render accessible Phosphor SVGs", () => {
-  const $ = load(renderToStaticMarkup(<Ico.Play />));
+  const $ = load(renderToStaticMarkup(<PlayIcon />));
   const svg = $("svg");
   expect(svg.attr("class")).toBe("ico");
   expect(svg.attr("aria-hidden")).toBe("true");
@@ -14,31 +27,66 @@ test("icons render accessible Phosphor SVGs", () => {
   expect($("path").length).toBeGreaterThan(0);
 });
 
+test("shell icon imports do not retain unrelated icons", async () => {
+  const result = await Bun.build({
+    entrypoints: ["shell-icons"],
+    target: "browser",
+    minify: true,
+    plugins: [
+      {
+        name: "shell-icons",
+        setup(build) {
+          build.onResolve({ filter: /^shell-icons$/ }, () => ({ path: "shell-icons", namespace: "shell" }));
+          build.onLoad({ filter: /.*/, namespace: "shell" }, () => ({
+            contents: `export { RightIcon, SearchIcon, CloseIcon } from ${JSON.stringify(import.meta.dir + "/icons.tsx")}`,
+            loader: "tsx",
+          }));
+          build.onResolve({ filter: /^\.\/i18n$/ }, () => ({ path: "./i18n", external: true }));
+        },
+      },
+    ],
+  });
+  expect(result.success).toBe(true);
+  const output = await result.outputs[0].text();
+  expect(output).toContain("RightIcon");
+  expect(output).toContain("SearchIcon");
+  expect(output).toContain("CloseIcon");
+  const search = await Bun.file(
+    new URL(import.meta.resolve("@phosphor-icons/core/bold/magnifying-glass-bold.svg"))
+  ).text();
+  const eyedropper = await Bun.file(
+    new URL(import.meta.resolve("@phosphor-icons/core/bold/eyedropper-bold.svg"))
+  ).text();
+  expect(output).toContain(search.match(/<path[^>]*d="([^"]+)"/)![1]);
+  expect(output).not.toContain(eyedropper.match(/<path[^>]*d="([^"]+)"/)![1]);
+  expect(output).not.toContain("M20.317 4.3698");
+});
+
 test("directional icons flip in right-to-left layouts", () => {
-  const left = load(renderToStaticMarkup(<Ico.Left />));
-  const right = load(renderToStaticMarkup(<Ico.Right />));
-  const chevron = load(renderToStaticMarkup(<Ico.Chevron />));
+  const left = load(renderToStaticMarkup(<LeftIcon />));
+  const right = load(renderToStaticMarkup(<RightIcon />));
+  const chevron = load(renderToStaticMarkup(<ChevronIcon />));
   expect(left("svg").attr("class")).toContain("flip-rtl");
   expect(right("svg").attr("class")).toContain("flip-rtl");
   expect(chevron("svg").attr("class")).toContain("flip-rtl");
-  expect(load(renderToStaticMarkup(<Ico.ChevDown />))("svg").attr("class")).not.toContain("flip-rtl");
+  expect(load(renderToStaticMarkup(<ChevDownIcon />))("svg").attr("class")).not.toContain("flip-rtl");
 });
 
 test("stateful icons switch their filled variant", () => {
-  const off = load(renderToStaticMarkup(<Ico.Heart />)).html();
-  const on = load(renderToStaticMarkup(<Ico.Heart on />)).html();
+  const off = load(renderToStaticMarkup(<HeartIcon />)).html();
+  const on = load(renderToStaticMarkup(<HeartIcon on />)).html();
   expect(on).not.toBe(off);
   expect(on).toContain("path");
-  expect(load(renderToStaticMarkup(<Ico.ThumbsUp />)).html()).not.toBe(
-    load(renderToStaticMarkup(<Ico.ThumbsUp on />)).html()
+  expect(load(renderToStaticMarkup(<ThumbsUpIcon />)).html()).not.toBe(
+    load(renderToStaticMarkup(<ThumbsUpIcon on />)).html()
   );
-  expect(load(renderToStaticMarkup(<Ico.ThumbsDown />)).html()).not.toBe(
-    load(renderToStaticMarkup(<Ico.ThumbsDown on />)).html()
+  expect(load(renderToStaticMarkup(<ThumbsDownIcon />)).html()).not.toBe(
+    load(renderToStaticMarkup(<ThumbsDownIcon on />)).html()
   );
 });
 
 test("the Discord mark is drawn inline", () => {
-  const $ = load(renderToStaticMarkup(<Ico.Discord />));
+  const $ = load(renderToStaticMarkup(<DiscordIcon />));
   expect($("svg").attr("viewBox")).toBe("0 0 24 24");
   expect($("path").attr("d")).toStartWith("M20.317");
 });

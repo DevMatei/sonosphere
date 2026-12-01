@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { Ico } from "../../icons";
+import { LibraryIcon, StarIcon } from "../../icons";
 import { Card, Rise } from "./parts";
 
 export default function Origin({ choose }: { choose: (route: "import" | "new") => void }) {
@@ -13,7 +13,7 @@ export default function Origin({ choose }: { choose: (route: "import" | "new") =
           <Card
             icon={
               <span className="ob-card-icon">
-                <Ico.Library />
+                <LibraryIcon />
               </span>
             }
             title={t("onboarding.historyTitle")}
@@ -25,7 +25,7 @@ export default function Origin({ choose }: { choose: (route: "import" | "new") =
           <Card
             icon={
               <span className="ob-card-icon">
-                <Ico.Star />
+                <StarIcon />
               </span>
             }
             title={t("onboarding.newTitle")}

@@ -1,4 +1,4 @@
-import { Ico } from "../../icons";
+import { CheckIcon } from "../../icons";
 import { api, useAuth } from "../../lib";
 import { t, type MessageKey } from "../../i18n";
 import { changeTheme, type ThemePref } from "../../theme";
@@ -54,7 +54,7 @@ function ThemeSettings() {
         onClick={() => profileTheme.save({ useProfileTheme: !useProfileTheme })}
       >
         <span className="profile-theme-check-box" aria-hidden="true">
-          {useProfileTheme && <Ico.Check />}
+          {useProfileTheme && <CheckIcon />}
         </span>
         <span>{t("settings.useProfileTheme")}</span>
       </button>

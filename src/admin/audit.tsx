@@ -19,7 +19,7 @@ import { act, actButton, adminUrl, useConfirm, useFlash, useQuery, useRole } fro
 import { t, tx } from "./i18n";
 import { sameRun, type AuditRow } from "../../shared/admin";
 import { COSMETICS } from "../../shared/cosmetics";
-import { Ico } from "../icons";
+import { ChevDownIcon } from "../icons";
 import type { AuditList as AuditPage, Ok } from "../../shared/admin-content";
 
 const ACTION: Record<string, AdminKey> = {
@@ -189,7 +189,7 @@ function RunToggle({ run, open, onToggle }: { run: AuditRow[]; open: boolean; on
     <button type="button" className={LINKISH} aria-expanded={open} onClick={onToggle}>
       {t("admin.entries", { count: run.length })}{" "}
       <span className={`inline-block transition-transform ${open ? "rotate-180" : ""}`}>
-        <Ico.ChevDown />
+        <ChevDownIcon />
       </span>
     </button>
   );

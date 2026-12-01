@@ -1,5 +1,5 @@
 import { Lockup, Mark } from "./brand";
-import { Ico, Spinner } from "../icons";
+import { RightIcon, Spinner } from "../icons";
 import { memo, Suspense, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button, Pages, RouteLink, Select } from "../kit";
 import { Link, NavLink, useSearchParams } from "react-router-dom";
@@ -84,7 +84,7 @@ export function Section({
         {aside}
         {more && !foot && (
           <RouteLink className="more" href={more}>
-            {moreLabel} <Ico.Right />
+            {moreLabel} <RightIcon />
           </RouteLink>
         )}
       </header>
@@ -92,7 +92,7 @@ export function Section({
       {more && foot && (
         <p className="more-link">
           <RouteLink className="more" href={more}>
-            {moreLabel} <Ico.Right />
+            {moreLabel} <RightIcon />
           </RouteLink>
         </p>
       )}

@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from "react";
-import { Ico } from "./icons";
+import { CloseIcon } from "./icons";
 import { Button } from "./kit";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, useAuth } from "./lib";
@@ -69,7 +69,7 @@ export const SiteBanner = memo(function SiteBanner() {
       <div className="wrap site-banner-in">
         <span>{a.text}</span>
         <Button kind="site-banner-x" type="button" aria-label={t("common.dismissAnnouncement")} onClick={dismiss}>
-          <Ico.X />
+          <CloseIcon />
         </Button>
       </div>
     </div>
@@ -168,7 +168,7 @@ export const VerifyBanner = memo(function VerifyBanner() {
           )}
         </span>
         <Button kind="site-banner-x" type="button" aria-label={t("common.hideForNow")} onClick={dismiss}>
-          <Ico.X />
+          <CloseIcon />
         </Button>
       </div>
     </div>

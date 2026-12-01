@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { Arrow, Ico } from "../../icons";
+import { Arrow, ScrobbleIcon } from "../../icons";
 import { Button } from "../../kit";
 import { Card, Rise } from "./parts";
 import { BrandIcon } from "../../ui/profile-link-icon";
@@ -27,7 +27,7 @@ export default function Connect({ onNext }: { onNext: () => void }) {
           <Card
             icon={
               <span className="ob-card-icon">
-                <Ico.Scrobble />
+                <ScrobbleIcon />
               </span>
             }
             title={t("onboarding.anyScrobblerTitle")}

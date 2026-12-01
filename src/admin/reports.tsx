@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Ico } from "../icons";
+import { RightIcon } from "../icons";
 import { Button, Input, Select } from "../kit";
 import { ago, api, dateTime, qs, useApi, useAuth, useTitle } from "../lib";
 import { Async, Empty, Pager } from "../ui/base";
@@ -271,7 +271,7 @@ export function Reports() {
                             {" "}
                             ·{" "}
                             <Link to={dm ? `${r.link}?report=${r.id}` : r.link}>
-                              {dm ? t("admin.openTranscript") : t("admin.viewInContext")} <Ico.Right />
+                              {dm ? t("admin.openTranscript") : t("admin.viewInContext")} <RightIcon />
                             </Link>
                           </>
                         )}

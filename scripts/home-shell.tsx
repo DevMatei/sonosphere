@@ -1,7 +1,7 @@
 import { LinkProvider } from "@astryxdesign/core/Link";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router";
-import { Ico } from "../src/icons";
+import { SearchIcon } from "../src/icons";
 import { RouteLink } from "../src/kit";
 import { HomeHero } from "../src/pages/music/home-hero";
 import { Logo } from "../src/ui/base";
@@ -18,7 +18,7 @@ export function guestHomeShell() {
             </a>
             <nav className="site-nav" aria-label={SHELL_LABELS.mainNavigation}>
               <a className="guest-search" href="/search" aria-label={SHELL_LABELS.search}>
-                <Ico.Search />
+                <SearchIcon />
               </a>
               <a href="/" className="active" aria-current="page">
                 {SHELL_LABELS.home}

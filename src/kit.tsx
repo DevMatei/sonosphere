@@ -17,7 +17,7 @@ import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import { Selector, SelectorOption, type SelectorOptionData } from "@astryxdesign/core/Selector";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Pagination } from "@astryxdesign/core/Pagination";
-import { Ico } from "./icons";
+import { XCircleIcon, SearchIcon } from "./icons";
 import { t } from "./i18n";
 
 const SERVER_PATHS = /^(https?:|\/api\/|\/discord$|\/(?:help|developers)(?:[/?#]|$))/;
@@ -194,11 +194,11 @@ export function SearchField({
       />
       {clearable && value && (
         <Button kind="search-clear" type="button" aria-label={t("common.clearSearch")} onClick={() => onChange("")}>
-          <Ico.XCircle />
+          <XCircleIcon />
         </Button>
       )}
       <Button kind="search-go" aria-label={t("common.search")}>
-        <Ico.Search />
+        <SearchIcon />
       </Button>
     </div>
   );

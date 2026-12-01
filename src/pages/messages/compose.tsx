@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Ico } from "../../icons";
+import { CloseIcon, ChevLeftIcon } from "../../icons";
 import { t } from "../../i18n";
 import { Button, Input } from "../../kit";
 import { api, qs, useApi, useAuth } from "../../lib";
@@ -131,7 +131,7 @@ export function Compose() {
               aria-label={t("messages.removeUser", { name: u.username })}
               onClick={() => drop(u.id)}
             >
-              <Ico.X />
+              <CloseIcon />
             </button>
           )}
         </li>
@@ -149,7 +149,7 @@ export function Compose() {
             aria-label={t("messages.backToPeople")}
             onClick={() => setNaming(false)}
           >
-            <Ico.ChevLeft />
+            <ChevLeftIcon />
           </button>
           <span className="dm-who">
             <b>{t("messages.newGroup")}</b>
@@ -183,7 +183,7 @@ export function Compose() {
     <>
       <header className="dm-head">
         <Link to="/messages" className="dm-back" aria-label={t("messages.backToConversations")}>
-          <Ico.ChevLeft />
+          <ChevLeftIcon />
         </Link>
         <span className="dm-who">
           <b>{t("messages.newMessage")}</b>

@@ -2,7 +2,7 @@ import { ContextMenu } from "@astryxdesign/core/ContextMenu";
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { Ico } from "../icons";
+import { EditIcon, CheckIcon, DeleteIcon, MoreIcon } from "../icons";
 import { Button, Input, Modal, Select, useConfirm } from "../kit";
 import { api, dateTime, invalidateAll, refreshListening, useApi, useAuth, userUrl } from "../lib";
 import { useAction } from "./base";
@@ -42,13 +42,13 @@ export function ScrobbleMenu({ row, onSelect }: { row: RecentTrack; onSelect?: (
     <>
       <DropdownMenuItem
         className="scrobble-menu-item"
-        icon={<Ico.Edit />}
+        icon={<EditIcon />}
         label={<span className="small">{t("player.editScrobble")}</span>}
         onClick={() => setEditing(true)}
       />
       <DropdownMenuItem
         className="scrobble-menu-item"
-        icon={<Ico.Check />}
+        icon={<CheckIcon />}
         label={<span className="small">{t("player.selectScrobble")}</span>}
         onClick={() => {
           if (onSelect) onSelect();
@@ -57,7 +57,7 @@ export function ScrobbleMenu({ row, onSelect }: { row: RecentTrack; onSelect?: (
       />
       <DropdownMenuItem
         className="scrobble-menu-item scrobble-menu-delete"
-        icon={<Ico.Delete />}
+        icon={<DeleteIcon />}
         label={<span className="small">{t("player.deleteScrobble")}</span>}
         variant="destructive"
         onClick={remove}
@@ -80,7 +80,7 @@ export function ScrobbleMenu({ row, onSelect }: { row: RecentTrack; onSelect?: (
           size: "sm",
           type: "button",
           className: "bare scrobble-menu-trigger",
-          children: <Ico.More />,
+          children: <MoreIcon />,
         }}
       >
         {menuItems}
