@@ -472,22 +472,32 @@ export async function reportedMessageTx(conn: Conn, id: number): Promise<Reporte
       .where(and(eq(dmGroupMessages.id, id), isNull(dmGroupMessages.event)))
   )[0];
   if (!m) return null;
-  const near = await conn
-    .select(messageColumns)
-    .from(dmGroupMessages)
-    .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
-    .where(and(eq(dmGroupMessages.groupId, m.groupId), between(dmGroupMessages.id, m.id - 200, m.id + 200)))
-    .orderBy(asc(dmGroupMessages.id));
-  const at = near.findIndex((x) => x.id === m.id);
-  const lines = near.slice(Math.max(0, at - 5), at + 6).map((x) => {
+  const adjacent = (before: boolean) =>
+    conn
+      .select(messageColumns)
+      .from(dmGroupMessages)
+      .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
+      .where(
+        and(
+          eq(dmGroupMessages.groupId, m.groupId),
+          before ? between(dmGroupMessages.id, m.id - 200, m.id - 1) : between(dmGroupMessages.id, m.id + 1, m.id + 200)
+        )
+      )
+      .orderBy(before ? desc(dmGroupMessages.id) : asc(dmGroupMessages.id))
+      .limit(5);
+  const [before, after, people] = await Promise.all([
+    adjacent(true),
+    adjacent(false),
+    conn
+      .select({ id: dmGroupMembers.userId, username: users.username })
+      .from(dmGroupMembers)
+      .innerJoin(users, eq(users.id, dmGroupMembers.userId))
+      .where(eq(dmGroupMembers.groupId, m.groupId)),
+  ]);
+  const lines = [...before.reverse(), m, ...after].map((x) => {
     const marker = x.id === m.id ? ">> " : "";
     return x.event ? `${marker}(${x.body})` : `${marker}${x.name}: ${x.body}`;
   });
-  const people = await conn
-    .select({ id: dmGroupMembers.userId, username: users.username })
-    .from(dmGroupMembers)
-    .innerJoin(users, eq(users.id, dmGroupMembers.userId))
-    .where(eq(dmGroupMembers.groupId, m.groupId));
   const title = m.title ? `"${m.title}"` : "a group chat";
   return {
     authorId: m.senderId,

@@ -104,7 +104,11 @@ const db = drizzle(async (sql, params) => {
   if (query.includes('from "dm_groups"') && query.includes("inner join")) return { rows: state.groupFor };
   if (query.includes('from "dm_groups"')) return { rows: state.group ? [state.group] : [] };
   if (query.includes('from "dm_group_messages"') && query.includes("inner join") && query.includes("order by")) {
-    if (query.includes("asc")) return { rows: state.near };
+    if (query.includes("between")) {
+      const [, from, to, limit] = params as number[];
+      const within = state.near.filter(([id]) => Number(id) >= from! && Number(id) <= to!);
+      return { rows: (query.includes(" desc") ? within.reverse() : within).slice(0, limit) };
+    }
     return { rows: state.messages };
   }
   if (query.includes('from "dm_group_messages"')) return { rows: state.message ?? [] };
@@ -571,6 +575,7 @@ test("reportedMessageTx builds a group report with event lines and members", asy
     [7, 3, 7, "first", null, 107, null, null, "member"],
     [8, 3, 7, "started the group", "created", 108, null, null, "member"],
     [9, 3, 8, "reported", null, 109, null, null, "other"],
+    [10, 3, 7, "next", null, 110, null, null, "member"],
   ];
   state.peopleNames = [
     [7, "member"],
@@ -582,13 +587,18 @@ test("reportedMessageTx builds a group report with event lines and members", asy
     author: "other",
     participants: [7, 8],
     threadId: 3,
-    text: "reported\n\n--- conversation around it ---\nmember: first\n(started the group)\n>> other: reported",
+    text: "reported\n\n--- conversation around it ---\nmember: first\n(started the group)\n>> other: reported\nmember: next",
     where: 'Message in "Band" with member, other',
     link: null,
   });
 
   const peopleQuery = state.queries.find((q) => q.sql.includes('"dm_group_members"."user_id", "users"."username"'));
   expect(peopleQuery!.params).toEqual([3]);
+  const nearby = state.queries.filter(({ sql }) => sql.includes("between"));
+  expect(nearby.map(({ params }) => params)).toEqual([
+    [3, -191, 8, 5],
+    [3, 10, 209, 5],
+  ]);
 });
 
 test("reportedMessageTx returns null for a missing or event line", async () => {
