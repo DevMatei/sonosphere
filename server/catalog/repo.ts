@@ -30,6 +30,7 @@ import {
   journals,
   lovedTracks,
   recordingMbids,
+  scrobbles,
   tags,
   tracks,
   trackArtists,
@@ -1010,9 +1011,18 @@ type TrackListRow = {
   playcount: number;
   listeners: number;
   loved: number;
+  listened: boolean;
 };
 
 export async function trackList(albumId: number, viewerId: number, limit = 200): Promise<TrackListRow[]> {
+  const listened = viewerId
+    ? exists(
+        db
+          .select({ id: scrobbles.id })
+          .from(scrobbles)
+          .where(and(eq(scrobbles.userId, viewerId), eq(scrobbles.trackId, tracks.id), eq(scrobbles.albumId, albumId)))
+      )
+    : sql`false`;
   return db
     .select({
       position: albumTracks.position,
@@ -1022,6 +1032,7 @@ export async function trackList(albumId: number, viewerId: number, limit = 200):
       playcount: sql<number>`(${tracks.basePlaycount} + ${tracks.localPlaycount})`,
       listeners: sql<number>`(${tracks.baseListeners} + ${tracks.localListeners})`,
       loved: lovedBy(viewerId),
+      listened: sql<boolean>`${listened}`,
     })
     .from(albumTracks)
     .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))

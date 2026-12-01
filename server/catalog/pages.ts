@@ -229,6 +229,7 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
     myTags: userTags,
     wiki,
     tracks,
+    listenedTrackCount: trackRows.filter((row) => row.listened).length,
     duration: tracks.reduce((sum, t) => sum + t.duration, 0),
     otherAlbums: wantBare("album", otherAlbums, (r) => r.id),
     trend: trendPoints,

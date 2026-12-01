@@ -220,8 +220,8 @@ beforeEach(() => {
   state.seriesWeek = 0;
   state.seriesCount = 3;
   state.trackRows = [
-    { position: 1, id: 11, title: "One", duration: 200, playcount: 10, listeners: 5, loved: 1 },
-    { position: 2, id: 12, title: "Two", duration: 100, playcount: 4, listeners: 2, loved: 0 },
+    { position: 1, id: 11, title: "One", duration: 200, playcount: 10, listeners: 5, loved: 1, listened: true },
+    { position: 2, id: 12, title: "Two", duration: 100, playcount: 4, listeners: 2, loved: 0, listened: false },
   ];
   state.tagNames = new Map();
   state.cache.clear();
@@ -334,6 +334,7 @@ test("albumPage maps the track list and totals its duration", async () => {
   expect(page.listeners).toBe(12);
   expect(page.playcount).toBe(34);
   expect(page.userPlaycount).toBe(5);
+  expect(page.listenedTrackCount).toBe(1);
   expect(page.tracks).toEqual([
     {
       position: 1,

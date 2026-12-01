@@ -83,6 +83,10 @@ export default {
   listeners: "Listeners",
   scrobbles: "Scrobbles",
   tracklist: "Tracklist",
+  albumTrackCoverage: {
+    one: "You've scrobbled {heard} of {count} listed track on this album",
+    other: "You've scrobbled {heard} of {count} listed tracks on this album",
+  },
   wall: "Wall",
   moreBy: "More by {artist}",
   viewAllAlbums: "View all albums",

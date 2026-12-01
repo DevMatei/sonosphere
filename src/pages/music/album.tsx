@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Credits } from "../../ui/credits";
 import { Link, useParams } from "react-router-dom";
 import { t } from "../../i18n";
-import { albumUrl, artistUrl, dec, dur, qs, releaseTitle, TITLES, useApi, useAuth, useTitle } from "../../lib";
+import { albumUrl, artistUrl, dec, dur, num, qs, releaseTitle, TITLES, useApi, useAuth, useTitle } from "../../lib";
 import { Async, Section, Tabs, Pane } from "../../ui/base";
 import { Grid, TrackList } from "../../ui/lists";
 import { MoreMenu } from "../../ui/more-menu";
@@ -128,6 +128,14 @@ export function AlbumPage({ tab }: { tab: "overview" | "wiki" | "images" }) {
                         </>
                       }
                     >
+                      {me && a.tracks.length > 0 && (
+                        <p className="mb-2 text-sm text-site-muted">
+                          {t("music.albumTrackCoverage", {
+                            heard: num(a.listenedTrackCount),
+                            count: a.tracks.length,
+                          })}
+                        </p>
+                      )}
                       <TrackList items={a.tracks} numbered showArtist={false} showDuration count="listeners" />
                     </Section>
                     <Listeners items={a.topListeners} />

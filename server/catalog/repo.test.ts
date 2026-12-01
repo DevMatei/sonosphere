@@ -308,28 +308,29 @@ test("albumCount and trackCount read a single count and default to zero", async 
   expect(await repo.trackCount(3)).toBe(0);
 });
 
-test("trackList adds per-track stats and the viewer's loved flags in position order", async () => {
+test("trackList adds per-track stats, loves and album-specific listening in position order", async () => {
   state.rows = [
     [
-      [1, 11, "One", 200, 10, 5, 1],
-      [2, 12, "Two", 100, 4, 2, 1],
+      [1, 11, "One", 200, 10, 5, 1, true],
+      [2, 12, "Two", 100, 4, 2, 1, false],
     ],
   ];
 
   const rows = await repo.trackList(5, 7);
 
   expect(rows).toEqual([
-    { position: 1, id: 11, title: "One", duration: 200, playcount: 10, listeners: 5, loved: 1 },
-    { position: 2, id: 12, title: "Two", duration: 100, playcount: 4, listeners: 2, loved: 1 },
+    { position: 1, id: 11, title: "One", duration: 200, playcount: 10, listeners: 5, loved: 1, listened: true },
+    { position: 2, id: 12, title: "Two", duration: 100, playcount: 4, listeners: 2, loved: 1, listened: false },
   ]);
   const [query] = state.queries;
   expect(query!.sql).toContain('from "album_tracks"');
   expect(query!.sql).toContain('"tracks"."base_playcount" + "tracks"."local_playcount"');
   expect(query!.sql).toContain('"tracks"."base_listeners" + "tracks"."local_listeners"');
   expect(query!.sql).not.toContain('"user_tracks"');
+  expect(query!.sql).toContain('"scrobbles"."track_id" = "tracks"."id"');
   expect(query!.sql).toContain('order by "album_tracks"."position"');
   expect(query!.sql).toContain("limit");
-  expect(query!.params).toEqual([5, 200]);
+  expect(query!.params).toEqual([7, 5, 5, 200]);
 });
 
 test("albumsWithTrack returns each album with the artist label", async () => {

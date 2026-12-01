@@ -119,6 +119,7 @@ export type AlbumPage = {
   myTags: string[];
   wiki: WikiVersion | null;
   tracks: AlbumTrack[];
+  listenedTrackCount: number;
   duration: number;
   otherAlbums: OtherAlbum[];
   trend: TrendPoint[];

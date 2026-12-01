@@ -18,6 +18,7 @@ const lib = await import("../../lib");
 type Reply = { data?: unknown; error?: ApiError | null };
 let reply: (path: string | null) => Reply = () => ({});
 const paths: (string | null)[] = [];
+let signedIn = false;
 
 mock.module("../../lib", () => ({
   ...lib,
@@ -26,7 +27,7 @@ mock.module("../../lib", () => ({
     const r = reply(path);
     return { data: r.data ?? null, error: r.error ?? null, loading: false, reload: () => {}, setData: () => {} };
   },
-  useAuth: () => ({ me: null, setMe: () => {}, refresh: () => {} }),
+  useAuth: () => ({ me: signedIn ? { id: 7, name: "listener" } : null, setMe: () => {}, refresh: () => {} }),
   useTitle: () => {},
 }));
 
@@ -44,6 +45,7 @@ const album: AlbumData = {
   listeners: 1200,
   playcount: 5400,
   userPlaycount: 0,
+  listenedTrackCount: 0,
   tags: [{ name: "shoegaze", count: 9 }],
   myTags: [],
   wiki: null,
@@ -90,6 +92,7 @@ function render(tab: "overview" | "wiki" | "images" = "overview") {
 
 beforeEach(() => {
   paths.length = 0;
+  signedIn = false;
   reply = (path) => {
     if (path?.startsWith("/album")) return { data: album };
     if (path?.startsWith("/wiki")) return { data: wiki };
@@ -109,9 +112,20 @@ test("renders the album hero, facts and tracklist", () => {
   expect($(".main").text()).toContain("Jun 17, 1993");
   expect($(".main").text()).toContain("1 track, 3:33");
   expect($(".main").text()).toContain("Alison");
+  expect($(".main").text()).not.toContain("listed track");
   expect($(".main").text()).toContain("More by Slowdive");
   expect($("a[href='https://musicbrainz.org/mbid/mbid-123']").text()).toBe("MusicBrainz");
   expect($(".mhero-open").attr("href")).toBe("/music/Slowdive/Souvlaki/+images/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+});
+
+test("shows personal coverage of listed tracks only when there are tracks to count", () => {
+  signedIn = true;
+  let data: AlbumData = { ...album, listenedTrackCount: 1 };
+  reply = (path) => (path?.startsWith("/album") ? { data } : {});
+  expect(render()(".main").text()).toContain("You've scrobbled 1 of 1 listed track on this album");
+
+  data = { ...album, tracks: [], duration: 0 };
+  expect(render()(".main").text()).not.toContain("listed track");
 });
 
 test("the wiki tab renders the wiki history instead of the tracklist", () => {
