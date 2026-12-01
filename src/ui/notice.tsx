@@ -18,13 +18,16 @@ function Quote({ body }: { body: string }) {
 }
 
 export function NoticeText({ n, me }: { n: Notification; me: string }) {
-  const actor = (
+  const username = n.actor.username;
+  const actor = username ? (
     <>
-      <Link className="strong inline" to={n.actor.username ? userUrl(n.actor.username) : "#"}>
-        <Username user={n.actor} name={n.actor.username || t("messages.someone")} />
+      <Link className="strong inline" to={userUrl(username)}>
+        <Username user={n.actor} />
       </Link>
-      {n.actor.username && <UserLabels name={n.actor.username} />}
+      <UserLabels name={username} />
     </>
+  ) : (
+    <span className="strong inline">{t("messages.someone")}</span>
   );
   if (n.type === "comment") {
     return (
