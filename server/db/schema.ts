@@ -39,6 +39,8 @@ export const images = pgTable(
     mime: text().notNull(),
     data: bytea(),
     key: text(),
+    largeEtag: text("large_etag"),
+    smallEtag: text("small_etag"),
     // hotlinked from elsewhere (an artist photo on Spotify's servers) instead of our storage
     url: text(),
     size: integer().notNull().default(0),

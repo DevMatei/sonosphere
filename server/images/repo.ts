@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { type Conn, db, retrySql, transact } from "../db/client";
 import { images, userImageStorage, users } from "../db/schema";
+import { contentEtag } from "../etag";
 import { store } from "../storage";
 import { spendWrites } from "../storage/budget";
 import { first, now, rid } from "../util";
@@ -17,6 +18,8 @@ export type StagedImage = {
   size: number;
   width: number;
   height: number;
+  largeEtag: string;
+  smallEtag: string;
 };
 
 async function putFiles(img: Converted, key: string): Promise<void> {
@@ -52,7 +55,15 @@ export async function stageImage(img: Converted): Promise<StagedImage> {
     await releaseSiteBytes(db, size, id).catch(() => {});
     throw error;
   }
-  return { id, key, size, width: img.width, height: img.height };
+  return {
+    id,
+    key,
+    size,
+    width: img.width,
+    height: img.height,
+    largeEtag: contentEtag(img.large, "image/webp"),
+    smallEtag: contentEtag(img.small, "image/webp"),
+  };
 }
 
 export async function commitImage(staged: StagedImage, uploaderId: number | null, at = now()): Promise<string> {
@@ -60,6 +71,8 @@ export async function commitImage(staged: StagedImage, uploaderId: number | null
     id: staged.id,
     mime: "image/webp",
     key: staged.key,
+    largeEtag: staged.largeEtag,
+    smallEtag: staged.smallEtag,
     size: staged.size,
     width: staged.width,
     height: staged.height,
@@ -117,7 +130,10 @@ export async function saveGif(data: Uint8Array, uploaderId: number): Promise<str
   return id;
 }
 
-type Found = { key: string } | { url: string } | { mime: string; data: Uint8Array<ArrayBuffer> };
+type Found =
+  | { key: string; largeEtag: string | null; smallEtag: string | null }
+  | { url: string }
+  | { mime: string; data: Uint8Array<ArrayBuffer> };
 
 // `data` holds the original bytes of pictures uploaded before object storage
 export async function findImage(id: string): Promise<Found | null> {
@@ -125,6 +141,8 @@ export async function findImage(id: string): Promise<Found | null> {
     db
       .select({
         key: images.key,
+        largeEtag: images.largeEtag,
+        smallEtag: images.smallEtag,
         url: images.url,
         mime: images.mime,
         // legacy rows keep their bytes inline; object and remote rows have no `data` to load
@@ -135,7 +153,7 @@ export async function findImage(id: string): Promise<Found | null> {
       .limit(1)
   );
   if (!row) return null;
-  if (row.key) return { key: row.key };
+  if (row.key) return { key: row.key, largeEtag: row.largeEtag, smallEtag: row.smallEtag };
   if (row.url) return { url: row.url };
   return row.data instanceof Uint8Array ? { mime: row.mime, data: new Uint8Array(row.data) } : null;
 }

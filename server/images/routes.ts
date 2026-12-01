@@ -1,5 +1,5 @@
 import { requireItem } from "../catalog/service";
-import { contentEtag, revalidate } from "../etag";
+import { contentEtag, notModified, revalidate } from "../etag";
 import { adminOnly, confirmed, need, poster } from "../guards";
 import { bad, fail, ipOf, limit, limitWindows, missing, readCapped, Router, type Ctx } from "../http";
 
@@ -161,7 +161,9 @@ async function allowPicture(ip: string): Promise<boolean> {
 }
 
 // every picture comes from this address, whatever its source, so pages never reveal where one is kept
-async function load(id: string, small: boolean): Promise<Picture | null> {
+type FoundImage = Awaited<ReturnType<typeof repo.findImage>>;
+
+async function load(id: string, small: boolean, found?: FoundImage): Promise<Picture | null> {
   // not every picture has every size, so the address as saved is the fallback
   const remote = async (url: string) => {
     const signal = AbortSignal.timeout(REMOTE_TIMEOUT_MS);
@@ -171,7 +173,7 @@ async function load(id: string, small: boolean): Promise<Picture | null> {
     const [preferred, original] = await Promise.all([get(want), get(url)]);
     return preferred ?? original;
   };
-  const img = await repo.findImage(id);
+  const img = found === undefined ? await repo.findImage(id) : found;
   if (!img) {
     const art = await getJson<string>(artKey(id));
     return art ? remote(art) : null;
@@ -181,14 +183,14 @@ async function load(id: string, small: boolean): Promise<Picture | null> {
   return stored(repo.fileOf(img.key, small ? "small" : "large"));
 }
 
-export async function picture(id: string, small: boolean): Promise<CachedPicture | null> {
+export async function picture(id: string, small: boolean, found?: FoundImage): Promise<CachedPicture | null> {
   const key = small ? `${id}-s` : id;
   const hit = recall(key);
   if (hit) return hit;
   if (failedRecently(key)) return null;
   const running = inFlight.get(key);
   if (running) return running;
-  const pending = load(id, small)
+  const pending = load(id, small, found)
     .then((pic) => {
       if (!pic) {
         rememberFailure(key);
@@ -208,7 +210,18 @@ router.get(
     if (!(await allowPicture(ipOf(c.req)))) fail(429, "tooManyRequests");
     const id = c.params[0] ?? "";
     if (!/^[0-9a-f]{32}$/.test(id)) missing("imageNotFound");
-    const pic = (await picture(id, c.q.get("s") === "small")) ?? missing("imageNotFound");
+    const small = c.q.get("s") === "small";
+    const key = small ? `${id}-s` : id;
+    let found: FoundImage | undefined;
+    if (c.req.headers.has("If-None-Match") && !cache.has(key) && !failedRecently(key)) {
+      found = await repo.findImage(id);
+      if (found && "key" in found) {
+        const etag = small ? found.smallEtag : found.largeEtag;
+        const response = etag && notModified(c.req, etag, { "Content-Type": "image/webp", ...IMMUTABLE });
+        if (response) return response;
+      }
+    }
+    const pic = (await picture(id, small, found)) ?? missing("imageNotFound");
     return revalidate(c.req, pic.data, pic.etag, { "Content-Type": pic.mime, ...IMMUTABLE });
   },
   { sessionless: true }

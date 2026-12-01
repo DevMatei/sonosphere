@@ -1065,6 +1065,13 @@
       "when": 1796146246884,
       "tag": "0151_relay_mirror_quarantine",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796146449121,
+      "tag": "0152_stored_image_validators",
+      "breakpoints": true
     }
   ]
 }

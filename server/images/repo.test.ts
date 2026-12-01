@@ -1,5 +1,6 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pg-proxy";
+import { contentEtag } from "../etag";
 
 type Query = { sql: string; params: unknown[] };
 
@@ -139,7 +140,18 @@ test("saving a converted picture reserves bytes, uploads both files, then insert
   expect(state.released).toEqual([]);
   expect(state.retries).toBe(1);
   const insert = state.queries.find(({ sql }) => sql.startsWith('insert into "images"'))!;
-  expect(insert.params).toEqual([id, "image/webp", `img/${id}`, 3, 10, 20, 7, 1_700_000_000]);
+  expect(insert.params).toEqual([
+    id,
+    "image/webp",
+    `img/${id}`,
+    contentEtag(IMAGE.large, "image/webp"),
+    contentEtag(IMAGE.small, "image/webp"),
+    3,
+    10,
+    20,
+    7,
+    1_700_000_000,
+  ]);
 });
 
 test("a failed second upload removes both files and releases the reservation", async () => {
@@ -214,17 +226,17 @@ test("a failed GIF insert does not reserve bytes", async () => {
 });
 
 test("finding an image returns its storage key, remote address or inline bytes", async () => {
-  state.imageRows = [["img/key", null, "image/webp", null]];
-  expect(await findImage("a")).toEqual({ key: "img/key" });
+  state.imageRows = [["img/key", '"large"', '"small"', null, "image/webp", null]];
+  expect(await findImage("a")).toEqual({ key: "img/key", largeEtag: '"large"', smallEtag: '"small"' });
 
-  state.imageRows = [[null, "https://example.com/a.jpg", "image/jpeg", null]];
+  state.imageRows = [[null, null, null, "https://example.com/a.jpg", "image/jpeg", null]];
   expect(await findImage("a")).toEqual({ url: "https://example.com/a.jpg" });
 
   const data = Buffer.from([1, 2, 3]);
-  state.imageRows = [[null, null, "image/gif", data]];
+  state.imageRows = [[null, null, null, null, "image/gif", data]];
   expect(await findImage("a")).toEqual({ mime: "image/gif", data: new Uint8Array([1, 2, 3]) });
 
-  state.imageRows = [[null, null, "image/gif", null]];
+  state.imageRows = [[null, null, null, null, "image/gif", null]];
   expect(await findImage("a")).toBeNull();
 
   const lookup = state.queries.find(({ sql }) => sql.startsWith('select "key"'))!;

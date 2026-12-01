@@ -356,6 +356,16 @@ test("large stored pictures are cached instead of read from the object store aga
   expect(state.findImageCalls).toEqual([id(9)]);
 });
 
+test("a cold matching variant validator returns 304 without spending a storage read", async () => {
+  state.foundImage = { key: "img/conditional", largeEtag: '"large"', smallEtag: '"small"' };
+  state.spendReadAllowed = false;
+  const response = await request(`/api/image/${id(114)}?s=small`, "GET", undefined, { "If-None-Match": 'W/"small"' });
+  expect(response.status).toBe(304);
+  expect(response.headers.get("etag")).toBe('"small"');
+  expect(await response.text()).toBe("");
+  expect(state.findImageCalls).toEqual([id(114)]);
+});
+
 test("stored pictures use their large or small object key", async () => {
   state.foundImage = { key: "img/key" };
   state.storeData.set("img/key.webp", bytes("large"));
