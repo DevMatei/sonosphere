@@ -26,16 +26,17 @@ import type { NotificationEvent } from "../shared/notifications";
 export type { Ok, Me } from "../shared/auth";
 import { locale, t } from "./i18n";
 
-type ApiOptions = {
+type ApiOptions<T> = {
   method?: string;
   body?: unknown;
   raw?: BodyInit;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  decode?: (response: Response) => Promise<T>;
 };
 
 /** `T` is the reply type from shared/; use `Ok` for plain acknowledgements. */
-export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+export async function api<T>(path: string, opts: ApiOptions<T> = {}): Promise<T> {
   const hasJson = opts.body !== undefined;
   const res = await fetch("/api" + path, {
     method: opts.method || (hasJson || opts.raw ? "POST" : "GET"),
@@ -47,6 +48,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   if (res.status === 204) return undefined as T;
   let data: unknown;
   try {
+    if (res.ok && opts.decode) return await opts.decode(res);
     const type = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
     if (type !== "application/json" && !type?.endsWith("+json")) throw new Error("Expected JSON");
     data = await res.json();

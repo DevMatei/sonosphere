@@ -243,7 +243,7 @@ router.post<ChartReply>("/api/charts", async (c) => {
     { kind: "sliding", key: `chart:${user.id}`, max: 12, seconds: 600, message: "goingABitFast" },
     { kind: "sliding", key: `chart-ip:${ipOf(c.req)}`, max: 30, seconds: 600, message: "tooManyRequestsFromHere" }
   );
-  return slot(async (): Promise<ChartReply> => {
+  return slot(async (): Promise<ChartReply | Response> => {
     const found = await gather(req, user);
     if (found.status !== "Ok") return found;
     const size = cellSize(req.width, req.height);
@@ -262,13 +262,22 @@ router.post<ChartReply>("/api/charts", async (c) => {
     });
     // every item can be skipped for missing artwork or adult content, leaving a black image
     if (!drawn.length) return { status: "NothingDrawn", amount: 0, extra: 0 };
-    return {
+    const chart = {
       status: "Ok",
-      image: jpeg,
       width: size * req.width,
       height: size * req.height,
       drawn: drawn.length,
       names: drawn.map((i) => ({ artist: found.items[i]!.artist, album: found.items[i]!.album })),
+    } as const;
+    if (c.req.headers.get("Accept") === "multipart/form-data") {
+      const response = new FormData();
+      response.set("chart", JSON.stringify(chart));
+      response.set("image", new Blob([Buffer.from(jpeg, "base64")], { type: "image/jpeg" }), "chart.jpg");
+      return new Response(response, { headers: { "Cache-Control": "private, no-store", Vary: "Accept" } });
+    }
+    return {
+      ...chart,
+      image: jpeg,
     };
   });
 });

@@ -120,11 +120,11 @@ afterAll(() => {
   (Bun as unknown as { spawn: typeof Bun.spawn }).spawn = realSpawn;
 });
 
-const request = (path: string, method = "GET", body?: Record<string, unknown>) =>
+const request = (path: string, method = "GET", body?: Record<string, unknown>, accept = "application/json") =>
   router.handle(
     new Request(`https://sonosphere.test${path}`, {
       method,
-      headers: body ? { "content-type": "application/json", accept: "application/json" } : undefined,
+      headers: body ? { "content-type": "application/json", accept } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     })
   );
@@ -300,6 +300,23 @@ test("a completed album chart returns the rendered image and names", async () =>
     censored: false,
   });
   expect(cells[1]).toMatchObject({ top: "Blur", bottom: null, plays: "12 plays", image: null, censored: true });
+});
+
+test("chart responses include binary JPEG and metadata when requested", async () => {
+  state.gatherResult = { status: "Ok", items: [item()] };
+  const response = await request("/api/charts", "POST", chart(), "multipart/form-data");
+  expect(response.status).toBe(200);
+  const form = await response.formData();
+  const image = form.get("image") as File;
+  expect(image.type).toBe("image/jpeg");
+  expect(await image.text()).toBe("hi");
+  expect(JSON.parse(form.get("chart") as string)).toEqual({
+    status: "Ok",
+    width: 1280,
+    height: 640,
+    drawn: 1,
+    names: [{ artist: "Radio Head", album: "OK Computer" }],
+  });
 });
 
 test("chart thumbnails are reused across renders", async () => {
