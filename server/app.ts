@@ -18,7 +18,7 @@ import { IMPORT_WORKER_PATH } from "../shared/import-worker";
 import { logger } from "../shared/log";
 import { guidelinesShell } from "./guidelines";
 
-type Asset = { file: ReturnType<typeof Bun.file>; staff: boolean };
+type Asset = { file: ReturnType<typeof Bun.file>; staff: boolean; etag?: Promise<string | null> };
 type Dist = { assets: Map<string, Asset>; html: string; guestHome: string };
 type Seo = Awaited<ReturnType<typeof pageSeo>>;
 const g = globalThis as { __spinDist?: Promise<Dist> };
@@ -52,6 +52,11 @@ function load() {
     g.__spinDist = undefined;
     throw error;
   }));
+}
+
+async function assetEtag(file: Asset["file"]) {
+  const stat = await file.stat().catch(() => null);
+  return stat && `W/"${stat.size}-${stat.mtimeMs}"`;
 }
 
 const SCRIPTS = "'self' https://plausible.sonosphere.fm https://challenges.cloudflare.com";
@@ -181,13 +186,18 @@ export async function appRoutes() {
       const { actor: viewer } = await viewerOf(req);
       if (!viewer || !isStaff(viewer)) return missing();
     }
-    const { file } = found;
-    const stat = await file.stat().catch(() => null);
-    if (!stat) return missing();
-    const etag = `W/"${stat.size}-${stat.mtimeMs}"`;
     let lifetime = FOREVER;
     if (path === "/assets/social-card.png") lifetime = "max-age=86400";
     if (path === IMPORT_WORKER_PATH) lifetime = "no-cache";
+    const { file } = found;
+    const etag =
+      lifetime === FOREVER
+        ? await (found.etag ??= assetEtag(file).then((tag) => {
+            if (!tag) found.etag = undefined;
+            return tag;
+          }))
+        : await assetEtag(file);
+    if (!etag) return missing();
     return revalidate(req, file, etag, {
       "Content-Type": file.type,
       "Cache-Control": `${found.staff ? "private" : "public"}, ${lifetime}`,
