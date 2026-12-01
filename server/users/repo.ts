@@ -228,6 +228,21 @@ export async function unfollow(followerId: number, followeeId: number): Promise<
   forgetFollowCounts(followerId, followeeId);
 }
 
+export async function followersWatchingListening(followeeIds: number[], viewerIds: number[], profileChanged: boolean) {
+  const rows = await db
+    .selectDistinct({ id: follows.followerId })
+    .from(follows)
+    .innerJoin(users, eq(users.id, follows.followeeId))
+    .where(
+      and(
+        inArray(follows.followeeId, followeeIds),
+        inArray(follows.followerId, viewerIds),
+        profileChanged ? undefined : openListener()
+      )
+    );
+  return rows.map(({ id }) => id);
+}
+
 const followingList = (userId: number) =>
   db
     .select(publicCols)

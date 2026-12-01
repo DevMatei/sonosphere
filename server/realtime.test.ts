@@ -35,6 +35,8 @@ const state = {
   byId: new Map<number, unknown>(),
   idCalls: [] as number[],
   playingExpiry: (_userId: number): number | null | Promise<number | null> => null,
+  watchingCalls: [] as [number[], number[], boolean][],
+  watchingViewers: [] as number[],
   canSee: true,
   nameCalls: [] as string[],
   published: [] as { channel: string; message: string }[],
@@ -82,6 +84,10 @@ mock.module("./users/repo", () => ({
     state.idCalls.push(id);
     return state.byId.get(id) ?? null;
   },
+  followersWatchingListening: async (followeeIds: number[], viewerIds: number[], profileChanged: boolean) => {
+    state.watchingCalls.push([followeeIds, viewerIds, profileChanged]);
+    return state.watchingViewers.filter((id) => viewerIds.includes(id));
+  },
 }));
 mock.module("./users/service", () => ({
   canSee: () => state.canSee,
@@ -90,6 +96,7 @@ mock.module("./users/service", () => ({
 const realtime = (await import(`./realtime.ts?test=${crypto.randomUUID()}`)) as typeof import("./realtime");
 const {
   disconnect,
+  followingListeningChanged,
   listeningChanged,
   listeningProfileChanged,
   onClientMessage,
@@ -165,6 +172,8 @@ beforeEach(() => {
   state.byId = new Map();
   state.idCalls = [];
   state.playingExpiry = () => null;
+  state.watchingCalls = [];
+  state.watchingViewers = [];
   state.canSee = true;
   state.nameCalls = [];
   state.published = [];
@@ -484,6 +493,60 @@ test("notifies listening change hooks and supports unsubscribing", () => {
   stop();
   state.subscriber!(JSON.stringify({ listening: 299, change: "stop" }));
   expect(seen).toEqual([299]);
+});
+
+test("only subscribed authenticated followers get batched listening updates and a catch-up on subscription", async () => {
+  const anonymous = socket();
+  const viewer = socket({ userId: 7 });
+  const secondTab = socket({ userId: 7 });
+  const unrelated = socket({ userId: 8 });
+  for (const sock of [anonymous, viewer, secondTab, unrelated]) websocket.open(sock as never);
+  await flush();
+  for (const sock of [viewer, secondTab, unrelated]) sock.sent.splice(0);
+
+  const subscribe = '{"t":"listen-following","on":true}';
+  const refresh = '{"t":"following-listening"}';
+  for (const sock of [anonymous, viewer, unrelated]) websocket.message(sock as never, subscribe);
+  websocket.message(secondTab as never, '{"t":"listen-following","on":"true"}');
+  expect(viewer.sent.splice(0)).toEqual([refresh]);
+  expect(unrelated.sent.splice(0)).toEqual([refresh]);
+  expect(anonymous.sent).toEqual([]);
+  expect(secondTab.sent).toEqual([]);
+
+  state.watchingViewers = [7];
+  state.subscriber!(
+    JSON.stringify({
+      ls: [
+        { u: 2, change: "nowplaying" },
+        { u: 3, change: "scrobbles" },
+      ],
+    })
+  );
+  await flush();
+  expect(state.watchingCalls).toEqual([[[2, 3], [7, 8], false]]);
+  expect(viewer.sent.splice(0)).toEqual([refresh]);
+  expect(unrelated.sent).toEqual([]);
+  expect(secondTab.sent).toEqual([]);
+
+  state.subscriber!('{"profile":2}');
+  await flush();
+  expect(state.watchingCalls.at(-1)).toEqual([[2], [7, 8], true]);
+  expect(viewer.sent.splice(0)).toEqual([refresh]);
+
+  followingListeningChanged(7);
+  state.subscriber!(JSON.stringify(published()[0]));
+  expect(viewer.sent.splice(0)).toEqual([refresh]);
+  expect(secondTab.sent).toEqual([]);
+
+  websocket.message(viewer as never, '{"t":"listen-following","on":false}');
+  websocket.close(unrelated as never);
+  state.subscriber!('{"listening":2,"change":"nowplaying"}');
+  await flush();
+  expect(state.watchingCalls).toHaveLength(2);
+  expect(viewer.sent).toEqual([]);
+
+  websocket.message(secondTab as never, subscribe);
+  expect(secondTab.sent).toEqual([refresh]);
 });
 
 test("delivers direct and multi-user fanout messages", async () => {

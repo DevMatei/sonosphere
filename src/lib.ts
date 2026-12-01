@@ -14,7 +14,13 @@ import {
 import { useLocation, useSearchParams } from "react-router-dom";
 import type { DmClientMessage, DmEvent } from "../shared/dm";
 import type { Me } from "../shared/auth";
-import type { ListenMessage, ListeningEvent, SelfNowPlayingEvent } from "../shared/live";
+import type {
+  FollowingListeningEvent,
+  ListenFollowingMessage,
+  ListenMessage,
+  ListeningEvent,
+  SelfNowPlayingEvent,
+} from "../shared/live";
 import type { NotificationEvent } from "../shared/notifications";
 export type { Ok, Me } from "../shared/auth";
 import { locale, t } from "./i18n";
@@ -199,7 +205,13 @@ const FRESHNESS = { live: 20_000, feed: 60_000, page: 5 * 60_000 };
 
 function freshness(path: string): number {
   const endpoint = path.split("?", 1)[0];
-  if (endpoint === "/me" || endpoint === "/notifications" || endpoint.startsWith("/messages")) return FRESHNESS.live;
+  if (
+    endpoint === "/me" ||
+    endpoint === "/notifications" ||
+    endpoint === "/home/friends" ||
+    endpoint.startsWith("/messages")
+  )
+    return FRESHNESS.live;
   if (endpoint === "/home" || endpoint.startsWith("/feed") || endpoint.startsWith("/user")) return FRESHNESS.feed;
   return FRESHNESS.page;
 }
@@ -514,8 +526,13 @@ export function useTitle(title: string | null | undefined) {
 }
 
 // One WebSocket per tab while signed in or viewing listening data.
-export type LiveEvent = DmEvent | ListeningEvent | NotificationEvent | { t: "open"; again: boolean };
-type Outgoing = DmClientMessage | ListenMessage | { t: "ping" };
+export type LiveEvent =
+  | DmEvent
+  | ListeningEvent
+  | FollowingListeningEvent
+  | NotificationEvent
+  | { t: "open"; again: boolean };
+type Outgoing = DmClientMessage | ListenMessage | ListenFollowingMessage | { t: "ping" };
 const liveListeners = new Set<(e: LiveEvent) => void>();
 let sock: WebSocket | null = null;
 let liveWanted = false;
@@ -550,6 +567,7 @@ export function useSelfNowPlaying(userId: number) {
     () => selfNowPlaying?.userId === userId && (selfNowPlaying.expiresAt ?? 0) * 1000 > Date.now()
   );
 }
+let followingListeningSubscribers = 0;
 
 function scheduleSubscriptions() {
   clearTimeout(subscriptionTimer);
@@ -630,6 +648,7 @@ function liveOpen() {
     const again = liveTries > 0;
     liveTries = 0;
     liveSend({ t: "listen", names: listeningNames });
+    if (followingListeningSubscribers) liveSend({ t: "listen-following", on: true });
     liveEmit({ t: "open", again });
   };
   s.onmessage = (ev) => {
@@ -696,6 +715,18 @@ export function useLive(fn: (e: LiveEvent) => void) {
     liveListeners.add(l);
     return () => {
       liveListeners.delete(l);
+    };
+  }, []);
+}
+
+export function useFollowingListening(refresh: () => void) {
+  useLive((event) => {
+    if (event.t === "following-listening") refresh();
+  });
+  useEffect(() => {
+    if (++followingListeningSubscribers === 1) liveSend({ t: "listen-following", on: true });
+    return () => {
+      if (--followingListeningSubscribers === 0) liveSend({ t: "listen-following", on: false });
     };
   }, []);
 }

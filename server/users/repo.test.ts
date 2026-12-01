@@ -60,6 +60,21 @@ test("follow state is false when neither direction follows", async () => {
   expect(state.queries).toHaveLength(1);
 });
 
+test("listening fanout checks current relationships and visibility for watching viewers", async () => {
+  state.rows = [[[9]], [[9]]];
+
+  expect(await repo.followersWatchingListening([2, 3], [9, 10], false)).toEqual([9]);
+  expect(await repo.followersWatchingListening([2], [9], true)).toEqual([9]);
+
+  const [activity, profile] = state.queries;
+  expect(activity!.sql).toContain('select distinct "follows"."follower_id"');
+  expect(activity!.sql).toContain('"users"."private_listening"');
+  expect(activity!.sql).toContain('"users"."hide_recent"');
+  expect(activity!.sql).toContain('"users"."banned"');
+  expect(activity!.params).toEqual([2, 3, 9, 10, false, false, false]);
+  expect(profile!.params).toEqual([2, 9]);
+});
+
 const personRow = (overrides: { privateListening?: boolean; id?: number } = {}) => [
   true,
   "default",

@@ -7,7 +7,6 @@ import { logger } from "../../../shared/log";
 import { Link } from "react-router-dom";
 import {
   clock,
-  api,
   artistUrl,
   date,
   prefetch,
@@ -16,6 +15,7 @@ import {
   trackUrl,
   useApi,
   useAuth,
+  useFollowingListening,
   userUrl,
   useTitle,
 } from "../../lib";
@@ -26,7 +26,7 @@ import { EventList } from "../../ui/events";
 import { TagChips } from "../../ui/tags";
 import { StationRow } from "../../player";
 import { HomeTabs, ImportPrompt, mixRecs } from "./shared";
-import type { FriendActivity, FriendLove, Friends, Home as HomeData, Recommended } from "../../../shared/home";
+import type { FriendLove, Friends, Home as HomeData, Recommended } from "../../../shared/home";
 import type { Blasts } from "../../../shared/listening";
 import type { UserRecent } from "../../../shared/users";
 
@@ -135,62 +135,14 @@ function PlayRows() {
   );
 }
 
-const FRIENDS_EVERY = 30_000;
-let friendsRefreshFailed = false;
-
 function FriendsListening({ me }: { me: string }) {
-  const [friends, setFriends] = useState<FriendActivity[]>([]);
-  const section = useRef<HTMLElement>(null);
-  const onScreen = useRef(true);
-  useEffect(() => {
-    const el = section.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
-      onScreen.current = true;
-      return;
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      onScreen.current = entry.isIntersecting;
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [friends.length > 0]);
-  useEffect(() => {
-    const controller = new AbortController();
-    let pending = false;
-    const refresh = async () => {
-      if (document.hidden || !onScreen.current || pending) return;
-      pending = true;
-      await api<Friends>("/home/friends", { signal: controller.signal })
-        .then((r) => {
-          friendsRefreshFailed = false;
-          if (!controller.signal.aborted) setFriends(r.items);
-        })
-        .catch((e) => {
-          if (controller.signal.aborted || friendsRefreshFailed) return;
-          friendsRefreshFailed = true;
-          log.debug("could not refresh friends listening", { error: e });
-        });
-      pending = false;
-    };
-    void refresh();
-    const timer = setInterval(refresh, FRIENDS_EVERY);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, []);
-  if (!friends.length) return null;
+  const { data, reload } = useApi<Friends>("/home/friends");
+  useFollowingListening(reload);
+  if (!data?.items.length) return null;
   return (
-    <Section
-      sectionRef={section}
-      title={t("music.friendsListening")}
-      more={`${userUrl(me)}/following`}
-      moreLabel={t("music.following")}
-    >
+    <Section title={t("music.friendsListening")} more={`${userUrl(me)}/following`} moreLabel={t("music.following")}>
       <ul className="feed">
-        {friends.slice(0, 8).map((f) => (
+        {data.items.slice(0, 8).map((f) => (
           <li key={f.user.username}>
             <Avatar user={f.user} />
             <div className="grow">
@@ -309,7 +261,9 @@ function HomeContent({ name }: { name?: string }) {
                     <Suspense fallback={null}>
                       <HomeRecent name={name} />
                     </Suspense>
-                    <FriendsListening key={name} me={name} />
+                    <Suspense fallback={null}>
+                      <FriendsListening key={name} me={name} />
+                    </Suspense>
                   </>
                 )}
                 <Section title={week ? t("music.trendingArtists") : t("music.topArtists")} more="/charts">

@@ -3,9 +3,9 @@ import { sessionActorIds, viewerOf } from "./auth/session";
 import { crossSite, ipOf, tokenOf } from "./http";
 import { hits, publish, subscribe } from "./kv";
 import { nowPlayingExpiry } from "./listening/now-playing";
-import { findById, findNames, type User } from "./users/repo";
+import { findById, findNames, followersWatchingListening, type User } from "./users/repo";
 import { canSee } from "./users/service";
-import type { ListeningEvent, SelfNowPlayingEvent } from "../shared/live";
+import type { FollowingListeningEvent, ListeningEvent, SelfNowPlayingEvent } from "../shared/live";
 import { logger } from "../shared/log";
 import * as Sentry from "@sentry/bun";
 
@@ -30,6 +30,7 @@ type Sock = ServerWebSocket<SocketData>;
 const sockets = new Map<number, Set<Sock>>();
 const nowPlayingReads = new Map<number, Promise<number | null>>();
 const listeningSockets = new Map<number, Set<Sock>>();
+const followingSockets = new Map<number, Set<Sock>>();
 const anonymousByIp = new Map<string, number>();
 const MAX_PER_USER = 4;
 const UPGRADE_WINDOW_SECONDS = 60;
@@ -121,6 +122,25 @@ function clearListening(ws: Sock) {
   ws.data.listening.clear();
 }
 
+const followingListeningEvent: FollowingListeningEvent = { t: "following-listening" };
+const followingListeningText = JSON.stringify(followingListeningEvent);
+
+function sendFollowingListening(ws: Sock) {
+  try {
+    ws.send(followingListeningText);
+  } catch (e) {
+    log.debug("could not send following listening event", { userId: ws.data.userId, error: e });
+  }
+}
+
+function stopFollowingListening(ws: Sock) {
+  const userId = ws.data.userId;
+  const set = followingSockets.get(userId);
+  if (!set) return;
+  set.delete(ws);
+  if (!set.size) followingSockets.delete(userId);
+}
+
 export const websocket = {
   maxPayloadLength: 1024,
   idleTimeout: 120,
@@ -201,6 +221,22 @@ export const websocket = {
       return;
     }
     if (!d.userId) return;
+    if (msg.t === "listen-following") {
+      if (typeof msg.on !== "boolean") return;
+      if (!msg.on) {
+        stopFollowingListening(ws);
+        return;
+      }
+      let set = followingSockets.get(d.userId);
+      if (!set) {
+        set = new Set();
+        followingSockets.set(d.userId, set);
+      }
+      set.add(ws);
+      // Refresh once subscribed to close the gap since the initial GET or the last connection.
+      sendFollowingListening(ws);
+      return;
+    }
     if (msg.t === "typing") {
       if (t - d.typedAt < 1500) return;
       d.typedAt = t;
@@ -215,6 +251,7 @@ export const websocket = {
   close(ws: Sock) {
     ws.data.listenVersion++;
     clearListening(ws);
+    stopFollowingListening(ws);
     if (!ws.data.userId) {
       const count = anonymousByIp.get(ws.data.ip) ?? 0;
       if (count <= 1) anonymousByIp.delete(ws.data.ip);
@@ -234,7 +271,8 @@ type Fanout =
   | { us: number[]; e: object }
   | { listening: number; change: ListeningEvent["change"] }
   | { ls: ListeningChange[] }
-  | { profile: number };
+  | { profile: number }
+  | { following: number[] };
 type ListeningTarget = Pick<User, "id" | "username" | "hideRecent" | "privateListening" | "banned">;
 const LISTENING_CACHE_MS = 60_000;
 const LISTENING_FLUSH_MS = 100;
@@ -262,9 +300,15 @@ subscribe("live", (raw) => {
   if ("profile" in m) {
     listeningTargets.delete(m.profile);
     for (const fn of profileSubscribers) fn(m.profile);
+    fanoutFollowingListening([m.profile], true);
+    return;
+  }
+  if ("following" in m) {
+    deliverFollowingListening(m.following);
     return;
   }
   if ("ls" in m) {
+    fanoutFollowingListening(m.ls.map(({ u }) => u));
     for (const { u, change, nowPlayingChanged } of m.ls) {
       if (change === "nowplaying" || nowPlayingChanged) syncNowPlaying(u);
       for (const fn of listeningSubscribers) fn(u);
@@ -277,6 +321,7 @@ subscribe("live", (raw) => {
   }
   if ("listening" in m) {
     if (m.change === "nowplaying") syncNowPlaying(m.listening);
+    fanoutFollowingListening([m.listening]);
     for (const fn of listeningSubscribers) fn(m.listening);
     fanoutListening(m.listening, m.change).catch((e) => {
       log.error("live listening fanout failed", { userId: m.listening, error: e });
@@ -343,6 +388,26 @@ export function pushMany(userIds: Iterable<number>, event: object) {
   const us = [...new Set(userIds)];
   if (us.length === 1) return push(us[0]!, event);
   if (us.length > 1) send({ us, e: event });
+}
+
+export function followingListeningChanged(...viewerIds: number[]) {
+  send({ following: viewerIds });
+}
+
+function deliverFollowingListening(viewerIds: number[]) {
+  for (const id of viewerIds) {
+    for (const ws of followingSockets.get(id) ?? []) sendFollowingListening(ws);
+  }
+}
+
+function fanoutFollowingListening(followeeIds: number[], profileChanged = false) {
+  if (!followeeIds.length || !followingSockets.size) return;
+  followersWatchingListening(followeeIds, [...followingSockets.keys()], profileChanged)
+    .then(deliverFollowingListening)
+    .catch((e) => {
+      log.error("following listening fanout failed", { error: e });
+      Sentry.captureException(e);
+    });
 }
 
 function listeningText(target: ListeningTarget, change: ListeningEvent["change"]) {

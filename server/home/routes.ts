@@ -138,9 +138,6 @@ router.get<ChartsOverview>(
 );
 
 const FRIEND_FEED = 50;
-const FRIEND_FEED_FOR = 30_000;
-const FRIEND_FEEDS = 5_000;
-const friendFeeds = new Map<number, { at: number; value: Promise<FriendActivity[]> }>();
 
 // Those playing now first, then the most recent.
 async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
@@ -157,28 +154,7 @@ async function friendActivity(viewerId: number): Promise<FriendActivity[]> {
     .slice(0, FRIEND_FEED);
 }
 
-function friendFeed(viewerId: number): Promise<FriendActivity[]> {
-  const hit = friendFeeds.get(viewerId);
-  if (hit && Date.now() - hit.at < FRIEND_FEED_FOR) {
-    friendFeeds.delete(viewerId);
-    friendFeeds.set(viewerId, hit);
-    return hit.value;
-  }
-  friendFeeds.delete(viewerId);
-  const entry = { at: Date.now(), value: friendActivity(viewerId) };
-  friendFeeds.set(viewerId, entry);
-  while (friendFeeds.size > FRIEND_FEEDS) {
-    const oldest = friendFeeds.keys().next().value;
-    if (oldest === undefined) break;
-    friendFeeds.delete(oldest);
-  }
-  entry.value.catch(() => {
-    if (friendFeeds.get(viewerId) === entry) friendFeeds.delete(viewerId);
-  });
-  return entry.value;
-}
-
-router.get<Friends>("/api/home/friends", async (c) => ({ items: await friendFeed(need(c).id) }));
+router.get<Friends>("/api/home/friends", async (c) => ({ items: await friendActivity(need(c).id) }));
 
 router.get<Home>(
   "/api/home",
