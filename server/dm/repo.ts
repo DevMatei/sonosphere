@@ -1,5 +1,6 @@
 import {
   and,
+  arrayContains,
   asc,
   between,
   count,
@@ -360,7 +361,7 @@ export const mentions = async (threadId: number, afterId: number, url: string): 
           eq(dmMessages.threadId, threadId),
           gt(dmMessages.id, afterId),
           isNull(dmMessages.deletedAt),
-          sql`${url} = ANY(${dmMessages.links})`
+          arrayContains(dmMessages.links, [url])
         )
       )
       .limit(1)

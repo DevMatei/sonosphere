@@ -471,8 +471,8 @@ test("mentions finds a link still present since the viewer cleared the thread", 
   expect(await repo.mentions(3, 5, "https://example.test")).toBe(true);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('= ANY("dm_messages"."links")');
-  expect(query!.params).toEqual([3, 5, "https://example.test", 1]);
+  expect(query!.sql).toContain('"dm_messages"."links" @>');
+  expect(query!.params).toEqual([3, 5, '{"https://example.test"}', 1]);
 });
 
 test("mentions is false once the message is gone", async () => {
