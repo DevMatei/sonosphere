@@ -81,6 +81,10 @@ export default {
     one: "{plays} scrobble of {artist}, open listening history",
     other: "{plays} scrobbles of {artist}, open listening history",
   },
+  reportHistoryLink: {
+    one: "{plays} scrobble of {item} in this report, open listening history",
+    other: "{plays} scrobbles of {item} in this report, open listening history",
+  },
   scrobblesWord: { one: "scrobble", other: "scrobbles" },
   latestScrobbles: "Latest scrobbles",
   firstLibraryPage: "First page",

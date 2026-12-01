@@ -68,6 +68,11 @@ function noDiscoveries(type: ReportType) {
   return t("user.noDiscoveriesAll");
 }
 
+function localDay(at: number) {
+  const day = new Date(at * 1000);
+  return `${day.getFullYear()}-${hh(day.getMonth() + 1)}-${hh(day.getDate())}`;
+}
+
 function ReportBody({ r, name, type, offset }: { r: ListeningReport; name: string; type: ReportType; offset: number }) {
   const byBucket = useMemo(
     () => r.buckets.map((b) => ({ label: bucketLabel(type, b), value: b.count, tip: b.key })),
@@ -95,6 +100,11 @@ function ReportBody({ r, name, type, offset }: { r: ListeningReport; name: strin
       ? date(Date.parse(busiest.key) / 1000, { day: "numeric", month: "long", timeZone: "UTC" })
       : bucketLabel(type, busiest);
   const peak = most(r.clock);
+  const range = type === "all" ? {} : { from: localDay(r.start), to: localDay(r.end - 1) };
+  const plays = (kind: "artistId" | "albumId" | "trackId", id: number, item: string, count: number) => ({
+    to: `${userUrl(name)}/library${qs({ [kind]: id, ...range })}`,
+    label: t("user.reportHistoryLink", { count, plays: num(count), item }),
+  });
   return (
     <div className="report">
       <h2 className="report-title">
@@ -146,13 +156,22 @@ function ReportBody({ r, name, type, offset }: { r: ListeningReport; name: strin
       </div>
       <div className="cols three">
         <Section title={t("user.topArtists")}>
-          <RankList kind="artist" items={r.topArtists} />
+          <RankList
+            kind="artist"
+            items={r.topArtists}
+            countLink={(a) => plays("artistId", a.id, a.name, a.playcount)}
+          />
         </Section>
         <Section title={t("user.topAlbums")}>
-          <RankList kind="album" items={r.topAlbums} />
+          <RankList kind="album" items={r.topAlbums} countLink={(a) => plays("albumId", a.id, a.title, a.playcount)} />
         </Section>
         <Section title={t("user.topTracks")}>
-          <TrackList items={r.topTracks} rank={1} count="playcount" />
+          <TrackList
+            items={r.topTracks}
+            rank={1}
+            count="playcount"
+            countLink={(track) => plays("trackId", track.id, track.title, track.playcount)}
+          />
         </Section>
       </div>
       <div className="cols even">

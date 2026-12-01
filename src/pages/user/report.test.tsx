@@ -78,6 +78,23 @@ test("reports missing earlier data when the previous period is empty", () => {
   expect(text).toContain("user.percent");
 });
 
+test("report counts link to exact library items with an inclusive last day", () => {
+  useReport({
+    ...report(42),
+    start: new Date(2024, 2, 4).getTime() / 1000,
+    end: new Date(2024, 2, 11).getTime() / 1000,
+  });
+  const $ = renderPage(<Report name="alice" type="week" />);
+  const hrefs = $(".three .c-bar a")
+    .map((_, link) => $(link).attr("href"))
+    .get();
+  expect(hrefs).toEqual([
+    "/user/alice/library?artistId=1&from=2024-03-04&to=2024-03-10",
+    "/user/alice/library?albumId=2&from=2024-03-04&to=2024-03-10",
+    "/user/alice/library?trackId=5&from=2024-03-04&to=2024-03-10",
+  ]);
+});
+
 test("shows the no-scrobbles state for an empty report", () => {
   useReport({ ...report(0), buckets: [], clock: [] });
   const $ = renderPage(<Report name="alice" type="week" />);
@@ -91,4 +108,5 @@ test("the all-time report has no earlier or later controls", () => {
   expect($(".toolbar .row").length).toBe(0);
   expect($("nav.tabs.sub a.active").text()).toBe("common.allTime");
   expect($(".stat-value").first().text()).toBe("42");
+  expect($(".three .c-bar a").last().attr("href")).toBe("/user/alice/library?trackId=5");
 });

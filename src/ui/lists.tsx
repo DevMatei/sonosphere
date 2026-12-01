@@ -83,6 +83,7 @@ export function TrackList<R extends Row>({
   onSelect,
   numbered,
   compact,
+  countLink,
 }: {
   items: R[];
   count?: "playcount" | "listeners";
@@ -97,6 +98,7 @@ export function TrackList<R extends Row>({
   onSelect?: (row: R, e: { shiftKey: boolean }) => void;
   numbered?: boolean;
   compact?: boolean;
+  countLink?: (row: R) => CountLink;
 }) {
   const rows = useMemo<TrackRow<R>[]>(
     () => (nowPlaying ? [{ ...nowPlaying, _np: true }, ...items] : items),
@@ -135,6 +137,7 @@ export function TrackList<R extends Row>({
           onSelect={onSelect}
           numbered={numbered}
           compact={compact}
+          countLink={r._np ? undefined : countLink?.(r)}
         />
       )),
     [
@@ -153,6 +156,7 @@ export function TrackList<R extends Row>({
       onSelect,
       numbered,
       compact,
+      countLink,
     ]
   );
   if (!rows.length) return <Empty>{t("user.noTracks")}</Empty>;
@@ -195,6 +199,7 @@ export function TrackListRow<R extends Row>({
   onSelect,
   numbered,
   compact,
+  countLink,
 }: {
   row: TrackRow<R>;
   index: number;
@@ -212,6 +217,7 @@ export function TrackListRow<R extends Row>({
   onSelect?: (row: R, e: { shiftKey: boolean }) => void;
   numbered?: boolean;
   compact?: boolean;
+  countLink?: CountLink;
 }) {
   return (
     <tr
@@ -293,7 +299,15 @@ export function TrackListRow<R extends Row>({
       </td>
       {showDuration && <td className="c-dur">{dur(r.duration || 0)}</td>}
       {actions && <td className="c-actions">{actions(r)}</td>}
-      {count && <CountCell value={r[count] || 0} max={max} unit={unitWord(count, r[count] || 0)} plain={compact} />}
+      {count && (
+        <CountCell
+          value={r[count] || 0}
+          max={max}
+          unit={unitWord(count, r[count] || 0)}
+          plain={compact}
+          link={countLink}
+        />
+      )}
       {time && (
         <td className="c-time">
           <div className="track-tail">
@@ -328,19 +342,54 @@ function unitWord(count: RankCount, value: number) {
   return t("user.scrobblesWord", { count: value });
 }
 
-function CountCell({ value, max, unit, plain }: { value: number; max: number; unit: string; plain?: boolean }) {
-  if (plain)
+type CountLink = { to: string; label: string };
+
+function CountCell({
+  value,
+  max,
+  unit,
+  plain,
+  link,
+}: {
+  value: number;
+  max: number;
+  unit: string;
+  plain?: boolean;
+  link?: CountLink;
+}) {
+  const text = (
+    <>
+      {num(value)} {unit}
+    </>
+  );
+  if (plain) {
     return (
       <td className="c-count">
-        {num(value)} {unit}
+        {link ? (
+          <Link to={link.to} aria-label={link.label}>
+            {text}
+          </Link>
+        ) : (
+          text
+        )}
       </td>
     );
+  }
+  const bar = (
+    <>
+      <span style={{ width: `${(value / max) * 100}%` }} />
+      <b>{num(value)}</b> <em>{unit}</em>
+    </>
+  );
   return (
     <td className="c-bar">
-      <span className="bar">
-        <span style={{ width: `${(value / max) * 100}%` }} />
-        <b>{num(value)}</b> <em>{unit}</em>
-      </span>
+      {link ? (
+        <Link className="bar" to={link.to} aria-label={link.label}>
+          {bar}
+        </Link>
+      ) : (
+        <span className="bar">{bar}</span>
+      )}
     </td>
   );
 }
@@ -356,18 +405,20 @@ function rankUrl(kind: "artist" | "album" | "tag", name: string, artist: string)
   if (kind === "tag") return tagUrl(name);
   return albumUrl(artist, name);
 }
-export function RankList({
+export function RankList<R extends RankItem>({
   items,
   kind,
   rank = 1,
   count = kind === "tag" ? "count" : "playcount",
   compact,
+  countLink,
 }: {
-  items: RankItem[];
+  items: R[];
   kind: "artist" | "album" | "tag";
   rank?: number;
   count?: RankCount;
   compact?: boolean;
+  countLink?: (row: R) => CountLink;
 }) {
   const max = Math.max(1, ...items.map((i) => rankValue(i, count)));
   if (!items.length) return <Empty>{t("user.nothingForPeriod")}</Empty>;
@@ -404,6 +455,7 @@ export function RankList({
                 max={max}
                 unit={unitWord(count, rankValue(r, count))}
                 plain={compact}
+                link={countLink?.(r)}
               />
             </tr>
           );
