@@ -97,6 +97,16 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
 
   test("impersonation uses target permissions and cannot manage access", async () => {
     expect((await call("/admin/access", undefined, ownerToken, "GET", `; act_as=${memberId}`)).status).toBe(403);
+    const overview: AccessOverview = await (await call("/admin/access")).json();
+    const role = overview.roles.find((role) => role.system === "default")!;
+    const preview = await call(
+      `/admin/access/roles/${role.id}/preview`,
+      role,
+      ownerToken,
+      "POST",
+      `; act_as=${memberId}`
+    );
+    expect(preview.status).toBe(403);
     const response = await call("/me", undefined, ownerToken, "GET", `; act_as=${memberId}`);
     const { user } = await response.json();
     expect(user.id).toBe(memberId);
@@ -178,7 +188,6 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
     const path = `/admin/access/roles/${roleId}/preview`;
     const draft = { name: "Access reviewer", permissions: ["users.ban"], inherits: [] };
     expect((await call(path, draft, memberToken)).status).toBe(403);
-    expect((await call(path, draft, ownerToken, "POST", `; act_as=${memberId}`)).status).toBe(403);
     expect((await call(path, { ...draft, inherits: [roleId] })).status).toBe(400);
 
     const child = await call("/admin/access/roles", { name: "Senior reviewer" });
