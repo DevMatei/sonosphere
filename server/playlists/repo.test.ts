@@ -167,12 +167,24 @@ test("appendTrack locks the playlist, then appends after the last position", asy
 
   expect(state.events).toEqual(["begin", "commit"]);
   expect(state.queries).toHaveLength(3);
+  expect(state.queries[0]!.sql).toContain('"track_count"');
   expect(state.queries[0]!.sql).toContain("for update");
-  expect(state.queries[1]!.sql).toContain("COALESCE(MAX");
+  const tail = state.queries[1]!;
+  expect(tail.sql).toContain('where "playlist_tracks"."playlist_id" = $1');
+  expect(tail.sql).toContain('order by "playlist_tracks"."position" desc limit $2');
+  expect(tail.params).toEqual([5, 1]);
   const insert = state.queries[2]!;
   expect(insert.sql).toContain('insert into "playlist_tracks"');
   expect(insert.params.slice(0, 3)).toEqual([5, 90, 65_540]);
   expect(typeof insert.params[3]).toBe("number");
+});
+
+test("appendTrack starts at the first spaced position when the playlist is empty", async () => {
+  state.responses = [[[5, 0]], [], []];
+
+  await repo.appendTrack(5, async () => 90);
+
+  expect(state.queries[2]!.params.slice(0, 3)).toEqual([5, 90, 65_536]);
 });
 
 test("appendTrack renumbers when the sparse positions reach the integer ceiling", async () => {

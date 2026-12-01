@@ -182,10 +182,12 @@ export async function appendTrack(playlistId: number, resolveTrackId: (tx: Tx) =
     if (!playlist) missing("playlistNotFound");
     if (playlist.trackCount >= PLAYLIST_MAX) fail(400, "playlistFull", { max: PLAYLIST_MAX });
     const [last] = await tx
-      .select({ p: sql<number>`COALESCE(MAX(${playlistTracks.position}), 0)` })
+      .select({ position: playlistTracks.position })
       .from(playlistTracks)
-      .where(eq(playlistTracks.playlistId, playlistId));
-    let position = (last?.p ?? 0) + POSITION_STEP;
+      .where(eq(playlistTracks.playlistId, playlistId))
+      .orderBy(desc(playlistTracks.position))
+      .limit(1);
+    let position = (last?.position ?? 0) + POSITION_STEP;
     if (position > POSITION_MAX) {
       await compactPositions(tx, playlistId);
       position = (playlist.trackCount + 1) * POSITION_STEP;
