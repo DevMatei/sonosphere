@@ -135,7 +135,14 @@ export async function submitRelayListen(
     if (pending !== null) await mirrors!.drop(pending).catch((e) => reportError?.(e));
     return forwarded.response;
   }
-  if (pending !== null) await mirrors!.accept(pending).catch((e) => reportError?.(e));
+  if (pending !== null) {
+    try {
+      await mirrors!.accept(pending);
+      return forwarded.response;
+    } catch (e) {
+      reportError?.(e);
+    }
+  }
   try {
     await writeSubmission(userId, submission, "relay", store);
     if (pending !== null) await mirrors!.drop(pending).catch((e) => reportError?.(e));
