@@ -75,6 +75,7 @@ test("MusicHero renders the cover link, title, facts, cards and tabs", () => {
   expect($(".mhero-open").attr("href")).toBe("/music/Slowdive/+images/bbb");
   expect($(".mhero-open").attr("aria-label")).toBe("3 photos");
   expect($(".mhero-open-label").text()).toContain("3 photos");
+  expect($("a[href='/music/Slowdive/+images/bbb']").last().text()).toBe("View current image");
   expect($(".note").text()).toBe("About this album");
   expect($(".card").text()).toBe("Latest release");
   expect($("img[src='/api/image/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb']").length).toBe(1);

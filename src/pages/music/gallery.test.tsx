@@ -112,12 +112,12 @@ test("lists every image with a link to its photo view", () => {
   const $ = render("/music/Slowdive/Souvlaki/+images");
   expect($(".image-gallery .gallery-item").length).toBe(2);
   expect($("a.gallery-tile").first().attr("href")).toBe(`/music/Slowdive/Souvlaki/+images/${first}`);
-  expect($(".gallery-main").text()).toBe("Main image");
+  expect($(".gallery-main").text()).toBe("Current image");
   expect(
     $("a.gallery-tile")
       .map((_, a) => $(a).attr("aria-label"))
       .get()
-  ).toEqual(["Image 1 of 2, main image", "Image 2 of 2"]);
+  ).toEqual(["Image 1 of 2, current image", "Image 2 of 2"]);
   expect($(".gallery-item").first().text()).toContain("Uploaded by edi");
   expect($(".gallery-item").last().find("time").attr("datetime")).toBe("2023-11-14T22:13:20.000Z");
 });
@@ -127,6 +127,7 @@ test("guests cannot upload, vote or remove images", () => {
   expect($("input[type=file]").length).toBe(0);
   expect($(".gallery-remove").length).toBe(0);
   expect($(".gallery-vote").first().attr("disabled")).toBeDefined();
+  expect($(".gallery-personal-vote").length).toBe(0);
   expect($(".gallery-score").first().text()).toBe("3");
 });
 
@@ -138,6 +139,16 @@ test("the uploader can upload, vote and remove their image", () => {
   expect($(".gallery-remove").length).toBe(1);
   expect($(".gallery-vote").first().attr("disabled")).toBeUndefined();
   expect($(".gallery-vote").first().attr("aria-pressed")).toBe("true");
+  expect($(".gallery-item").first().find(".gallery-personal-vote").text()).toBe("You voted up");
+});
+
+test("a personal vote does not mark a photo as current", () => {
+  me = { id: 7, username: "edi", role: "user" } as Me;
+  gallery = { ...data, items: data.items.map((item) => ({ ...item, mine: item.main ? 0 : -1 })) };
+  const $ = render(`/music/Slowdive/Souvlaki/+images/${second}`);
+  expect($(".gallery-main-open").length).toBe(0);
+  expect($(".gallery-personal-vote").text()).toBe("You voted down");
+  expect($(".gallery-vote[aria-pressed='true']").attr("aria-label")).toBe("Vote down");
 });
 
 test("an empty gallery invites the first upload", () => {

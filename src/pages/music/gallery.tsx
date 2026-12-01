@@ -127,17 +127,18 @@ function VoteButtons({
   counts?: boolean;
   onVote: (value: 1 | -1) => void;
 }) {
+  const mine = canVote ? item.mine : 0;
   return (
     <>
       <button
         type="button"
         className="gallery-vote"
         aria-label={t("music.voteUp")}
-        aria-pressed={item.mine === 1}
+        aria-pressed={mine === 1}
         disabled={!canVote || busy}
         onClick={() => onVote(1)}
       >
-        <ThumbsUpIcon on={item.mine === 1} />
+        <ThumbsUpIcon on={mine === 1} />
         {counts && <span className="gallery-vote-count">{item.up}</span>}
       </button>
       {!counts && <span className="gallery-score">{item.score}</span>}
@@ -145,14 +146,22 @@ function VoteButtons({
         type="button"
         className="gallery-vote"
         aria-label={t("music.voteDown")}
-        aria-pressed={item.mine === -1}
+        aria-pressed={mine === -1}
         disabled={!canVote || busy}
         onClick={() => onVote(-1)}
       >
         {counts && <span className="gallery-vote-count">{item.down}</span>}
-        <ThumbsDownIcon on={item.mine === -1} />
+        <ThumbsDownIcon on={mine === -1} />
       </button>
     </>
+  );
+}
+
+function PersonalVote({ value }: { value: GalleryVote }) {
+  return (
+    <span className="gallery-personal-vote" aria-live="polite">
+      {value !== 0 && t(value === 1 ? "music.youVotedUp" : "music.youVotedDown")}
+    </span>
   );
 }
 
@@ -172,7 +181,7 @@ function GalleryItem({
   onApply: (list: GalleryList) => void;
 }) {
   const { me, act, canRemove, vote, remove, dialog } = useGalleryActions(item, name, onApply);
-  const label = t(item.main ? "music.mainImageOf" : "music.imageOf", { position, total });
+  const label = t(item.main ? "music.currentImageOf" : "music.imageOf", { position, total });
 
   return (
     <>
@@ -181,7 +190,7 @@ function GalleryItem({
           <ImageWithFallback src={imageUrl(item.image, "small")} alt="" className="gallery-thumb" />
           {item.main && (
             <span className="gallery-main" aria-hidden="true">
-              {t("music.mainImage")}
+              {t("music.currentImage")}
             </span>
           )}
         </Link>
@@ -199,6 +208,7 @@ function GalleryItem({
             </button>
           )}
         </div>
+        {me && <PersonalVote value={item.mine} />}
         <p className="gallery-meta">
           {item.uploader ? (
             <Link to={userUrl(item.uploader)}>{t("music.uploadedBy", { name: item.uploader })}</Link>
@@ -301,7 +311,7 @@ function GalleryPhoto({
       </div>
       <div className="photo-bar">
         <p className="photo-meta">
-          {item.main && <span className="gallery-main-open">{t("music.mainImage")}</span>}
+          {item.main && <span className="gallery-main-open">{t("music.currentImage")}</span>}
           {item.uploader && <Link to={userUrl(item.uploader)}>{t("music.uploadedBy", { name: item.uploader })}</Link>}
           <time dateTime={new Date(item.createdAt * 1000).toISOString()}>{date(item.createdAt)}</time>
         </p>
@@ -320,6 +330,7 @@ function GalleryPhoto({
           )}
         </div>
       </div>
+      {me && <PersonalVote value={item.mine} />}
       {act.note}
       {items.length > 1 && (
         <ul className="photo-thumbs">

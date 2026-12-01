@@ -9938,7 +9938,14 @@ html[data-profile-shell="custom"] :focus-visible {
     color: var(--ink);
   }
   .gallery-vote[aria-pressed="true"] {
-    color: var(--accent);
+    color: var(--link);
+  }
+  .gallery-personal-vote:not(:empty) {
+    display: block;
+    margin-block-start: 6px;
+    color: var(--link);
+    font-size: 13px;
+    font-weight: 600;
   }
   .gallery-vote:disabled {
     opacity: 0.45;
