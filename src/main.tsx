@@ -1062,6 +1062,36 @@ function render() {
   );
 }
 
+const initialChunk = chunkFor(location.pathname);
+if (
+  initialChunk &&
+  [
+    modules.home,
+    modules.artist,
+    modules.album,
+    modules.track,
+    modules.charts,
+    modules.leaderboards,
+    modules.chartMaker,
+    modules.search,
+    modules.tag,
+    modules.user,
+    modules.events,
+    modules.event,
+    modules.playlist,
+    modules.auth,
+    modules.invites,
+    modules.changelog,
+    modules.terms,
+    modules.privacy,
+    modules.guidelines,
+  ].some((load) => load === initialChunk)
+) {
+  void initialChunk().catch((e) => {
+    log.debug("could not preload initial page chunk", { path: location.pathname, error: e });
+  });
+}
+
 // A translation that fails to load leaves the page in English rather than blank.
 const mount = () => loadLocale(boot?.user?.locale).then(render, render);
 
