@@ -50,8 +50,9 @@ function SettingsForm({ initial, saved }: { initial: AdminSettings; saved: (s: A
         setMsg(t("admin.settingsSaved"));
       }
     );
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!e.currentTarget.reportValidity()) return;
     setMsg("");
     ask({
       title: t("admin.saveSiteSettings"),
@@ -119,6 +120,8 @@ function SettingsForm({ initial, saved }: { initial: AdminSettings; saved: (s: A
               type="number"
               min={50}
               max={1000}
+              step={1}
+              required
               value={f.maxShoutLength}
               onChange={(e) => setF({ ...f, maxShoutLength: e.target.value })}
               aria-label={t("admin.longestWallPost")}
