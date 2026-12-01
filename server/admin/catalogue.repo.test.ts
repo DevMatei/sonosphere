@@ -450,17 +450,34 @@ test("orphans list and count unscoped catalogue rows in one page", async () => {
     items: [{ id: 1, name: "Lost", artist: "Artist", createdAt: 100, basePlaycount: 0 }],
     total: 7,
   });
+  const [trackQuery] = state.queries;
+  expect(trackQuery!.sql).toContain('"scrobbles"."track_id" = "tracks"."id"');
+  expect(trackQuery!.sql).toContain('from "recording_mbids"');
+  expect(trackQuery!.sql).toContain('"tracks"."base_playcount" =');
+  expect(trackQuery!.sql).toContain('"tracks"."base_listeners" =');
+  expect(trackQuery!.sql).toContain("union all");
+  expect(trackQuery!.sql).toContain(') "orphan_page" inner join "tracks"');
 
   state.rows = [[3, "A", null, 100, 0, 3]];
   expect((await repo.orphansPage("artist", true, 10)).total).toBe(3);
-  expect(state.queries[1]!.sql).toContain('from "artists"');
-  expect(state.queries[1]!.sql).toContain("not exists");
+  expect(state.queries[1]!.sql).toContain('from "rec_dislikes"');
+  expect(state.queries[1]!.sql).not.toContain('"artists"."base_listeners" =');
+
+  state.rows = [];
+  expect(await repo.orphansPage("album", false, 10)).toEqual({ items: [], total: 0 });
+  expect(state.queries[2]!.sql).toContain('from "now_playing"');
+  expect(state.queries).toHaveLength(3);
 });
 
 test("deleting orphans rechecks them and audits only what is still orphaned", async () => {
   state.handler = (query) => {
-    if (query.includes("for update")) return [[1]];
-    if (query.includes('inner join "artists"')) return [[1, "Lost", "Artist", 3]];
+    if (query.includes("for update")) return [[1], [2]];
+    if (query.includes('inner join "artists"'))
+      return [
+        [1, "Lost", "Artist", 3],
+        [2, "Used", "Artist", 3],
+      ];
+    if (query.startsWith('delete from "tracks"')) return [[1]];
     return [];
   };
 
@@ -470,7 +487,11 @@ test("deleting orphans rechecks them and audits only what is still orphaned", as
 
   expect(state.events).toEqual(["begin", "commit"]);
   expect(state.calls.some((call) => call[0] === "moveRefs")).toBe(false);
-  expect(state.queries.some((query) => query.sql.startsWith('delete from "tracks"'))).toBe(true);
+  expect(state.queries[0]!.sql).toEndWith("for update");
+  expect(state.queries[0]!.sql).not.toContain("not exists");
+  expect(state.queries[2]!.sql).toStartWith('delete from "tracks"');
+  expect(state.queries[2]!.sql).toContain('"scrobbles"."track_id" = "tracks"."id"');
+  expect(state.queries[2]!.sql).toContain('"catalogue_refs"."item_id" = "tracks"."id"');
   expect(state.audits[0]![2]).toEqual({ action: "catalogue.orphans", ids: [1], names: ["Lost by Artist"] });
 });
 

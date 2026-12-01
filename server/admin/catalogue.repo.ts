@@ -18,7 +18,7 @@ import {
   type AnyColumn,
   type SQL,
 } from "drizzle-orm";
-import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { alias, unionAll, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import {
   albumFolds,
@@ -773,125 +773,76 @@ export async function rename(kind: Kind, id: number, name: string, nameNorm: str
   });
 }
 
-const unused = (column: AnyColumn, by: AnyColumn) => notExists(db.select({ one }).from(by.table).where(eq(by, column)));
+const orphanReferences = {
+  track: [
+    lovedTracks.trackId,
+    playlistTracks.trackId,
+    obsessions.trackId,
+    nowPlaying.trackId,
+    albumTracks.trackId,
+    trackArtists.trackId,
+    recordingMbids.trackId,
+  ],
+  album: [tracks.albumId, albumTracks.albumId, nowPlaying.albumId],
+  artist: [
+    tracks.artistId,
+    albums.artistId,
+    eventArtists.artistId,
+    trackArtists.artistId,
+    albumFolds.artistId,
+    recDislikes.artistId,
+  ],
+};
 
-const unreferenced = (type: Kind, id: AnyColumn) =>
-  and(
-    notExists(
-      db
-        .select({ one })
-        .from(taggings)
-        .where(and(eq(taggings.itemType, type), eq(taggings.itemId, id)))
-    ),
-    notExists(
-      db
-        .select({ one })
-        .from(wikis)
-        .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id)))
-    ),
-    notExists(
-      db
-        .select({ one })
-        .from(shouts)
-        .where(and(eq(shouts.targetType, type), eq(shouts.targetId, id)))
-    )
-  );
-
-// Items that came with imported play counts only qualify when `imported` is set.
-function orphan(kind: Kind, imported: boolean): SQL | undefined {
+function orphan(kind: Kind, imported: boolean) {
   const table = tableOf(kind);
-  const fresh = imported ? undefined : and(eq(table.basePlaycount, 0), eq(table.baseListeners, 0));
-  if (kind === "track") {
-    return and(
-      unused(tracks.id, scrobbles.trackId),
-      unused(tracks.id, lovedTracks.trackId),
-      unused(tracks.id, playlistTracks.trackId),
-      unused(tracks.id, obsessions.trackId),
-      unused(tracks.id, nowPlaying.trackId),
-      unused(tracks.id, albumTracks.trackId),
-      unused(tracks.id, trackArtists.trackId),
-      unused(tracks.id, recordingMbids.trackId),
-      unreferenced("track", tracks.id),
-      fresh
-    );
-  }
-  if (kind === "album") {
-    return and(
-      unused(albums.id, scrobbles.albumId),
-      unused(albums.id, tracks.albumId),
-      unused(albums.id, albumTracks.albumId),
-      unused(albums.id, nowPlaying.albumId),
-      unreferenced("album", albums.id),
-      fresh
-    );
-  }
+  const playRef = kind === "track" ? scrobbles.trackId : kind === "album" ? scrobbles.albumId : scrobbles.artistId;
+  const refs = unionAll(
+    db.select({ id: taggings.itemId }).from(taggings).where(eq(taggings.itemType, kind)),
+    db.select({ id: wikis.itemId }).from(wikis).where(eq(wikis.itemType, kind)),
+    db.select({ id: shouts.targetId }).from(shouts).where(eq(shouts.targetType, kind)),
+    ...orphanReferences[kind].map((id) => db.select({ id: sql<number>`${id}`.as("id") }).from(id.table))
+  ).as("catalogue_refs");
+
+  // Keep the large scrobble table separate so PostgreSQL can use its reference index.
   return and(
-    unused(artists.id, tracks.artistId),
-    unused(artists.id, albums.artistId),
-    unused(artists.id, scrobbles.artistId),
-    unused(artists.id, eventArtists.artistId),
-    unused(artists.id, trackArtists.artistId),
-    unused(artists.id, albumFolds.artistId),
-    unused(artists.id, recDislikes.artistId),
-    unreferenced("artist", artists.id),
-    fresh
+    imported ? undefined : and(eq(table.basePlaycount, 0), eq(table.baseListeners, 0)),
+    notExists(db.select({ one }).from(scrobbles).where(eq(playRef, table.id))),
+    notExists(db.select({ one }).from(refs).where(eq(refs.id, table.id)))
   );
 }
 
-/** The page carries its own total, so the orphan predicate is not scanned twice. */
 export async function orphansPage(
   kind: Kind,
   imported: boolean,
   limit: number
 ): Promise<{ items: OrphanItem[]; total: number }> {
-  const windowed = sql<number>`count(*) OVER ()::int`.as("total");
-  if (kind === "artist") {
-    const rows = await db
-      .select({
-        id: artists.id,
-        name: artists.name,
-        artist: nothing,
-        createdAt: artists.createdAt,
-        basePlaycount: artists.basePlaycount,
-        total: windowed,
-      })
-      .from(artists)
-      .where(orphan(kind, imported))
-      .orderBy(desc(artists.createdAt))
-      .limit(limit);
-    return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
-  }
-  if (kind === "album") {
-    const rows = await db
-      .select({
-        id: albums.id,
-        name: albums.title,
-        artist: artists.name,
-        createdAt: albums.createdAt,
-        basePlaycount: albums.basePlaycount,
-        total: windowed,
-      })
-      .from(albums)
-      .innerJoin(artists, eq(artists.id, albums.artistId))
-      .where(orphan(kind, imported))
-      .orderBy(desc(albums.createdAt))
-      .limit(limit);
-    return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
-  }
-  const rows = await db
+  const table = tableOf(kind);
+  const order = [desc(table.createdAt), desc(table.id)];
+  const page = db
     .select({
-      id: tracks.id,
-      name: tracks.title,
-      artist: artists.name,
-      createdAt: tracks.createdAt,
-      basePlaycount: tracks.basePlaycount,
-      total: windowed,
+      id: table.id,
+      total: sql<number>`count(*) OVER ()::int`.as("total"),
     })
-    .from(tracks)
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .from(table)
     .where(orphan(kind, imported))
-    .orderBy(desc(tracks.createdAt))
-    .limit(limit);
+    .orderBy(...order)
+    .limit(limit)
+    .as("orphan_page");
+  const release = "artistId" in table;
+  const query = db
+    .select({
+      id: table.id,
+      name: release ? table.title : table.name,
+      artist: release ? artists.name : nothing,
+      createdAt: table.createdAt,
+      basePlaycount: table.basePlaycount,
+      total: page.total,
+    })
+    .from(page)
+    .innerJoin(table, eq(table.id, page.id))
+    .$dynamic();
+  const rows = await (release ? query.innerJoin(artists, eq(artists.id, table.artistId)) : query).orderBy(...order);
   return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
 }
 
@@ -904,20 +855,26 @@ export async function deleteOrphans(
 ): Promise<number> {
   return transact(async (tx) => {
     const table = tableOf(kind);
-    const rows = await tx
+    // Take the locks before the recheck so its snapshot includes references committed while waiting.
+    const locked = await tx
       .select({ id: table.id })
       .from(table)
-      .where(and(inArray(table.id, ids), orphan(kind, true)))
+      .where(inArray(table.id, ids))
       .orderBy(table.id)
       .for("update");
-    const still = rows.map((r) => r.id);
+    const candidates = locked.map((r) => r.id);
+    if (!candidates.length) return 0;
+    const found = await catRowsTx(tx, kind, candidates);
+    const deleted = await tx
+      .delete(table)
+      .where(and(inArray(table.id, candidates), orphan(kind, true)))
+      .returning({ id: table.id });
+    const still = deleted.map((r) => r.id).sort((a, b) => a - b);
     if (!still.length) return 0;
-    const found = await catRowsTx(tx, kind, still);
     const names = still.flatMap((id) => {
       const row = found.get(id);
       return row ? [describe(row)] : [];
     });
-    await tx.delete(table).where(inArray(table.id, still));
     if (kind === "artist") {
       await tx
         .delete(similarArtists)
