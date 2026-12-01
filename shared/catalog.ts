@@ -159,3 +159,5 @@ export type TrackLinks = {
   tidal?: string;
   youtube?: string;
 };
+
+export type TrackLinksLookup = TrackLinks & { pending?: true };

@@ -1,6 +1,6 @@
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
-import { useState } from "react";
-import type { TrackLinks as Links } from "../../shared/catalog";
+import { useEffect, useState } from "react";
+import type { TrackLinksLookup } from "../../shared/catalog";
 import { t } from "../i18n";
 import { ExternalIcon } from "../icons";
 import { api, qs } from "../lib";
@@ -13,28 +13,42 @@ const services = [
   ["youtube", "YouTube", "youtube", "#ff0033"],
 ] as const;
 
-const found = new Map<string, Promise<Links>>();
-function linksFor(artist: string, title: string) {
-  const key = `${artist}\n${title}`;
-  let p = found.get(key);
-  if (!p) {
-    p = api<Links>(`/track/links${qs({ artist, track: title })}`);
-    p.catch(() => found.delete(key));
-    found.set(key, p);
-  }
-  return p;
+export function OpenIn({ artist, title }: { artist: string; title: string }) {
+  return <TrackLinksMenu key={JSON.stringify([artist, title])} artist={artist} title={title} />;
 }
 
-export function OpenIn({ artist, title }: { artist: string; title: string }) {
-  const [result, setResult] = useState<Links | null>(null);
+function TrackLinksMenu({ artist, title }: { artist: string; title: string }) {
+  const [result, setResult] = useState<TrackLinksLookup | null>(null);
   const [failed, setFailed] = useState(false);
-  const load = () => {
+  const [open, setOpen] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = Date.now() + 12_000;
     setFailed(false);
-    linksFor(artist, title).then(setResult, () => setFailed(true));
-  };
-  const open = (isOpen: boolean) => {
-    if (isOpen && !result) load();
-  };
+    async function load() {
+      try {
+        const links = await api<TrackLinksLookup>(`/track/links${qs({ artist, track: title })}`);
+        if (!active) return;
+        setResult(links);
+        if (!links.pending) return;
+        if (Date.now() < deadline) {
+          timer = setTimeout(load, 750);
+          return;
+        }
+      } catch {
+        if (!active) return;
+      }
+      setFailed(true);
+    }
+    void load();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [artist, title, open, retry]);
   const external = { target: "_blank", rel: "noopener noreferrer" } as const;
   const listed = result ? services.filter(([key]) => result[key]) : [];
   const button = {
@@ -50,25 +64,24 @@ export function OpenIn({ artist, title }: { artist: string; title: string }) {
       hasChevron={false}
       menuWidth={200}
       button={button}
-      onOpenChange={open}
+      onOpenChange={setOpen}
     >
+      {listed.map(([key, name, brand, color]) => (
+        <DropdownMenuItem
+          key={key}
+          icon={<BrandIcon brand={brand} color={color} />}
+          label={name}
+          href={result?.[key]}
+          {...external}
+        />
+      ))}
       {failed ? (
-        <DropdownMenuItem label={t("music.tryAgain")} hasCloseOnSelect={false} onClick={load} />
-      ) : !result ? (
-        <DropdownMenuItem label={t("music.findingLinks")} isDisabled />
+        <DropdownMenuItem label={t("music.tryAgain")} hasCloseOnSelect={false} onClick={() => setRetry(retry + 1)} />
       ) : (
-        listed.map(([key, name, brand, color]) => (
-          <DropdownMenuItem
-            key={key}
-            icon={<BrandIcon brand={brand} color={color} />}
-            label={name}
-            href={result[key]}
-            {...external}
-          />
-        ))
+        (!result || result.pending) && <DropdownMenuItem label={t("music.findingLinks")} isDisabled />
       )}
-      {result && !listed.length && <DropdownMenuItem label={t("music.noLinks")} isDisabled />}
-      {result && !result.youtube && (
+      {result && !result.pending && !listed.length && <DropdownMenuItem label={t("music.noLinks")} isDisabled />}
+      {(failed || (result && !result.pending)) && !result?.youtube && (
         <DropdownMenuItem
           icon={<BrandIcon brand="youtube" color="#ff0033" />}
           label={t("music.searchYouTube")}

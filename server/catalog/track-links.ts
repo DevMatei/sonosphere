@@ -1,4 +1,4 @@
-import type { TrackLinks } from "../../shared/catalog";
+import type { TrackLinks, TrackLinksLookup } from "../../shared/catalog";
 import { logger } from "../../shared/log";
 import { fail } from "../http";
 import { getJson, setJson } from "../kv";
@@ -83,9 +83,11 @@ function bestTrack(song: Song, candidates: Candidate[]): Candidate | undefined {
     .sort((a, b) => sameAlbum(b) - sameAlbum(a) || distance(a) - distance(b))[0];
 }
 
+const appleMusicUrl = (best: Candidate) => `https://music.apple.com/us/album/${best.collectionId}?i=${best.trackId}`;
+
 async function loadTrackLinks(best: Candidate, key: string): Promise<TrackLinks> {
   const links: TrackLinks = {
-    appleMusic: `https://music.apple.com/us/album/${best.collectionId}?i=${best.trackId}`,
+    appleMusic: appleMusicUrl(best),
   };
   const resolved = await fetch(`https://link.binimum.org/api/v1/resolve/apple_music/${best.trackId}`, {
     headers: { Accept: "application/json" },
@@ -126,7 +128,7 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
 
 const warn = (error: unknown) => log.warn("Track link lookup failed", { error: String(error) });
 
-async function linksForTrack(best: Candidate | undefined, refresh: boolean): Promise<TrackLinks> {
+async function linksForTrack(best: Candidate | undefined, refresh: boolean): Promise<TrackLinksLookup> {
   if (!best) return {};
   const key = `track-links:apple:${best.collectionId}:${best.trackId}`;
   if (!refresh) {
@@ -136,7 +138,7 @@ async function linksForTrack(best: Candidate | undefined, refresh: boolean): Pro
   const job = once(key, () => loadTrackLinks(best, key));
   if (refresh) return job;
   void job.catch(warn);
-  return {};
+  return { appleMusic: appleMusicUrl(best), pending: true };
 }
 
 export async function refreshTrackLinks(song: Song): Promise<TrackLinks> {
@@ -147,7 +149,7 @@ export async function refreshTrackLinks(song: Song): Promise<TrackLinks> {
   return linksForTrack(bestTrack(song, candidates), true);
 }
 
-export async function resolveTrackLinks(song: Song): Promise<TrackLinks> {
+export async function resolveTrackLinks(song: Song): Promise<TrackLinksLookup> {
   const artist = norm(song.artist);
   const title = songTitle(song.title);
   const key = searchKey(artist, title);
@@ -162,5 +164,5 @@ export async function resolveTrackLinks(song: Song): Promise<TrackLinks> {
   void once(key, () => searchTracks(artist, title, key))
     .then((found) => linksForTrack(bestTrack(song, found), false))
     .catch(warn);
-  return {};
+  return { pending: true };
 }
