@@ -5,6 +5,7 @@ export type Picture = { mime: string; data: Uint8Array<ArrayBuffer> };
 
 const MAX_BYTES = 5_000_000;
 const MAX_REDIRECTS = 3;
+export const REMOTE_TIMEOUT_MS = 10_000;
 const MIME = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" } as const;
 
 // Spotify names each size of a picture by a prefix: album covers 1500px or 300px, artist photos 640px or 320px
@@ -54,17 +55,22 @@ export async function readCapped(body: ReadableStream<Uint8Array>): Promise<Uint
 }
 
 /** Fetched here so the browser only ever sees our own address for it. */
-export async function fetchRemote(url: string): Promise<Picture | null> {
+export async function fetchRemote(
+  url: string,
+  signal = AbortSignal.timeout(REMOTE_TIMEOUT_MS)
+): Promise<Picture | null> {
   let at = new URL(url);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (!allowed(at)) return null;
+    signal.throwIfAborted();
     const r = await fetch(at, {
       redirect: "manual",
       headers: { "User-Agent": agent() },
-      signal: AbortSignal.timeout(10_000),
+      signal,
     });
     const next = r.headers.get("location");
     if (r.status >= 300 && r.status < 400 && next) {
+      void r.body?.cancel().catch(() => {});
       at = new URL(next, at);
       continue;
     }

@@ -34,6 +34,7 @@ const state = {
   stripError: null as Error | null,
   remote: null as { mime: string; data: Uint8Array } | null,
   remoteCalls: [] as { url: string; small?: boolean }[],
+  remoteSignals: [] as AbortSignal[],
   convertCalls: [] as Uint8Array[],
   sized: (url: string, small: boolean) => {
     state.remoteCalls.push({ url, small });
@@ -142,8 +143,10 @@ mock.module("./metadata", () => ({
   },
 }));
 mock.module("./remote", () => ({
-  fetchRemote: async (url: string) => {
+  REMOTE_TIMEOUT_MS: 10_000,
+  fetchRemote: async (url: string, signal: AbortSignal) => {
     state.remoteCalls.push({ url });
+    state.remoteSignals.push(signal);
     return state.remote;
   },
   sized: (url: string, small: boolean) => state.sized(url, small),
@@ -258,6 +261,7 @@ beforeEach(() => {
   state.stripError = null;
   state.remote = null;
   state.remoteCalls = [];
+  state.remoteSignals = [];
   state.convertCalls = [];
   state.sized = (url, small) => {
     state.remoteCalls.push({ url, small });
@@ -367,6 +371,8 @@ test("remote pictures request the sized and original addresses together", async 
   const large = await request(`/api/image/${id(4)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.204" });
   expect(new TextDecoder().decode(await large.arrayBuffer())).toBe("remote");
   expect(state.remoteCalls).toEqual([{ url, small: false }, { url: `${url}/large` }, { url }]);
+  expect(state.remoteSignals[0]).toBeInstanceOf(AbortSignal);
+  expect(state.remoteSignals[0]).toBe(state.remoteSignals[1]);
 
   const small = await request(`/api/image/${id(4)}?s=small`, "GET", undefined, {
     "x-forwarded-for": "203.0.113.205",

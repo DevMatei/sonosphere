@@ -121,6 +121,8 @@ test("follows redirects only to allowed hosts", async () => {
     "https://commons.wikimedia.org/wiki/Special:FilePath/a.jpg",
     "https://upload.wikimedia.org/a.jpg",
   ]);
+  expect(state.calls[0]!.init?.signal).toBeInstanceOf(AbortSignal);
+  expect(state.calls[1]!.init?.signal).toBe(state.calls[0]!.init?.signal);
 });
 
 test("refuses a redirect that leaves the allowed hosts", async () => {

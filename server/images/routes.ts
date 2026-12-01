@@ -8,7 +8,7 @@ import { store } from "../storage";
 import { caps, spendRead, takeRead } from "../storage/budget";
 import { convert, sniff } from "./process";
 import { stripGifMetadata } from "./metadata";
-import { fetchRemote, sized, type Picture } from "./remote";
+import { fetchRemote, REMOTE_TIMEOUT_MS, sized, type Picture } from "./remote";
 import * as gallery from "./gallery";
 import * as repo from "./repo";
 import type { Ok } from "../../shared/auth";
@@ -162,9 +162,10 @@ async function allowPicture(ip: string): Promise<boolean> {
 
 // every picture comes from this address, whatever its source, so pages never reveal where one is kept
 async function load(id: string, small: boolean): Promise<Picture | null> {
-  const get = (url: string) => fetchRemote(url).catch(() => null);
   // not every picture has every size, so the address as saved is the fallback
   const remote = async (url: string) => {
+    const signal = AbortSignal.timeout(REMOTE_TIMEOUT_MS);
+    const get = (address: string) => fetchRemote(address, signal).catch(() => null);
     const want = sized(url, small);
     if (want === url) return get(url);
     const [preferred, original] = await Promise.all([get(want), get(url)]);
