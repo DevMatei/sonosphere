@@ -52,6 +52,11 @@ mock.module("../db/client", () => ({
 }));
 mock.module("../users/repo", () => ({ publicCols }));
 mock.module("../users/appearance", () => ({ withCosmetics: (rows: unknown[]) => rows }));
+mock.module("../http", () => ({
+  fail: (_status: number, key: string) => {
+    throw new Error(key);
+  },
+}));
 
 const repo = await import("./dashboard.repo");
 

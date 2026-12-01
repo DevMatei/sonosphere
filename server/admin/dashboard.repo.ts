@@ -15,7 +15,8 @@ import {
   wikis,
 } from "../db/schema";
 import { timeBucket } from "../db/dialect";
-import { getJson, setJson } from "../kv";
+import { exclusive, getJson, setJson } from "../kv";
+import { fail } from "../http";
 import { publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import type { Dashboard, DayCount } from "../../shared/admin";
@@ -32,22 +33,30 @@ let cached: { at: number; pending: Promise<Totals> } | null = null;
 
 const totalsKey = (t: number) => `admin:totals:${Math.floor(t / TOTALS_TTL)}`;
 
+async function sharedDashboard<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
+  for (let waited = 0; waited < 5000; waited += 100) {
+    const cached = await getJson<T>(key);
+    if (cached !== null) return cached;
+    const fresh = await exclusive(`${key}:load`, 60_000, async () => {
+      const cached = await getJson<T>(key);
+      if (cached !== null) return cached;
+      const value = await load();
+      await setJson(key, value, ttl);
+      return value;
+    });
+    if (fresh !== null) return fresh;
+    await Bun.sleep(100);
+  }
+  return fail(503, "tooManyRequestsTryAgain");
+}
+
 export async function totals(t: number): Promise<Totals> {
   if (cached && t - cached.at < TOTALS_TTL) return cached.pending;
-  const key = totalsKey(t);
-  const shared = await getJson<Totals>(key);
-  if (shared) {
-    cached = { at: t, pending: Promise.resolve(shared) };
-    return shared;
-  }
-  const entry = { at: t, pending: loadTotals(t) };
+  const entry = { at: t, pending: sharedDashboard(totalsKey(t), TOTALS_TTL * 1000, () => loadTotals(t)) };
   cached = entry;
-  entry.pending.then(
-    (value) => setJson(key, value, TOTALS_TTL * 1000),
-    () => {
-      if (cached === entry) cached = null;
-    }
-  );
+  void entry.pending.catch(() => {
+    if (cached === entry) cached = null;
+  });
   return entry.pending;
 }
 
@@ -150,20 +159,11 @@ export async function activity(from: number, days: number): Promise<Activity> {
   }
 
   const key = activityKey(from, days);
-  const shared = await getJson<Activity>(key);
-  if (shared) {
-    cachedActivity = { from, days, at, pending: Promise.resolve(shared) };
-    return shared;
-  }
-
-  const entry = { from, days, at, pending: loadActivity(from, days) };
+  const entry = { from, days, at, pending: sharedDashboard(key, ACTIVITY_TTL_MS, () => loadActivity(from, days)) };
   cachedActivity = entry;
-  entry.pending.then(
-    (value) => setJson(key, value, ACTIVITY_TTL_MS),
-    () => {
-      if (cachedActivity === entry) cachedActivity = null;
-    }
-  );
+  void entry.pending.catch(() => {
+    if (cachedActivity === entry) cachedActivity = null;
+  });
   return entry.pending;
 }
 
