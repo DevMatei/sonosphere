@@ -236,17 +236,20 @@ test("listGroups pages a viewer's groups by the last message", async () => {
   expect(query!.params).toEqual([7, 500, 20]);
 });
 
-test("contacts are the people in accepted conversations only", async () => {
-  state.contacts = [[8, "peer", "Peer", null, false, "everyone"]];
+test("contacts query only offers eligible people in accepted conversations", async () => {
+  state.contacts = [[8, "peer", "Peer", null]];
 
-  const contacts = await repo.contacts(7);
+  const contacts = await repo.contacts(7, [9], false);
 
-  expect(contacts[0]).toMatchObject({ id: 8, username: "peer", banned: false, dmPolicy: "everyone" });
+  expect(contacts[0]).toMatchObject({ id: 8, username: "peer" });
   const [query] = state.queries;
   expect(query!.sql).toContain('"dm_threads"."status" =');
   expect(query!.sql).toContain('"users"."image_id"');
   expect(query!.sql).toContain("limit");
-  expect(query!.params).toEqual([7, 7, 7, "active", 200]);
+  expect(query!.sql).toContain('from "blocks"');
+  expect(query!.sql).toContain('from "follows"');
+  expect(query!.params).toContain("following");
+  expect(query!.params).toContain(9);
   expect(state.queries).toHaveLength(1);
 });
 

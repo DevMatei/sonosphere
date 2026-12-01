@@ -6,6 +6,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   getTableColumns,
   gt,
   inArray,
@@ -14,16 +15,26 @@ import {
   lt,
   max,
   ne,
+  notExists,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
 import { db, type Conn, type Tx } from "../db/client";
-import { blocks, dmGroupMembers, dmGroupMessages, dmGroupReactions, dmGroups, dmThreads, users } from "../db/schema";
+import {
+  blocks,
+  dmGroupMembers,
+  dmGroupMessages,
+  dmGroupReactions,
+  dmGroups,
+  dmThreads,
+  follows,
+  users,
+} from "../db/schema";
 import { fail } from "../http";
 import { first } from "../util";
 import { styleCols, withCosmetics } from "../users/appearance";
 import type { DmReaction, DmUser, ReportedMessage } from "../../shared/dm";
-import type { User } from "../users/repo";
 
 export type Group = typeof dmGroups.$inferSelect;
 export type Member = typeof dmGroupMembers.$inferSelect;
@@ -108,22 +119,43 @@ export const listGroups = (
     .limit(limit);
 
 // The people someone has an accepted conversation with, which is who they may add to a group.
-export async function contacts(
-  userId: number
-): Promise<(Pick<DmUser, "id" | "username" | "realname" | "image"> & Pick<User, "banned" | "dmPolicy">)[]> {
+export async function contacts(userId: number, members: number[], admin: boolean): Promise<DmUser[]> {
   const other = sql`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.userHi} else ${dmThreads.userLo} end`;
+  const people = [...new Set([userId, ...members])];
+  const blocked = db
+    .select({ id: blocks.blockerId })
+    .from(blocks)
+    .where(
+      or(
+        and(eq(blocks.blockerId, users.id), inArray(blocks.blockedId, people)),
+        and(eq(blocks.blockedId, users.id), inArray(blocks.blockerId, people))
+      )
+    );
+  const followsViewer = db
+    .select({ id: follows.followerId })
+    .from(follows)
+    .where(and(eq(follows.followerId, users.id), eq(follows.followeeId, userId)));
   return db
     .select({
       id: users.id,
       username: users.username,
       realname: users.realname,
       image: users.imageId,
-      banned: users.banned,
-      dmPolicy: users.dmPolicy,
     })
     .from(dmThreads)
     .innerJoin(users, eq(users.id, other))
-    .where(and(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)), eq(dmThreads.status, "active")))
+    .where(
+      and(
+        or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)),
+        eq(dmThreads.status, "active"),
+        eq(users.banned, false),
+        notInArray(users.id, people),
+        notExists(blocked),
+        admin
+          ? undefined
+          : and(ne(users.dmPolicy, "nobody"), or(ne(users.dmPolicy, "following"), exists(followsViewer)))
+      )
+    )
     .orderBy(desc(dmThreads.lastAt))
     .limit(200);
 }

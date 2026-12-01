@@ -35,7 +35,6 @@ import type {
   DmReacted,
   DmReaction,
   DmUnsent,
-  DmUser,
 } from "../../shared/dm";
 
 const GROUP = {
@@ -188,20 +187,7 @@ export async function list(me: User, before: number, limit: number): Promise<DmG
 
 export async function candidates(me: User, groupId: unknown): Promise<DmGroupCandidates> {
   const inGroup = groupId ? await repo.memberIds((await mine(groupId, me.id)).group.id) : [];
-  const contacts = (await repo.contacts(me.id)).filter((u) => !inGroup.includes(u.id));
-  if (!contacts.length) return { users: [], size: GROUP.MAX_MEMBERS };
-  const ids = contacts.map((u) => u.id);
-  const [blocked, following] = await Promise.all([blockedAmong([me.id, ...inGroup], ids), followersAmong(ids, me.id)]);
-  const addable = (u: (typeof contacts)[number]) => {
-    try {
-      opening(me, u, blocked.has(u.id), following.has(u.id));
-      return true;
-    } catch (e) {
-      if (e instanceof HttpError) return false;
-      throw e;
-    }
-  };
-  const users = contacts.filter(addable).map(({ banned: _, dmPolicy: __, ...person }): DmUser => person);
+  const users = me.suspended || me.dmMuted ? [] : await repo.contacts(me.id, inGroup, me.isAdmin);
   return { users, size: GROUP.MAX_MEMBERS };
 }
 
