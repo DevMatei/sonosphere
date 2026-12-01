@@ -71,6 +71,7 @@ self.addEventListener("message", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
+      await self.registration.navigationPreload?.enable().catch(() => {});
       const keys = await caches.keys();
       await Promise.all(
         keys
@@ -257,7 +258,8 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async () => {
       try {
-        return await fetch(request, { cache: "no-store" });
+        const preload = await event.preloadResponse?.catch(() => undefined);
+        return preload ?? (await fetch(request, { cache: "no-store" }));
       } catch {
         const cache = await caches.open(CACHE);
         return (await cache.match(OFFLINE)) || Response.error();
