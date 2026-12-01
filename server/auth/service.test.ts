@@ -51,7 +51,7 @@ const base = {
 };
 
 const state = {
-  appearance: { usernameFont: "serif", profileAccent: "#112233", profileAccentEnd: null, showCosmetics: true },
+  appearance: { usernameFont: "default", profileAccent: "#112233", profileAccentEnd: null, showCosmetics: true },
   openReports: 4,
   unread: 3,
   dm: { unread: 2, requests: 1 },
@@ -64,7 +64,6 @@ const state = {
   passwordOk: true,
   loginBanned: false,
   signupBanned: false,
-  badgeCalls: 0,
   calls: [] as string[],
 };
 
@@ -87,22 +86,20 @@ const repo = {
     state.calls.push("create-user");
     return { ...base, id: state.createdUserId! };
   },
-  openReportCount: async () => {
-    state.badgeCalls++;
-    return state.openReports;
-  },
-  unreadCount: async () => {
-    state.badgeCalls++;
-    return state.unread;
+  meDetails: async (id: number, staff: boolean) => {
+    state.calls.push(`me:${id}:${staff}`);
+    return {
+      ...state.appearance,
+      openReports: staff ? state.openReports : 0,
+      unread: state.unread,
+      dmUnread: state.dm.unread,
+      dmRequests: state.dm.requests,
+      pendingEmail: state.pending,
+    };
   },
 };
 
-mock.module("../dm/service", () => ({
-  dmCounts: async () => {
-    state.badgeCalls++;
-    return state.dm;
-  },
-}));
+mock.module("../db/client", () => ({ db: {} }));
 mock.module("./ips", () => ({
   loginBanned: async () => state.loginBanned,
   refuseBannedSignup: async () => {
@@ -124,7 +121,6 @@ mock.module("../site/roles", () => ({
   },
 }));
 mock.module("../site/settings", () => ({ setting: async () => state.settingOpen }));
-mock.module("./email", () => ({ pendingEmail: async () => state.pending }));
 mock.module("./password", () => ({
   passwordMatches: async (_u: unknown, password: string) => password === "correct horse" && state.passwordOk,
   confirmedBy: async (_u: unknown, password: string) => password === "correct horse" && state.passwordOk,
@@ -139,12 +135,11 @@ mock.module("../account/usernames", () => ({
   aliasUser: async () => null,
   lockUsernameClaims: async () => {},
 }));
-mock.module("../users/appearance", () => ({ appearanceFor: async () => state.appearance }));
 
 const service = await import("./service");
 
 beforeEach(() => {
-  state.appearance = { usernameFont: "serif", profileAccent: "#112233", profileAccentEnd: null, showCosmetics: true };
+  state.appearance = { usernameFont: "default", profileAccent: "#112233", profileAccentEnd: null, showCosmetics: true };
   state.openReports = 4;
   state.unread = 3;
   state.dm = { unread: 2, requests: 1 };
@@ -157,9 +152,7 @@ beforeEach(() => {
   state.passwordOk = true;
   state.loginBanned = false;
   state.signupBanned = false;
-  state.badgeCalls = 0;
   state.calls = [];
-  service.clearBadgeCache();
 });
 
 test("me returns the profile, appearance and counters", async () => {
@@ -186,7 +179,7 @@ test("me returns the profile, appearance and counters", async () => {
     openReports: 4,
     unread: 3,
     dm: { unread: 2, requests: 1 },
-    usernameFont: "serif",
+    usernameFont: "default",
     profileAccent: "#112233",
     emailMuted: ["news", "shouts"],
     emailVerified: true,
@@ -196,21 +189,17 @@ test("me returns the profile, appearance and counters", async () => {
   });
 });
 
-test("me reuses badge counts briefly instead of recounting on every visit", async () => {
+test("me reads current badge counts and respects changes to report access", async () => {
   const user = { ...base, isAdmin: true };
   expect((await service.me(user as never)).openReports).toBe(4);
-  expect(state.badgeCalls).toBe(3);
 
   state.openReports = 9;
   state.unread = 8;
   state.dm = { unread: 7, requests: 6 };
   const again = await service.me(user as never);
-  expect(again).toMatchObject({ openReports: 4, unread: 3, dm: { unread: 2, requests: 1 } });
-  expect(state.badgeCalls).toBe(3);
-
-  service.clearBadgeCache();
-  expect((await service.me(user as never)).openReports).toBe(9);
-  expect(state.badgeCalls).toBe(6);
+  expect(again).toMatchObject({ openReports: 9, unread: 8, dm: { unread: 7, requests: 6 } });
+  expect((await service.me(base as never)).openReports).toBe(0);
+  expect(state.calls).toEqual(["me:7:true", "me:7:true", "me:7:false"]);
 });
 
 test("me falls back for invalid stored preferences and hides admin counts from members", async () => {
@@ -224,8 +213,10 @@ test("me falls back for invalid stored preferences and hides admin counts from m
 });
 
 test("me marks an impersonated view with the actor's name", async () => {
-  const me = await service.me(base as never, { ...base, id: 1, username: "admin" } as never);
+  const me = await service.me(base as never, { ...base, id: 1, username: "admin", isAdmin: true } as never);
   expect(me.impersonating).toEqual({ by: "admin" });
+  expect(me.openReports).toBe(0);
+  expect(state.calls).toEqual(["me:7:false"]);
 });
 
 test("login keys separate each account, address and unknown identity", () => {

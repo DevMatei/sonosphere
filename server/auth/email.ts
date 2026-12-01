@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/bun";
-import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { UNVERIFIED_DAYS } from "../../shared/auth";
 import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, oauthAccounts, sessions, users } from "../db/schema";
@@ -52,23 +52,6 @@ async function take(token: unknown, kinds: Kind[], conn: Conn = db) {
     )
     .returning();
   return row ? (row as typeof row & { kind: Kind }) : null;
-}
-
-export async function pendingEmail(userId: number): Promise<string | null> {
-  const row = await first(
-    db
-      .select({ email: emailTokens.email })
-      .from(emailTokens)
-      .where(
-        and(
-          eq(emailTokens.userId, userId),
-          inArray(emailTokens.kind, ["change-confirm", "change-approve"]),
-          gt(emailTokens.expiresAt, now())
-        )
-      )
-      .limit(1)
-  );
-  return row?.email ?? null;
 }
 
 export async function sendVerification(u: User, fallback: Locale): Promise<void> {

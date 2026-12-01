@@ -4,14 +4,6 @@ import { isUsernameFont, type UserAppearance } from "../../shared/username-fonts
 import { db } from "../db/client";
 import { cosmetics, userCosmetics, userEquipped, users } from "../db/schema";
 
-export async function appearanceFor(id: number): Promise<UserAppearance> {
-  const [[row], equipped] = await Promise.all([
-    db.select(styleCols).from(users).where(eq(users.id, id)),
-    cosmeticsFor([id]),
-  ]);
-  return userAppearance(row ? { ...row, cosmetics: equipped.get(id) ?? [] } : {});
-}
-
 export const styleCols = {
   showCosmetics: sql<boolean>`coalesce(${users.showCosmetics}, true)`,
   usernameFont: users.usernameFont,

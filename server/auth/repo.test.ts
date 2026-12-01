@@ -61,6 +61,7 @@ const state = {
   emailRow: [[1]] as unknown[][] | null,
   openReports: 3,
   unread: 5,
+  pendingEmail: "next@example.test" as string | null,
   usernameFree: true,
   linked: [] as { provider: string; subject: string; name: string; userId: number }[],
   queries: [] as Query[],
@@ -75,7 +76,24 @@ const tx = drizzle(async (sql, params) => {
   if (sql.startsWith('select 1 from "users"')) return { rows: state.emailRow ?? [] };
   if (sql.startsWith('insert into "users"'))
     return { rows: state.userId === null ? [] : [userRow({ id: state.userId })] };
-  if (sql.startsWith('select count(*) from "reports"')) return { rows: [[state.openReports]] };
+  if (sql.includes("inner join (select count(*) filter")) {
+    return {
+      rows: [
+        [
+          false,
+          "default",
+          "#112233",
+          null,
+          [],
+          state.unread,
+          4,
+          2,
+          sql.includes('"reports"') ? state.openReports : 0,
+          state.pendingEmail,
+        ],
+      ],
+    };
+  }
   if (sql.startsWith('select "unread_notifications" from "users"')) return { rows: [[state.unread]] };
   throw new Error(`Unexpected query: ${sql}`);
 });
@@ -108,6 +126,7 @@ beforeEach(() => {
   state.emailRow = [[1]];
   state.openReports = 3;
   state.unread = 5;
+  state.pendingEmail = "next@example.test";
   state.usernameFree = true;
   state.linked = [];
   state.queries = [];
@@ -197,15 +216,40 @@ test("a missing inserted row is a server error", async () => {
   );
 });
 
-test("admin report and notification counts default to zero", async () => {
-  expect(await repo.openReportCount()).toBe(3);
-  expect(state.queries[0]!.sql).toContain('"reports"."status"');
-  expect(state.queries[0]!.params).toEqual(["open"]);
-  expect(await repo.unreadCount(7)).toBe(5);
-  expect(state.queries[1]!.params).toEqual([7]);
+test("me reads appearance, inbox counts and pending email in one statement", async () => {
+  expect(await repo.meDetails(7, true)).toEqual({
+    showCosmetics: false,
+    usernameFont: "default",
+    profileAccent: "#112233",
+    profileAccentEnd: null,
+    cosmetics: [],
+    unread: 5,
+    dmUnread: 4,
+    dmRequests: 2,
+    openReports: 3,
+    pendingEmail: "next@example.test",
+  });
+  expect(state.queries).toHaveLength(1);
+  const [query] = state.queries;
+  expect(query!.sql).toContain('"reports"."status"');
+  expect(query!.sql).toContain('"dm_group_members"."unread" >');
+  expect(query!.sql).toContain('"email_tokens"."expires_at" >');
+  expect(query!.sql).toContain("join user_cosmetics owned");
+  expect(query!.params).toContain("change-confirm");
+  expect(query!.params).toContain("change-approve");
+});
 
-  state.openReports = 0;
+test("me skips the report count for members and preserves a missing pending email", async () => {
+  state.pendingEmail = null;
+  expect(await repo.meDetails(7, false)).toMatchObject({ openReports: 0, pendingEmail: null });
+  expect(state.queries).toHaveLength(1);
+  expect(state.queries[0]!.sql).not.toContain('"reports"');
+});
+
+test("notification counts can be read on their own", async () => {
+  expect(await repo.unreadCount(7)).toBe(5);
+  expect(state.queries[0]!.params).toEqual([7]);
+
   state.unread = 0;
-  expect(await repo.openReportCount()).toBe(0);
   expect(await repo.unreadCount(7)).toBe(0);
 });

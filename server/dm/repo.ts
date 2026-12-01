@@ -186,14 +186,23 @@ export function listThreads(
 const unreadOf = (userId: number) =>
   sql<number>`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.loUnread} else ${dmThreads.hiUnread} end`;
 
-export async function unreadCounts(userId: number): Promise<DmCounts> {
-  const [row] = await db
+export function unreadCountsQuery(userId: number) {
+  return db
     .select({
-      unread: sql<number>`count(*) filter (where ${dmThreads.status} = 'active' and ${unreadOf(userId)} > 0)`,
-      requests: sql<number>`count(*) filter (where ${dmThreads.status} = 'request' and ${dmThreads.requesterId} <> ${userId} and ${unreadOf(userId)} > 0)`,
+      unread: sql<number>`count(*) filter (where ${dmThreads.status} = 'active' and ${unreadOf(userId)} > 0)`.as(
+        "unread"
+      ),
+      requests:
+        sql<number>`count(*) filter (where ${dmThreads.status} = 'request' and ${dmThreads.requesterId} <> ${userId} and ${unreadOf(userId)} > 0)`.as(
+          "requests"
+        ),
     })
     .from(dmThreads)
     .where(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)));
+}
+
+export async function unreadCounts(userId: number): Promise<DmCounts> {
+  const [row] = await unreadCountsQuery(userId);
   return { unread: row?.unread ?? 0, requests: row?.requests ?? 0 };
 }
 

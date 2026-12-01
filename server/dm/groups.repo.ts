@@ -228,6 +228,9 @@ export async function unreadByGroup(groupIds: number[], userId: number): Promise
   return new Map(rows.map((r) => [r.id, r.c]));
 }
 
+export const unreadGroupsCount = (userId: number) =>
+  db.$count(dmGroupMembers, and(eq(dmGroupMembers.userId, userId), gt(dmGroupMembers.unread, 0)));
+
 export async function unreadGroups(userId: number): Promise<number> {
   return (
     await db

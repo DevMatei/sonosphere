@@ -60,7 +60,6 @@ const state = {
   users: new Map<number, typeof baseUser>(),
   tokenByHash: null as Token | null,
   takeRow: null as Token | null,
-  pendingEmail: null as string | null,
   emailTaken: false,
   dueUsers: [] as (typeof baseUser)[],
   purgeIds: [] as number[],
@@ -87,8 +86,6 @@ const tx = drizzle(async (sql, params) => {
   if (sql.startsWith('select "id", "username"') && sql.includes("order by"))
     return { rows: state.dueUsers.map(userRow) };
   if (sql.startsWith('select "id" from "users"')) return { rows: state.purgeIds.map((id) => [id]) };
-  if (sql.startsWith('select "email" from "email_tokens"'))
-    return { rows: state.pendingEmail === null ? [] : [[state.pendingEmail]] };
   if (sql.startsWith('select "hash", "user_id", "kind", "email"')) {
     const token = state.tokenByHash && state.tokenByHash.hash === params[0] ? state.tokenByHash : null;
     return {
@@ -240,7 +237,6 @@ beforeEach(() => {
   state.users = new Map([[7, { ...baseUser }]]);
   state.tokenByHash = null;
   state.takeRow = null;
-  state.pendingEmail = null;
   state.emailTaken = false;
   state.dueUsers = [];
   state.purgeIds = [];
@@ -277,13 +273,6 @@ test("a verified account is not sent another verification link", async () => {
   await email.sendVerification(state.users.get(7) as unknown as User, "en");
   expect(state.queries).toEqual([]);
   expect(state.mails).toEqual([]);
-});
-
-test("a pending address change is exposed and absent when there is none", async () => {
-  expect(await email.pendingEmail(7)).toBeNull();
-  state.pendingEmail = "next@example.test";
-  expect(await email.pendingEmail(7)).toBe("next@example.test");
-  expect(state.queries[1]!.params[0]).toBe(7);
 });
 
 test("confirming a malformed or unknown token reports an expired link", async () => {

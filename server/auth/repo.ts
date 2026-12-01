@@ -1,9 +1,12 @@
-import { and, count, eq, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
 import { db, transact } from "../db/client";
 import { lockUsernameClaims, usernameUnavailable } from "../account/usernames";
 import { bad, ipOf } from "../http";
 import type { Locale } from "../../shared/i18n/core";
-import { reports, sessions, users } from "../db/schema";
+import { emailTokens, reports, sessions, users } from "../db/schema";
+import { unreadGroupsCount } from "../dm/groups.repo";
+import { unreadCountsQuery } from "../dm/repo";
+import { appearanceCols } from "../users/appearance";
 import { addLink, type OAuthLink } from "./oauth/repo";
 import { digest, first, norm, now } from "../util";
 import type { User } from "../users/repo";
@@ -71,8 +74,35 @@ export async function createUser(
   });
 }
 
-export const openReportCount = async (): Promise<number> =>
-  (await first(db.select({ c: count() }).from(reports).where(eq(reports.status, "open"))))?.c ?? 0;
+export function meDetails(userId: number, staff: boolean) {
+  const direct = unreadCountsQuery(userId).as("direct");
+  const pending = db
+    .select({ email: emailTokens.email })
+    .from(emailTokens)
+    .where(
+      and(
+        eq(emailTokens.userId, userId),
+        inArray(emailTokens.kind, ["change-confirm", "change-approve"]),
+        gt(emailTokens.expiresAt, now())
+      )
+    )
+    .limit(1);
+  return first(
+    db
+      .select({
+        ...appearanceCols,
+        unread: users.unreadNotifications,
+        dmUnread: sql<number>`${direct.unread} + ${unreadGroupsCount(userId)}`,
+        dmRequests: direct.requests,
+        openReports: staff ? db.$count(reports, eq(reports.status, "open")) : sql<number>`0`,
+        pendingEmail: sql<string | null>`(${pending})`,
+      })
+      .from(users)
+      .innerJoin(direct, sql`true`)
+      .where(eq(users.id, userId))
+  );
+}
+
 export async function unreadCount(userId: number): Promise<number> {
   const row = await first(db.select({ c: users.unreadNotifications }).from(users).where(eq(users.id, userId)));
   return row?.c ?? 0;
