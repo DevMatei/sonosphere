@@ -8,6 +8,7 @@ const AUTOMATIC: Actor = { id: null, username: AUTOMATIC_ACTOR };
 const SINGLES_AFTER = "metadata-singles-after";
 const CURSOR_TTL = 86_400_000;
 const SINGLE_BATCH = 20;
+const FOLD_BUDGET_MS = 1500;
 
 async function typeAlbums() {
   const rows = await repo.untypedAlbums(src.mbLocal() ? 500 : 5);
@@ -22,7 +23,11 @@ async function foldSingles() {
   const rows = await repo.singlesOnAlbums(after, SINGLE_BATCH);
   const ids = rows.flatMap(({ single, album }) => (album === null ? [single] : [single, album]));
   const albums = await catRows("album", [...new Set(ids)]);
+  const until = performance.now() + FOLD_BUDGET_MS;
+  let last = after;
   for (const { single, album } of rows) {
+    if (last !== after && performance.now() >= until) break;
+    last = single;
     if (album === null) continue;
     const s = albums.get(single);
     const d = albums.get(album);
@@ -37,7 +42,7 @@ async function foldSingles() {
     }));
   }
   // Revisit older singles after reaching the end, since destinations can gain tracks later.
-  const next = rows.length === SINGLE_BATCH ? rows[rows.length - 1].single : 0;
+  const next = rows.length === SINGLE_BATCH || (rows.length && last !== rows.at(-1)?.single) ? last : 0;
   await setJson(SINGLES_AFTER, next, CURSOR_TTL);
 }
 
