@@ -60,7 +60,7 @@ import { ImpersonationBanner, SiteBanner, VerifyBanner } from "./banner";
 const log = logger("main");
 let sessionRefreshFailed = false;
 const modules = {
-  home: () => import("./pages/music/home"),
+  home: () => Promise.all([import("./pages/music/home"), import("./pages/music/home-hero")]).then(([home]) => home),
   artist: () => import("./pages/music/artist"),
   album: () => import("./pages/music/album"),
   track: () => import("./pages/music/track"),
