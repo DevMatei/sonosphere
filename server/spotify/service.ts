@@ -246,40 +246,50 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
   }
 }
 
-async function accessToken(link: repo.Link, force = false): Promise<string> {
-  const current = unseal(link.accessToken);
-  if (current && !force && link.expiresAt > now() + 60) return current;
+const refreshing = new Map<string, Promise<{ token: string; link: repo.Link }>>();
+
+async function refreshAccessToken(link: repo.Link, force: boolean) {
   // Spotify rotates refresh tokens for PKCE sign-ins, so two refreshes at once would leave one holding a spent
   // token: one refresh per link at a time, each starting from the stored row in case another just refreshed it
-  for (let tries = 0; tries < 30; tries++) {
-    const token = await exclusive(`spotify-refresh:${link.userId}`, 20_000, async () => {
+  for (let tries = 0; tries <= 8; tries++) {
+    const result = await exclusive(`spotify-refresh:${link.userId}`, 20_000, async () => {
       const stored = await repo.findLink(link.userId);
       if (!stored) throw new Revoked("Connect Spotify again to resume importing.");
       if (!repo.sameLink(link, stored)) throw new Stale();
       const fresher = stored.expiresAt > link.expiresAt;
-      Object.assign(link, stored);
-      const cur = unseal(link.accessToken);
-      if (cur && (!force || fresher) && link.expiresAt > now() + 60) return cur;
-      const refresh = unseal(link.refreshToken);
-      if (!refresh || !link.clientId) throw new Revoked("Connect Spotify again to resume importing.");
-      const t = await tokenRequest(link.clientId, { grant_type: "refresh_token", refresh_token: refresh });
-      link.accessToken = seal(t.access);
-      link.expiresAt = now() + t.expiresIn;
-      if (t.refresh) link.refreshToken = seal(t.refresh);
-      if (t.scope) link.scopes = t.scope;
-      const updated = await repo.updateLink(link, {
-        accessToken: link.accessToken,
-        refreshToken: link.refreshToken,
-        expiresAt: link.expiresAt,
-        scopes: link.scopes,
-      });
+      const cur = unseal(stored.accessToken);
+      if (cur && (!force || fresher) && stored.expiresAt > now() + 60) return { token: cur, link: stored };
+      const refresh = unseal(stored.refreshToken);
+      if (!refresh || !stored.clientId) throw new Revoked("Connect Spotify again to resume importing.");
+      const t = await tokenRequest(stored.clientId, { grant_type: "refresh_token", refresh_token: refresh });
+      const values = {
+        accessToken: seal(t.access),
+        refreshToken: t.refresh ? seal(t.refresh) : stored.refreshToken,
+        expiresAt: now() + t.expiresIn,
+        scopes: t.scope || stored.scopes,
+      };
+      const updated = await repo.updateLink(stored, values);
       if (!updated) throw new Stale();
-      return t.access;
+      return { token: t.access, link: { ...stored, ...values } };
     });
-    if (token !== null) return token;
-    await new Promise((r) => setTimeout(r, 300));
+    if (result !== null) return result;
+    if (tries < 8) await Bun.sleep(250);
   }
   throw new Slowed();
+}
+
+async function accessToken(link: repo.Link, force = false): Promise<string> {
+  const current = unseal(link.accessToken);
+  if (current && !force && link.expiresAt > now() + 60) return current;
+  const key = `${link.userId}:${playbackGeneration(link)}:${force}`;
+  let pending = refreshing.get(key);
+  if (!pending) {
+    pending = refreshAccessToken(link, force).finally(() => refreshing.delete(key));
+    refreshing.set(key, pending);
+  }
+  const result = await pending;
+  Object.assign(link, result.link);
+  return result.token;
 }
 
 const authorized = async (link: repo.Link, force = false) => ({
