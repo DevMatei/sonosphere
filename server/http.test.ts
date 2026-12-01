@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
 import type { Viewer } from "./http";
 import { tr } from "./i18n";
 
@@ -491,7 +491,7 @@ test("returns 429 with Retry-After when the budget is exhausted", async () => {
   expect((await json(response)).error).toBe(tr("en", "errors.goingTooFast"));
 });
 
-test("unknown image paths use the anonymous read budget without resolving the viewer", async () => {
+test("unknown image paths skip both session and shared budget work", async () => {
   const router = new Router();
   router.get("/api/image/:id", () => ({ ok: true }));
   state.viewerError = new Error("unexpected viewer lookup");
@@ -502,20 +502,10 @@ test("unknown image paths use the anonymous read budget without resolving the vi
   expect(response.status).toBe(404);
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(await json(response)).toEqual({ error: tr("es", "errors.notFound") });
-  expect(state.hitWindowsCalls).toEqual([
-    [
-      [
-        ["api-r:ip1.2.3.4", 120, 60],
-        ["api-r:ip1.2.3.4", 2000, 3600],
-        ["api-r:ip1.2.3.4", 10_000, 86_400],
-        ["api-ip:1.2.3.4", 600, 60],
-        ["api-ip:1.2.3.4", 12_000, 3600],
-      ],
-    ],
-  ]);
+  expect(state.hitWindowsCalls).toEqual([]);
 });
 
-test("unsupported methods keep origin checks and anonymous write limits without reading the body", async () => {
+test("unsupported methods keep origin checks and a local limit without reading the body", async () => {
   const router = new Router({ jsonOnly: true });
   router.post("/api/import/upload", () => ({ ok: true }));
   state.viewerError = new Error("unexpected viewer lookup");
@@ -529,28 +519,21 @@ test("unsupported methods keep origin checks and anonymous write limits without 
 
   const req = new Request("https://sonosphere.test/api/import/upload", {
     method: "PUT",
-    headers: { cookie: "sid=abc", "content-type": "application/json" },
+    headers: { cookie: "sid=abc", "content-type": "application/json", "x-forwarded-for": "203.0.113.44" },
     body: "{",
   });
-  expect((await router.handle(req)).status).toBe(404);
-  expect(req.bodyUsed).toBe(false);
-  expect(state.hitWindowsCalls).toEqual([
-    [
-      [
-        ["api-w:iplocal", 60, 60],
-        ["api-w:iplocal", 600, 3600],
-        ["api-w:iplocal", 3000, 86_400],
-        ["api-ip:local", 600, 60],
-        ["api-ip:local", 12_000, 3600],
-      ],
-    ],
-  ]);
-
-  state.hitWindowsWait = 5;
-  const limited = await router.handle(req);
-  expect(limited.status).toBe(429);
-  expect(limited.headers.get("retry-after")).toBe("5");
-  expect(await json(limited)).toEqual({ error: tr("en", "errors.goingTooFast") });
+  setSystemTime(new Date("2026-01-01T00:00:55Z"));
+  try {
+    expect((await router.handle(req)).status).toBe(404);
+    for (let i = 1; i < 600; i++) await router.handle(req);
+    const limited = await router.handle(req);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("5");
+    expect(await json(limited)).toEqual({ error: tr("en", "errors.goingTooFast") });
+  } finally {
+    setSystemTime();
+  }
+  expect(state.hitWindowsCalls).toEqual([]);
   expect(req.bodyUsed).toBe(false);
 });
 

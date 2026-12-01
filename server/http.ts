@@ -156,7 +156,7 @@ export class Router {
         if (ifNoneMatch(validator, etag)) return new Response(null, { status: 304, headers });
         return new Response(json, { headers });
       }
-      await budget(req, null);
+      checkMissBudget(ipOf(req));
       return fail(404, "notFound");
     } catch (e) {
       // NaN or an out-of-range number reaches Postgres as a bad value: the input was wrong
@@ -240,17 +240,36 @@ const PER_ADDRESS = [
   [12_000, 3600],
 ] as const;
 const SLOW = "goingTooFast";
+const MAX_MISS_ADDRESSES = 10_000;
+const misses = new Map<string, number>();
+let missWindow = -1;
 
-async function budget(req: Request, user: Viewer | null, matchedPath?: string): Promise<void> {
+function checkMissBudget(ip: string) {
+  const [max, seconds] = PER_ADDRESS[0];
+  const windowMs = seconds * 1000;
+  const at = Date.now();
+  const window = Math.floor(at / windowMs);
+  if (window !== missWindow) {
+    missWindow = window;
+    misses.clear();
+  }
+  const seen = misses.get(ip);
+  if ((seen ?? 0) >= max || (seen === undefined && misses.size >= MAX_MISS_ADDRESSES)) {
+    throw new HttpError(429, SLOW, Math.ceil(((window + 1) * windowMs - at) / 1000));
+  }
+  misses.set(ip, (seen ?? 0) + 1);
+}
+
+async function budget(req: Request, user: Viewer | null, matchedPath: string): Promise<void> {
   if (user && isStaff(user)) return;
   const isRead = req.method === "GET";
-  if (isRead && matchedPath?.startsWith("/api/image/")) return;
+  if (isRead && matchedPath.startsWith("/api/image/")) return;
   const ip = ipOf(req);
   const who = user ? `u${user.id}` : `ip${ip}`;
   let rules: readonly (readonly [number, number])[];
   if (isRead) rules = READS[user ? "member" : "visitor"];
   // imports upload in big chunks and have their own limits (listening/imports.ts)
-  else if (user && matchedPath?.startsWith("/api/import")) rules = [];
+  else if (user && matchedPath.startsWith("/api/import")) rules = [];
   else rules = WRITES;
   const kind = isRead ? "r" : "w";
   const wait = await hitWindows([
