@@ -2450,6 +2450,12 @@ export async function topTracks(s: Scope, limit = 50, offset = 0): Promise<TopLi
   return r;
 }
 
+export async function topTracksWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<TopTrack[]> {
+  const { items } = await topTracksRows(s, limit, offset, false);
+  wantCovers(items, (r) => r.id);
+  return items;
+}
+
 export async function topPage(kind: Kind, s: Scope, limit: number, offset: number, withTotal: boolean) {
   const read = { artists: topArtistsRows, albums: topAlbumsRows, tracks: topTracksRows }[kind];
   const { items, total } = await read(s, limit + 1, offset, withTotal);

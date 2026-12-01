@@ -19,10 +19,9 @@ const state = {
   spawnOutput: '{"drawn":[0],"jpeg":"aGk="}',
   spawnStderr: "",
   spawns: [] as { args: string[]; job: unknown }[],
-  counts: { playcount: 0 },
   series: [] as unknown[],
-  topArtists: { items: [] as unknown[] },
-  topTracks: { items: [] as unknown[] },
+  topArtists: [] as unknown[],
+  topTracks: [] as unknown[],
   calls: [] as string[],
   leases: [] as { key: string; ttl: number }[],
   cards: new Map<string, unknown>(),
@@ -71,19 +70,15 @@ mock.module("../images/routes", () => ({
   },
 }));
 mock.module("../listening/repo", () => ({
-  counts: async (scope: unknown) => {
-    state.calls.push(`counts:${JSON.stringify(scope)}`);
-    return state.counts;
-  },
   series: async (scope: unknown, bucket: string) => {
     state.calls.push(`series:${bucket}:${JSON.stringify(scope)}`);
     return state.series;
   },
-  topArtists: async (scope: unknown, limit: number) => {
+  topArtistsWithoutTotal: async (scope: unknown, limit: number) => {
     state.calls.push(`topArtists:${limit}:${JSON.stringify(scope)}`);
     return state.topArtists;
   },
-  topTracks: async (scope: unknown, limit: number) => {
+  topTracksWithoutTotal: async (scope: unknown, limit: number) => {
     state.calls.push(`topTracks:${limit}:${JSON.stringify(scope)}`);
     return state.topTracks;
   },
@@ -167,10 +162,9 @@ beforeEach(() => {
   state.spawnOutput = '{"drawn":[0],"jpeg":"aGk="}';
   state.spawnStderr = "";
   state.spawns = [];
-  state.counts = { playcount: 0 };
   state.series = [];
-  state.topArtists = { items: [] };
-  state.topTracks = { items: [] };
+  state.topArtists = [];
+  state.topTracks = [];
   state.calls = [];
   state.leases = [];
 });
@@ -413,20 +407,15 @@ test("chart render slots take short renewable leases", async () => {
 });
 
 test("a year card is a downloadable PNG built from the year's listening", async () => {
-  state.counts = { playcount: 1234 };
-  state.series = Array.from({ length: 10 }, (_, i) => ({ day: i, plays: i }));
-  state.topArtists = {
-    items: [
-      { id: 1, name: "Radio Head", playcount: 500, image: "artist-cover" },
-      { id: 2, name: "Blur", playcount: 200, image: "ignored" },
-    ],
-  };
-  state.topTracks = {
-    items: [
-      { id: 3, title: "Airbag", artist: "Radio Head", playcount: 40, image: "track-cover" },
-      { id: 4, title: "Song 2", artist: "Blur", playcount: 30, image: null },
-    ],
-  };
+  state.series = Array.from({ length: 10 }, (_, i) => ({ k: `2024-01-${i + 1}`, c: i < 4 ? 124 : 123 }));
+  state.topArtists = [
+    { id: 1, name: "Radio Head", playcount: 500, image: "artist-cover" },
+    { id: 2, name: "Blur", playcount: 200, image: "ignored" },
+  ];
+  state.topTracks = [
+    { id: 3, title: "Airbag", artist: "Radio Head", playcount: 40, image: "track-cover" },
+    { id: 4, title: "Song 2", artist: "Blur", playcount: 30, image: null },
+  ];
   state.spawnOutput = `{"png":"${Buffer.from("png-bytes").toString("base64")}"}`;
 
   const response = await request("/api/user/year-card?name=ada&year=2024");
@@ -435,7 +424,10 @@ test("a year card is a downloadable PNG built from the year's listening", async 
   expect(response.headers.get("content-type")).toBe("image/png");
   expect(response.headers.get("content-disposition")).toBe('attachment; filename="ada-2024.png"');
   expect(Buffer.from(await response.arrayBuffer())).toEqual(Buffer.from("png-bytes"));
-  expect(state.calls).toContain(`counts:${JSON.stringify({ userId: 7, from: 1704067200, to: 1735689600 })}`);
+  const scope = JSON.stringify({ userId: 7, from: 1704067200, to: 1735689600 });
+  expect(state.calls).toContain(`series:day:${scope}`);
+  expect(state.calls).toContain(`topArtists:5:${scope}`);
+  expect(state.calls).toContain(`topTracks:5:${scope}`);
   const [spawn] = state.spawns as { args: string[]; job: Record<string, unknown> }[];
   expect(spawn.args[1]).toContain("year-card.ts");
   expect(spawn.job).toMatchObject({

@@ -14,7 +14,7 @@ import {
   type ChartRequest,
   type ChartTitles,
 } from "../../shared/charts";
-import { counts, series, topArtists, topTracks } from "../listening/repo";
+import { series, topArtistsWithoutTotal, topTracksWithoutTotal } from "../listening/repo";
 import { canSee, requireVisibleUser } from "../users/service";
 import { FOREVER } from "../listening/period";
 import { inParallel } from "../util";
@@ -294,13 +294,13 @@ router.get("/api/user/year-card", async (c) => {
   const png = await yearCard(key, () =>
     slot(async () => {
       const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
-      const [total, days, artists, tracks, words] = await Promise.all([
-        counts(scope),
+      const [days, artists, tracks, words] = await Promise.all([
         series(scope, "day", await clockOf(z)),
-        topArtists(scope, 5),
-        topTracks(scope, 5),
+        topArtistsWithoutTotal(scope, 5),
+        topTracksWithoutTotal(scope, 5),
         music(locale),
       ]);
+      const total = days.reduce((sum, day) => sum + day.c, 0);
       const number = new Intl.NumberFormat(locale);
       const plays = (count: number) => format(locale, words.chartPlays!, { count });
       const base64 = async (id: string | null, small: boolean) => {
@@ -310,21 +310,21 @@ router.get("/api/user/year-card", async (c) => {
       const job: CardJob = {
         name: u.username,
         title: format(locale, words.yearCardTitle!, { year }),
-        plays: number.format(total.playcount),
-        playsLabel: format(locale, words.yearCardScrobbles!, { count: total.playcount }),
+        plays: number.format(total),
+        playsLabel: format(locale, words.yearCardScrobbles!, { count: total }),
         days: number.format(days.length),
         daysLabel: format(locale, words.yearCardDays!, { count: days.length }),
         artistsLabel: format(locale, words.topArtists!),
         tracksLabel: format(locale, words.topTracks!),
         artists: await Promise.all(
-          artists.items.map(async (a, i) => ({
+          artists.map(async (a, i) => ({
             name: a.name,
             plays: plays(a.playcount),
             image: i ? null : await base64(a.image, false),
           }))
         ),
         tracks: await Promise.all(
-          tracks.items.map(async (t) => ({
+          tracks.map(async (t) => ({
             title: t.title,
             artist: t.artist,
             plays: plays(t.playcount),
