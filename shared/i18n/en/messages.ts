@@ -50,6 +50,7 @@ export default {
   viewProfile: "View profile",
   reportUser: "Report {name}",
   deleteConversation: "Delete conversation",
+  confirmDeleteConversation: "Remove your conversation with {name} from your messages?",
   blockUser: "Block {name}",
   unblockUser: "Unblock {name}",
   startWith:

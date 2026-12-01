@@ -128,7 +128,10 @@ export function Conversation({ id, back }: { id: number; back: string }) {
 
   const declineRequest = () => api<DmDone>(`${threadPath(id)}/decline`, { body: {} });
   const decline = () => declineRequest().then(leave);
-  const remove = () => api<DmDone>(threadPath(id), { method: "DELETE" }).then(leave);
+  const remove = () => {
+    if (!window.confirm(t("messages.confirmDeleteConversation", { name: other.username }))) return;
+    return requestAction.run(() => api<DmDone>(threadPath(id), { method: "DELETE" }).then(leave));
+  };
 
   const declineBlockedRequest = async () => {
     try {
