@@ -50,6 +50,15 @@ export const images = pgTable(
   (table) => [index("images_uploader").on(table.uploaderId)]
 );
 
+export const imageObjectDeletes = pgTable(
+  "image_object_deletes",
+  {
+    key: text().primaryKey(),
+    nextAt: integer("next_at").notNull(),
+  },
+  (table) => [index("image_object_deletes_due").on(table.nextAt, table.key)]
+);
+
 export const siteStorage = pgTable("site_storage", {
   id: integer().primaryKey(),
   used: big("used").notNull().default(0),

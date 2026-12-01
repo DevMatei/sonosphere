@@ -17,7 +17,7 @@ import { drainServer, startBackgroundJobs, stopBackgroundJobs, type Housekeeping
 import { dropOldMailLog } from "./mail/routes";
 import { syncCorrections } from "./corrections/service";
 import { drainLeases, exclusive } from "./kv";
-import { sweepUnused } from "./images/repo";
+import { drainImageDeletes, sweepUnused } from "./images/repo";
 import { warmStandings } from "./home/repo";
 import { startDm } from "./dm/routes";
 import { dropExpiredNowPlaying, ensureTallies, verifyTallies } from "./listening/repo";
@@ -177,6 +177,13 @@ const housekeeping = [
     budget: 10 * 60_000,
     lane: "images-and-digests",
     run: () => sweepUnused(housekeepingDb),
+  },
+  {
+    name: "image-deletes",
+    every: 5 * 60_000,
+    budget: 5 * 60_000,
+    lane: "images-and-digests",
+    run: () => drainImageDeletes(housekeepingDb),
   },
   {
     name: "unverified-warnings",

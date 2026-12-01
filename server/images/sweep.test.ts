@@ -16,6 +16,7 @@ const state = {
   deleteError: null as Error | null,
   storageError: null as Error | null,
   storageErrorKey: null as string | null,
+  queued: new Map<string, number>(),
 };
 
 const tx = drizzle(async (query, params) => {
@@ -34,6 +35,25 @@ const tx = drizzle(async (query, params) => {
   }
   if (query.startsWith('update "site_storage"')) {
     state.events.push("release");
+    return { rows: [] };
+  }
+  if (query.startsWith('insert into "image_object_deletes"')) {
+    state.events.push("queue");
+    for (let i = 0; i < params.length; i += 2) state.queued.set(String(params[i]), Number(params[i + 1]));
+    return { rows: [] };
+  }
+  if (query.startsWith('with "due_image_deletes"')) {
+    const [at, limit, until] = params.map(Number);
+    const due = [...state.queued].filter(([, nextAt]) => nextAt <= at!).slice(0, limit);
+    for (const [key] of due) state.queued.set(key, until!);
+    return { rows: due.map(([key]) => [key]) };
+  }
+  if (query.startsWith('delete from "image_object_deletes"')) {
+    for (const key of params.slice(1)) state.queued.delete(String(key));
+    return { rows: [] };
+  }
+  if (query.startsWith('update "image_object_deletes"')) {
+    for (const key of params.slice(2)) state.queued.set(String(key), Number(params[0]));
     return { rows: [] };
   }
   throw new Error(`Unexpected query: ${query}`);
@@ -74,6 +94,7 @@ beforeEach(() => {
   state.deleteError = null;
   state.storageError = null;
   state.storageErrorKey = null;
+  state.queued.clear();
 });
 
 test("deletes a conditionally unused row before deleting the returned storage key", async () => {
@@ -88,6 +109,7 @@ test("deletes a conditionally unused row before deleting the returned storage ke
     "lock",
     "delete-row",
     "release",
+    "queue",
     "commit",
     "delete:img/image-a.webp",
     "delete:img/image-a-s.webp",
@@ -110,7 +132,7 @@ test("candidate selection and the post-lock delete both check the indexed text r
   await run();
 
   expect(state.events).toEqual(["select", "begin", "lock", "delete-row", "commit"]);
-  expect(state.queries).toHaveLength(3);
+  expect(state.queries.filter(({ sql }) => !sql.includes("image_object_deletes"))).toHaveLength(3);
   for (const { sql } of [state.queries[0]!, state.queries[2]!]) {
     expect(sql).toContain('image_text_refs("users"."about") @> ARRAY["images"."id"]');
     expect(sql).toContain('image_text_refs("changelog_posts"."body") @> ARRAY["images"."id"]');
@@ -183,6 +205,7 @@ test("a storage failure after commit still leaves the rows deleted", async () =>
     "lock",
     "delete-row",
     "release",
+    "queue",
     "commit",
     "delete:img/image-a.webp",
     "delete:img/image-a-s.webp",
@@ -190,6 +213,15 @@ test("a storage failure after commit still leaves the rows deleted", async () =>
     "delete:img/image-b-s.webp",
   ]);
   expect(state.queries.filter(({ sql }) => sql.startsWith('delete from "images"'))).toHaveLength(1);
+  expect([...state.queued.keys()]).toEqual(["img/image-a"]);
+
+  state.candidates = [];
+  state.storageError = null;
+  state.events = [];
+  state.queued.set("img/image-a", 0);
+  await run();
+  expect(state.events).toEqual(["select", "delete:img/image-a.webp", "delete:img/image-a-s.webp"]);
+  expect(state.queued.size).toBe(0);
 });
 
 test("commits before storage deletes and waits for pending deletes", async () => {

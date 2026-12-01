@@ -72,6 +72,7 @@ mock.module("./quota", () => ({
   },
 }));
 mock.module("./sweep", () => ({
+  drainImageDeletes: async () => {},
   sweepUnused: async (conn: unknown, remove: (key: string) => Promise<void>) => {
     state.sweeps.push({ conn, remove });
   },

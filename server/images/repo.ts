@@ -6,7 +6,7 @@ import { spendWrites } from "../storage/budget";
 import { first, now, rid } from "../util";
 import type { Converted } from "./process";
 import { releaseSiteBytes, reserveSiteBytes } from "./quota";
-import { sweepUnused as sweepUnusedDb } from "./sweep";
+import { drainImageDeletes as drainImageDeletesDb, sweepUnused as sweepUnusedDb } from "./sweep";
 
 type Variant = "large" | "small";
 export const fileOf = (key: string, v: Variant) => (v === "small" ? `${key}-s.webp` : `${key}.webp`);
@@ -174,3 +174,5 @@ export async function saveRemoteImage(url: string, width: number | null, height:
 export async function sweepUnused(conn: Conn = db): Promise<void> {
   await sweepUnusedDb(conn, deleteFiles);
 }
+
+export const drainImageDeletes = (conn: Conn = db): Promise<void> => drainImageDeletesDb(conn, deleteFiles);
