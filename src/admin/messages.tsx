@@ -369,7 +369,25 @@ export function Transcript() {
             <Ico.Left /> {t("admin.allConversations")}
           </Link>
         </p>
-        {error ? <Empty>{error}</Empty> : <p className="muted">{t("admin.loading")}</p>}
+        {error ? (
+          <Empty>
+            {error}{" "}
+            <Button
+              kind="link"
+              type="button"
+              onClick={() => {
+                setError("");
+                load();
+              }}
+            >
+              {t("admin.tryAgain")}
+            </Button>
+          </Empty>
+        ) : (
+          <p className="muted" role="status">
+            {t("admin.loading")}
+          </p>
+        )}
       </>
     );
   }
