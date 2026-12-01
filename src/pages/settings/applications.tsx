@@ -751,28 +751,39 @@ function Service({
 
 const EMPTY_APP = { name: "", description: "", callbackUrl: "" };
 
+function ConnectedSession({
+  session,
+  onRevoke,
+}: {
+  session: Apps["sessions"][number];
+  onRevoke: (key: string) => Promise<void>;
+}) {
+  const act = useAction();
+  return (
+    <li>
+      <div className="grow">
+        <b>{session.app}</b>
+        <span className="muted small">
+          {t("settings.sessionDates", { created: date(session.createdAt), used: date(session.lastUsedAt) })}
+        </span>
+        {act.note}
+      </div>
+      <Button kind="btn ghost small" loading={act.busy} onClick={() => act.run(() => onRevoke(session.key))}>
+        {t("settings.disconnect")}
+      </Button>
+    </li>
+  );
+}
+
 const SessionsList = memo(function SessionsList({
   sessions,
   onRevoke,
 }: {
   sessions: Apps["sessions"];
-  onRevoke: (key: string) => void;
+  onRevoke: (key: string) => Promise<void>;
 }) {
   const rows = useMemo(
-    () =>
-      sessions.map((s) => (
-        <li key={s.key}>
-          <span className="grow">
-            <b>{s.app}</b>
-            <span className="muted small">
-              {t("settings.sessionDates", { created: date(s.createdAt), used: date(s.lastUsedAt) })}
-            </span>
-          </span>
-          <Button kind="btn ghost small" onClick={() => onRevoke(s.key)}>
-            {t("settings.disconnect")}
-          </Button>
-        </li>
-      )),
+    () => sessions.map((s) => <ConnectedSession key={s.key} session={s} onRevoke={onRevoke} />),
     [sessions, onRevoke]
   );
   if (!sessions.length) return <p className="muted">{t("settings.noSessions")}</p>;
