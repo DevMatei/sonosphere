@@ -382,9 +382,9 @@ export async function list(
 }
 
 // A first message to a stranger needs the robot check.
-export async function firstContact(from: User, to: User): Promise<boolean> {
+export async function firstContact(from: User, to: User, thread?: repo.Thread | null): Promise<boolean> {
   if (from.isAdmin || from.id === to.id) return false;
-  if (await repo.threadOf(from.id, to.id)) return false;
+  if (thread === undefined ? await repo.threadOf(from.id, to.id) : thread) return false;
   return !(await repo.isFollowing(to.id, from.id));
 }
 
@@ -399,7 +399,7 @@ export async function withUser(locale: Locale, me: User, to: User): Promise<DmWi
     why,
     blocked,
     request: !visible && opens === "request",
-    human: await firstContact(me, to),
+    human: await firstContact(me, to, t),
   };
 }
 
