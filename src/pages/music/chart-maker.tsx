@@ -84,9 +84,9 @@ function describe(reply: Extract<ChartReply, { status: "Ok" }>): string {
     .join("");
 }
 
-function jpegUrl(base64: string): string {
-  const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-  return URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+async function jpegUrl(base64: string): Promise<string> {
+  const response = await fetch(`data:image/jpeg;base64,${base64}`);
+  return URL.createObjectURL(await response.blob());
 }
 
 function gridSize(value: string) {
@@ -177,9 +177,10 @@ export function ChartMaker() {
       const reply = await api<ChartReply>("/charts", { body: req });
       if (reply.status !== "Ok") return fail(shortage(reply, req));
       const span = custom ? [form.fromDay, form.toDay].filter(Boolean).join("_") : "";
+      const url = await jpegUrl(reply.image);
       setLines(settingsLines(req));
       setChart({
-        url: jpegUrl(reply.image),
+        url,
         name: `${req.kind === "artists" ? "artist" : "album"}-chart-${width}w-${height}h-${span || req.period}-${req.username}.jpg`,
         width: reply.width,
         height: reply.height,
