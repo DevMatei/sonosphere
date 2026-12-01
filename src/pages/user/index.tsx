@@ -15,7 +15,6 @@ import {
   invalidateAll,
   dec,
   num,
-  prefetch,
   qs,
   trackUrl,
   useApi,
@@ -516,13 +515,10 @@ function OpenOverview({ u, mine }: { u: Profile; mine: boolean }) {
     `/user/top${qs({ name: u.username, kind, ...range, limit: kind === "tracks" ? 10 : 8 })}`;
   const library = (kind: string) =>
     `${base}/library/${kind}${qs({ period: range.period, from: sp.get("from"), to: sp.get("to") })}`;
-  const paths = [`/user/recent${qs({ name: u.username, limit: 10 })}`, top("artists"), top("albums"), top("tracks")];
-  // Each useApi waits for its own reply before the next one runs, so ask for all of them (and the wall) up front.
-  for (const p of [...paths, `/shouts${qs({ type: "user", id: u.id, page: 1, limit: 5 })}`]) prefetch(p);
-  const recent = useApi<UserRecent>(paths[0]);
-  const artists = useApi<UserTop<TopArtist>>(paths[1]);
-  const albums = useApi<UserTop<TopAlbum>>(paths[2]);
-  const tracks = useApi<UserTop<TopTrack>>(paths[3]);
+  const recent = useApi<UserRecent>(`/user/recent${qs({ name: u.username, limit: 10 })}`);
+  const artists = useApi<UserTop<TopArtist>>(top("artists"));
+  const albums = useApi<UserTop<TopAlbum>>(top("albums"));
+  const tracks = useApi<UserTop<TopTrack>>(top("tracks"));
 
   return (
     <div className="cols">
