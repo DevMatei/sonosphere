@@ -4,6 +4,8 @@ import { limit } from "../http";
 import { convert } from "../images/process";
 import { readCapped } from "../images/remote";
 import { getJson, setJson } from "../kv";
+import { pinnedFetch } from "../music/pinned";
+import type { HostAddress, ResolvedHost } from "../music/url";
 import type { User } from "../users/repo";
 import { digest } from "../util";
 import * as groups from "./groups";
@@ -40,25 +42,39 @@ function publicV6(ip: string): boolean {
   return !/^2001:(0{0,4}|db8):/i.test(ip);
 }
 
-// Checked on every hop. Only default ports, so nothing reachable from inside the network answers even if a name
-// resolves differently by the time it is fetched.
-async function reachable(u: URL): Promise<boolean> {
-  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password || u.port) return false;
-  const host = u.hostname.replace(/^\[|\]$/g, "");
+async function publicAddresses(host: string): Promise<HostAddress[]> {
   const family = isIP(host);
-  let addrs = [{ address: host, family }];
-  if (!family) addrs = host.includes(".") ? await lookup(host, { all: true }).catch(() => []) : [];
-  return addrs.length > 0 && addrs.every((a) => (a.family === 4 ? publicV4(a.address) : publicV6(a.address)));
+  const answers = family
+    ? [{ address: host, family }]
+    : host.includes(".")
+      ? await lookup(host, { all: true }).catch(() => [])
+      : [];
+  const checked: HostAddress[] = [];
+  for (const { address, family } of answers) {
+    if (family === 4 ? !publicV4(address) : family !== 6 || !publicV6(address)) return [];
+    checked.push({ address, family: family as 4 | 6 });
+  }
+  return checked;
 }
 
 async function get(url: string, accept: string): Promise<{ res: Response; at: URL } | null> {
   let at = new URL(url);
+  const hosts = new Map<string, ResolvedHost>();
   for (let hop = 0; hop <= MAX_HOPS; hop++) {
-    if (!(await reachable(at))) return null;
-    const res = await fetch(at, {
+    if ((at.protocol !== "https:" && at.protocol !== "http:") || at.username || at.password || at.port) return null;
+    const host = at.hostname.replace(/^\[|\]$/g, "");
+    let resolved = hosts.get(host);
+    if (!resolved) {
+      const addresses = await publicAddresses(host);
+      if (!addresses.length) return null;
+      resolved = { state: "ok", addresses };
+      hosts.set(host, resolved);
+    }
+    const res = await pinnedFetch(at, {
       redirect: "manual",
       headers: { "User-Agent": AGENT, Accept: accept, "Accept-Language": "en" },
       signal: AbortSignal.timeout(8000),
+      resolved,
     });
     const next = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && next) {

@@ -27,7 +27,7 @@ export async function pinnedFetch(
     const request = {
       ...init,
       headers,
-      redirect: "error",
+      redirect: init.redirect === "manual" ? "manual" : "error",
       proxy: false,
       tls: url.protocol === "https:" ? { serverName: url.hostname } : undefined,
     } as RequestInit;
