@@ -393,6 +393,35 @@ test("the Last.fm relay forwards the call and mirrors an accepted scrobble", asy
   ]);
 });
 
+test("read-only Last.fm calls expose the first chunk before the upstream body finishes", async () => {
+  const finish = Promise.withResolvers<void>();
+  const encoder = new TextEncoder();
+  state.fetch = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode("<lfm>"));
+          void finish.promise.then(() => {
+            controller.enqueue(encoder.encode("</lfm>"));
+            controller.close();
+          });
+        },
+      })
+    );
+  try {
+    const response = await request("/2.0/session-key/2.0/?method=album.getinfo");
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    expect(decoder.decode((await reader.read()).value)).toBe("<lfm>");
+    finish.resolve();
+    expect(decoder.decode((await reader.read()).value)).toBe("</lfm>");
+    expect((await reader.read()).done).toBe(true);
+    expect(state.scrobbles).toHaveLength(0);
+  } finally {
+    finish.resolve();
+  }
+});
+
 test("relay mirror writes run with bounded concurrency", async () => {
   state.scrobbleDelay = 10;
   state.fetch = async () => new Response('<lfm status="ok"></lfm>', { status: 200 });

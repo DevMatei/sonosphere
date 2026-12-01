@@ -21,7 +21,9 @@ const log = logger("compat");
 
 const LASTFM = "https://ws.audioscrobbler.com/2.0/";
 const MAX_BODY = 64 * 1024;
+const MAX_MIRROR_REPLY = 256 * 1024;
 const TIME_LIMIT_MS = 15_000;
+const MIRRORED_METHODS = new Set(["track.scrobble", "track.updatenowplaying", "track.love", "track.unlove"]);
 
 let appId: number | null = null;
 
@@ -33,8 +35,30 @@ async function userOf(token: string): Promise<number | null> {
   return row.id;
 }
 
-const accepted = (res: Response, body: string) =>
-  res.ok && !body.includes('status="failed"') && !/^\s*\{\s*"error"/.test(body);
+async function accepted(res: Response) {
+  if (!res.ok || Number(res.headers.get("content-length")) > MAX_MIRROR_REPLY) return false;
+  const reader = res.clone().body?.getReader();
+  if (!reader) return true;
+  const decoder = new TextDecoder();
+  let size = 0;
+  let body = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_MIRROR_REPLY) {
+        void reader.cancel().catch(() => {});
+        return false;
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+    body += decoder.decode();
+    return !body.includes('status="failed"') && !/^\s*\{\s*"error"/.test(body);
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 async function mirror(userId: number, p: Params): Promise<void> {
   const method = String(p.method ?? "").toLowerCase();
@@ -186,7 +210,7 @@ export async function handleRelay(req: Request): Promise<Response> {
   if (busy) return busy;
 
   let res: Response;
-  let reply: string;
+  let shouldMirror = false;
   try {
     res = await fetch(LASTFM + url.search, {
       method: req.method === "POST" ? "POST" : "GET",
@@ -196,15 +220,15 @@ export async function handleRelay(req: Request): Promise<Response> {
       },
       body: req.method === "POST" ? body : undefined,
       redirect: "error",
-      signal: AbortSignal.timeout(TIME_LIMIT_MS),
+      signal: AbortSignal.any([req.signal, AbortSignal.timeout(TIME_LIMIT_MS)]),
     });
-    reply = await res.text();
+    if (MIRRORED_METHODS.has(String(p.method ?? "").toLowerCase())) shouldMirror = await accepted(res);
   } catch {
     return failed(json, 16, "Last.fm could not be reached. Please try again", 503);
   }
 
-  if (accepted(res, reply)) await queueMirror(userId, p);
-  return new Response(reply, {
+  if (shouldMirror) await queueMirror(userId, p);
+  return new Response(res.body, {
     status: res.status,
     headers: {
       "Content-Type": res.headers.get("content-type") || "text/xml; charset=utf-8",
