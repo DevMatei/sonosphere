@@ -320,11 +320,13 @@ async function fileStep(j: StepJob, size: number, progress: Progress) {
     .from(importChunks)
     .where(thisChunk);
   if (!chunk) {
+    if (j.done < j.total) throw new Error(`Import ${j.id} is missing chunk ${n} after ${j.done} of ${j.total} rows`);
     progress.delete(j.id);
     await advance(j.id, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" });
     return 0;
   }
   const slice = chunk.rows;
+  if (!slice.length) throw new Error(`Import ${j.id} has no rows in chunk ${n} at offset ${offset}`);
   let accepted = 0;
   let latest = 0;
   for (let start = 0; start < slice.length; start += IMPORT_BATCH) {

@@ -219,6 +219,26 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect((await tallies(user.id)).track.map((r) => r.plays)).toEqual([first.length + 1]);
   }, 65_000);
 
+  test("fails an incomplete staged import instead of proceeding to loved tracks", async () => {
+    const user = await listener("missing-chunk");
+    await db.insert(importJobs).values({
+      userId: user.id,
+      kind: "scrobbles",
+      status: "queued",
+      total: 3,
+      done: 2,
+      failures: 29,
+      thenLoved: true,
+      createdAt: now(),
+      updatedAt: now(),
+    });
+
+    await runImportRound();
+    expect(await json(await user.request("/api/import"))).toMatchObject({
+      job: { status: "failed", done: 2, total: 3 },
+    });
+  });
+
   test("fetches Last.fm pages concurrently and continues after a nonfinal page with no eligible plays", async () => {
     const user = await listener("lastfm");
     await db.insert(importJobs).values({
