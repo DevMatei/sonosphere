@@ -36,12 +36,23 @@ router.get("/api/mail/:token/go", async (c) => {
   return new Response(null, { status: 302, headers: { Location: SITE_URL, "Cache-Control": "no-store" } });
 });
 
+const MAIL_STATS_TTL = 60_000;
+let mailStatsCache: {
+  key: number;
+  at: number;
+  value: { sent: number; opened: number; clicked: number };
+} | null = null;
+
 export async function mailStats(from: number) {
+  const key = Math.floor(from / 86400);
+  if (mailStatsCache?.key === key && Date.now() - mailStatsCache.at < MAIL_STATS_TTL) return mailStatsCache.value;
   const [r] = await db
     .select({ sent: count(), opened: count(mailLog.openedAt), clicked: count(mailLog.clickedAt) })
     .from(mailLog)
     .where(gte(mailLog.deliveredAt, from));
-  return { sent: r?.sent ?? 0, opened: r?.opened ?? 0, clicked: r?.clicked ?? 0 };
+  const value = { sent: r?.sent ?? 0, opened: r?.opened ?? 0, clicked: r?.clicked ?? 0 };
+  mailStatsCache = { key, at: Date.now(), value };
+  return value;
 }
 
 export async function dropOldMailLog(conn: Conn = db): Promise<void> {

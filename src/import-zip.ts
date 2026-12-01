@@ -8,32 +8,31 @@ export const MAX_IMPORT_FILE_BYTES = 128 * 1024 * 1024;
 
 type Entry = { name: string; method: number; size: number; compressed: number; offset: number };
 
-function directory(bytes: Uint8Array, view: DataView): Entry[] {
-  let end = -1;
-  for (let p = bytes.length - 22; p >= Math.max(0, bytes.length - 65557); p--) {
-    if (view.getUint32(p, true) === EOCD && p + 22 + view.getUint16(p + 20, true) === bytes.length) {
-      end = p;
-      break;
+async function readEnd(file: File): Promise<{ tail: Uint8Array; end: number }> {
+  const tail = new Uint8Array(await file.slice(Math.max(0, file.size - 65557)).arrayBuffer());
+  const view = new DataView(tail.buffer);
+  for (let p = tail.length - 22; p >= 0; p--) {
+    if (view.getUint32(p, true) === EOCD && p + 22 + view.getUint16(p + 20, true) === tail.length) {
+      return { tail, end: p };
     }
   }
-  if (end < 0) throw new Error(t("player.importZipInvalid"));
+  throw new Error(t("player.importZipInvalid"));
+}
 
-  const count = view.getUint16(end + 10, true);
-  let p = view.getUint32(end + 16, true);
-  const limit = p + view.getUint32(end + 12, true);
-  if (limit > end) throw new Error(t("player.importZipInvalid"));
-
-  const entries: Entry[] = [];
+function centralEntries(cd: Uint8Array, count: number): Entry[] {
+  const view = new DataView(cd.buffer);
   const decoder = new TextDecoder();
+  const entries: Entry[] = [];
+  let p = 0;
   for (let i = 0; i < count; i++) {
-    if (p + 46 > limit || view.getUint32(p, true) !== CENTRAL) throw new Error(t("player.importZipInvalid"));
+    if (p + 46 > cd.length || view.getUint32(p, true) !== CENTRAL) throw new Error(t("player.importZipInvalid"));
     const nameLen = view.getUint16(p + 28, true);
     const extraLen = view.getUint16(p + 30, true);
     const commentLen = view.getUint16(p + 32, true);
     const next = p + 46 + nameLen + extraLen + commentLen;
-    if (next > limit) throw new Error(t("player.importZipInvalid"));
+    if (next > cd.length) throw new Error(t("player.importZipInvalid"));
     entries.push({
-      name: decoder.decode(bytes.subarray(p + 46, p + 46 + nameLen)),
+      name: decoder.decode(cd.subarray(p + 46, p + 46 + nameLen)),
       method: view.getUint16(p + 10, true),
       compressed: view.getUint32(p + 20, true),
       size: view.getUint32(p + 24, true),
@@ -81,27 +80,34 @@ async function inflate(bytes: Uint8Array<ArrayBuffer>, method: number, size: num
 
 export async function openImportZip(file: File): Promise<Pick<File, "name" | "text">[]> {
   if (file.size > MAX_IMPORT_FILE_BYTES) throw new Error(t("player.importFileTooLarge"));
-  const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  const view = new DataView(buffer);
+  const { tail, end } = await readEnd(file);
+  const view = new DataView(tail.buffer);
+  const count = view.getUint16(end + 10, true);
+  const cdOffset = view.getUint32(end + 16, true);
+  const cdSize = view.getUint32(end + 12, true);
+  const eocdAt = file.size - tail.length + end;
+  if (cdOffset + cdSize > eocdAt) throw new Error(t("player.importZipInvalid"));
+  const cd = new Uint8Array(await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
   const decoder = new TextDecoder();
   let total = 0;
 
-  return directory(bytes, view).map((entry) => ({
+  return centralEntries(cd, count).map((entry) => ({
     name: entry.name,
     async text() {
       const { size, offset, compressed, method } = entry;
       if (size > MAX_ENTRY_BYTES || total + size > MAX_IMPORT_FILE_BYTES) {
         throw new Error(t("player.importFileTooLarge"));
       }
-      if (offset + 30 > bytes.length || view.getUint32(offset, true) !== LOCAL) {
-        throw new Error(t("player.importZipInvalid"));
-      }
-      const start = offset + 30 + view.getUint16(offset + 26, true) + view.getUint16(offset + 28, true);
-      const end = start + compressed;
-      if (end > bytes.length) throw new Error(t("player.importZipInvalid"));
+      if (offset + 30 > file.size) throw new Error(t("player.importZipInvalid"));
+      const header = new Uint8Array(await file.slice(offset, offset + 30).arrayBuffer());
+      const headerView = new DataView(header.buffer);
+      if (headerView.getUint32(0, true) !== LOCAL) throw new Error(t("player.importZipInvalid"));
+      const start = offset + 30 + headerView.getUint16(26, true) + headerView.getUint16(28, true);
+      const stop = start + compressed;
+      if (stop > file.size) throw new Error(t("player.importZipInvalid"));
       total += size;
-      return decoder.decode(await inflate(bytes.subarray(start, end), method, size));
+      const bytes = new Uint8Array(await file.slice(start, stop).arrayBuffer());
+      return decoder.decode(await inflate(bytes, method, size));
     },
   }));
 }

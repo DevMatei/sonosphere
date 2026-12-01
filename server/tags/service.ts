@@ -37,8 +37,7 @@ export async function tagPage(tag: Tag, viewerId: number | undefined): Promise<T
 export async function suggest(typed: string, userId: number | undefined): Promise<TagCount[]> {
   const q = norm(typed).slice(0, 40);
   if (q) return repo.matchingTags(q, 8);
-  const recent = userId ? await repo.recentTags(userId, 12) : [];
-  const popular = await repo.popularTags(24);
+  const [recent, popular] = await Promise.all([userId ? repo.recentTags(userId, 12) : [], repo.popularTags(24)]);
   const seen = new Set(recent.map((t) => t.name));
   return [...recent, ...popular.filter((t) => !seen.has(t.name))].slice(0, 24);
 }

@@ -116,11 +116,21 @@ export async function importLastfm(
   let done = 0;
   let chunk = 0;
   let buffered: Row[] = [];
+  // A few pages in flight keeps the import moving without hammering Last.fm; pages are still consumed in order.
+  const AHEAD = 3;
+  const ahead = new Map<number, Promise<History>>([[1, Promise.resolve(first)]]);
+  const prefetch = (page: number) => {
+    if (page < 1 || page > pages || ahead.has(page)) return;
+    const request = read(page);
+    request.catch(() => {});
+    ahead.set(page, request);
+  };
   try {
     for (let page = 1; page <= pages && done < total; page++) {
-      if (page > 1) await new Promise((resolve) => setTimeout(resolve, 250));
       signal.throwIfAborted();
-      const history = page === 1 ? first : await read(page);
+      for (let p = page; p < page + AHEAD; p++) prefetch(p);
+      const history = await ahead.get(page)!;
+      ahead.delete(page);
       const pageSize = Number(history["@attr"]?.perPage);
       if (page > 1 && pageSize && pageSize !== limit) throw new Error(t("player.lastfmPageSize"));
       const next = rowsOf(history, to);

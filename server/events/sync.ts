@@ -304,6 +304,8 @@ function tmPause(res: Response | null): number {
 
 type TmFailure = { failed: true; pause: number };
 
+const PAGE_CONCURRENCY = 4;
+
 /** `complete` is false when its 1,000-event paging limit cut the list short. */
 async function ticketmaster(name: string): Promise<{ pages: Found[][]; complete: boolean } | TmFailure> {
   const failed = (pause = 0): TmFailure => ({ failed: true, pause });
@@ -313,8 +315,8 @@ async function ticketmaster(name: string): Promise<{ pages: Found[][]; complete:
   const t = now();
   const start = new Date(t * 1000).toISOString().slice(0, 19) + "Z";
   const end = new Date((t + 2 * 365 * 86400) * 1000).toISOString().slice(0, 19) + "Z";
-  const pages: Found[][] = [];
-  for (let page = 0; ; page++) {
+  type TmPage = { found: Found[]; totalPages: number };
+  const load = async (page: number): Promise<TmPage | TmFailure> => {
     const q = new URLSearchParams({
       apikey: TM_KEY,
       keyword: name,
@@ -333,21 +335,35 @@ async function ticketmaster(name: string): Promise<{ pages: Found[][]; complete:
       page?: { totalPages?: number };
     } | null;
     // An unreadable or empty-bodied reply must not pass for a real "no events" answer.
-    if (!body || !body.page || !Number.isFinite(body.page.totalPages)) return failed();
+    if (!body || !body.page) return failed();
+    const totalPages = body.page.totalPages;
+    if (typeof totalPages !== "number" || !Number.isFinite(totalPages)) return failed();
     const events = body._embedded?.events;
     if (events !== undefined && !Array.isArray(events)) return failed();
-    if (!events?.length && body.page!.totalPages! > 0) return failed();
-    const foundPage: Found[] = [];
+    if (!events?.length && totalPages > 0) return failed();
+    const found: Found[] = [];
     for (const e of events ?? []) {
       if (!e?.id || !e.name) return failed();
-      const found = tmFound(e, key);
-      if (found) foundPage.push(found);
+      const hit = tmFound(e, key);
+      if (hit) found.push(hit);
     }
-    pages.push(foundPage);
-    const total = body.page.totalPages!;
-    if (page + 1 >= total) return { pages, complete: true };
-    if (page + 1 >= maxPages) return { pages, complete: false };
+    return { found, totalPages };
+  };
+
+  const first = await load(0);
+  if ("failed" in first) return first;
+  const pages: Found[][] = [first.found];
+  const last = Math.min(first.totalPages, maxPages);
+  for (let start = 1; start < last; start += PAGE_CONCURRENCY) {
+    const batch = await Promise.all(
+      Array.from({ length: Math.min(PAGE_CONCURRENCY, last - start) }, (_, i) => load(start + i))
+    );
+    for (const page of batch) {
+      if ("failed" in page) return page;
+      pages.push(page.found);
+    }
   }
+  return { pages, complete: first.totalPages <= maxPages };
 }
 
 function tmFound(e: TmEvent, key: string): Found | null {
