@@ -821,7 +821,8 @@ export const follows = pgTable(
     createdAt: integer("created_at").notNull(),
   },
   (table) => [
-    index("follows_followee").on(table.followeeId),
+    index("follows_followee").on(table.followeeId, table.createdAt.desc(), table.followerId),
+    index("follows_following_page").on(table.followerId, table.createdAt.desc(), table.followeeId),
     primaryKey({ columns: [table.followerId, table.followeeId], name: "follows_follower_id_followee_id_pk" }),
   ]
 );
