@@ -18,7 +18,21 @@ const text = (v: unknown): v is string => typeof v === "string";
 const num = (v: unknown): v is number => typeof v === "number";
 const tone = (v: unknown): v is Settings["announcementTone"] => v === "info" || v === "warning";
 
-export async function settings(): Promise<Settings> {
+const SETTINGS_TTL = 5_000;
+let cached: { value: Promise<Settings>; expiresAt: number } | undefined;
+
+export function settings(): Promise<Settings> {
+  const at = Date.now();
+  if (cached && cached.expiresAt > at) return cached.value;
+  const value = readSettings().catch((error: unknown) => {
+    if (cached?.value === value) cached = undefined;
+    throw error;
+  });
+  cached = { value, expiresAt: at + SETTINGS_TTL };
+  return value;
+}
+
+async function readSettings(): Promise<Settings> {
   const stored = new Map<string, unknown>();
   for (const r of await storedSettings()) {
     try {
@@ -48,4 +62,5 @@ export async function saveSettings(patch: Partial<Settings>): Promise<void> {
     .filter(([k, v]) => k in DEFAULTS && v !== undefined)
     .map(([k, v]) => [k, JSON.stringify(v)]);
   await storeSettings(entries);
+  cached = undefined;
 }
