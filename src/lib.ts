@@ -96,6 +96,7 @@ type Entry = {
   listeningName?: string;
   refreshOnNowPlaying?: boolean;
   prefetched?: boolean;
+  retryEarlyMissing?: boolean;
 };
 const cache = new Map<string, Entry>();
 const listeningPaths = /^\/user(?:\/details|\/recent|\/top|\/report|\/library\/artist)?$/;
@@ -349,11 +350,22 @@ export function invalidateProfile(username: string) {
 }
 
 /** Read a cached GET. `T` is the reply type from shared/. */
-export function useApi<T>(path: string | null) {
+export function useApi<T>(path: string | null, alongside?: string) {
   const shown = useDeferredValue(path);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const entry = shown ? cache.get(shown) : undefined;
-  if (shown && (!entry || (entry.data === undefined && entry.error === undefined))) throw load(shown).promise;
+  if (entry?.retryEarlyMissing && entry.error?.status === 404) {
+    entry.retryEarlyMissing = false;
+    entry.error = undefined;
+  }
+  if (shown && (!entry || (entry.data === undefined && entry.error === undefined))) {
+    const request = load(shown).promise;
+    if (shown === path && alongside && !cache.has(alongside)) {
+      // A related endpoint can return 404 while the primary request is still importing the entity.
+      load(alongside).retryEarlyMissing = true;
+    }
+    throw request;
+  }
   useEffect(() => {
     if (!shown) return;
     // The entry may have been evicted (e.g. by invalidateAll or refreshListening)
