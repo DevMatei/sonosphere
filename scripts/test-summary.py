@@ -1,4 +1,5 @@
 import sys
+from math import isfinite
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -18,7 +19,12 @@ for case in root.iter('testcase'):
     if 'time' not in case.attrib or case.find('skipped') is not None:
         continue
     name = ' › '.join(filter(None, (case.get('classname'), case.get('name'))))
-    timings.append((float(case.attrib['time']), name))
+    try:
+        seconds = float(case.attrib['time'])
+    except ValueError:
+        continue
+    if isfinite(seconds) and seconds >= 0:
+        timings.append((seconds, name))
 
 if timings:
     print('### Slowest tests\n\n```text')
