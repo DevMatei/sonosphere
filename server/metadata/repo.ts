@@ -76,9 +76,11 @@ export const albumRows = (ids: number[]) => (ids.length ? db.select().from(album
 const EDITION =
   /\s*(?:\(|\[|-\s)[^)\]]*(?:deluxe|edition|expanded|remaster|anniversary|bonus|special|version|explicit|extended|collector)[^)\]]*[)\]]?\s*$/;
 
+export type CoverRow = { titleNorm: string; artistId: number; imageId?: string | null };
+
 /** "Believe (Deluxe Edition)" without a cover of its own shows the cover of "Believe". */
-export async function borrowBaseCover(id: number): Promise<boolean> {
-  const al = await albumRow(id);
+export async function borrowBaseCover(id: number, known?: CoverRow): Promise<boolean> {
+  const al = known ?? (await albumRow(id));
   if (!al || al.imageId) return false;
   const base = al.titleNorm.replace(EDITION, "");
   if (!base || base === al.titleNorm) return false;
@@ -355,6 +357,7 @@ export const coverless = (limit: number) =>
       id: albums.id,
       mbid: albums.mbid,
       title: albums.title,
+      titleNorm: albums.titleNorm,
       artistId: albums.artistId,
       spAt: albums.spAt,
       lfAt: albums.lfAt,
@@ -440,7 +443,7 @@ export const spotifyDueArtists = (limit: number) =>
     .limit(limit);
 export const spotifyDueAlbums = (limit: number) =>
   db
-    .select({ id: albums.id, artistId: albums.artistId, title: albums.title })
+    .select({ id: albums.id, artistId: albums.artistId, title: albums.title, titleNorm: albums.titleNorm })
     .from(albums)
     .where(
       and(
@@ -470,7 +473,7 @@ export async function lastfmAnswered(kind: "album" | "track", id: number) {
 
 export const lastfmDueAlbums = (limit: number) =>
   db
-    .select({ id: albums.id, artistId: albums.artistId, title: albums.title })
+    .select({ id: albums.id, artistId: albums.artistId, title: albums.title, titleNorm: albums.titleNorm })
     .from(albums)
     .where(
       and(

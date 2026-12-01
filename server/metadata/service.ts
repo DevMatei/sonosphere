@@ -27,7 +27,6 @@ const MONTH = 30 * 86400;
 const DAY = 86400_000;
 const LOOKUP_LEASE = 30_000;
 const REFRESH_COOLDOWN = 60_000;
-const IMPORT_WAIT = 5_000;
 
 const allowed = (u: Viewer | null): u is Viewer => !!u && !u.banned && (!!u.emailVerifiedAt || isStaff(u));
 const quota = (u: Viewer) => attempt(`meta-user:${u.id}`, 120, 3600_000, true);
@@ -137,7 +136,8 @@ async function findCover(
   albumId: number,
   mbid: string | null,
   spotify: () => Promise<src.SpAlbum | null>,
-  lastfm: () => Promise<src.LfAlbum | null>
+  lastfm: () => Promise<src.LfAlbum | null>,
+  row?: repo.CoverRow
 ): Promise<void> {
   if (await getJson<number>(COVERS_PAUSED)) return;
   if (!(await hasRoom("album", albumId))) return;
@@ -157,7 +157,7 @@ async function findCover(
   if (lf?.picture && (await offer("album", albumId, await showPicture(lf.picture)))) return;
   const s = await spotify();
   if (s?.picture && (await offer("album", albumId, await showPicture(s.picture)))) return;
-  await repo.borrowBaseCover(albumId);
+  await repo.borrowBaseCover(albumId, row);
 }
 const COVERS_PAUSED = "meta-pause:covers";
 
@@ -212,27 +212,30 @@ async function artistPhoto(
   a: { id: number; name: string; disambig: string; spotifyId: string | null; spAt: number | null },
   mbid: string | null
 ) {
-  if (await fromCatalogueCopy(a, mbid)) return;
-  if (mbid) {
-    const found = await src.wikiPhotos([mbid]).then(
-      (m) => m.get(mbid) ?? null,
-      (e) => {
-        quiet(`wikidata artist ${a.id}`)(e);
-        return undefined;
-      }
-    );
-    if (found !== undefined) {
-      if (found) await offerWikidataPhoto(a.id, found.url);
-      await repo.setArtist(a.id, { wdAt: now() });
-    }
-    if (found) return;
-  }
-  const s = await askSpotify("artist", a.id, a.spAt, async () => {
+  // Wikidata and Spotify are independent, so both start while the catalogue copy is checked.
+  const wikidata = mbid
+    ? src.wikiPhotos([mbid]).then(
+        (m) => m.get(mbid) ?? null,
+        (e) => {
+          quiet(`wikidata artist ${a.id}`)(e);
+          return undefined;
+        }
+      )
+    : Promise.resolve(undefined);
+  const spotify = askSpotify("artist", a.id, a.spAt, async () => {
     const spotifyId = a.spotifyId || (mbid ? await src.mbSpotifyId(mbid) : null);
     // a search by name finds the better known artist of it
     if (!spotifyId && a.disambig) return null;
     return src.spArtist(a.name, spotifyId);
   });
+  if (await fromCatalogueCopy(a, mbid)) return;
+  const found = await wikidata;
+  if (found !== undefined) {
+    if (found) await offerWikidataPhoto(a.id, found.url);
+    await repo.setArtist(a.id, { wdAt: now() });
+  }
+  if (found) return;
+  const s = await spotify;
   if (!s) return;
   if (s.picture) await offer("artist", a.id, await showPicture(s.picture));
   await repo.setArtist(a.id, { spotifyId: s.id });
@@ -253,10 +256,11 @@ async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null, 
     const lastfm = albumOnLastfm(id, al.lfAt, artist, al.title);
     if (!al.tracklistLocked) {
       let list = mbid ? await src.mbTrackList(mbid) : [];
-      if (!list.length) list = (await lastfm())?.tracks ?? [];
       if (!list.length) {
-        const sp = await spotify();
-        if (sp) {
+        // Both sources are independent, so ask them together and keep the first non-empty list.
+        const [lf, sp] = await Promise.all([lastfm(), spotify()]);
+        list = lf?.tracks ?? [];
+        if (!list.length && sp) {
           list = await src.spTrackList(sp.id).catch((e) => {
             quiet(`album ${id} tracks`)(e);
             return [];
@@ -265,7 +269,7 @@ async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null, 
       }
       if (list.length) await repo.setTrackList(id, al.artistId, list);
     }
-    if (!al.imageId) await findCover(id, mbid, spotify, lastfm);
+    if (!al.imageId) await findCover(id, mbid, spotify, lastfm, al);
   } catch (e) {
     await retryClaim("album", id, e);
     throw e;
@@ -330,7 +334,7 @@ async function fileAlbum(
     const list = await src.spTrackList(sp.id);
     if (list.length) await repo.setTrackList(id, artistId, list);
   }
-  if (al && !al.imageId) await findCover(id, null, async () => sp, albumOnLastfm(id, al.lfAt, artist, sp.title));
+  if (al && !al.imageId) await findCover(id, null, async () => sp, albumOnLastfm(id, al.lfAt, artist, sp.title), al);
   return id;
 }
 
@@ -412,29 +416,26 @@ async function importOnce<T>(
   fetch: () => Promise<T | null>
 ): Promise<T | null> {
   const miss = missKey(kind, key);
-  const deadline = performance.now() + IMPORT_WAIT;
-  do {
-    if (await getJson<number>(miss)) return null;
-    const result = await exclusive(`meta-import:${kind}:${key}`, LOOKUP_LEASE, async () => {
-      try {
-        return { found: await lookup() };
-      } catch (e) {
-        if (!(e instanceof HttpError) || e.status !== 404) throw e;
-      }
-      if ((await getJson<number>(miss)) || !(await quota(viewer))) return { found: null };
-      try {
-        const found = await fetch();
-        if (!found) await setJson(miss, 1, DAY);
-        return { found };
-      } catch (e) {
-        quiet(`${kind} lookup`)(e);
-        return { found: null };
-      }
-    });
-    if (result) return result.found;
-    await Bun.sleep(250);
-  } while (performance.now() < deadline);
-  return null;
+  if (await getJson<number>(miss)) return null;
+  // This process's visitors share the running import through `once`. When another process holds the lease
+  // the visitor gets the original 404 at once and finds the entry on a later visit, instead of blocking.
+  const result = await exclusive(`meta-import:${kind}:${key}`, LOOKUP_LEASE, async () => {
+    try {
+      return { found: await lookup() };
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status !== 404) throw e;
+    }
+    if ((await getJson<number>(miss)) || !(await quota(viewer))) return { found: null };
+    try {
+      const found = await fetch();
+      if (!found) await setJson(miss, 1, DAY);
+      return { found };
+    } catch (e) {
+      quiet(`${kind} lookup`)(e);
+      return { found: null };
+    }
+  });
+  return result?.found ?? null;
 }
 
 const aliasReads = new Map<string, { result: Promise<string[] | null>; expires: number }>();
@@ -571,7 +572,7 @@ async function tick() {
           const artist = names.get(r.artistId) ?? "";
           const spotify = albumOnSpotify(r.id, r.spAt, artist, r.title);
           const lastfm = albumOnLastfm(r.id, r.lfAt, artist, r.title);
-          await findCover(r.id, r.mbid, spotify, lastfm).catch(quiet(`cover ${r.id}`));
+          await findCover(r.id, r.mbid, spotify, lastfm, r).catch(quiet(`cover ${r.id}`));
         })
       );
       if (rows.length === limit && performance.now() - started < COVER_TICK_MS / 2) coverBatch = COVER_BATCH_FAST;
@@ -622,11 +623,12 @@ async function fillAllWanted(due: number) {
     await setAdd(WANTED, wanted, 20_000);
     throw e;
   });
+  const deferred: string[] = [];
   await inParallel(
     4,
     entries.map(({ key, kind, id }) => async () => {
       if (Date.now() > half) {
-        await setAdd(WANTED, [key], 20_000);
+        deferred.push(key);
         return;
       }
       const onError = quiet(`wanted ${key}`);
@@ -641,6 +643,7 @@ async function fillAllWanted(due: number) {
       }
     })
   );
+  if (deferred.length) await setAdd(WANTED, deferred, 20_000);
 }
 
 async function loadWantedRows(entries: { kind: string; id: number }[]) {
@@ -705,7 +708,8 @@ async function fillWantedAlbum(al: AlbumRow, due: number, names: Map<number, str
     id,
     null,
     albumOnSpotify(id, al.spAt, artist, al.title),
-    albumOnLastfm(id, al.lfAt, artist, al.title)
+    albumOnLastfm(id, al.lfAt, artist, al.title),
+    al
   );
 }
 
@@ -757,7 +761,7 @@ async function spotifyBackfill(until: number) {
     ...albums.map((r) => async () => {
       if (!(await going())) return;
       const spotify = albumOnSpotify(r.id, null, names.get(r.artistId) ?? "", r.title);
-      await findCover(r.id, null, spotify, noLastfm).catch(quiet(`album ${r.id}`));
+      await findCover(r.id, null, spotify, noLastfm, r).catch(quiet(`album ${r.id}`));
     }),
     ...tracks.map((r) => async () => {
       if (!(await going())) return;
@@ -782,7 +786,7 @@ async function lastfmBackfill() {
       await inParallel(4, [
         ...albums.map((r) => async () => {
           const lastfm = albumOnLastfm(r.id, null, names.get(r.artistId) ?? "", r.title);
-          await findCover(r.id, null, noSpotify, lastfm).catch(quiet(`lastfm album ${r.id}`));
+          await findCover(r.id, null, noSpotify, lastfm, r).catch(quiet(`lastfm album ${r.id}`));
         }),
         ...tracks.map((r) => async () => {
           const t = byId.get(r.id);
@@ -842,16 +846,13 @@ async function catalogueCopyBackfill() {
       const after = (await getJson<number>(COPY_AFTER)) ?? 0;
       const rows = await repo.picturelessArtists(after, 100);
       if (!rows.length) return;
-      let failed = false;
       const jobs = rows.map((a) => async () => {
-        await fromCatalogueCopy(a, null).catch((e) => {
-          failed = true;
-          quiet(`catalogue copy artist ${a.id}`)(e);
-        });
+        await fromCatalogueCopy(a, null).catch((e) => quiet(`catalogue copy artist ${a.id}`)(e));
         await Bun.sleep(0);
       });
       await inParallel(2, jobs);
-      if (!failed) await setJson(COPY_AFTER, rows[rows.length - 1].id, 365 * DAY);
+      // One artist that cannot be pictured must not hold the whole page in front of the queue.
+      await setJson(COPY_AFTER, rows[rows.length - 1]!.id, 365 * DAY);
     });
   } catch (e) {
     quiet("catalogue copy")(e);

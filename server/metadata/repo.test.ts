@@ -458,10 +458,10 @@ test("addDiscography deduplicates titles and leaves an album that already has an
 });
 
 test("coverless selects albums with an id but no cover or cover search", async () => {
-  state.responses = [[[1, "mbid", "Album", 7, null, null]]];
+  state.responses = [[[1, "mbid", "Album", "album", 7, null, null]]];
 
   expect(await repo.coverless(5)).toEqual([
-    { id: 1, mbid: "mbid", title: "Album", artistId: 7, spAt: null, lfAt: null },
+    { id: 1, mbid: "mbid", title: "Album", titleNorm: "album", artistId: 7, spAt: null, lfAt: null },
   ]);
 
   const [query] = state.queries;
@@ -534,9 +534,9 @@ test("due queries filter and order the rows they hand back", async () => {
     [[1, "mbid"]],
     [[2, "name", "sp"]],
     [[3, "name", "disambig", "sp", "mbid", null]],
-    [[4, 7, "Album"]],
+    [[4, 7, "Album", "album"]],
     [[5, 7]],
-    [[6, 7, "Album"]],
+    [[6, 7, "Album", "album"]],
     [[7, 7]],
   ];
 
@@ -545,9 +545,9 @@ test("due queries filter and order the rows they hand back", async () => {
   expect(await repo.spotifyDueArtists(10)).toEqual([
     { id: 3, name: "name", disambig: "disambig", spotifyId: "sp", mbid: "mbid", spAt: null },
   ]);
-  expect(await repo.spotifyDueAlbums(10)).toEqual([{ id: 4, artistId: 7, title: "Album" }]);
+  expect(await repo.spotifyDueAlbums(10)).toEqual([{ id: 4, artistId: 7, title: "Album", titleNorm: "album" }]);
   expect(await repo.spotifyDueTracks(10)).toEqual([{ id: 5, artistId: 7 }]);
-  expect(await repo.lastfmDueAlbums(10)).toEqual([{ id: 6, artistId: 7, title: "Album" }]);
+  expect(await repo.lastfmDueAlbums(10)).toEqual([{ id: 6, artistId: 7, title: "Album", titleNorm: "album" }]);
   expect(await repo.lastfmDueTracks(10)).toEqual([{ id: 7, artistId: 7 }]);
   expect(state.queries.map((q) => q.params)).toEqual([[100, 50], [10, 20], [10], [10], [10], [10], [10]]);
   expect(state.queries[2]!.sql).toContain('"artists"."sp_at" is null');

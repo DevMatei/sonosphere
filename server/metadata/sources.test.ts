@@ -554,8 +554,8 @@ test("mbTrackList is empty when no release carries tracks", async () => {
   expect(await src.mbTrackList(UUID)).toEqual([]);
 });
 
-test("mbReleaseTypes asks for each release group", async () => {
-  state.responses = [json({ "primary-type": "Album" }), json({})];
+test("mbReleaseTypes asks for the release groups in one search", async () => {
+  state.responses = [json({ "release-groups": [{ id: UUID, "primary-type": "Album" }] })];
 
   expect(await src.mbReleaseTypes([UUID, UUID2])).toEqual(
     new Map([
@@ -563,7 +563,8 @@ test("mbReleaseTypes asks for each release group", async () => {
       [UUID2, ""],
     ])
   );
-  expect(state.fetches).toHaveLength(2);
+  expect(state.fetches).toHaveLength(1);
+  expect(state.fetches[0]!.url).toContain("rgid%3A");
 });
 
 test("mbSpotifyId reads the Spotify relation", async () => {
@@ -834,28 +835,30 @@ test("spTrack prefers the album version and hides a compilation", async () => {
   expect((await src.spTrack("Artist", "Song"))?.album).toBeNull();
 });
 
-test("spTrackList follows Spotify's next link but not another host", async () => {
+test("spTrackList fetches the remaining pages from Spotify's total", async () => {
   state.spotifyResults = [
     {
       items: [
         { name: "One", duration_ms: 100_000 },
         { name: "Two", duration_ms: 110_000 },
       ],
-      next: "https://api.spotify.com/v1/albums/sp/tracks?offset=2",
+      total: 120,
     },
-    {
-      items: [{ name: "Three", duration_ms: 120_000 }],
-      next: "https://evil.test/tracks",
-    },
+    { items: [{ name: "Three", duration_ms: 120_000 }] },
+    { items: [{ name: "Four", duration_ms: 130_000 }] },
   ];
 
   expect(await src.spTrackList("sp")).toEqual([
     { title: "One", seconds: 100 },
     { title: "Two", seconds: 110 },
     { title: "Three", seconds: 120 },
+    { title: "Four", seconds: 130 },
   ]);
-  expect(state.spotifyCalls[1]!.path).toBe("/v1/albums/sp/tracks?offset=2");
-  expect(state.spotifyCalls).toHaveLength(2);
+  expect(state.spotifyCalls.map((c) => c.path)).toEqual([
+    "/albums/sp/tracks?limit=50",
+    "/albums/sp/tracks?limit=50&offset=50",
+    "/albums/sp/tracks?limit=50&offset=100",
+  ]);
 });
 
 test("spTrackList stops when Spotify returns nothing", async () => {

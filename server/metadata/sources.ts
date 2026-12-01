@@ -40,13 +40,26 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Too busy right now: try again another time. */
 export class Busy extends Error {}
 
-/** Waits for a turn under a shared limit of one call per `gapMs`, for at most `patience` ms. */
+const lanes = new Map<string, Promise<unknown>>();
+
+/**
+ * Waits for a turn under a shared limit of one call per `gapMs`, for at most `patience` ms.
+ * Callers in this process queue behind each other first, so the shared store is asked once per slot
+ * instead of being polled while it is full. A refused slot is retried after a whole gap, not in a spin.
+ */
 async function turn(name: string, gapMs: number, patience = 20_000) {
   const until = Date.now() + patience;
-  while (!(await attempt(`meta-rate:${name}`, 1, gapMs))) {
-    if (Date.now() > until) throw new Busy(name);
-    await wait(150 + Math.random() * 250);
-  }
+  const slot = (lanes.get(name) ?? Promise.resolve()).then(async () => {
+    while (!(await attempt(`meta-rate:${name}`, 1, gapMs))) {
+      if (Date.now() > until) throw new Busy(name);
+      await wait(gapMs);
+    }
+  });
+  lanes.set(
+    name,
+    slot.catch(() => {})
+  );
+  return slot;
 }
 const pauseKey = (name: string) => `meta-pause:${name}`;
 async function pausedFor(name: string) {
@@ -173,7 +186,9 @@ export async function mbCredits(
       .map((r) => asObject(r.work))
       .filter((w) => w && UUID.test(str(w.id)))
       .slice(0, 3);
-    for (const work of works) items.push(...artistCredits(await mb(`/work/${str(work!.id)}`, { inc: "artist-rels" })));
+    // Each work waits for its own rate turn, so ask for them together instead of stacking the waits.
+    const related = await Promise.all(works.map((w) => mb(`/work/${str(w!.id)}`, { inc: "artist-rels" })));
+    for (const work of related) items.push(...artistCredits(work));
   }
   if (kind === "album") {
     const releases = await mb("/release", { "release-group": mbid, status: "official", limit: "10" });
@@ -321,9 +336,23 @@ async function apiTrackList(rgid: string): Promise<ListedTrack[]> {
   return out.slice(0, 100);
 }
 
+const RELEASE_TYPES_BATCH = 100;
+
+/** One search covers a whole batch, instead of a separate lookup per release group. */
 async function apiReleaseTypes(mbids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const mbid of mbids) out.set(mbid, str((await mb(`/release-group/${mbid}`, {}))?.["primary-type"]));
+  for (let start = 0; start < mbids.length; start += RELEASE_TYPES_BATCH) {
+    const ids = mbids.slice(start, start + RELEASE_TYPES_BATCH);
+    const r = await mb("/release-group", {
+      query: ids.map((id) => `rgid:${id}`).join(" OR "),
+      limit: String(ids.length),
+    });
+    for (const g of objs(r?.["release-groups"])) {
+      const id = str(g.id);
+      if (id) out.set(id, str(g["primary-type"]));
+    }
+    for (const id of ids) if (!out.has(id)) out.set(id, "");
+  }
   return out;
 }
 
@@ -355,7 +384,8 @@ export const mbAlbum = (artist: string, title: string) =>
 export const mbDiscography = (mbid: string) =>
   own(
     () => mbdb.discography(mbid),
-    () => apiDiscography(mbid)
+    // A prolific artist can take ten rate-limited pages, so a refresh repeats that only once a day.
+    () => cachedLookup("musicbrainz", "/discography", [mbid], () => apiDiscography(mbid)).then((list) => list ?? [])
   );
 export const mbTrack = (artist: string, title: string) =>
   own(
@@ -376,15 +406,25 @@ export const mbReleaseTypes = (mbids: string[]) =>
 export const mbLocal = mbdb.available;
 
 const WDQS = "https://query.wikidata.org/sparql";
+const PHOTO_TTL = 7 * 24 * 3600_000;
+const photoKey = (mbid: string) => `meta-photo:${mbid}`;
 
 /** Keyed by MusicBrainz id (P434), photo from Commons (P18). Throws when Wikidata can't answer. */
 export async function wikiPhotos(mbids: string[]): Promise<Map<string, Picture>> {
-  const ids = mbids.filter((m) => /^[0-9a-f-]{36}$/.test(m));
+  const ids = [...new Set(mbids.filter((m) => /^[0-9a-f-]{36}$/.test(m)))];
   const out = new Map<string, Picture>();
   if (!ids.length) return out;
+  // A photo rarely changes, so a remembered answer saves the one-second Wikidata turn.
+  const asked: string[] = [];
+  for (const id of ids) {
+    const known = await getJson<{ photo: Picture | null }>(photoKey(id));
+    if (known === null) asked.push(id);
+    else if (known.photo) out.set(id, known.photo);
+  }
+  if (!asked.length) return out;
   await pausedFor("wikidata");
   await turn("wikidata", 1000);
-  const values = ids.map((m) => `"${m}"`).join(" ");
+  const values = asked.map((m) => `"${m}"`).join(" ");
   const query = `SELECT ?mbid (SAMPLE(?img) AS ?image) WHERE { VALUES ?mbid { ${values} } ?item wdt:P434 ?mbid; wdt:P18 ?img. } GROUP BY ?mbid`;
   let payload: unknown;
   try {
@@ -418,6 +458,7 @@ export async function wikiPhotos(mbids: string[]): Promise<Map<string, Picture>>
       height: null,
     });
   }
+  await Promise.all(asked.map((id) => setJson(photoKey(id), { photo: out.get(id) ?? null }, PHOTO_TTL)));
   return out;
 }
 
@@ -427,7 +468,8 @@ export async function coverArt(
   of: "release-group" | "release" = "release-group"
 ): Promise<Uint8Array | null> {
   await pausedFor("caa");
-  await turn("caa", 250);
+  // The archive sits behind a CDN and the backfill's workers should not queue behind one another.
+  await turn("caa", 100);
   try {
     const res = await fetch(`https://coverartarchive.org/${of}/${mbid}/front-1200`, {
       headers: { "User-Agent": agent() },
@@ -525,30 +567,29 @@ export async function spAlbum(artist: string, title: string): Promise<SpAlbum | 
 }
 
 const SP_TRACK_CAP = 500;
+const SP_TRACK_PAGE = 50;
+const SP_TRACK_WAVE = 4;
 
-function nextPath(next: string): string | null {
-  try {
-    const url = new URL(next);
-    return url.origin === "https://api.spotify.com" ? url.pathname + url.search : null;
-  } catch {
-    return null;
-  }
-}
+const spPage = (r: Json | null): ListedTrack[] =>
+  objs(r?.items).flatMap((t) => {
+    const title = tidy(t.name);
+    return title ? [{ title, seconds: Math.round(num(t.duration_ms) / 1000) }] : [];
+  });
 
 export async function spTrackList(albumId: string): Promise<ListedTrack[]> {
-  const out: ListedTrack[] = [];
-  let path: string | null = `/albums/${encodeURIComponent(albumId)}/tracks?limit=50`;
-  while (path && out.length < SP_TRACK_CAP) {
-    const r = await sp(path);
-    if (!r) break;
-    for (const t of objs(r.items)) {
-      const title = tidy(t.name);
-      if (title) out.push({ title, seconds: Math.round(num(t.duration_ms) / 1000) });
-      if (out.length >= SP_TRACK_CAP) break;
-    }
-    path = nextPath(str(r.next));
+  const base = `/albums/${encodeURIComponent(albumId)}/tracks?limit=${SP_TRACK_PAGE}`;
+  const first = await sp(base);
+  if (!first) return [];
+  const out = spPage(first);
+  // Spotify reports the length, so the remaining pages are requested together in small waves.
+  const total = Math.min(num(first.total) || SP_TRACK_PAGE, SP_TRACK_CAP);
+  const offsets: number[] = [];
+  for (let offset = SP_TRACK_PAGE; offset < total; offset += SP_TRACK_PAGE) offsets.push(offset);
+  for (let i = 0; i < offsets.length; i += SP_TRACK_WAVE) {
+    const wave = await Promise.all(offsets.slice(i, i + SP_TRACK_WAVE).map((o) => sp(`${base}&offset=${o}`)));
+    for (const page of wave) out.push(...spPage(page));
   }
-  return out;
+  return out.slice(0, SP_TRACK_CAP);
 }
 
 type SpTrack = { title: string; artist: string; seconds: number; album: SpAlbum | null };
@@ -584,6 +625,8 @@ const LASTFM_KEYS = [
   "5c22d0c4d4ed2d089c3523638c657d37",
 ];
 const keyRest = (i: number) => `lastfm-key-rest:${i}`;
+const LASTFM_KEY_GOOD = "lastfm-key-good";
+const LASTFM_TRIES = 3;
 
 // error 10 invalid key, 26 suspended: an hour; 29 rate limited: a minute; 11, 16, server errors, no or unreadable answer: 15s
 function restSeconds(res: Response | null, body: Json | null): number {
@@ -601,11 +644,21 @@ export async function lastfmCall(
 ): Promise<{ status: number; body: Json | null } | null> {
   // One overall deadline: a blackholed key must not spend the full timeout before the next is tried.
   const deadline = Date.now() + timeoutMs;
-  for (const [i, key] of LASTFM_KEYS.entries()) {
+  const good = await getJson<number>(LASTFM_KEY_GOOD);
+  // Start with the key that last worked, then the rest, and give up after a few: a bad pool must not eat the budget.
+  const order = LASTFM_KEYS.map((_, i) => i);
+  if (good !== null && good >= 0 && good < order.length) {
+    order.splice(order.indexOf(good), 1);
+    order.unshift(good);
+  }
+  let tries = 0;
+  for (const i of order) {
+    if (tries >= LASTFM_TRIES) break;
     if (await getJson<number>(keyRest(i))) continue;
     const left = deadline - Date.now();
     if (left <= 0) break;
-    const q = new URLSearchParams({ ...params, api_key: key, format: "json" });
+    tries++;
+    const q = new URLSearchParams({ ...params, api_key: LASTFM_KEYS[i]!, format: "json" });
     let res: Response | null = null;
     try {
       res = await fetch(`https://ws.audioscrobbler.com/2.0/?${q}`, {
@@ -621,6 +674,7 @@ export async function lastfmCall(
       await setJson(keyRest(i), 1, rest * 1000);
       continue;
     }
+    if (i !== good) await setJson(LASTFM_KEY_GOOD, i, 24 * 3600_000);
     return { status: res!.status, body };
   }
   return null;
