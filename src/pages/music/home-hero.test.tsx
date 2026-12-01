@@ -69,7 +69,7 @@ test("GuestHero loads the chart and a rounded listener count", () => {
   const $ = render(<GuestHero />);
   expect($(".banner-stats").text()).toBe("Join 1,200+ users scrobbling on Sonosphere");
   expect($(".banner-chart li").length).toBe(5);
-  expect($(".banner-chart-more").length).toBe(0);
+  expect($(".banner-chart ol + .banner-chart-more").text()).toBe("Explore track charts");
 });
 
 test("GuestHero hides the count until the site has ten listeners", () => {

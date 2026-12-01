@@ -59,7 +59,7 @@ function HomeHeroChart({ tracks }: { tracks?: TopTrack[] }) {
       <h2 className="banner-chart-head" id="home-chart-title">
         {t("music.heroChartTitle")}
       </h2>
-      {tracks?.length ? (
+      {!!tracks?.length && (
         <ol>
           {tracks.slice(0, 5).map((track, i) => (
             <li key={track.id}>
@@ -71,11 +71,10 @@ function HomeHeroChart({ tracks }: { tracks?: TopTrack[] }) {
             </li>
           ))}
         </ol>
-      ) : (
-        <Link className="banner-chart-more" to="/charts?kind=tracks">
-          {t("music.exploreTrackCharts")}
-        </Link>
       )}
+      <Link className="banner-chart-more" to="/charts?kind=tracks">
+        {t("music.exploreTrackCharts")}
+      </Link>
     </section>
   );
 }
