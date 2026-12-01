@@ -172,6 +172,7 @@ const RETRAIN_MIN = 30 * 60;
 const RETRAIN_MAX = 6 * 60 * 60;
 // retrain sooner once listening has grown by this share
 const RETRAIN_GROWTH = 0.05;
+const TRAINING_TIMEOUT_MS = 25 * 60_000;
 
 let training: Promise<TrainResult | null> | null = null;
 
@@ -179,13 +180,20 @@ type WorkerReply = { ok: boolean; result?: TrainResult; error?: string };
 
 function trainModel(): Promise<TrainResult | null> {
   training ??= (async () => {
-    const mark = await repo.scrobbleMark();
-    const worker = new Worker(new URL("./als-worker.ts", import.meta.url).href);
+    let worker: Worker | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      const mark = await repo.scrobbleMark();
+      const model = (worker = new Worker(new URL("./als-worker.ts", import.meta.url).href));
       const reply = await new Promise<WorkerReply>((resolve, reject) => {
-        worker.onmessage = (ev) => resolve(ev.data);
-        worker.onerror = (ev) => reject(ev);
-        worker.postMessage({ url: repo.databaseUrl });
+        timer = setTimeout(
+          () => reject(new Error("Taste model worker did not reply before the deadline")),
+          TRAINING_TIMEOUT_MS
+        );
+        model.onmessage = (ev) => resolve(ev.data);
+        model.onerror = (ev) => reject(ev);
+        model.onmessageerror = (ev) => reject(ev);
+        model.postMessage({ url: repo.databaseUrl });
       });
       if (!reply.ok || !reply.result) {
         log.error("Taste model training failed", { error: reply.error });
@@ -200,10 +208,12 @@ function trainModel(): Promise<TrainResult | null> {
       Sentry.captureException(e);
       return null;
     } finally {
-      worker.terminate();
-      training = null;
+      clearTimeout(timer);
+      worker?.terminate();
     }
-  })();
+  })().finally(() => {
+    training = null;
+  });
   return training;
 }
 
