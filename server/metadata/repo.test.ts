@@ -94,25 +94,39 @@ test("claim takes a row only when it was never looked up or is stale", async () 
   expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
   expect(query!.sql).toContain('update "albums"');
-  expect(query!.sql).toContain('"meta_at"');
+  expect(query!.sql).toContain('set "meta_claimed_at"');
   expect(query!.sql).toContain('"albums"."id" =');
   expect(query!.sql).toContain('"albums"."meta_at" is null');
+  expect(query!.sql).toContain('"albums"."meta_claimed_at" is null');
   expect(query!.sql).toContain("returning");
   expect(query!.params[1]).toBe(5);
   expect(query!.params[2]).toBe(100);
+});
+
+test("a finished lookup is fresh, and an unexplained failure is stale again within a day", async () => {
+  await repo.looked("track", 3);
+  await repo.lookupFailed("artist", 4, 30 * 86_400);
+
+  const [done, failed] = state.queries;
+  expect(done!.sql).toContain('set "meta_at" = $1, "meta_claimed_at" = $2');
+  expect(done!.params.slice(1)).toEqual([null, 3]);
+  expect(failed!.sql).toContain("GREATEST");
+  const retryAt = failed!.params[0] as number;
+  expect(Math.floor(Date.now() / 1000) - 30 * 86_400 + 86_400 - retryAt).toBeLessThanOrEqual(1);
 });
 
 test("claim reports a lost race when no row was updated", async () => {
   expect(await repo.claim("track", 5, 100)).toBe(false);
 });
 
-test("unclaim clears the lookup mark", async () => {
+test("unclaim frees the lookup without marking it looked up", async () => {
   await repo.unclaim("artist", 7);
 
   expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
   expect(query!.sql).toContain('update "artists"');
-  expect(query!.sql).toContain('"meta_at" =');
+  expect(query!.sql).toContain('set "meta_claimed_at" =');
+  expect(query!.sql).not.toContain('"meta_at"');
   expect(query!.params).toEqual([null, 7]);
 });
 
@@ -561,7 +575,8 @@ test("unlookedBatch runs the batched three-kind query", async () => {
   const [query] = state.queries;
   expect(query!.sql).toContain("with batch");
   expect(query!.sql).toContain("union all");
-  expect(query!.params).toEqual([1, 2, 3]);
+  expect(query!.sql).toContain('"meta_claimed_at" is null');
+  expect(query!.params).toEqual([expect.any(Number), 1, expect.any(Number), 2, expect.any(Number), 3]);
 });
 
 test("untypedAlbums selects albums with an id but no release type", async () => {

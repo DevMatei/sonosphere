@@ -1079,6 +1079,13 @@
       "when": 1796147148913,
       "tag": "0153_lease_fences",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796147360853,
+      "tag": "0154_metadata_claim_leases",
+      "breakpoints": true
     }
   ]
 }

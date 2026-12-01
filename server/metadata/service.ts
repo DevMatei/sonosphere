@@ -50,9 +50,17 @@ const quiet = (what: string) => (e: unknown) => {
   console.error(`metadata (${what}):`, e);
   Sentry.captureException(e);
 };
-const retryClaim = async (kind: "artist" | "album" | "track", id: number, e: unknown) => {
-  if (e instanceof src.Busy || isNetworkError(e) || isTransientS3(e)) await repo.unclaim(kind, id);
-};
+/** Runs a claimed lookup; only a finished one counts as fresh, and a passing failure frees it at once. */
+async function lookup(kind: "artist" | "album" | "track", id: number, fill: () => Promise<void>) {
+  try {
+    await fill();
+  } catch (e) {
+    if (e instanceof src.Busy || isNetworkError(e) || isTransientS3(e)) await repo.unclaim(kind, id);
+    else await repo.lookupFailed(kind, id, MONTH);
+    throw e;
+  }
+  await repo.looked(kind, id);
+}
 const later = (what: string, job: () => Promise<unknown>) => {
   job().catch(quiet(what));
 };
@@ -183,7 +191,7 @@ async function artistMbid(a: { mbid: string | null; name: string }): Promise<str
 }
 
 async function fillArtist(id: number): Promise<void> {
-  try {
+  await lookup("artist", id, async () => {
     const a = await repo.artistRow(id);
     if (!a) return;
     let mbid = await artistMbid(a);
@@ -193,10 +201,7 @@ async function fillArtist(id: number): Promise<void> {
     if (!a.imageId) await artistPhoto(a, mbid);
     // their covers come from the background loop
     if (mbid) await repo.addDiscography(id, await src.mbDiscography(mbid));
-  } catch (e) {
-    await retryClaim("artist", id, e);
-    throw e;
-  }
+  });
 }
 
 /** True when the copy of Spotify's catalogue has a picture; it knows no artist newer than early 2025. */
@@ -242,7 +247,7 @@ async function artistPhoto(
 }
 
 async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null, row?: AlbumRow): Promise<void> {
-  try {
+  await lookup("album", id, async () => {
     const al = row ?? (await repo.albumRow(id));
     if (!al) return;
     const found = hint !== undefined ? hint : al.mbid ? null : await src.mbAlbum(artist, al.title);
@@ -270,14 +275,11 @@ async function fillAlbum(id: number, artist: string, hint?: src.MbAlbum | null, 
       if (list.length) await repo.setTrackList(id, al.artistId, list);
     }
     if (!al.imageId) await findCover(id, mbid, spotify, lastfm, al);
-  } catch (e) {
-    await retryClaim("album", id, e);
-    throw e;
-  }
+  });
 }
 
 async function fillTrack(id: number, artist: string, row?: TrackRow): Promise<void> {
-  try {
+  await lookup("track", id, async () => {
     const t = row ?? (await repo.trackRow(id));
     if (!t || (t.duration && t.albumId)) return;
     // a track filed with its album (from a scrobble) shows that album's cover: fill the album if nobody has
@@ -296,10 +298,7 @@ async function fillTrack(id: number, artist: string, row?: TrackRow): Promise<vo
         ? await fileAlbum(t.artistId, artist, mb?.album ?? null, sp?.album ?? null)
         : await lastfmAlbum(t.artistId, artist, lf.album);
     if (albumId) await repo.attachTrack(id, albumId);
-  } catch (e) {
-    await retryClaim("track", id, e);
-    throw e;
-  }
+  });
 }
 
 /** Files the album Last.fm says a track is on, with its cover when Last.fm has one. */
@@ -329,12 +328,14 @@ async function fileAlbum(
   if (!sp) return null;
   const id = await repo.addAlbum(artistId, sp.title, sp.date);
   if (!(await repo.claim("album", id, now() - MONTH))) return id;
-  const al = await repo.albumRow(id);
-  if (al && !al.tracklistLocked) {
-    const list = await src.spTrackList(sp.id);
-    if (list.length) await repo.setTrackList(id, artistId, list);
-  }
-  if (al && !al.imageId) await findCover(id, null, async () => sp, albumOnLastfm(id, al.lfAt, artist, sp.title), al);
+  await lookup("album", id, async () => {
+    const al = await repo.albumRow(id);
+    if (al && !al.tracklistLocked) {
+      const list = await src.spTrackList(sp.id);
+      if (list.length) await repo.setTrackList(id, artistId, list);
+    }
+    if (al && !al.imageId) await findCover(id, null, async () => sp, albumOnLastfm(id, al.lfAt, artist, sp.title), al);
+  });
   return id;
 }
 

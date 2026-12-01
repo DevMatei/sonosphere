@@ -9,20 +9,41 @@ import { clean, first, norm, now } from "../util";
 type Kind = "artist" | "album" | "track";
 const table = { artist: artists, album: albums, track: tracks } as const;
 
-/** Marks the item as looked up now, so two processes (or two visitors) don't both fetch it. */
+const CLAIM_LEASE = 15 * 60;
+// an unexplained failure is tried again after this, instead of after the whole freshness window
+const FAILED_RETRY = 86_400;
+
+const unclaimed = (t: (typeof table)[Kind]) => or(isNull(t.metaClaimedAt), lt(t.metaClaimedAt, now() - CLAIM_LEASE));
+
+/** Leases the lookup, so two processes (or two visitors) don't both fetch it. */
 export async function claim(kind: Kind, id: number, staleBefore: number): Promise<boolean> {
   const t = table[kind];
   const rows = await db
     .update(t)
-    .set({ metaAt: now() })
-    .where(and(eq(t.id, id), or(isNull(t.metaAt), lt(t.metaAt, staleBefore))))
+    .set({ metaClaimedAt: now() })
+    .where(and(eq(t.id, id), or(isNull(t.metaAt), lt(t.metaAt, staleBefore)), unclaimed(t)))
     .returning({ id: t.id });
   return rows.length > 0;
 }
 
 export async function unclaim(kind: Kind, id: number): Promise<void> {
   const t = table[kind];
-  await db.update(t).set({ metaAt: null }).where(eq(t.id, id));
+  await db.update(t).set({ metaClaimedAt: null }).where(eq(t.id, id));
+}
+
+export async function looked(kind: Kind, id: number): Promise<void> {
+  const t = table[kind];
+  await db.update(t).set({ metaAt: now(), metaClaimedAt: null }).where(eq(t.id, id));
+}
+
+/** Leaves the item stale again a day from now, for failures that may or may not last. */
+export async function lookupFailed(kind: Kind, id: number, staleAfter: number): Promise<void> {
+  const t = table[kind];
+  const metaAt = Math.min(now(), now() - staleAfter + FAILED_RETRY);
+  await db
+    .update(t)
+    .set({ metaAt: sql`GREATEST(COALESCE(${t.metaAt}, 0), ${metaAt})`, metaClaimedAt: null })
+    .where(eq(t.id, id));
 }
 
 export const addArtist = (name: string, mbid?: string) =>
@@ -498,13 +519,14 @@ export const unlookedBatch = (artistLimit: number, albumLimit: number, trackLimi
   db.execute<{ kind: Kind; id: number; artist: string | null }>(sql`
     with batch(kind, id, artist_id) as (
       (select 'artist', ${artists.id}, null::integer from ${artists}
-       where ${artists.metaAt} is null order by ${artists.id} limit ${artistLimit})
+       where ${artists.metaAt} is null and ${unclaimed(artists)} order by ${artists.id} limit ${artistLimit})
       union all
       (select 'album', ${albums.id}, ${albums.artistId} from ${albums}
-       where ${albums.metaAt} is null and ${albums.mbid} is null order by ${albums.id} limit ${albumLimit})
+       where ${albums.metaAt} is null and ${albums.mbid} is null and ${unclaimed(albums)}
+       order by ${albums.id} limit ${albumLimit})
       union all
       (select 'track', ${tracks.id}, ${tracks.artistId} from ${tracks}
-       where ${tracks.metaAt} is null and (${tracks.albumId} is null or ${tracks.duration} = 0)
+       where ${tracks.metaAt} is null and (${tracks.albumId} is null or ${tracks.duration} = 0) and ${unclaimed(tracks)}
        order by ${tracks.id} limit ${trackLimit})
     )
     select batch.kind, batch.id, ${artists.name} as artist

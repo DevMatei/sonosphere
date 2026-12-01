@@ -17,6 +17,7 @@ const state = {
   exclusiveMiss: false,
   claimKinds: new Set(["artist", "album", "track"]),
   artistRows: new Map<number, Record<string, unknown>>(),
+  artistRowError: null as Error | null,
   albumRows: new Map<number, Record<string, unknown>>(),
   trackRows: new Map<number, Record<string, unknown>>(),
   albumByMbid: null as Record<string, unknown> | null,
@@ -185,6 +186,8 @@ mock.module("./repo", () => ({
     return state.claimKinds.has(kind);
   },
   unclaim: async (...args: unknown[]) => record("unclaim", ...args),
+  looked: async (...args: unknown[]) => record("looked", ...args),
+  lookupFailed: async (...args: unknown[]) => record("lookupFailed", ...args),
   addArtist: async (...args: unknown[]) => {
     record("addArtist", ...args);
     return state.ids.artist;
@@ -199,6 +202,7 @@ mock.module("./repo", () => ({
   },
   artistRow: async (id: number) => {
     record("artistRow", id);
+    if (state.artistRowError) throw state.artistRowError;
     return (state.artistRows.get(id) ?? null) as never;
   },
   albumRow: async (id: number) => {
@@ -400,6 +404,7 @@ beforeEach(() => {
   state.exclusiveMiss = false;
   state.claimKinds = new Set(["artist", "album", "track"]);
   state.artistRows.clear();
+  state.artistRowError = null;
   state.albumRows.clear();
   state.trackRows.clear();
   state.albumByMbid = null;
@@ -804,6 +809,24 @@ test("refresh claims a stale entry and cools down afterwards", async () => {
   expect(calls("exclusive")[0]!.args).toEqual(["meta-refresh:artist:10", 30_000]);
   expect(calls("claim")[0]!.args[0]).toBe("artist");
   expect(state.sets).toContainEqual({ key: "meta-refresh:artist:10", value: 1, ttl: 60_000 });
+});
+
+test("a claimed lookup counts as fresh only once it finishes", async () => {
+  state.artistRows.set(10, rows.artist());
+  service.refresh(viewer(), "artist", { id: 10, metaAt: 1 } as never);
+  await settle();
+
+  expect(calls("looked").map((c) => c.args)).toEqual([["artist", 10]]);
+  expect(calls("lookupFailed")).toHaveLength(0);
+});
+
+test("an unexplained lookup failure is retried long before the freshness window ends", async () => {
+  state.artistRowError = new Error("connection reset mid-lookup");
+  service.refresh(viewer(), "artist", { id: 10, metaAt: 1 } as never);
+  await settle();
+
+  expect(calls("lookupFailed").map((c) => c.args)).toEqual([["artist", 10, 30 * 86_400]]);
+  expect(calls("looked")).toHaveLength(0);
 });
 
 test("refresh stops when another process already holds the cooldown", async () => {

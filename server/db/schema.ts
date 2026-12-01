@@ -321,6 +321,8 @@ export const artists = pgTable(
     mbid: text(),
     spotifyId: text("spotify_id"),
     metaAt: integer("meta_at"),
+    // a lookup in progress; it lapses on its own if the worker dies
+    metaClaimedAt: integer("meta_claimed_at"),
     // Spotify is asked once, never again after a real answer
     spAt: integer("sp_at"),
     // Wikidata is asked again after a month: photos get added there
@@ -379,6 +381,8 @@ export const albums = pgTable(
     // set once an admin edits the track list, so scrobbles no longer add to it
     tracklistLocked: boolean("tracklist_locked").default(false).notNull(),
     metaAt: integer("meta_at"),
+    // a lookup in progress; it lapses on its own if the worker dies
+    metaClaimedAt: integer("meta_claimed_at"),
     coverAt: integer("cover_at"),
     spAt: integer("sp_at"),
     lfAt: integer("lf_at"),
@@ -491,6 +495,8 @@ export const tracks = pgTable(
     localPlaycount: big("local_playcount").default(0).notNull(),
     basePlaycount: big("base_playcount").default(0).notNull(),
     metaAt: integer("meta_at"),
+    // a lookup in progress; it lapses on its own if the worker dies
+    metaClaimedAt: integer("meta_claimed_at"),
     spAt: integer("sp_at"),
     lfAt: integer("lf_at"),
   },
