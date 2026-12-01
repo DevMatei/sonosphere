@@ -107,7 +107,7 @@ beforeAll(async () => {
   const dist = join(root, "dist");
   mkdirSync(join(dist, "assets"), { recursive: true });
   mkdirSync(join(dist, "icons", "brand"), { recursive: true });
-  writeFileSync(join(dist, "index.html"), shell());
+  writeFileSync(join(dist, "index.html"), shell("<!--app-shell--><!--/app-shell-->"));
   writeFileSync(join(dist, "home.html"), shell("__SHELL_HOME__"));
   writeFileSync(join(dist, "staff.json"), JSON.stringify({ scripts: ["assets/staff.js"] }));
   writeFileSync(join(dist, "assets", "app.js"), "console.log('app')");
@@ -172,6 +172,23 @@ test("merges crawler, icon, asset and shell routes", () => {
   expect(map["/apple-touch-icon.png"]).toBeFunction();
   expect(routes["/assets/*"]).toBeFunction();
   expect(routes["/*"]).toBeFunction();
+});
+
+test("guidelines serves an English SSR root without viewer data even for a signed-in request", async () => {
+  state.viewer = viewer();
+  state.viewerError = new Error("guidelines must not resolve the viewer");
+  state.locale = "ar";
+  const response = await get("/guidelines", { "Accept-Language": "ar" });
+  const html = await response.text();
+  expect(response.status).toBe(200);
+  expect(html).toContain('<html lang="en">');
+  expect(html).toContain('id="root" data-ssr="guidelines"');
+  expect(html).toContain("Community Guidelines");
+  expect(html).toContain("11. Changes");
+  expect(html).toContain('window.__ME={"user":null}');
+  expect(html).not.toContain('"username":"listener"');
+  expect(html).not.toContain("content:Page");
+  expect(response.headers.get("content-security-policy")).toContain(`'nonce-${nonceOf(html)}'`);
 });
 
 test("serves public assets with long-lived caching and revalidation", async () => {

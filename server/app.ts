@@ -16,6 +16,7 @@ import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
 import { IMPORT_WORKER_PATH } from "../shared/import-worker";
 import { logger } from "../shared/log";
+import { guidelinesShell } from "./guidelines";
 
 type Asset = { file: ReturnType<typeof Bun.file>; staff: boolean };
 type Dist = { assets: Map<string, Asset>; html: string; guestHome: string };
@@ -90,6 +91,7 @@ function compileShell(html: string, lang: string) {
 export async function appRoutes() {
   const { assets, html, guestHome } = await load();
   const renderShell = compileShell(html, "en");
+  const renderGuidelines = compileShell(guidelinesShell(html), "en");
   const guestShells = new Map(
     await Promise.all(
       LOCALES.map(async (locale) => {
@@ -117,6 +119,17 @@ export async function appRoutes() {
     const doc = url.pathname.replace(/\/+$/, "").toLowerCase();
     if (doc === "/developers" || doc === "/help") {
       return docResponse(req, doc);
+    }
+    if (doc === "/guidelines") {
+      const nonce = crypto.randomUUID().replaceAll("-", "");
+      const seo = await pageSeo(url, false);
+      return new Response(renderGuidelines("", seoHead(seo, nonce), "", GUEST_DATA, nonce), {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": policy(nonce),
+          "Cache-Control": "public, max-age=0, must-revalidate",
+        },
+      });
     }
     const match = /^\/user\/([^/]+)/.exec(url.pathname);
     let profile: User | null | undefined;
