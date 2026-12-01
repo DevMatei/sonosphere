@@ -885,43 +885,52 @@ function Pages() {
 
 function LookAhead() {
   const { pathname, search } = useLocation();
+  const cancelOnNavigation = useRef<() => void>(undefined);
 
   useEffect(() => {
     const root = document.getElementById("root");
     if (!root) return;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let source: "pointer" | "focus" | undefined;
+    let intent: { anchor: HTMLAnchorElement; source: "pointer" | "focus" } | undefined;
     let pending: string | undefined;
     const cancel = () => {
       clearTimeout(timer);
-      source = undefined;
+      intent = undefined;
       if (pending) cancelPrefetch(pending);
       pending = undefined;
     };
     const onIntent = (event: Event) => {
-      const nextSource = event.type.startsWith("pointer") ? "pointer" : "focus";
-      if (event.type !== "pointerover" && event.type !== "focusin") {
-        if (source === nextSource) cancel();
-        return;
-      }
+      const source = event.type.startsWith("pointer") ? "pointer" : "focus";
       const target = event.target;
       if (!(target instanceof Element)) return;
+      if (event.type !== "pointerover" && event.type !== "focusin") {
+        if (intent?.source !== source || !intent.anchor.contains(target)) return;
+        const related = "relatedTarget" in event ? event.relatedTarget : null;
+        if (!(related instanceof Node && intent.anchor.contains(related))) cancel();
+        return;
+      }
+      const anchor = target.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement) || anchor === intent?.anchor || !root.contains(anchor)) return;
+      const { pathname, search } = anchor;
+      if (
+        !canPrefetch() ||
+        anchor.origin !== location.origin ||
+        anchor.target ||
+        anchor.hasAttribute("download") ||
+        isServerLink(pathname) ||
+        pathname.startsWith("/api/") ||
+        pathname + search === location.pathname + location.search
+      )
+        return;
       cancel();
-      source = nextSource;
-      // Resolve the link only after the pointer or focus settles.
+      intent = { anchor, source };
       timer = setTimeout(() => {
-        source = undefined;
-        if (!canPrefetch() || !root.contains(target)) return;
-        const a = target.closest("a[href]");
-        if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin || a.target || a.hasAttribute("download"))
-          return;
-        if (isServerLink(a.pathname) || a.pathname.startsWith("/api/") || a.pathname + a.search === pathname + search)
-          return;
-        chunkFor(a.pathname)?.().catch((e) => {
-          log.debug("could not prefetch page chunk", { path: a.pathname, error: e });
+        if (!canPrefetch() || !root.contains(anchor)) return;
+        chunkFor(pathname)?.().catch((e) => {
+          log.debug("could not prefetch page chunk", { path: pathname, error: e });
         });
-        const path = apiFor(a.pathname);
+        const path = apiFor(pathname);
         if (path) {
           pending = path;
           prefetch(path, { artwork: true });
@@ -930,11 +939,15 @@ function LookAhead() {
     };
     const events = ["pointerover", "pointerout", "pointercancel", "focusin", "focusout"];
     for (const event of events) root.addEventListener(event, onIntent, { passive: true });
+    cancelOnNavigation.current = cancel;
     return () => {
+      cancelOnNavigation.current = undefined;
       cancel();
       for (const event of events) root.removeEventListener(event, onIntent);
     };
-  }, [pathname, search]);
+  }, []);
+
+  useEffect(() => cancelOnNavigation.current?.(), [pathname, search]);
 
   return null;
 }
