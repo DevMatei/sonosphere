@@ -104,6 +104,7 @@ const filterFields = [
   ["albumArtist", "user.libraryAlbumArtist"],
   ["source", "user.librarySource"],
 ] as const;
+const reportFilters = ["artistId", "albumId", "trackId"] as const;
 
 function LibraryFilters() {
   const [sp] = useSearchParams();
@@ -114,7 +115,7 @@ function LibraryFilters() {
 function LibraryFilterForm({ values }: { values: string[] }) {
   const [sp, setSp] = useSearchParams();
   const [draft, setDraft] = useState(values);
-  const active = values.some(Boolean);
+  const active = values.some(Boolean) || reportFilters.some((key) => sp.has(key));
   const sourceList = "library-sources";
 
   const apply = (event: FormEvent<HTMLFormElement>) => {
@@ -134,6 +135,7 @@ function LibraryFilterForm({ values }: { values: string[] }) {
   const clear = () => {
     const next = new URLSearchParams(sp);
     for (const [key] of filterFields) next.delete(key);
+    for (const key of reportFilters) next.delete(key);
     next.delete("page");
     next.delete("before");
     setSp(next);
@@ -188,7 +190,10 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
   const album = sp.get("album");
   const albumArtist = sp.get("albumArtist");
   const source = sp.get("source");
-  const params = { name, page, limit: 50, ...range, artist, album, albumArtist, source };
+  const artistId = sp.get("artistId");
+  const albumId = sp.get("albumId");
+  const trackId = sp.get("trackId");
+  const params = { name, page, limit: 50, ...range, artist, album, albumArtist, source, artistId, albumId, trackId };
   const q = useApi<UserRecent | UserTop>(
     kind === "scrobbles"
       ? `/user/recent${qs({ ...params, scrobble: linkedScrobble, before })}`
@@ -238,6 +243,9 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
     album,
     albumArtist,
     source,
+    artistId,
+    albumId,
+    trackId,
     selectedScrobble,
     linkedScrobble,
     stopPicking,

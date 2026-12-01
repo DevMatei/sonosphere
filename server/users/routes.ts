@@ -47,6 +47,9 @@ const MAX_LIBRARY_OFFSET = 10_000;
 const positiveId = (n: number | null): n is number => n !== null && n > 0 && n <= 2147483647;
 
 async function libraryFilters(q: URLSearchParams): Promise<listening.Scope> {
+  const artistId = int(q.get("artistId"));
+  const albumId = int(q.get("albumId"));
+  const trackId = int(q.get("trackId"));
   const artist = clean(q.get("artist"));
   const album = clean(q.get("album"));
   const albumArtist = clean(q.get("albumArtist"));
@@ -55,9 +58,10 @@ async function libraryFilters(q: URLSearchParams): Promise<listening.Scope> {
     album && albumArtist ? requireAlbum(albumArtist, album) : null,
   ]);
   return {
-    artistId: artistRow?.id,
-    albumId: albumRow?.id,
-    albumTitle: albumRow ? undefined : album || undefined,
+    artistId: positiveId(artistId) ? artistId : artistRow?.id,
+    albumId: positiveId(albumId) ? albumId : albumRow?.id,
+    trackId: positiveId(trackId) ? trackId : undefined,
+    albumTitle: albumRow || positiveId(albumId) ? undefined : album || undefined,
     source: clean(q.get("source")) || undefined,
   };
 }
