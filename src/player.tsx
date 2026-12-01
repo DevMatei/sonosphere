@@ -29,7 +29,7 @@ import { isPlaybackSource, PLAYBACK_SOURCES, type PlaybackSource } from "../shar
 import type { Station as StationReply } from "../shared/stations";
 import type { SpotifyStatus } from "../shared/spotify";
 import type { MusicAuth, MusicSource, MusicStatus } from "../shared/music";
-import type { VideoLookup } from "../shared/video";
+import type { VideoLookup, VideoLookupMode } from "../shared/video";
 import {
   artId,
   isTrack,
@@ -42,6 +42,8 @@ import {
 import { musicAlbumUrl, musicCoverUrl, musicDirectAllowed, musicMatches, musicStreamUrl } from "./music";
 
 export type PTrack = { title: string; artist: string; album?: string | null; image?: string | null; duration?: number };
+const videoPath = (track: PTrack, mode?: VideoLookupMode) =>
+  `/video${qs({ artist: track.artist, track: track.title, mode })}`;
 /** "saved": restored after a reload, waiting for a press of play (browsers don't let pages autoplay). */
 type Status = "finding" | "ready" | "missing" | "saved";
 /** Whether play/pause acts on the current track rather than starting it afresh. */
@@ -756,11 +758,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }));
       return true;
     };
-    const playVideo = async () => {
-      const ids = await api<VideoLookup>(`/video${qs({ artist: t.artist, track: t.title })}`).then(
-        (r) => r.videoIds || [],
-        (): string[] => []
-      );
+    const startVideo = (ids: string[]) => {
       if (!ids[0] || stale()) return false;
       cands.current = ids;
       setState((s) => ({ ...s, videoId: ids[0]!, source: "youtube", music: null, status: "ready", playing: true }));
@@ -771,6 +769,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         });
       }
       return true;
+    };
+    let videoPending = false;
+    const playVideo = async () => {
+      const result = await api<VideoLookup>(videoPath(t)).catch(() => null);
+      videoPending = !!result?.pending;
+      return startVideo(result?.videoIds ?? []);
+    };
+    const waitForVideo = async () => {
+      videoPending = false;
+      const signal = AbortSignal.timeout(10_000);
+      for (const delay of [400, 800, 1400, 2400, 3400]) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (stale() || signal.aborted) return false;
+        const result = await api<VideoLookup>(videoPath(t, "cache"), { signal }).catch(() => null);
+        if (!result?.pending) return startVideo(result?.videoIds ?? []);
+      }
+      return false;
     };
     const playMusic = async () => {
       const auth = await musicAuth();
@@ -821,12 +836,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       trying = true;
       try {
         for (let source = tryOrder.shift(); source; source = tryOrder.shift()) {
-          const played = await players[source]().catch(() => false);
+          let played = await players[source]().catch(() => false);
+          if (stale()) return;
+          if (source === "youtube" && videoPending && resumed === "youtube") played = await waitForVideo();
           if (stale()) return;
           if (!played) continue;
           if (source !== "spotify") closeSpotify();
           return;
         }
+        if (videoPending && (await waitForVideo())) {
+          closeSpotify();
+          return;
+        }
+        if (stale()) return;
         closeSpotify();
         setState((s) => ({ ...s, status: "missing", playing: false, source: null }));
       } finally {
@@ -836,6 +858,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     fallBack.current();
   };
   const next = () => start(ref.current.queue, ref.current.index + 1);
+  const upcoming = state.queue[state.index + 1];
+  const videoPrefetch =
+    upcoming && state.source === "youtube" && state.status === "ready" ? videoPath(upcoming, "prefetch") : null;
+  useEffect(() => {
+    if (videoPrefetch) void api<VideoLookup>(videoPrefetch).catch(() => {});
+  }, [videoPrefetch]);
 
   const reorder = (next: PlaybackSource[], selected?: PlaybackSource) => {
     const previous = orderRef.current;
