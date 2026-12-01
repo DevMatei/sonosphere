@@ -5375,8 +5375,8 @@
   .tabs.sub button.active,
   .tabs.sub a.active:hover,
   .tabs.sub button.active:hover {
-    background: var(--ink);
-    color: var(--bg);
+    background: var(--sun);
+    color: var(--on-sun);
     font-weight: 500;
   }
   .hero-tabs {
