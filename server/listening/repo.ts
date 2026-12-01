@@ -60,6 +60,8 @@ import { SCROBBLE_CHANGE_LOCK } from "./change-lock";
 import { lifetimeRecentKey, recentTotals } from "./recent-cache";
 import { listeningChanged, listeningChangedMany } from "../realtime";
 import type {
+  CorrectionExample,
+  CorrectionScopePreview,
   Counts,
   EditScope,
   ExportRow,
@@ -2051,6 +2053,37 @@ export async function scopeCounts(s: Scrobble): Promise<ScopeCounts> {
     WHERE ${scrobbles.userId} = ${s.userId}
   `);
   return counts;
+}
+
+function correctionExamples(userId: number, scope: SQL): Promise<CorrectionExample[]> {
+  return db
+    .select({
+      id: scrobbles.id,
+      track: tracks.title,
+      artist: artists.name,
+      album: albums.title,
+      playedAt: scrobbles.playedAt,
+    })
+    .from(scrobbles)
+    .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
+    .innerJoin(artists, eq(artists.id, scrobbles.artistId))
+    .leftJoin(albums, eq(albums.id, scrobbles.albumId))
+    .where(and(eq(scrobbles.userId, userId), scope))
+    .orderBy(desc(scrobbles.playedAt), desc(scrobbles.id))
+    .limit(3);
+}
+
+export async function correctionScopePreview(s: Scrobble): Promise<CorrectionScopePreview> {
+  const [counts, track, album, artist, sourceAlbum] = await Promise.all([
+    scopeCounts(s),
+    correctionExamples(s.userId, eq(scrobbles.trackId, s.trackId)),
+    s.albumId === null ? [] : correctionExamples(s.userId, eq(scrobbles.albumId, s.albumId)),
+    correctionExamples(s.userId, eq(scrobbles.artistId, s.artistId)),
+    s.albumId === null
+      ? null
+      : first(db.select({ title: albums.title }).from(albums).where(eq(albums.id, s.albumId)).limit(1)),
+  ]);
+  return { ...counts, sourceAlbum: sourceAlbum?.title ?? null, examples: { track, album, artist } };
 }
 
 /** False when the listener already has that track at the same second. */

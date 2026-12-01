@@ -9,9 +9,9 @@ import * as repo from "./repo";
 import { editScrobble, editScrobbles, importLoved, scrobbleMany, setNowPlaying, type ScrobbleInput } from "./service";
 import type { Ok } from "../../shared/auth";
 import type {
+  CorrectionScopePreview,
   Loved,
   LovedImported,
-  ScopeCounts,
   ScrobbleEdited,
   ScrobbleResponse,
   ScrobblesDeleted,
@@ -67,7 +67,9 @@ router.delete<Ok>("/api/scrobble/:id", async (c) => {
   return { ok: true };
 });
 
-router.get<ScopeCounts>("/api/scrobble/:id/scope", async (c) => repo.scopeCounts(await ownScrobble(c)));
+router.get<CorrectionScopePreview>("/api/scrobble/:id/scope", async (c) =>
+  repo.correctionScopePreview(await ownScrobble(c))
+);
 
 router.patch<ScrobbleEdited>("/api/scrobble/:id", async (c) => {
   const s = await ownScrobble(c);

@@ -127,6 +127,17 @@ export type ScrobbleResponse = {
 };
 export type EditScope = "track" | "album" | "artist";
 export type ScopeCounts = { track: number; album: number; artist: number };
+export type CorrectionExample = {
+  id: number;
+  track: string;
+  artist: string;
+  album: string | null;
+  playedAt: number;
+};
+export type CorrectionScopePreview = ScopeCounts & {
+  sourceAlbum: string | null;
+  examples: Record<EditScope, CorrectionExample[]>;
+};
 export type ScrobbleEdited = { ok: true; changed: number };
 export type ScrobblesDeleted = { deleted: number };
 export type LovedImported = { accepted: number; ignored: number };

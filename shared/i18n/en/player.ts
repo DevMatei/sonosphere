@@ -138,6 +138,17 @@ export default {
   scopeAlbum: { one: "All {count} scrobbles from this album", other: "All {count} scrobbles from this album" },
   scopeArtist: { one: "All {count} scrobbles by this artist", other: "All {count} scrobbles by this artist" },
   applyTo: "Apply to",
+  correctionPreview: "Correction preview",
+  correctionScopeSummary: {
+    one: "Showing {shown} of {count} matching scrobble",
+    other: "Showing {shown} of {count} matching scrobbles",
+  },
+  correctionExample: "{track} by {artist} · {album}",
+  correctionNoAlbum: "No album",
+  correctionBefore: "Before: {names}",
+  correctionAfter: "After: {names}",
+  correctionIncomplete: "Fill in the required fields to preview the result.",
+  correctionDuplicates: "Plays of the same track at the same time may be combined.",
   scopeArtistNote:
     "Every scrobble of {artist} in your library moves to the artist you enter. Track and album names stay as they are.",
   scopeAlbumNote: "Every scrobble from {album} gets this artist and album. Track names stay as they are.",

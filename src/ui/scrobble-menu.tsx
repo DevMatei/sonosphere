@@ -8,8 +8,10 @@ import { api, copyText, dateTime, invalidateAll, refreshListening, useApi, useAu
 import { useAction } from "./base";
 import { t, tx } from "../i18n";
 import type { Ok } from "../../shared/auth";
-import type { EditScope, RecentTrack, ScopeCounts, ScrobbleEdited } from "../../shared/listening";
+import type { CorrectionScopePreview, EditScope, RecentTrack, ScrobbleEdited } from "../../shared/listening";
 import { scrobbleUrl } from "../../shared/paths";
+
+import { CorrectionPreview } from "./scrobble-correction-preview";
 
 type Scope = "one" | EditScope;
 const toScope = (v: string): Scope => (v === "track" || v === "album" || v === "artist" ? v : "one");
@@ -144,7 +146,7 @@ function EditScrobble({ row, onClose, onSaved }: { row: RecentTrack; onClose: ()
   const [f, setF] = useState({ artist: row.artist, track: row.title, album: row.album || "" });
   const [scope, setScope] = useState<Scope>("one");
   const act = useAction();
-  const counts = useApi<ScopeCounts>(`/scrobble/${row.id}/scope`).data;
+  const counts = useApi<CorrectionScopePreview>(`/scrobble/${row.id}/scope`).data;
 
   const field = (k: keyof typeof f, label: string) => (
     <label>
@@ -201,6 +203,7 @@ function EditScrobble({ row, onClose, onSaved }: { row: RecentTrack; onClose: ()
             {row.album ? t("player.scopeAlbumNote", { album: row.album }) : t("player.scopeThisAlbumNote")}
           </p>
         )}
+        {scope !== "one" && counts && <CorrectionPreview scope={scope} draft={f} preview={counts} />}
         {act.note}
         <Button kind="btn" loading={act.busy}>
           {n > 1 ? t("player.updateScrobbles", { count: n }) : t("player.save")}
