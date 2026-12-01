@@ -41,9 +41,9 @@ const proxy = drizzle(async (query, params) => {
       return [[state.week.now, state.week.before]];
     }
     if (text.includes("pg_class")) return state.siteTotalsRows as unknown as Row[];
+    if (text.includes('"friend_loves_page"')) return state.friendLoveRows;
     if (text.includes('from "follows"') && text.includes('"follows"."followee_id"')) return state.followRows;
     if (text.includes('from "user_equipped"')) return state.cosmeticRows;
-    if (text.includes('from "loved_tracks"') && text.includes('"follows"."follower_id"')) return state.friendLoveRows;
     if (text.startsWith('select "track_id" from "loved_tracks"')) return state.lovedRows;
     if (text.includes("listener_stats")) return state.listenerRows;
     if (text.includes('from "scrobbles"') && text.includes('group by "scrobbles"."user_id", "scrobbles"."artist_id"')) {
@@ -256,6 +256,7 @@ test("friend loves pass through when the viewer's own loves do not matter", asyn
   const rows = await friendLoves(7, 8);
 
   expect(state.queries[0]!.sql).toContain('"loved_tracks"."created_at" >=');
+  expect(state.queries[0]!.sql).toContain("join lateral");
   expect(rows).toEqual([
     {
       id: 9,

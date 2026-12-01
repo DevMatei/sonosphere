@@ -486,7 +486,27 @@ export const openFollowees = async (userId: number): Promise<PublicUser[]> =>
 const FRIEND_LOVE_DAYS = 30;
 
 export async function friendLoves(userId: number, limit: number): Promise<FriendLove[]> {
+  const loves = db
+    .select({ trackId: lovedTracks.trackId, lovedAt: lovedTracks.createdAt })
+    .from(lovedTracks)
+    .where(
+      and(eq(lovedTracks.userId, follows.followeeId), gte(lovedTracks.createdAt, now() - FRIEND_LOVE_DAYS * 86400))
+    )
+    .orderBy(desc(lovedTracks.createdAt), desc(lovedTracks.trackId))
+    .limit(limit)
+    .as("followee_loves");
+  const picked = db.$with("friend_loves_page").as(
+    db
+      .select({ userId: follows.followeeId, trackId: loves.trackId, lovedAt: loves.lovedAt })
+      .from(follows)
+      .innerJoin(users, eq(users.id, follows.followeeId))
+      .innerJoinLateral(loves, sql`true`)
+      .where(and(eq(follows.followerId, userId), eq(users.privateListening, false), eq(users.banned, false)))
+      .orderBy(desc(loves.lovedAt), desc(follows.followeeId), desc(loves.trackId))
+      .limit(limit)
+  );
   const page = await db
+    .with(picked)
     .select({
       id: tracks.id,
       title: tracks.title,
@@ -494,24 +514,15 @@ export async function friendLoves(userId: number, limit: number): Promise<Friend
       artist: artists.name,
       album: albums.title,
       image: trackImage(),
-      lovedAt: lovedTracks.createdAt,
+      lovedAt: picked.lovedAt,
       user: users.username,
       userImage: users.imageId,
     })
-    .from(lovedTracks)
-    .innerJoin(follows, and(eq(follows.followeeId, lovedTracks.userId), eq(follows.followerId, userId)))
-    .innerJoin(users, eq(users.id, lovedTracks.userId))
-    .innerJoin(tracks, eq(tracks.id, lovedTracks.trackId))
+    .from(picked)
+    .innerJoin(users, eq(users.id, picked.userId))
+    .innerJoin(tracks, eq(tracks.id, picked.trackId))
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .where(
-      and(
-        eq(users.privateListening, false),
-        eq(users.banned, false),
-        gte(lovedTracks.createdAt, now() - FRIEND_LOVE_DAYS * 86400)
-      )
-    )
-    .orderBy(desc(lovedTracks.createdAt))
-    .limit(limit);
+    .orderBy(desc(picked.lovedAt), desc(picked.userId), desc(picked.trackId));
   return withLoved(page, userId, "id");
 }
