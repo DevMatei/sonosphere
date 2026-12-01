@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNull, lt, lte, min, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, lte, min, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as Sentry from "@sentry/bun";
 import { db } from "../db/client";
 import { relayMirrors } from "../db/schema";
@@ -114,11 +115,18 @@ export async function drainRelayMirrors(): Promise<void> {
   const at = now();
   await db.delete(relayMirrors).where(and(eq(relayMirrors.ready, false), lt(relayMirrors.createdAt, at - 86_400)));
   const ready = and(eq(relayMirrors.ready, true), isNull(relayMirrors.failedAt), lte(relayMirrors.nextAt, at));
+  const retry = alias(relayMirrors, "retry");
+  const coolingDown = db
+    .select({ id: retry.id })
+    .from(retry)
+    .where(
+      and(eq(retry.userId, relayMirrors.userId), eq(retry.ready, true), isNull(retry.failedAt), gt(retry.nextAt, at))
+    );
   const users = db.$with("due_relay_users").as(
     db
       .select({ userId: relayMirrors.userId })
       .from(relayMirrors)
-      .where(ready)
+      .where(and(ready, notExists(coolingDown)))
       .groupBy(relayMirrors.userId)
       .orderBy(asc(min(relayMirrors.nextAt)), asc(min(relayMirrors.id)), asc(relayMirrors.userId))
       .limit(CONCURRENT_USERS)

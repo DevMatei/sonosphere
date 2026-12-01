@@ -304,7 +304,7 @@ suite("catalog, image and search integration", () => {
     expect(remaining.map(({ id }) => id)).not.toContain(incomplete);
     await db
       .update(tracks)
-      .set({ metaAt: due - 1 })
+      .set({ metaClaimedAt: now() - 16 * 60 })
       .where(eq(tracks.id, incomplete));
     expect(await metadata.claim("track", incomplete, due)).toBe(true);
     await metadata.setTrack(incomplete, { duration: 140 });

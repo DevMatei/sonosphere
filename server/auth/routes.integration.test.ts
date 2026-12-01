@@ -344,6 +344,8 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     await db
       .insert(scrobbles)
       .values(Array.from({ length: 50 }, (_, i) => ({ userId, trackId, artistId, playedAt: playedAt + i + 1 })));
+    const { listeningChanged } = await import("../realtime");
+    listeningChanged(userId, "scrobbles");
     const latest = (await (await call(recent)).json()) as { items: { id: number }[]; total: number };
     expect(latest.total).toBe(51);
     expect(latest.items.map((item) => item.id)).not.toContain(id);

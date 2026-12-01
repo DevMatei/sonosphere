@@ -85,7 +85,8 @@ integration("shutdown stops new jobs and retains the lease until the writer sett
        console.log(await exclusive('another-job', 30000, async () => 'unexpected') === null ? 'closed' : 'ran');
        await Bun.stdin.text();
      });
-     await drained;`,
+     await drained;
+     process.exit(0);`,
     name
   );
   const reader = owner.stdout.getReader();
