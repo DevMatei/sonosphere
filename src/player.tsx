@@ -387,8 +387,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const station = useRef<(Station & { loading: boolean }) | null>(
     state.station && { ...state.station, loading: false }
   );
-  // the most recently chosen station, so a slower earlier request can't replace it
-  const stationSeq = useRef(0);
+  const stationRequest = useRef<AbortController | null>(null);
   // where to start the track: after a reload, or where the source that failed left off
   const from = useRef(0);
   // tries the current track's next source when the one playing it fails
@@ -406,6 +405,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(
     () => () => {
       lookup.current?.abort();
+      stationRequest.current?.abort();
       run.current.token++;
       fallBack.current = () => {};
       audio.current?.pause();
@@ -1081,7 +1081,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     closeSpotify(me?.id);
     resetSpotifyToken();
     run.current = { token: run.current.token + 1, listened: 0, startedAt: 0, nextTry: 0 };
-    stationSeq.current++;
+    stationRequest.current?.abort();
     fallBack.current = () => {};
     cands.current = [];
     orderSave.current = { chain: Promise.resolve(), n: 0 };
@@ -1207,6 +1207,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     else start(s.queue, s.index - 1);
   };
   const close = () => {
+    stationRequest.current?.abort();
     start([], 0);
     const player = audio.current;
     if (player) {
@@ -1259,16 +1260,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const actions = useMemo<PlayerActions>(
     () => ({
       play: (q, i = 0, at = 0) => {
-        stationSeq.current++;
+        stationRequest.current?.abort();
         station.current = null;
         start(q, i, at);
       },
       playStation: async (path) => {
-        const token = ++stationSeq.current;
-        const r = await api<StationReply>(path);
-        if (stationSeq.current !== token) return;
-        station.current = { path, title: r.title, loading: false };
-        start(r.tracks, 0);
+        stationRequest.current?.abort();
+        const request = new AbortController();
+        stationRequest.current = request;
+        try {
+          const r = await api<StationReply>(path, { signal: request.signal });
+          if (request.signal.aborted) return;
+          station.current = { path, title: r.title, loading: false };
+          start(r.tracks, 0);
+        } catch (error) {
+          if (!request.signal.aborted) throw error;
+        } finally {
+          if (stationRequest.current === request) stationRequest.current = null;
+        }
       },
       toggle,
       seek,
