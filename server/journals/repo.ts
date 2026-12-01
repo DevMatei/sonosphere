@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
 import { journals, shouts, users } from "../db/schema";
 import { first, now } from "../util";
@@ -20,6 +20,13 @@ export const journalsOf = (userId: number, limit: number, offset: number): Promi
     .offset(offset);
 
 export async function journalsWithCommentCounts(userId: number, limit: number, offset: number) {
+  // The comment count rides along with the page, so a listing costs one round trip instead of two.
+  const comments = sql<number>`(
+    SELECT count(*) FROM ${shouts}
+    WHERE ${shouts.targetId} = ${sql.raw(`"journals"."id"`)} AND ${isCountedJournalComment}
+  )::int`
+    .mapWith(Number)
+    .as("comments");
   const page = await db
     .select({
       id: journals.id,
@@ -29,6 +36,7 @@ export async function journalsWithCommentCounts(userId: number, limit: number, o
       createdAt: journals.createdAt,
       updatedAt: journals.updatedAt,
       total: sql<number>`count(*) over ()`.mapWith(Number).as("total"),
+      comments,
     })
     .from(journals)
     .where(eq(journals.userId, userId))
@@ -37,19 +45,8 @@ export async function journalsWithCommentCounts(userId: number, limit: number, o
     .offset(offset);
   if (page.length === 0) return { items: [], total: 0 };
 
-  const ids = page.map((journal) => journal.id);
-  const counts = await db
-    .select({ journalId: shouts.targetId, comments: count() })
-    .from(shouts)
-    .where(and(isCountedJournalComment, inArray(shouts.targetId, ids)))
-    .groupBy(shouts.targetId);
-  const countsById = new Map(counts.map(({ journalId, comments }) => [journalId, comments]));
-
   return {
-    items: page.map(({ total: _total, ...journal }) => ({
-      ...journal,
-      comments: countsById.get(journal.id) ?? 0,
-    })),
+    items: page.map(({ total: _total, ...journal }) => journal),
     total: page[0]!.total,
   };
 }

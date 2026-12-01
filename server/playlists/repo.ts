@@ -31,21 +31,25 @@ export async function playlistsOf(
   offset: number,
   search: string
 ): Promise<{ items: PlaylistCard[]; total: number }> {
-  const rows = await db
-    .select({
-      id: playlists.id,
-      title: playlists.title,
-      description: playlists.description,
-      createdAt: playlists.createdAt,
-      trackCount: playlists.trackCount,
-      total: sql<number>`count(*) over ()`.mapWith(Number),
-    })
-    .from(playlists)
-    .where(playlistFilter(userId, search))
-    .orderBy(desc(playlists.createdAt), desc(playlists.id))
-    .limit(limit)
-    .offset(offset);
-  const total = rows[0]?.total ?? (offset ? await playlistCount(userId, search) : 0);
+  // A deep page has no rows to carry the window count, so the count runs alongside the page instead of after it.
+  const [rows, fallback] = await Promise.all([
+    db
+      .select({
+        id: playlists.id,
+        title: playlists.title,
+        description: playlists.description,
+        createdAt: playlists.createdAt,
+        trackCount: playlists.trackCount,
+        total: sql<number>`count(*) over ()`.mapWith(Number),
+      })
+      .from(playlists)
+      .where(playlistFilter(userId, search))
+      .orderBy(desc(playlists.createdAt), desc(playlists.id))
+      .limit(limit)
+      .offset(offset),
+    offset ? playlistCount(userId, search) : 0,
+  ]);
+  const total = rows[0]?.total ?? fallback;
   const ids = rows.map((row) => row.id);
   const covers = ids.length
     ? await db

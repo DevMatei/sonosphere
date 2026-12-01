@@ -37,7 +37,29 @@ type Row = ImportRow;
 type Job = typeof importJobs.$inferSelect;
 type Progress = Map<number, Pick<Job, "cursor" | "done" | "accepted" | "failures">>;
 
-const shown = (j: Job): ImportJob => ({
+/** The status of an import, as the client sees it; the polling endpoint reads only these columns. */
+const shownCols = {
+  id: importJobs.id,
+  kind: importJobs.kind,
+  status: importJobs.status,
+  lastfmUser: importJobs.lastfmUser,
+  phase: importJobs.phase,
+  total: importJobs.total,
+  done: importJobs.done,
+  accepted: importJobs.accepted,
+  error: importJobs.error,
+  createdAt: importJobs.createdAt,
+  updatedAt: importJobs.updatedAt,
+};
+type ShownRow = {
+  [K in keyof typeof shownCols]: K extends "id" | "total" | "done" | "accepted" | "createdAt" | "updatedAt"
+    ? number
+    : K extends "error" | "lastfmUser"
+      ? string | null
+      : string;
+};
+
+const shown = (j: ShownRow): ImportJob => ({
   id: j.id,
   kind: j.kind as ImportKind,
   status: j.status as ImportJob["status"],
@@ -58,9 +80,9 @@ const advance = (id: number, set: Partial<Job>, conn: Conn = importDb) =>
     .set({ ...set, updatedAt: now() })
     .where(and(eq(importJobs.id, id), inArray(importJobs.status, ["queued", "running"])));
 
-async function latest(userId: number, conn: Conn = db) {
+async function latest(userId: number, conn: Conn = db): Promise<ShownRow | undefined> {
   const rows = await conn
-    .select()
+    .select(shownCols)
     .from(importJobs)
     .where(eq(importJobs.userId, userId))
     .orderBy(desc(importJobs.createdAt), desc(importJobs.id))

@@ -147,15 +147,19 @@ export async function lovesOf(
   offset: number
 ): Promise<{ items: Love[]; total: number }> {
   const w = eq(lovedTracks.userId, userId);
-  const rows = await db
-    .select({ ...loveCols, total: sql<number>`count(*) OVER ()::int` })
-    .from(lovedTracks)
-    .innerJoin(users, eq(users.id, lovedTracks.userId))
-    .where(w)
-    .orderBy(desc(lovedTracks.createdAt))
-    .limit(limit)
-    .offset(offset);
-  const total = rows[0]?.total ?? (offset ? await countLoves(w) : 0);
+  // A page past the end carries no window count, so that count runs alongside the page rather than after it.
+  const [rows, counted] = await Promise.all([
+    db
+      .select({ ...loveCols, total: sql<number>`count(*) OVER ()::int` })
+      .from(lovedTracks)
+      .innerJoin(users, eq(users.id, lovedTracks.userId))
+      .where(w)
+      .orderBy(desc(lovedTracks.createdAt))
+      .limit(limit)
+      .offset(offset),
+    offset ? countLoves(w) : 0,
+  ]);
+  const total = rows[0]?.total ?? counted;
   return { items: rows.map(({ total: _, ...item }) => item), total };
 }
 
@@ -176,21 +180,25 @@ export async function loversOf(
   offset: number
 ): Promise<{ items: Love[]; total: number }> {
   const w = and(eq(lovedTracks.trackId, trackId), openLover);
-  const rows = await db
-    .select({ ...loveCols, total: sql<number>`count(*) OVER ()::int` })
-    .from(lovedTracks)
-    .innerJoin(users, eq(users.id, lovedTracks.userId))
-    .where(w)
-    .orderBy(desc(lovedTracks.createdAt))
-    .limit(limit)
-    .offset(offset);
-  const total =
-    rows[0]?.total ??
-    (offset
-      ? ((
-          await db.select({ c: count() }).from(lovedTracks).innerJoin(users, eq(users.id, lovedTracks.userId)).where(w)
-        )[0]?.c ?? 0)
-      : 0);
+  const [rows, counted] = await Promise.all([
+    db
+      .select({ ...loveCols, total: sql<number>`count(*) OVER ()::int` })
+      .from(lovedTracks)
+      .innerJoin(users, eq(users.id, lovedTracks.userId))
+      .where(w)
+      .orderBy(desc(lovedTracks.createdAt))
+      .limit(limit)
+      .offset(offset),
+    offset
+      ? db
+          .select({ c: count() })
+          .from(lovedTracks)
+          .innerJoin(users, eq(users.id, lovedTracks.userId))
+          .where(w)
+          .then((r) => r[0]?.c ?? 0)
+      : 0,
+  ]);
+  const total = rows[0]?.total ?? counted;
   return { items: rows.map(({ total: _, ...item }) => item), total };
 }
 

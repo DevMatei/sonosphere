@@ -105,10 +105,11 @@ test("lovesOf takes the total along with its page", async () => {
 });
 
 test("love pages past the end still report the full total", async () => {
-  state.rows = [[], [[42]]];
+  state.rows = [[[42]], []];
 
   expect(await lovesOf(7, 10, 20)).toMatchObject({ items: [], total: 42 });
   expect(state.queries).toHaveLength(2);
+  expect(state.queries.some((q) => q.sql.includes("count(*)"))).toBe(true);
 });
 
 test("loversOf filters open listeners once for the page and its total", async () => {

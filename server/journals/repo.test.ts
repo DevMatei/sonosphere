@@ -89,22 +89,21 @@ test("journalsOf lists one user's journals newest first with paging", async () =
   expect(query!.params).toEqual([7, 5, 10]);
 });
 
-test("journalsWithCommentCounts returns an empty page without querying comments", async () => {
+test("journalsWithCommentCounts returns an empty page without a second query", async () => {
   state.responses = [[]];
 
   expect(await repo.journalsWithCommentCounts(7, 10, 0)).toEqual({ items: [], total: 0 });
 
   expect(state.queries).toHaveLength(1);
-  expect(state.queries[0]!.params).toEqual([7, 10]);
+  expect(state.queries[0]!.params).toEqual(["journal", false, 7, 10]);
 });
 
 test("journalsWithCommentCounts counts live comments and folds the total into the page", async () => {
   state.responses = [
     [
-      [4, 7, "A post", "A long enough body.", 100, 110, 2],
-      [5, 7, "Another", "Another long body.", 90, 95, 2],
+      [4, 7, "A post", "A long enough body.", 100, 110, 2, 2],
+      [5, 7, "Another", "Another long body.", 90, 95, 2, 0],
     ],
-    [[4, 2]],
   ];
 
   expect(await repo.journalsWithCommentCounts(7, 10, 20)).toEqual({
@@ -131,17 +130,13 @@ test("journalsWithCommentCounts counts live comments and folds the total into th
     total: 2,
   });
 
-  expect(state.queries).toHaveLength(2);
-  const [journals, comments] = state.queries;
+  expect(state.queries).toHaveLength(1);
+  const [journals] = state.queries;
   expect(journals!.sql).toContain("left(");
   expect(journals!.sql).toContain("count(*) over ()");
-  expect(journals!.params).toEqual([7, 10, 20]);
-  expect(comments!.sql).toContain('from "shouts"');
-  expect(comments!.sql).toContain('"shouts"."target_type" = $1');
-  expect(comments!.sql).toContain('"shouts"."deleted" = $2');
-  expect(comments!.sql).toContain('"shouts"."target_id" in ($3, $4)');
-  expect(comments!.sql).toContain('group by "shouts"."target_id"');
-  expect(comments!.params).toEqual(["journal", false, 4, 5]);
+  expect(journals!.sql).toContain('FROM "shouts"');
+  expect(journals!.sql).toContain('"journals"."id"');
+  expect(journals!.params).toEqual(["journal", false, 7, 10, 20]);
 });
 
 test("findJournalWithAuthor joins the author and returns null when absent", async () => {

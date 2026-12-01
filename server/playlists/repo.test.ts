@@ -87,13 +87,14 @@ test("playlistsOf reads the stored track count and folds the total into the page
 });
 
 test("playlistsOf counts the filtered playlists when the requested page is past the end", async () => {
-  state.responses = [[], [[5]]];
+  state.responses = [[[5]], []];
 
   expect(await repo.playlistsOf(7, 50, 50, "rock")).toEqual({ items: [], total: 5 });
 
   expect(state.queries).toHaveLength(2);
-  expect(state.queries[0]!.params).toEqual([7, "%rock%", 50, 50]);
-  expect(state.queries[1]!.sql).toContain('select count(*) from "playlists"');
+  const page = state.queries.find((q) => q.sql.includes("count(*) over ()"));
+  expect(page!.params).toEqual([7, "%rock%", 50, 50]);
+  expect(state.queries.some((q) => q.sql.includes('select count(*) from "playlists"'))).toBe(true);
 });
 
 test("playlistsOf skips the count when the first page is empty", async () => {
