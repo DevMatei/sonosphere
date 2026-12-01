@@ -2,7 +2,7 @@ import { Router, bad, fail, missing } from "../http";
 import type { ErrorKey } from "../i18n";
 import { adminOnly } from "../guards";
 import { findItem } from "../catalog/repo";
-import { queue } from "../recommend/repo";
+import { queueAll } from "../recommend/repo";
 import { audit } from "../site/audit";
 import { clean, like, norm } from "../util";
 import { idList, note, paging } from "./common";
@@ -147,7 +147,7 @@ router.post<CatalogueMerged>("/api/admin/catalogue/merge", async (c) => {
     data: { source: src, ...detail },
   }));
   if (kind === "artist") duplicateScan = undefined;
-  for (const id of artists) await queue("artist", id);
+  await queueAll("artist", artists);
   return { ok: true, ...detail };
 });
 
@@ -343,7 +343,7 @@ router.get<OrphanList>("/api/admin/catalogue/orphans", async (c) => {
   adminOnly(c);
   const kind = kindOf(c.q.get("kind") || "track");
   const imported = c.q.get("imported") === "1";
-  return { items: await repo.orphans(kind, imported, 500), total: await repo.orphanCount(kind, imported) };
+  return repo.orphansPage(kind, imported, 500);
 });
 
 router.post<OrphansDeleted>("/api/admin/catalogue/orphans/delete", async (c) => {

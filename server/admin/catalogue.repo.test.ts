@@ -355,14 +355,15 @@ test("rename updates the title and normalised name on each table", async () => {
   expect(state.queries[2]!.sql).toContain('update "tracks"');
 });
 
-test("orphans list and count unscoped catalogue rows", async () => {
-  state.rows = [[1, "Lost", "Artist", 100, 0]];
-  expect(await repo.orphans("track", false, 10)).toEqual([
-    { id: 1, name: "Lost", artist: "Artist", createdAt: 100, basePlaycount: 0 },
-  ]);
+test("orphans list and count unscoped catalogue rows in one page", async () => {
+  state.rows = [[1, "Lost", "Artist", 100, 0, 7]];
+  expect(await repo.orphansPage("track", false, 10)).toEqual({
+    items: [{ id: 1, name: "Lost", artist: "Artist", createdAt: 100, basePlaycount: 0 }],
+    total: 7,
+  });
 
-  state.rows = [[3]];
-  expect(await repo.orphanCount("artist", true)).toBe(3);
+  state.rows = [[3, "A", null, 100, 0, 3]];
+  expect((await repo.orphansPage("artist", true, 10)).total).toBe(3);
   expect(state.queries[1]!.sql).toContain('from "artists"');
   expect(state.queries[1]!.sql).toContain("not exists");
 });
@@ -385,14 +386,16 @@ test("deleting orphans rechecks them and audits only what is still orphaned", as
 });
 
 test("tagRows and tagCount apply the name pattern", async () => {
-  state.rows = [[1, "rock", 3, 2, 1]];
+  state.handler = (query) => (query.includes('group by "taggings"."tag_id"') ? [[1, 1]] : [[1, "rock", 3, 2]]);
 
   expect(await repo.tagRows("%rock%", false, { limit: 10, offset: 0 })).toEqual([
     { id: 1, name: "rock", uses: 3, users: 2, imported: 1 },
   ]);
-  expect(state.queries[0]!.sql).toContain('left join "taggings"');
+  expect(state.queries[0]!.sql).toContain('"tags"."use_count"');
   expect(state.queries[0]!.sql).toContain('"tags"."name_norm" LIKE');
+  expect(state.queries[1]!.sql).toContain('"taggings"."user_id" is null');
 
+  state.handler = null;
   state.rows = [[5]];
   expect(await repo.tagCount("%rock%")).toBe(5);
 });

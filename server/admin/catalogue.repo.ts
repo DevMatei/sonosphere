@@ -5,7 +5,6 @@ import {
   and,
   asc,
   count,
-  countDistinct,
   desc,
   eq,
   gt,
@@ -99,27 +98,32 @@ async function catRowTx(conn: Conn, kind: Kind, id: number): Promise<CatRow | nu
 
 export const catRow = (kind: Kind, id: number): Promise<CatRow | null> => catRowTx(db, kind, id);
 
-export async function catRows(kind: Kind, ids: number[]): Promise<Map<number, CatRow>> {
+async function catRowsTx(conn: Conn, kind: Kind, ids: number[]): Promise<Map<number, CatRow>> {
   if (!ids.length) return new Map();
   if (kind === "artist") {
-    const rows = await db.select({ id: artists.id, label: artists.name }).from(artists).where(inArray(artists.id, ids));
+    const rows = await conn
+      .select({ id: artists.id, label: artists.name })
+      .from(artists)
+      .where(inArray(artists.id, ids));
     return new Map(rows.map((r) => [r.id, { ...r, artist: null, artistId: null }]));
   }
   if (kind === "album") {
-    const rows = await db
+    const rows = await conn
       .select({ id: albums.id, label: albums.title, artist: artists.name, artistId: albums.artistId })
       .from(albums)
       .innerJoin(artists, eq(artists.id, albums.artistId))
       .where(inArray(albums.id, ids));
     return new Map(rows.map((r) => [r.id, r]));
   }
-  const rows = await db
+  const rows = await conn
     .select({ id: tracks.id, label: tracks.title, artist: artists.name, artistId: tracks.artistId })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .where(inArray(tracks.id, ids));
   return new Map(rows.map((r) => [r.id, r]));
 }
+export const catRows = (kind: Kind, ids: number[]): Promise<Map<number, CatRow>> => catRowsTx(db, kind, ids);
+
 export const describe = (r: CatRow) => (r.artist === null ? r.label : `${r.label} by ${r.artist}`);
 
 const tallyOf = (column: AnyColumn) => sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number);
@@ -783,53 +787,61 @@ function orphan(kind: Kind, imported: boolean): SQL | undefined {
   );
 }
 
-export async function orphans(kind: Kind, imported: boolean, limit: number): Promise<OrphanItem[]> {
+/** The page carries its own total, so the orphan predicate is not scanned twice. */
+export async function orphansPage(
+  kind: Kind,
+  imported: boolean,
+  limit: number
+): Promise<{ items: OrphanItem[]; total: number }> {
+  const windowed = sql<number>`count(*) OVER ()::int`.as("total");
   if (kind === "artist") {
-    return db
+    const rows = await db
       .select({
         id: artists.id,
         name: artists.name,
         artist: nothing,
         createdAt: artists.createdAt,
         basePlaycount: artists.basePlaycount,
+        total: windowed,
       })
       .from(artists)
       .where(orphan(kind, imported))
       .orderBy(desc(artists.createdAt))
       .limit(limit);
+    return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
   }
   if (kind === "album") {
-    return db
+    const rows = await db
       .select({
         id: albums.id,
         name: albums.title,
         artist: artists.name,
         createdAt: albums.createdAt,
         basePlaycount: albums.basePlaycount,
+        total: windowed,
       })
       .from(albums)
       .innerJoin(artists, eq(artists.id, albums.artistId))
       .where(orphan(kind, imported))
       .orderBy(desc(albums.createdAt))
       .limit(limit);
+    return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
   }
-  return db
+  const rows = await db
     .select({
       id: tracks.id,
       name: tracks.title,
       artist: artists.name,
       createdAt: tracks.createdAt,
       basePlaycount: tracks.basePlaycount,
+      total: windowed,
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .where(orphan(kind, imported))
     .orderBy(desc(tracks.createdAt))
     .limit(limit);
-}
-
-export function orphanCount(kind: Kind, imported: boolean): Promise<number> {
-  return total(db.select({ c: count() }).from(tableOf(kind)).where(orphan(kind, imported)));
+  return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
 }
 
 // Rechecks each id, since something may have started using an item since the list was loaded.
@@ -848,35 +860,56 @@ export async function deleteOrphans(
       .orderBy(table.id)
       .for("update");
     const still = rows.map((r) => r.id);
-    const names: string[] = [];
-    for (const id of still) {
-      const row = await catRowTx(tx, kind, id);
-      if (row) names.push(describe(row));
-      await tx.delete(table).where(eq(table.id, id));
-      if (kind === "artist") {
-        await tx.delete(similarArtists).where(or(eq(similarArtists.artistId, id), eq(similarArtists.similarId, id)));
-      }
+    if (!still.length) return 0;
+    const found = await catRowsTx(tx, kind, still);
+    const names = still.flatMap((id) => {
+      const row = found.get(id);
+      return row ? [describe(row)] : [];
+    });
+    await tx.delete(table).where(inArray(table.id, still));
+    if (kind === "artist") {
+      await tx
+        .delete(similarArtists)
+        .where(or(inArray(similarArtists.artistId, still), inArray(similarArtists.similarId, still)));
     }
-    if (still.length) await auditTx(tx, actor, entry(still, names));
+    await auditTx(tx, actor, entry(still, names));
     return still.length;
   });
 }
 
 const tagWhere = (pattern: string | null) => (pattern === null ? undefined : matches(tags.nameNorm, pattern));
 
-export function tagRows(pattern: string | null, byName: boolean, pg: Page): Promise<AdminTag[]> {
-  const uses = count(taggings.tagId).as("uses");
-  const imported = sql<number | null>`SUM(CASE WHEN ${taggings.userId} IS NULL THEN 1 ELSE 0 END)`;
-  const order = byName ? [asc(tags.nameNorm)] : [desc(uses), asc(tags.nameNorm)];
-  return db
-    .select({ id: tags.id, name: tags.name, uses, users: countDistinct(taggings.userId), imported })
+export async function tagRows(pattern: string | null, byName: boolean, pg: Page): Promise<AdminTag[]> {
+  const order = byName ? [asc(tags.nameNorm)] : [desc(tags.useCount), asc(tags.nameNorm)];
+  const page = await db
+    .select({ id: tags.id, name: tags.name, uses: tags.useCount, users: tags.taggers })
     .from(tags)
-    .leftJoin(taggings, eq(taggings.tagId, tags.id))
     .where(tagWhere(pattern))
-    .groupBy(tags.id)
     .orderBy(...order)
     .limit(pg.limit)
     .offset(pg.offset);
+  if (!page.length) return [];
+  // The running totals cover uses and taggers; only the imported share still needs the taggings rows.
+  const imported = await db
+    .select({ tagId: taggings.tagId, n: count().as("n") })
+    .from(taggings)
+    .where(
+      and(
+        inArray(
+          taggings.tagId,
+          page.map((t) => t.id)
+        ),
+        isNull(taggings.userId)
+      )
+    )
+    .groupBy(taggings.tagId);
+  const importedOf = new Map(imported.map((row) => [row.tagId, Number(row.n)]));
+  return page.map((t) => ({
+    ...t,
+    uses: Number(t.uses),
+    users: Number(t.users),
+    imported: importedOf.get(t.id) ?? 0,
+  }));
 }
 
 export const tagCount = (pattern: string | null): Promise<number> =>

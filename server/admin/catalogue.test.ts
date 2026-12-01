@@ -70,7 +70,7 @@ mock.module("../catalog/repo", () => ({
   },
 }));
 mock.module("../recommend/repo", () => ({
-  queue: async (...args: unknown[]) => {
+  queueAll: async (...args: unknown[]) => {
     state.queues.push(args);
   },
 }));
@@ -142,13 +142,9 @@ mock.module("./catalogue.repo", () => ({
     const entry = args[3] as (after: number[]) => Record<string, unknown>;
     state.tracklistEntry = entry([1, 2]);
   },
-  orphans: async (...args: unknown[]) => {
-    state.calls.push(["orphans", ...args]);
-    return state.orphans;
-  },
-  orphanCount: async (...args: unknown[]) => {
-    state.calls.push(["orphanCount", ...args]);
-    return state.orphanTotal;
+  orphansPage: async (...args: unknown[]) => {
+    state.calls.push(["orphansPage", ...args]);
+    return { items: state.orphans, total: state.orphanTotal };
   },
   deleteOrphans: async (...args: unknown[]) => {
     state.calls.push(["deleteOrphans", ...args]);
@@ -350,10 +346,7 @@ test("merging two items records the move and queues changed artists", async () =
     note: "same band",
     data: { source: 3, merged: 2, moved: 1 },
   });
-  expect(state.queues).toEqual([
-    ["artist", 5],
-    ["artist", 9],
-  ]);
+  expect(state.queues).toEqual([["artist", [5, 9]]]);
 });
 
 test("merging refuses the same item and missing rows", async () => {
@@ -590,7 +583,7 @@ test("orphans list and deletion keep only the ids that are still orphaned", asyn
 
   const list = await request("/api/admin/catalogue/orphans?kind=artist&imported=1");
   expect(await list.json()).toEqual({ items: state.orphans, total: 1 });
-  expect(state.calls).toContainEqual(["orphans", "artist", true, 500]);
+  expect(state.calls).toContainEqual(["orphansPage", "artist", true, 500]);
 
   const empty = await request("/api/admin/catalogue/orphans/delete", "POST", { kind: "artist", ids: [] });
   expect(empty.status).toBe(400);

@@ -86,6 +86,15 @@ export async function queue(kind: Kind, id: number) {
   await db.insert(tasteQueue).values({ kind, id, queuedAt: now() }).onConflictDoNothing();
 }
 
+export async function queueAll(kind: Kind, ids: number[]) {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return;
+  await db
+    .insert(tasteQueue)
+    .values(unique.map((id) => ({ kind, id, queuedAt: now() })))
+    .onConflictDoNothing();
+}
+
 export async function due(limit: number): Promise<{ kind: Kind; id: number }[]> {
   const rows = await rowsOf<{ kind: string; id: number }>(sql`
     UPDATE ${tasteQueue} SET queued_at = EXTRACT(EPOCH FROM now())::integer + ${QUEUE_LEASE}
