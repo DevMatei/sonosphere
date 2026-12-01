@@ -491,6 +491,69 @@ test("returns 429 with Retry-After when the budget is exhausted", async () => {
   expect((await json(response)).error).toBe(tr("en", "errors.goingTooFast"));
 });
 
+test("unknown image paths use the anonymous read budget without resolving the viewer", async () => {
+  const router = new Router();
+  router.get("/api/image/:id", () => ({ ok: true }));
+  state.viewerError = new Error("unexpected viewer lookup");
+
+  const response = await handle(router, "/api/image/a/extra", {
+    headers: { cookie: "sid=abc; act_as=7", "x-forwarded-for": "1.2.3.4", "x-locale": "es" },
+  });
+  expect(response.status).toBe(404);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await json(response)).toEqual({ error: tr("es", "errors.notFound") });
+  expect(state.hitWindowsCalls).toEqual([
+    [
+      [
+        ["api-r:ip1.2.3.4", 120, 60],
+        ["api-r:ip1.2.3.4", 2000, 3600],
+        ["api-r:ip1.2.3.4", 10_000, 86_400],
+        ["api-ip:1.2.3.4", 600, 60],
+        ["api-ip:1.2.3.4", 12_000, 3600],
+      ],
+    ],
+  ]);
+});
+
+test("unsupported methods keep origin checks and anonymous write limits without reading the body", async () => {
+  const router = new Router({ jsonOnly: true });
+  router.post("/api/import/upload", () => ({ ok: true }));
+  state.viewerError = new Error("unexpected viewer lookup");
+
+  const refused = await handle(router, "/api/import/upload", {
+    method: "PUT",
+    headers: { origin: "https://elsewhere.test" },
+  });
+  expect(refused.status).toBe(403);
+  expect(state.hitWindowsCalls).toEqual([]);
+
+  const req = new Request("https://sonosphere.test/api/import/upload", {
+    method: "PUT",
+    headers: { cookie: "sid=abc", "content-type": "application/json" },
+    body: "{",
+  });
+  expect((await router.handle(req)).status).toBe(404);
+  expect(req.bodyUsed).toBe(false);
+  expect(state.hitWindowsCalls).toEqual([
+    [
+      [
+        ["api-w:iplocal", 60, 60],
+        ["api-w:iplocal", 600, 3600],
+        ["api-w:iplocal", 3000, 86_400],
+        ["api-ip:local", 600, 60],
+        ["api-ip:local", 12_000, 3600],
+      ],
+    ],
+  ]);
+
+  state.hitWindowsWait = 5;
+  const limited = await router.handle(req);
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("retry-after")).toBe("5");
+  expect(await json(limited)).toEqual({ error: tr("en", "errors.goingTooFast") });
+  expect(req.bodyUsed).toBe(false);
+});
+
 test("ipOf prefers the first forwarded address", () => {
   expect(ipOf(new Request("https://sonosphere.test", { headers: { "x-forwarded-for": "1.2.3.4, 5.6.7.8" } }))).toBe(
     "1.2.3.4"
