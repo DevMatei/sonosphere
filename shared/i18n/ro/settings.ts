@@ -416,4 +416,11 @@ export default {
   pixelInvaders: "Micii invadatori",
   pixelPowerUp: "Monede de putere",
   cosmeticReplay: "Previzualizare reluare",
+  presenceActivity: "Tipul activității",
+  presenceActivityListening: "Ascultarea",
+  presenceActivityPlaying: "Joc",
+  presenceActivityWatching: "Privind",
+  presenceActivityCustom: "Stare personalizată",
+  presenceCustomStatus: "Text personalizat pentru stare",
+  presenceCustomStatusPlaceholder: "Ce faci",
 } satisfies Translation<typeof en>;

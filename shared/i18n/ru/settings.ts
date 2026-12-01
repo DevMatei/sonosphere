@@ -421,4 +421,11 @@ export default {
   pixelInvaders: "Крошечные захватчики",
   pixelPowerUp: "Монеты, дающие бонусы",
   cosmeticReplay: "Предварительный просмотр повтора",
+  presenceActivity: "Тип мероприятия",
+  presenceActivityListening: "Аудирование",
+  presenceActivityPlaying: "Играть",
+  presenceActivityWatching: "Просмотр",
+  presenceActivityCustom: "Пользовательский статус",
+  presenceCustomStatus: "Пользовательский текст статуса",
+  presenceCustomStatusPlaceholder: "Чем вы занимаетесь",
 } satisfies Translation<typeof en>;

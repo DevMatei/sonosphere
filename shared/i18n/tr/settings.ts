@@ -405,4 +405,11 @@ export default {
   pixelInvaders: "Küçük İstilacılar",
   pixelPowerUp: "Güçlendirme Paraları",
   cosmeticReplay: "Önizlemeyi tekrar izle",
+  presenceActivity: "Etkinlik türü",
+  presenceActivityListening: "Dinleme",
+  presenceActivityPlaying: "Oynama",
+  presenceActivityWatching: "İzlemek",
+  presenceActivityCustom: "Özel durum",
+  presenceCustomStatus: "Özel durum metni",
+  presenceCustomStatusPlaceholder: "Ne yapıyorsun?",
 } satisfies Translation<typeof en>;

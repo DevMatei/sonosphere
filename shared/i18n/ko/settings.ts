@@ -399,4 +399,11 @@ export default {
   pixelInvaders: "작은 침략자들",
   pixelPowerUp: "파워업 코인",
   cosmeticReplay: "리플레이 미리보기",
+  presenceActivity: "활동 유형",
+  presenceActivityListening: "듣기",
+  presenceActivityPlaying: "재생 중",
+  presenceActivityWatching: "보고 있다",
+  presenceActivityCustom: "사용자 정의 상태",
+  presenceCustomStatus: "사용자 정의 상태 텍스트",
+  presenceCustomStatusPlaceholder: "지금 하고 계신 일",
 } satisfies Translation<typeof en>;

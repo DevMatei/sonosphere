@@ -403,4 +403,11 @@ export default {
   pixelInvaders: "Små inkräktare",
   pixelPowerUp: "Power-Up-mynt",
   cosmeticReplay: "Förhandsvisning av repris",
+  presenceActivity: "Aktivitetstyp",
+  presenceActivityListening: "Att lyssna",
+  presenceActivityPlaying: "Spelar",
+  presenceActivityWatching: "Titta på",
+  presenceActivityCustom: "Anpassad status",
+  presenceCustomStatus: "Anpassad statustext",
+  presenceCustomStatusPlaceholder: "Vad du gör",
 } satisfies Translation<typeof en>;

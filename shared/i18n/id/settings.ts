@@ -403,4 +403,11 @@ export default {
   pixelInvaders: "Penjajah Kecil",
   pixelPowerUp: "Koin Power-Up",
   cosmeticReplay: "Pratinjau tayangan ulang",
+  presenceActivity: "Jenis kegiatan",
+  presenceActivityListening: "Mendengarkan",
+  presenceActivityPlaying: "Bermain",
+  presenceActivityWatching: "Menonton",
+  presenceActivityCustom: "Status khusus",
+  presenceCustomStatus: "Teks status khusus",
+  presenceCustomStatusPlaceholder: "Apa yang sedang kamu lakukan",
 } satisfies Translation<typeof en>;

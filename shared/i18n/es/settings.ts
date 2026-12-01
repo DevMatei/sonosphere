@@ -406,4 +406,11 @@ export default {
   pixelInvaders: "Pequeños invasores",
   pixelPowerUp: "Monedas de potenciador",
   cosmeticReplay: "Vista previa de la repetición",
+  presenceActivity: "Tipo de actividad",
+  presenceActivityListening: "Escuchar",
+  presenceActivityPlaying: "Jugando",
+  presenceActivityWatching: "Viendo",
+  presenceActivityCustom: "Estado personalizado",
+  presenceCustomStatus: "Texto de estado personalizado",
+  presenceCustomStatusPlaceholder: "Lo que estás haciendo",
 } satisfies Translation<typeof en>;

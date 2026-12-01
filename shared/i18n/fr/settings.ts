@@ -413,4 +413,11 @@ export default {
   pixelInvaders: "Les petits envahisseurs",
   pixelPowerUp: "Pièces bonus",
   cosmeticReplay: "Aperçu de la rediffusion",
+  presenceActivity: "Type d'activité",
+  presenceActivityListening: "Écoute",
+  presenceActivityPlaying: "Jouer",
+  presenceActivityWatching: "Regarder",
+  presenceActivityCustom: "Statut personnalisé",
+  presenceCustomStatus: "Texte de statut personnalisé",
+  presenceCustomStatusPlaceholder: "Ce que tu fais",
 } satisfies Translation<typeof en>;

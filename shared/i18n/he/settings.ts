@@ -395,4 +395,11 @@ export default {
   pixelInvaders: "פולשים זעירים",
   pixelPowerUp: "מטבעות חיזוק",
   cosmeticReplay: "תצוגה מקדימה של השידור החוזר",
+  presenceActivity: "סוג הפעילות",
+  presenceActivityListening: "הקשבה",
+  presenceActivityPlaying: "משחק",
+  presenceActivityWatching: "צפייה",
+  presenceActivityCustom: "סטטוס מותאם אישית",
+  presenceCustomStatus: "טקסט מצב מותאם אישית",
+  presenceCustomStatusPlaceholder: "מה שאתה עושה",
 } satisfies Translation<typeof en>;

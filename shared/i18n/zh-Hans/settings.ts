@@ -388,4 +388,11 @@ export default {
   pixelInvaders: "微型入侵者",
   pixelPowerUp: "强化金币",
   cosmeticReplay: "回放预览",
+  presenceActivity: "活动类型",
+  presenceActivityListening: "听力",
+  presenceActivityPlaying: "播放",
+  presenceActivityWatching: "观看",
+  presenceActivityCustom: "自定义状态",
+  presenceCustomStatus: "自定义状态文本",
+  presenceCustomStatusPlaceholder: "你在做什么",
 } satisfies Translation<typeof en>;

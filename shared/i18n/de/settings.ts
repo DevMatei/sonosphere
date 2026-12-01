@@ -410,4 +410,11 @@ export default {
   pixelInvaders: "Winzige Eindringlinge",
   pixelPowerUp: "Power-Up-Münzen",
   cosmeticReplay: "Vorschau der Wiederholung",
+  presenceActivity: "Aktivitätsart",
+  presenceActivityListening: "Zuhören",
+  presenceActivityPlaying: "Spielen",
+  presenceActivityWatching: "Zuschauen",
+  presenceActivityCustom: "Benutzerdefinierter Status",
+  presenceCustomStatus: "Benutzerdefinierter Statustext",
+  presenceCustomStatusPlaceholder: "Was du gerade tust",
 } satisfies Translation<typeof en>;

@@ -415,4 +415,11 @@ export default {
   pixelInvaders: "Mazie iebrucēji",
   pixelPowerUp: "Spēka monētas",
   cosmeticReplay: "Priekšskatījuma atkārtošana",
+  presenceActivity: "Darbības veids",
+  presenceActivityListening: "Klausīšanās",
+  presenceActivityPlaying: "Spēlēšana",
+  presenceActivityWatching: "Skatīšanās",
+  presenceActivityCustom: "Pielāgots statuss",
+  presenceCustomStatus: "Pielāgots statusa teksts",
+  presenceCustomStatusPlaceholder: "Ko tu dari?",
 } satisfies Translation<typeof en>;

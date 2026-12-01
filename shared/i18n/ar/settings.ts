@@ -420,4 +420,11 @@ export default {
   pixelInvaders: "الغزاة الصغار",
   pixelPowerUp: "عملات تعزيز القوة",
   cosmeticReplay: "معاينة إعادة العرض",
+  presenceActivity: "نوع النشاط",
+  presenceActivityListening: "الاستماع",
+  presenceActivityPlaying: "اللعب",
+  presenceActivityWatching: "المشاهدة",
+  presenceActivityCustom: "حالة مخصصة",
+  presenceCustomStatus: "نص الحالة المخصص",
+  presenceCustomStatusPlaceholder: "ما الذي تفعله؟",
 } satisfies Translation<typeof en>;

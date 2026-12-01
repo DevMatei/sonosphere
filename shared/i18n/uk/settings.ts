@@ -421,4 +421,11 @@ export default {
   pixelInvaders: "Крихітні загарбники",
   pixelPowerUp: "Монети, що дають бонуси",
   cosmeticReplay: "Попередній перегляд повтору",
+  presenceActivity: "Тип діяльності",
+  presenceActivityListening: "Слухання",
+  presenceActivityPlaying: "Гра",
+  presenceActivityWatching: "Перегляд",
+  presenceActivityCustom: "Індивідуальний статус",
+  presenceCustomStatus: "Текст статусу, визначений користувачем",
+  presenceCustomStatusPlaceholder: "Що ви робите",
 } satisfies Translation<typeof en>;

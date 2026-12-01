@@ -420,4 +420,11 @@ export default {
   pixelInvaders: "Małe najeźdźcy",
   pixelPowerUp: "Monety wzmacniające",
   cosmeticReplay: "Podgląd powtórki",
+  presenceActivity: "Rodzaj działania",
+  presenceActivityListening: "Słuchanie",
+  presenceActivityPlaying: "Granie",
+  presenceActivityWatching: "Oglądanie",
+  presenceActivityCustom: "Status niestandardowy",
+  presenceCustomStatus: "Niestandardowy tekst statusu",
+  presenceCustomStatusPlaceholder: "Co robisz",
 } satisfies Translation<typeof en>;

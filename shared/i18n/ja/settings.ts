@@ -401,4 +401,11 @@ export default {
   pixelInvaders: "ちいさな侵略者たち",
   pixelPowerUp: "パワーアップコイン",
   cosmeticReplay: "リプレイのプレビュー",
+  presenceActivity: "アクティビティの種類",
+  presenceActivityListening: "リスニング",
+  presenceActivityPlaying: "再生中",
+  presenceActivityWatching: "見ている",
+  presenceActivityCustom: "カスタムステータス",
+  presenceCustomStatus: "カスタムステータステキスト",
+  presenceCustomStatusPlaceholder: "今、あなたがしていること",
 } satisfies Translation<typeof en>;
