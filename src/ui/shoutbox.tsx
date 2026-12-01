@@ -1,6 +1,6 @@
 import { Ico } from "../icons";
 import { clearSentDraft } from "../composer";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button, Modal, Select, Textarea } from "../kit";
 import { Link, useLocation } from "react-router-dom";
 import { t, tx } from "../i18n";
@@ -46,6 +46,7 @@ function Report({ type, id, label = t("messages.report"), kind = "link small", o
   const [reason, setReason] = useState(defaultReason);
   const [detail, setDetail] = useState("");
   const [sent, setSent] = useState(false);
+  const confirmationId = useId();
   const act = useAction();
   if (!me) return null;
   const shown = forced ?? open;
@@ -74,8 +75,8 @@ function Report({ type, id, label = t("messages.report"), kind = "link small", o
         <Modal title={t("messages.reportTitle")} onClose={close}>
           {sent ? (
             <div className="form">
-              <p>{t("messages.reportThanks")}</p>
-              <Button kind="btn" type="button" onClick={close}>
+              <p id={confirmationId}>{t("messages.reportThanks")}</p>
+              <Button kind="btn" type="button" onClick={close} autoFocus aria-describedby={confirmationId}>
                 {t("messages.done")}
               </Button>
             </div>
