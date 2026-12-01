@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Button, Input } from "../kit";
 import { ago, api, qs, useApi, useTitle } from "../lib";
 import { Async, Empty, Pager, Section } from "../ui/base";
-import { Badge, CHECK, COMPACT_LIST, COMPACT_TABLE, FILTERBAR, LINKISH, LIST } from "./common";
+import { Badge, CHECK, COMPACT_LIST, COMPACT_TABLE, FILTERBAR, LINKISH, LIST, usePermission } from "./common";
 import { QUOTE, RED, TOOLBAR, TYPE_LABEL, adminUrl, cx, useQuery, useConfirm, type AdminKey } from "./common";
 import { t, tx } from "./i18n";
 import type {
@@ -54,6 +54,7 @@ function ReportCount({ n }: { n: number }) {
 }
 
 export function Content() {
+  const canManage = usePermission()("content.manage");
   const [sp, set] = useQuery();
   const [modal, ask] = useConfirm();
   const kind = sp.get("kind") || "shouts";
@@ -174,6 +175,7 @@ export function Content() {
                         <Button
                           kind="link small"
                           type="button"
+                          disabled={!canManage}
                           onClick={() => del("shout", it.id, <blockquote className={QUOTE}>{it.body}</blockquote>)}
                         >
                           {t("admin.delete")}
@@ -202,6 +204,7 @@ export function Content() {
                         <Button
                           kind="link small"
                           type="button"
+                          disabled={!canManage}
                           onClick={() =>
                             del(
                               "journal",
@@ -259,7 +262,12 @@ export function Content() {
                         <Button kind="link small" type="button" onClick={() => setWiki(showing ? null : key)}>
                           {showing ? t("admin.hideHistory") : t("admin.historyAndLock")}
                         </Button>
-                        <Button kind="link small" type="button" onClick={() => del("wiki", it.id, revisionText)}>
+                        <Button
+                          kind="link small"
+                          type="button"
+                          disabled={!canManage}
+                          onClick={() => del("wiki", it.id, revisionText)}
+                        >
                           {t("admin.deleteRevision")}
                         </Button>
                       </span>
@@ -292,6 +300,7 @@ function RevisionText({ id }: { id: number }) {
 }
 
 function WikiPanel({ type, id, onChange }: { type: string; id: number; onChange: () => void }) {
+  const canManage = usePermission()("content.manage");
   const q = useApi<WikiHistory>(`/admin/wiki${qs({ type, id })}`);
   const [modal, ask] = useConfirm();
   const [open, setOpen] = useState<number | null>(null);
@@ -339,7 +348,7 @@ function WikiPanel({ type, id, onChange }: { type: string; id: number; onChange:
                       })
                     : t("admin.anyoneCanEdit")}
                 </span>
-                <Button kind="btn ghost small" type="button" onClick={toggleLock}>
+                <Button kind="btn ghost small" type="button" disabled={!canManage} onClick={toggleLock}>
                   {d.lock ? t("admin.unlock") : t("admin.lock")}
                 </Button>
               </div>
@@ -378,7 +387,7 @@ function WikiPanel({ type, id, onChange }: { type: string; id: number; onChange:
                           {v.author || t("admin.deletedUser")} · {ago(v.createdAt)}
                         </td>
                         <td className="nowrap">
-                          {i > 0 && (
+                          {canManage && i > 0 && (
                             <Button kind="link small" type="button" onClick={askRevert}>
                               {t("admin.revertToThis")}
                             </Button>

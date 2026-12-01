@@ -1,6 +1,6 @@
 import { loginBanned, refuseBannedSignup } from "./ips";
 import { bad, fail } from "../http";
-import { clearAdminClaims, configAdminClaims, configAdmins, roleOf, syncAdmins } from "../site/roles";
+import { clearAdminClaims, configAdminClaims, configAdmins, isStaff, roleOf, syncAdmins } from "../site/roles";
 import { setting } from "../site/settings";
 import { type User } from "../users/repo";
 import { norm, rid } from "../util";
@@ -17,7 +17,11 @@ import { userAppearance } from "../users/appearance";
 import { parsePlaybackOrder } from "../../shared/playback";
 
 export async function me(u: User, actor?: User | null): Promise<Me> {
-  const details = await repo.meDetails(u.id, u.isAdmin);
+  if (!u.access) {
+    const { accessFor } = await import("../access/service");
+    u = { ...u, access: await accessFor(u.id) };
+  }
+  const details = await repo.meDetails(u.id, isStaff(u));
   return {
     ...userAppearance(details ?? {}),
     id: u.id,
@@ -35,8 +39,9 @@ export async function me(u: User, actor?: User | null): Promise<Me> {
     shoutsEnabled: u.shoutsEnabled,
     notifyPopups: u.notifyPopups,
     registeredAt: u.registeredAt,
-    admin: u.isAdmin,
+    admin: isStaff(u),
     role: roleOf(u),
+    access: u.access,
     suspended: u.suspended,
     openReports: details?.openReports ?? 0,
     unread: details?.unread ?? 0,

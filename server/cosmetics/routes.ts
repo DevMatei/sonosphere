@@ -78,7 +78,7 @@ router.patch<CosmeticsState>("/api/me/cosmetics", async (c) => {
   return state(u);
 });
 router.get("/api/admin/cosmetics", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "cosmetics.manage");
   const user = (await findByName(c.q.get("name") ?? "")) ?? missing("userNotFound");
   return {
     catalog: COSMETICS,
@@ -87,7 +87,7 @@ router.get("/api/admin/cosmetics", async (c) => {
   };
 });
 router.post("/api/admin/cosmetics", async (c) => {
-  const admin = adminOnly(c);
+  const admin = adminOnly(c, "cosmetics.manage");
   const username = c.body.username;
   if (typeof username !== "string" || !username.trim() || username.length > 100) return bad("chooseUser");
   const ids = Array.isArray(c.body.ids) ? c.body.ids : [];

@@ -10,6 +10,7 @@ import { mailMessage } from "../notifications/email";
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./repo";
 import { checkReaction, toggle } from "./reactions";
+import { allows } from "../../shared/access";
 import {
   unreadGroups,
   unreadGroupsFor,
@@ -89,7 +90,7 @@ export function opening(from: User, to: Recipient, blocked: boolean, known: bool
   canPost(from);
   // one answer for every kind of refusal, so the sender can't tell whether they were blocked
   if (to.banned || blocked) fail(403, "cantMessageUser");
-  if (from.isAdmin) return "active";
+  if (allows(from, "staff.access")) return "active";
   const policy = policyOf(to);
   if (policy === "nobody" || (policy === "following" && !known)) fail(403, "cantMessageUser");
   return policy === "everyone" || known ? "active" : "request";
@@ -174,14 +175,14 @@ async function throttle(
     flag("volume", `${lim.perDay} messages in a day`);
     fail(429, "youveReachedTodaysMessageLimit");
   }
-  if (startsThread && !from.isAdmin) {
+  if (startsThread && !allows(from, "staff.access")) {
     const started = await repo.startedSinceTx(tx, from.id, t - 86400);
     if (started >= lim.newThreads) {
       flag("new-conversations", `${started} new conversations in a day`);
       fail(429, "youveStartedLotNewConversations");
     }
   }
-  if (body.length >= 20 && !from.isAdmin) {
+  if (body.length >= 20 && !allows(from, "staff.access")) {
     const copies = await repo.copiesSinceTx(tx, from.id, t - 3600, body);
     if (copies >= lim.copies) {
       flag("copy-paste", `The same message to ${copies} people within an hour`);
@@ -380,7 +381,7 @@ export async function list(
 
 // A first message to a stranger needs the robot check.
 export async function firstContact(from: User, to: User, thread?: repo.Thread | null): Promise<boolean> {
-  if (from.isAdmin || from.id === to.id) return false;
+  if (allows(from, "staff.access") || from.id === to.id) return false;
   if (thread === undefined ? await repo.threadOf(from.id, to.id) : thread) return false;
   return !(await repo.isFollowing(to.id, from.id));
 }

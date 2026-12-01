@@ -40,7 +40,7 @@ const item = async (kind: repo.Kind, id: number): Promise<repo.CatRow> =>
   (await repo.catRow(kind, id)) ?? missing(NOT_FOUND[kind]);
 
 router.get<CatalogueSearch>("/api/admin/catalogue/search", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const kind = kindOf(c.q.get("kind") || "artist");
   const term = (c.q.get("q") || "").trim();
   const pg = paging(c.q, 25);
@@ -49,7 +49,7 @@ router.get<CatalogueSearch>("/api/admin/catalogue/search", async (c) => {
 });
 
 router.get<DuplicateArtistSearch>("/api/admin/catalogue/artist-search", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const term = norm(clean(c.q.get("q")));
   return { items: term ? await repo.searchDuplicateArtists(term, 25) : [] };
 });
@@ -88,7 +88,7 @@ async function duplicateGroupIds() {
 let duplicateScan: { expires: number; result: Promise<number[][]> } | undefined;
 
 router.get<CatalogueDuplicates>("/api/admin/catalogue/duplicates", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const limit = Number(c.q.get("limit") ?? 100);
   if (!Number.isInteger(limit) || limit < 1 || limit > 2500) return bad("invalidNumber");
   if (c.q.get("fresh") === "1" && duplicateScan?.expires !== Infinity) duplicateScan = undefined;
@@ -116,7 +116,7 @@ router.get<CatalogueDuplicates>("/api/admin/catalogue/duplicates", async (c) => 
 });
 
 router.post("/api/admin/catalogue/artist-merge-state", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const ids = c.body.ids;
   if (
     !Array.isArray(ids) ||
@@ -129,14 +129,14 @@ router.post("/api/admin/catalogue/artist-merge-state", async (c) => {
 });
 
 router.get("/api/admin/catalogue/artist-move", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const source = Number(c.q.get("source"));
   if (!Number.isInteger(source) || source < 1 || source > 2147483647) bad("artistNotFound");
   return { target: await repo.artistMove(source) };
 });
 
 router.post<CatalogueMerged>("/api/admin/catalogue/merge", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "catalogue.manage");
   const kind = kindOf(c.body.kind);
   const src = Number(c.body.source);
   const dst = Number(c.body.target);
@@ -177,7 +177,7 @@ async function rename(me: repo.Actor, kind: repo.Kind, r: repo.CatRow, name: str
 }
 
 router.post<Ok>("/api/admin/catalogue/rename", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "catalogue.manage");
   const kind = kindOf(c.body.kind);
   const r = await item(kind, Number(c.body.id));
   const name = clean(c.body.name);
@@ -240,14 +240,14 @@ async function editDetails(
 }
 
 router.get<CatalogueDetails>("/api/admin/catalogue/details", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const kind = kindOf(c.q.get("kind"));
   const r = await item(kind, Number(c.q.get("id")));
   return repo.details(kind, r.id);
 });
 
 router.post<Ok>("/api/admin/catalogue/details", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "catalogue.manage");
   const kind = kindOf(c.body.kind);
   const r = await item(kind, Number(c.body.id));
   const set: Record<string, unknown> = {};
@@ -260,7 +260,7 @@ const changedSince = () => fail(409, "changedAgainSince");
 const sameIds = (a: unknown, b: number[]) => Array.isArray(a) && a.join() === b.join();
 
 router.post<Ok>("/api/admin/catalogue/revert", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "catalogue.manage");
   const e = (await repo.auditEntry(Number(c.body.id))) ?? missing("logEntryNotFound");
   const kind = kindOf(e.targetType);
   const r = await item(kind, e.targetId ?? 0);
@@ -304,13 +304,13 @@ function entryOf(v: unknown): repo.TracklistEntry {
 }
 
 router.get<Tracklist>("/api/admin/catalogue/tracklist", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const a = await item("album", Number(c.q.get("id")));
   return { tracks: await repo.tracklist(a.id) };
 });
 
 router.post<Ok>("/api/admin/catalogue/tracklist", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "catalogue.manage");
   const a = await item("album", Number(c.body.id));
   const raw: unknown[] = Array.isArray(c.body.tracks) ? c.body.tracks : [];
   if (raw.length > MAX_TRACKS) bad("albumTooManyTracks", { max: MAX_TRACKS });
@@ -331,7 +331,7 @@ router.post<Ok>("/api/admin/catalogue/tracklist", async (c) => {
 });
 
 router.post<Ok>("/api/admin/catalogue/album-delete", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "catalogue.manage");
   const a = await item("album", Number(c.body.id));
   const why = note(c);
   await repo.deleteAlbum(a.id, me, (scrobbles) => ({
@@ -346,14 +346,14 @@ router.post<Ok>("/api/admin/catalogue/album-delete", async (c) => {
 });
 
 router.get<OrphanList>("/api/admin/catalogue/orphans", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const kind = kindOf(c.q.get("kind") || "track");
   const imported = c.q.get("imported") === "1";
   return repo.orphansPage(kind, imported, 500);
 });
 
 router.post<OrphansDeleted>("/api/admin/catalogue/orphans/delete", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "catalogue.manage");
   const kind = kindOf(c.body.kind);
   const ids = idList(c.body.ids, 500);
   const why = note(c);
@@ -369,7 +369,7 @@ router.post<OrphansDeleted>("/api/admin/catalogue/orphans/delete", async (c) => 
 });
 
 router.get<AdminTagList>("/api/admin/tags", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "catalogue.manage");
   const term = (c.q.get("q") || "").trim();
   const pg = paging(c.q, 50);
   const pattern = term ? like(norm(term)) : null;
@@ -381,7 +381,7 @@ router.get<AdminTagList>("/api/admin/tags", async (c) => {
 });
 
 router.post<TagDeleted>("/api/admin/tags/delete", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "catalogue.manage");
   const g = (await findItem("tag", Number(c.body.id))) ?? missing("tagNotFound");
   const why = note(c);
   const uses = await repo.deleteTag(g.id, me, (uses) => ({

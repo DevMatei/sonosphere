@@ -43,6 +43,7 @@ import {
   roleLabel,
   typeLabel,
   useConfirm,
+  usePermission,
   useFlash,
   useRole,
 } from "./common";
@@ -85,7 +86,8 @@ const ACTIONS = "flex flex-col items-stretch gap-2 *:w-full";
 export function UserDetail() {
   const name = useParams().name!;
   const role = useRole();
-  const { refresh, setMe } = useAuth();
+  const can = usePermission();
+  const { me, refresh, setMe } = useAuth();
   const navigate = useNavigate();
   const [modal, ask] = useConfirm();
   const flash = useFlash();
@@ -131,7 +133,8 @@ export function UserDetail() {
           let confirmed = t("admin.notYet");
           if (u.emailVerifiedAt) confirmed = dateTime(u.emailVerifiedAt);
           else if (u.placeholder) confirmed = t("admin.placeholderAddress");
-          const canSuspend = (!staffTarget || role === "admin") && !u.banned && !u.self;
+          const canSuspend =
+            (me?.access ? can("users.suspend") : !staffTarget || role === "admin") && !u.banned && !u.self;
 
           const addNote = (e: FormEvent) => {
             e.preventDefault();
@@ -277,7 +280,7 @@ export function UserDetail() {
                     {t("admin.viewProfile")} <RightIcon />
                   </Button>
                 )}
-                {role === "admin" && !staffTarget && !locked && !u.banned && (
+                {can("users.impersonate") && !staffTarget && !locked && !u.banned && (
                   <Button kind="btn ghost small" type="button" onClick={impersonate}>
                     {t("admin.actAsUser")}
                   </Button>
@@ -308,30 +311,32 @@ export function UserDetail() {
               </div>
               <div className="cols">
                 <div className="main">
-                  {role === "admin" && <ManageUserLabels name={u.username} />}
-                  {role === "admin" && <ManageUsernames key={u.username} name={u.username} onChange={q.reload} />}
+                  {can("labels.manage") && <ManageUserLabels name={u.username} />}
+                  {can("users.rename") && <ManageUsernames key={u.username} name={u.username} onChange={q.reload} />}
                   <Section title={t("admin.internalNotes")}>
                     <p id="internal-note-description" className="muted small">
                       {t("admin.onlyStaffSee")}
                     </p>
                     <form className={NOTE_FORM} onSubmit={addNote}>
-                      <div className="field-block flex-1 min-w-0">
-                        <label className="field-label" htmlFor="internal-note">
-                          {t("admin.addNotePlaceholder")}
-                        </label>
-                        <Textarea
-                          id="internal-note"
-                          aria-label={t("admin.addNotePlaceholder")}
-                          aria-describedby="internal-note-description"
-                          rows={2}
-                          value={noteText}
-                          onChange={(e) => setNoteText(e.target.value)}
-                          maxLength={2000}
-                        />
-                      </div>
-                      <Button kind="btn small" disabled={!noteText.trim()}>
-                        {t("admin.addNote")}
-                      </Button>
+                      <fieldset disabled={!can("notes.manage")}>
+                        <div className="field-block flex-1 min-w-0">
+                          <label className="field-label" htmlFor="internal-note">
+                            {t("admin.addNotePlaceholder")}
+                          </label>
+                          <Textarea
+                            id="internal-note"
+                            aria-label={t("admin.addNotePlaceholder")}
+                            aria-describedby="internal-note-description"
+                            rows={2}
+                            value={noteText}
+                            onChange={(e) => setNoteText(e.target.value)}
+                            maxLength={2000}
+                          />
+                        </div>
+                        <Button kind="btn small" disabled={!noteText.trim()}>
+                          {t("admin.addNote")}
+                        </Button>
+                      </fieldset>
                     </form>
                     {flash.note}
                     {d.notes.length > 0 && (
@@ -341,7 +346,12 @@ export function UserDetail() {
                             <p className="m-[0_0_4px] whitespace-pre-wrap wrap-anywhere">{n.body}</p>
                             <span className="muted small">
                               {n.author || t("admin.deletedStaff")} · {ago(n.createdAt)} ·{" "}
-                              <Button kind="link small" type="button" onClick={() => deleteNote(n.id)}>
+                              <Button
+                                kind="link small"
+                                type="button"
+                                disabled={!can("notes.manage")}
+                                onClick={() => deleteNote(n.id)}
+                              >
                                 {t("admin.delete")}
                               </Button>
                             </span>
@@ -359,7 +369,7 @@ export function UserDetail() {
                   <Section title={t("admin.moderationHistory")}>
                     <AuditList items={d.history} empty={t("admin.noAccountActions")} />
                   </Section>
-                  {role === "admin" && <CosmeticsAdmin key={u.username} name={u.username} />}
+                  {can("cosmetics.manage") && <CosmeticsAdmin key={u.username} name={u.username} />}
                   {d.recentShouts.length > 0 && (
                     <Section
                       title={t("admin.recentWallPosts")}
@@ -456,7 +466,7 @@ export function UserDetail() {
                       <dt>{t("admin.conversations")}</dt>
                       <dd>
                         {num(d.dm.threads)}
-                        {role === "admin" && d.dm.threads > 0 && (
+                        {can("messages.transcripts") && d.dm.threads > 0 && (
                           <>
                             {" "}
                             · <Link to={`/admin/messages${qs({ user: u.username })}`}>{t("admin.viewCap")}</Link>
@@ -522,41 +532,49 @@ export function UserDetail() {
                             {t("admin.suspendTitle")}
                           </Button>
                         ))}
-                      {role === "admin" && (
+                      {
                         <>
-                          {u.banned ? (
-                            <Button kind="btn ghost" type="button" onClick={liftBan}>
-                              {t("admin.liftBan")}
-                            </Button>
-                          ) : (
-                            <Button kind="btn danger" type="button" disabled={staffTarget || locked} onClick={ban}>
-                              {t("admin.banAccount")}
-                            </Button>
-                          )}
-                          {u.unconfirmed && (
+                          {can("users.ban") &&
+                            (u.banned ? (
+                              <Button kind="btn ghost" type="button" onClick={liftBan}>
+                                {t("admin.liftBan")}
+                              </Button>
+                            ) : (
+                              <Button kind="btn danger" type="button" disabled={staffTarget || locked} onClick={ban}>
+                                {t("admin.banAccount")}
+                              </Button>
+                            ))}
+                          {can("users.verify") && u.unconfirmed && (
                             <Button kind="btn ghost" type="button" onClick={verify}>
                               {t("admin.markEmailConfirmed")}
                             </Button>
                           )}
-                          <Button
-                            kind="btn ghost"
-                            type="button"
-                            disabled={u.self || !(d.counts.sessions + d.counts.apiSessions)}
-                            onClick={revokeSessions}
-                          >
-                            {t("admin.revokeSessions")}
-                          </Button>
-                          {!u.banned && !locked && <RolePicker current={u.role} onPick={changeRole} />}
-                          <Button
-                            kind="btn danger"
-                            type="button"
-                            disabled={staffTarget || locked}
-                            onClick={deleteAccount}
-                          >
-                            {t("admin.deleteAccount")}
-                          </Button>
+                          {can("users.sessions") && (
+                            <Button
+                              kind="btn ghost"
+                              type="button"
+                              disabled={u.self || !(d.counts.sessions + d.counts.apiSessions)}
+                              onClick={revokeSessions}
+                            >
+                              {t("admin.revokeSessions")}
+                            </Button>
+                          )}
+                          {!me?.access && !u.banned && !locked && role === "admin" && (
+                            <RolePicker current={u.role} onPick={changeRole} />
+                          )}
+                          {can("access.manage") && <Link to="/admin/access">{t("admin.accessTitle")}</Link>}
+                          {can("users.delete") && (
+                            <Button
+                              kind="btn danger"
+                              type="button"
+                              disabled={staffTarget || locked}
+                              onClick={deleteAccount}
+                            >
+                              {t("admin.deleteAccount")}
+                            </Button>
+                          )}
                         </>
-                      )}
+                      }
                       {staffTarget && !locked && role === "admin" && (
                         <p className="muted small">{t("admin.staffProtected")}</p>
                       )}

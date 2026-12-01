@@ -8,6 +8,7 @@ import { SITE_URL } from "../mail";
 import { ipOf } from "../http";
 import { noteIp } from "./ips";
 import { logger } from "../../shared/log";
+import { accessFor } from "../access/service";
 
 const log = logger("auth-session");
 
@@ -193,13 +194,18 @@ function noteWhere(u: User, req: Request) {
 }
 
 export async function viewerOf(req: Request, upgrade = false): Promise<{ user: User | null; actor: User | null }> {
-  const actor = await sessionUser(tokenOf(req), req, upgrade);
+  const found = await sessionUser(tokenOf(req), req, upgrade);
+  const actor = found ? { ...found, access: await accessFor(found.id) } : null;
   if (actor) {
     noteWhere(actor, req);
     noteIp(actor, ipOf(req));
   }
   const id = actAsOf(req);
-  if (!actor || !id || !isAdmin(actor) || id === actor.id) return { user: actor, actor };
+  const canImpersonate = actor?.access
+    ? actor.access.owner || actor.access.permissions.includes("users.impersonate")
+    : isAdmin(actor);
+  if (!actor || !id || !canImpersonate || id === actor.id) return { user: actor, actor };
   const target = await impersonationTarget(id);
-  return { user: target && !target.banned && !isStaff(target) ? target : actor, actor };
+  const effective = target ? { ...target, access: await accessFor(target.id) } : null;
+  return { user: effective && !effective.banned && !isStaff(effective) ? effective : actor, actor };
 }

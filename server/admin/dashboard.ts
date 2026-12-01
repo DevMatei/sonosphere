@@ -15,7 +15,7 @@ const DAY = 86400;
 
 router.post<Ok>("/api/admin/database-restart", async (c) => {
   owner(c);
-  const admin = adminOnly(c);
+  const admin = adminOnly(c, "database.manage");
   const directory = process.env.DATABASE_RESTART_QUEUE;
   if (!directory) return fail(503, "databaseRestartUnavailable");
   const pending = join(directory, "database-restart.pending");
@@ -35,7 +35,7 @@ router.post<Ok>("/api/admin/database-restart", async (c) => {
 
 router.get<DatabaseSnapshot>("/api/admin/database-activity", async (c) => {
   owner(c);
-  adminOnly(c);
+  adminOnly(c, "database.manage");
   const rows = await pg<(DatabaseActivity & { computeQueryId: string; statsEnabled: boolean })[]>`
     SELECT current_setting('compute_query_id') AS "computeQueryId",
            to_regclass('public.pg_stat_statements') IS NOT NULL AND
@@ -85,7 +85,7 @@ router.get<DatabaseSnapshot>("/api/admin/database-activity", async (c) => {
 });
 
 router.get<Dashboard>("/api/admin/dashboard", async (c) => {
-  staff(c);
+  staff(c, "dashboard.read");
   const t = now();
   const today = Math.floor(t / DAY) * DAY;
   return {

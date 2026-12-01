@@ -40,6 +40,9 @@ async function person(role: Role = "user"): Promise<Person> {
       role,
     })
     .returning({ id: users.id });
+  if (role !== "user")
+    await database!.pg`INSERT INTO access_user_roles (user_id, role_id)
+    SELECT ${user.id}, id FROM access_roles WHERE system = ${role}`;
   return { ...user, username, token: await startSession(user.id) };
 }
 

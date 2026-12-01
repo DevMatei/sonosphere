@@ -1,4 +1,4 @@
-import { and, count, countDistinct, desc, eq, gte, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gte, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
 import {
@@ -19,6 +19,7 @@ import { exclusive, getJson, setJson } from "../kv";
 import { fail } from "../http";
 import { publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
+import { administratorSql, staffSql } from "../access/sql";
 import type { Dashboard, DayCount } from "../../shared/admin";
 
 const DAY = 86400;
@@ -62,7 +63,7 @@ export async function totals(t: number): Promise<Totals> {
 
 async function loadTotals(t: number): Promise<Totals> {
   const week = t - 7 * DAY;
-  const staffOnly = and(eq(users.isAdmin, true), eq(users.banned, false));
+  const staffOnly = and(staffSql(sql`${users.id}`), eq(users.banned, false));
   const counted = (condition: SQL) => sql<number>`count(*) filter (where ${condition})`.mapWith(Number);
   const openReport = eq(reports.status, "open");
   const recentReport = gte(reports.createdAt, week);
@@ -91,8 +92,8 @@ async function loadTotals(t: number): Promise<Totals> {
         new30: counted(gte(users.registeredAt, t - 30 * DAY)),
         suspended: counted(and(eq(users.suspended, true), eq(users.banned, false))!),
         banned: counted(eq(users.banned, true)),
-        admins: counted(and(staffOnly, ne(users.role, "moderator"))!),
-        moderators: counted(and(staffOnly, eq(users.role, "moderator"))!),
+        admins: counted(and(staffOnly, administratorSql(sql`${users.id}`))!),
+        moderators: counted(and(staffOnly, sql`NOT ${administratorSql(sql`${users.id}`)}`)!),
       })
       .from(users),
     db.$count(scrobbles),

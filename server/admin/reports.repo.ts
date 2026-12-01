@@ -3,11 +3,12 @@ import { alias } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Tx } from "../db/client";
 import { dmGroupMessages, dmMessages, reports, users } from "../db/schema";
 import { notifyWatched } from "../discord/repo";
-import { bad } from "../http";
+import { bad, fail } from "../http";
 import { first, now } from "../util";
 import type { User } from "../users/repo";
 import { getJson, setJson } from "../kv";
 import { checkCanAct } from "./common";
+import { allows } from "../../shared/access";
 import {
   closeReportsTx,
   removeContentTx,
@@ -133,6 +134,12 @@ async function decideTx(
   configured: number[],
   removed: (Removed | GroupRemoved)[]
 ): Promise<number | null> {
+  if (me.access && action !== "dismiss") {
+    const permission =
+      action === "suspend" ? "users.suspend" : action === "mute" ? "messages.moderate" : "content.manage";
+    if (!allows(me, permission)) return fail(403, "permissionDenied");
+    if (action !== "remove" && !allows(me, "content.manage")) return fail(403, "permissionDenied");
+  }
   // a competing decision on the same target waits here, then finds its report closed
   const open = await tx
     .select({ id: reports.id })
@@ -148,6 +155,10 @@ async function decideTx(
   if (t?.authorId) {
     const [row] = await tx.select().from(users).where(eq(users.id, t.authorId));
     author = row ?? null;
+    if (author && me.access) {
+      const { accessFor } = await import("../access/service");
+      author = { ...author, access: await accessFor(author.id, tx) };
+    }
   }
   if (action !== "dismiss" && t) {
     if (action === "suspend") {

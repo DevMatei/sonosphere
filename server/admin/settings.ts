@@ -9,14 +9,14 @@ import type { AdminSettings } from "../../shared/admin-content";
 export const router = new Router({ jsonOnly: true });
 
 router.get<AdminSettings>("/api/admin/settings", (c) => {
-  adminOnly(c);
+  adminOnly(c, "settings.manage");
   return settings();
 });
 
 const KEYS = ["registrationsOpen", "announcement", "announcementTone", "maxShoutLength"] as const;
 
 router.post<AdminSettings>("/api/admin/settings", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "settings.manage");
   const b = c.body;
   const cur = await settings();
   const next: Partial<Settings> = {};

@@ -183,7 +183,7 @@ const DAY = 86400;
 const WARN_DAYS = [7, 3, 1];
 const FINAL_WARNING = (UNVERIFIED_DAYS - 1) * DAY;
 const unconfirmed = () =>
-  and(isNull(users.emailVerifiedAt), eq(users.isAdmin, false), notLike(users.email, "%.invalid"));
+  and(isNull(users.emailVerifiedAt), sql`NOT ${staffSql(sql`${users.id}`)}`, notLike(users.email, "%.invalid"));
 
 // a warning is owed when one of the thresholds has passed since the last one sent
 const owed = (at: number) =>
@@ -276,3 +276,4 @@ export async function purgeUnverified(): Promise<void> {
     Sentry.captureException(e);
   }
 }
+import { staffSql } from "../access/sql";

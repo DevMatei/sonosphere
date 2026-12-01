@@ -6,10 +6,16 @@ export { adminCount, clearAdminClaims, setRole } from "./repo";
 
 const log = logger("site");
 
-type Account = { isAdmin: boolean; banned: boolean; role: string };
+type Account = { isAdmin: boolean; banned: boolean; role: string; access?: import("../../shared/access").Access };
 
 export function roleOf(u: Account | null | undefined): Role {
-  if (!u || !u.isAdmin || u.banned) return "user";
+  if (!u || u.banned) return "user";
+  if (u.access) {
+    if (u.access.owner) return "admin";
+    if (!u.access.permissions.includes("staff.access")) return "user";
+    return u.access.administrator ? "admin" : "moderator";
+  }
+  if (!u.isAdmin) return "user";
   return u.role === "moderator" ? "moderator" : "admin";
 }
 
@@ -37,4 +43,7 @@ export const configAdminClaims = async (conn?: Conn): Promise<Map<string, number
 
 export const configAdminIds = async (conn?: Conn): Promise<number[]> => [...(await configAdminClaims(conn)).values()];
 
-export const syncAdmins = async (): Promise<void> => promote(await configAdminIds());
+export const syncAdmins = async (): Promise<void> => {
+  const ids = await configAdminIds();
+  await promote(ids);
+};

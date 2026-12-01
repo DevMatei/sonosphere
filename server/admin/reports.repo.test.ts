@@ -91,6 +91,9 @@ mock.module("../db/client", () => ({
   },
 }));
 mock.module("../http", () => ({
+  fail: (status: number, key: string) => {
+    throw Object.assign(new Error(key), { status, key });
+  },
   bad: (key: string, params?: unknown) => {
     throw Object.assign(new Error(key), { key, params });
   },
@@ -148,7 +151,7 @@ mock.module("../dm/service", () => ({
 
 const repo = await import("./reports.repo");
 
-const me = { id: 1, username: "admin" } as never;
+const me = { id: 1, username: "admin" } as import("../users/repo").User;
 
 beforeEach(() => {
   state.rows = [];
@@ -310,6 +313,19 @@ test("removing reported content records the removal before announcing it", async
   expect(state.calls).toContainEqual(["remove", tx, "shout", 12, 1]);
   expect(state.audits[0]![2]).toMatchObject({ action: "report.remove", subjectId: null });
   expect(state.announced).toEqual([[state.removed]]);
+});
+
+test("report management alone cannot suspend accounts or remove content", async () => {
+  const delegate = {
+    ...me,
+    access: { owner: false, roles: [], permissions: ["reports.manage"] as import("../../shared/access").Permission[] },
+  };
+  for (const action of ["remove", "suspend", "mute"] as const) {
+    await expect(
+      repo.resolve(delegate, { id: 20, targetType: "shout", targetId: 12, reason: "spam" } as never, action, "why", [])
+    ).rejects.toMatchObject({ status: 403 });
+  }
+  expect(state.queries).toHaveLength(0);
 });
 
 test("a decision cannot remove content that is already gone", async () => {

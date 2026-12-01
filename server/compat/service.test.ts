@@ -379,7 +379,26 @@ function writeParams(method: string, extra: Record<string, unknown> = {}) {
   return { method, api_key: "app-key", sk: "session-key", ...extra };
 }
 
+mock.module("../access/service", () => ({
+  accessFor: async () => ({
+    owner: false,
+    permissions: deniedAccess ? [] : ["listening.write", "tags.manage"],
+    roles: [],
+  }),
+}));
+let deniedAccess = false;
 const { ApiError, call, compatMethods, scrobbleInputs } = await import("./service");
+
+test("external scrobbling cannot bypass denied member permissions", async () => {
+  deniedAccess = true;
+  try {
+    await expect(
+      api(writeParams("track.scrobble", { artist: "Glass Harbor", track: "Echoes", timestamp: now() - 5 }), true)
+    ).rejects.toMatchObject({ code: 6, message: "Permission denied" });
+  } finally {
+    deniedAccess = false;
+  }
+});
 
 beforeEach(reset);
 

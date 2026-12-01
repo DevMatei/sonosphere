@@ -216,7 +216,7 @@ test("listUsers maps rows, applies the filter and caches summary values", async 
   const query = state.queries[0]!;
   expect(query.sql).toContain('from (select "id"');
   expect(query.sql).toContain(') "page"');
-  expect(query.sql).toContain('"users"."is_admin" =');
+  expect(query.sql).toContain("access_user_permissions");
   expect(query.sql).toContain('"users"."username_norm" ILIKE');
   expect(query.sql).not.toContain('"users"."email" ILIKE');
   expect(query.params).toContain("%ali%");

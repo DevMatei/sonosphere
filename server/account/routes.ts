@@ -18,7 +18,6 @@ import { profileColors } from "./profile-accent";
 import { listeningChanged, listeningProfileChanged } from "../realtime";
 import { bad, bool, fail, limitWindows, oneOf, Router, throttle, tokenOf, type Viewer } from "../http";
 import { clearActAsCookie, invalidateSessionViewer } from "../auth/session";
-import { isAdmin } from "../site/roles";
 import { audit, auditTx } from "../site/audit";
 import { deleteAllScrobbles, exportLoved, exportScrobbles } from "../listening/repo";
 import type { ExportRow } from "../../shared/listening";
@@ -174,7 +173,7 @@ router.patch<ProfileSaved>("/api/me", async (c) => {
 router.post<MeResponse>("/api/me/stop-impersonating", async (c) => {
   const actor = c.actor ?? fail(401, "needLogin");
   const user = await me(actor);
-  if (isAdmin(actor) && c.user && actor.id !== c.user.id) {
+  if (c.user && actor.id !== c.user.id) {
     await audit(actor, {
       action: "user.impersonate.stop",
       targetType: "user",
@@ -213,7 +212,7 @@ router.post<Ok>("/api/me/delete", async (c) => {
 
 router.post<ScrobblesCleared>("/api/me/clear-scrobbles", async (c) => {
   const u = need(c);
-  const actor = c.actor && isAdmin(c.actor) && c.actor.id !== u.id ? c.actor : null;
+  const actor = c.actor && c.actor.id !== u.id ? c.actor : null;
   if (!actor && !(await confirmedBy(u, String(c.body.password || "")))) {
     if (!u.passwordHash) fail(403, "passwordRequiredForSecurityChange");
     bad("passwordIncorrect");

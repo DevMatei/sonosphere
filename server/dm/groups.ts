@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/bun";
+import { allows } from "../../shared/access";
 import { fail, HttpError } from "../http";
 import { tr } from "../i18n";
 import type { Locale } from "../../shared/i18n/core";
@@ -188,7 +189,7 @@ export async function list(me: User, before: number, limit: number): Promise<DmG
 
 export async function candidates(me: User, groupId: unknown): Promise<DmGroupCandidates> {
   const inGroup = groupId ? await repo.memberIds((await mine(groupId, me.id)).group.id) : [];
-  const users = me.suspended || me.dmMuted ? [] : await repo.contacts(me.id, inGroup, me.isAdmin);
+  const users = me.suspended || me.dmMuted ? [] : await repo.contacts(me.id, inGroup, allows(me, "staff.access"));
   return { users, size: GROUP.MAX_MEMBERS };
 }
 
@@ -225,7 +226,7 @@ export async function create(me: User, rawTitle: unknown, rawIds: unknown): Prom
   const newGroups = (await onProbation(me)) ? PROBATION.NEW_GROUPS_PER_DAY : GROUP.NEW_PER_DAY;
   const { groupId, id } = await atomically(async (tx) => {
     const t = now();
-    if (!me.isAdmin && (await repo.createdSinceTx(tx, me.id, t - 86400)) >= newGroups) {
+    if (!allows(me, "staff.access") && (await repo.createdSinceTx(tx, me.id, t - 86400)) >= newGroups) {
       fail(429, "youveStartedLotGroupsToday");
     }
     const group = await repo.createTx(tx, me.id, title, t);

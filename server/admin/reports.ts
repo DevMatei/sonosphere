@@ -1,6 +1,6 @@
 import { bad, missing, oneOf, Router } from "../http";
 import { staff } from "../guards";
-import { configAdminIds, isAdmin, isStaff } from "../site/roles";
+import { configAdminIds, isAdmin } from "../site/roles";
 import { idList, note, paging } from "./common";
 import { reportTargetKey, reportTargets, snapshotOf } from "../moderation/repo";
 import * as repo from "./reports.repo";
@@ -17,7 +17,7 @@ const TYPES = ["shout", "wiki", "journal", "event", "playlist", "obsession", "us
 const DECISIONS = ["dismiss", "remove", "suspend", "mute"] as const;
 
 router.get<StaffReportList>("/api/admin/reports", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "reports.read");
   const status = oneOf(c.q.get("status"), STATUSES) ?? "open";
   const pg = paging(c.q);
   const filter = { status, type: oneOf(c.q.get("type"), TYPES), reason: oneOf(c.q.get("reason"), REASONS) };
@@ -30,6 +30,8 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
     repo.removedGroupMessages(groupIds),
     repo.otherOpenCounts(rows),
   ]);
+  const { targetRoles } = await import("../access/service");
+  const roles = await targetRoles([...authors.keys()]);
   const items = rows.map((r): StaffReport => {
     const live = liveTargets.get(reportTargetKey(r));
     const snap = snapshotOf(r.snapshot);
@@ -37,7 +39,12 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
     const isDm = r.targetType === "dm" || r.targetType === "group";
     // transcript links are for admins only (the server checks too)
     let link = live?.link ?? null;
-    if (isDm) link = live && isAdmin(me) ? live.link : null;
+    if (isDm) {
+      const canRead = me.access
+        ? me.access.owner || me.access.permissions.includes("messages.transcripts")
+        : isAdmin(me);
+      link = live && canRead ? live.link : null;
+    }
     const others = otherCounts.get(`${r.targetType}:${r.targetId}`) ?? 0;
     const dmExtra = isDm
       ? {
@@ -63,7 +70,7 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
       author: author?.username ?? snap.author ?? null,
       authorSuspended: !!author?.suspended,
       authorBanned: !!author?.banned,
-      authorStaff: isStaff(author),
+      authorStaff: !!author && (roles.get(author.id) ?? "user") !== "user",
       // what was reported, not what the author may have changed it to since
       text: snap.text ?? live?.text ?? "",
       editedSince:
@@ -85,7 +92,7 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
 });
 
 router.get<ListeningInvestigation>("/api/admin/reports/:id/listening", async (c) => {
-  staff(c);
+  staff(c, "reports.read");
   const r = (await repo.findReport(Number(c.params[0]))) ?? missing("reportNotFound");
   if (r.reason !== "listening" || r.targetType !== "user") bad("unknownAction");
   const captured = (parseObject(r.snapshot).listening as ListeningEvidence | undefined) ?? null;
@@ -99,14 +106,14 @@ router.get<ListeningInvestigation>("/api/admin/reports/:id/listening", async (c)
 });
 
 router.post<ReportsClosed>("/api/admin/reports/bulk", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "reports.manage");
   const ids = idList(c.body.ids, 200);
   if (!ids.length) bad("pickLeastOneReport");
   return { closed: await repo.dismissAll(me, ids, note(c)) };
 });
 
 router.post<ReportResolved>("/api/admin/reports/:id", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "reports.manage");
   const r = (await repo.findReport(Number(c.params[0]))) ?? missing("reportNotFound");
   const action = oneOf(String(c.body.action), DECISIONS) ?? bad("unknownAction");
   if (r.status !== "open") bad("reportAlreadyResolved");

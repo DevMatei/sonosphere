@@ -134,7 +134,11 @@ export async function signalsFor(batch: User[]): Promise<(Signals & { userId: nu
 
 // Accounts old enough to leave probation, least recently checked first.
 export function probationDue(registeredBefore: number, limit: number): Promise<User[]> {
-  const eligible = and(eq(users.isAdmin, false), eq(users.banned, false), lte(users.registeredAt, registeredBefore));
+  const eligible = and(
+    sql`NOT ${staffSql(sql`${users.id}`)}`,
+    eq(users.banned, false),
+    lte(users.registeredAt, registeredBefore)
+  );
   const unchecked = db
     .select({ id: users.id, checkedAt: userTrust.checkedAt })
     .from(users)
@@ -207,4 +211,5 @@ export const probationFor = (isAdmin: SQL, userId: SQL) => sql<boolean>`NOT ${is
   SELECT 1 FROM ${userTrust} WHERE ${userTrust.userId} = ${userId}
     AND (${userTrust.held} OR ${userTrust.clearedAt} IS NOT NULL))`;
 
-export const probationSql = probationFor(sql`${users.isAdmin}`, sql`${users}.${sql.identifier("id")}`);
+export const probationSql = probationFor(staffSql(sql`${users.id}`), sql`${users}.${sql.identifier("id")}`);
+import { staffSql } from "../access/sql";

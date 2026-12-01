@@ -4,7 +4,7 @@ import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Button } from "../kit";
 import { albumUrl, artistUrl, trackUrl } from "../lib";
 import { DetailsDialog, RenameDialog, TracklistDialog, type EditTarget } from "./catalogue/dialogs";
-import { useRole } from "./common";
+import { usePermission } from "./common";
 import { t } from "./i18n";
 
 export { ready } from "./i18n";
@@ -19,7 +19,7 @@ function pageUrl(kind: Kind, name: string, artist: string | null) {
 }
 
 export function AdminItems({ pick }: { pick: (edit: AdminEdit) => void }) {
-  if (useRole() !== "admin") return null;
+  if (!usePermission()("catalogue.manage")) return null;
   return (
     <>
       <DropdownMenuItem label={t("admin.editDetails")} onClick={() => pick("details")} />
@@ -47,7 +47,7 @@ export function AdminDialog({ kind, item, edit, close, onDone }: DialogProps) {
 
 export function TracklistTool({ item, onDone }: { item: EditTarget; onDone: () => void }) {
   const [open, setOpen] = useState(false);
-  if (useRole() !== "admin") return null;
+  if (!usePermission()("catalogue.manage")) return null;
   const saved = () => {
     setOpen(false);
     onDone();

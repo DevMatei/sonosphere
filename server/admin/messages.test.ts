@@ -75,6 +75,7 @@ mock.module("../auth/session", () => ({
   impersonating: (user: Viewer | null, actor: Viewer | null) => !!user && !!actor && user.id !== actor.id,
   tokenOf: () => "",
 }));
+mock.module("../access/service", () => ({ targetRoles: async () => new Map() }));
 mock.module("../site/roles", () => ({
   isStaff: (u: Viewer | null) => !!u && !u.banned && (u.isAdmin || u.role === "moderator"),
   isAdmin: (u: Viewer | null) => !!u && !u.banned && u.isAdmin && u.role !== "moderator",

@@ -74,6 +74,24 @@ test("configured admins are trimmed, lowercased and include the import owner", a
   expect(state.calls).toEqual(["meta:import"]);
 });
 
+test("RBAC administrator status does not imply ownership or override denied staff access", () => {
+  const user = {
+    isAdmin: true,
+    banned: false,
+    role: "admin",
+    access: {
+      owner: false,
+      administrator: true,
+      roles: [3],
+      permissions: ["staff.access"] as import("../../shared/access").Permission[],
+    },
+  };
+  expect(roleOf(user)).toBe("admin");
+  expect(user.access.owner).toBe(false);
+  expect(roleOf({ ...user, access: { ...user.access, permissions: [] } })).toBe("user");
+  expect(roleOf({ ...user, access: { ...user.access, administrator: false } })).toBe("moderator");
+});
+
 test("a missing or unreadable import marker leaves the configured list alone", async () => {
   process.env.ADMIN_USERS = "ada";
   state.meta = null;

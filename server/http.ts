@@ -11,6 +11,8 @@ import { requestLocale, tr, type ErrorKey } from "./i18n";
 import * as Sentry from "@sentry/bun";
 import type { Params } from "../shared/i18n/core";
 import { compilePath, RouteIndex } from "./route-index";
+import type { Access } from "../shared/access";
+import { memberPermission } from "../shared/access-policy";
 
 /** The message is a key in the errors catalog, shown in the language of whoever made the request. */
 export class HttpError extends Error {
@@ -29,7 +31,7 @@ export const fail = (status: number, key: ErrorKey, params?: Params): never => {
 export const bad = (key: ErrorKey, params?: Params): never => fail(400, key, params);
 export const missing = (key: ErrorKey): never => fail(404, key);
 
-export type Viewer = typeof users.$inferSelect;
+export type Viewer = typeof users.$inferSelect & { access?: Access };
 /** A JSON request body before validation: handlers must check each field they read. */
 export type Body = Record<string, unknown>;
 export type Ctx = {
@@ -110,6 +112,9 @@ export class Router {
         const m = r.re.exec(url.pathname);
         if (!m) continue;
         const { user, actor } = r.sessionless ? { user: null, actor: null } : await viewerOf(req);
+        const permission = memberPermission(req.method, url.pathname);
+        if (permission && user?.access && !user.access.owner && !user.access.permissions.includes(permission))
+          fail(403, "permissionDenied");
         await budget(req, user, url.pathname);
         // the body and query are left out: they can carry passwords and tokens
         if (req.method !== "GET" && url.pathname !== "/api/me/stop-impersonating" && impersonating(user, actor)) {

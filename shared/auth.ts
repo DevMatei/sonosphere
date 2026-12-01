@@ -24,6 +24,7 @@ export type Me = UserAppearance & {
   registeredAt: number;
   admin: boolean;
   role: Role;
+  access?: import("./access").Access;
   suspended: boolean;
   openReports: number;
   unread: number;

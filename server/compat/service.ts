@@ -87,9 +87,21 @@ function signed(c: Call): void {
 
 async function session(c: Call): Promise<User> {
   signed(c);
-  return (
-    (await repo.sessionUser(key(c.p.sk), appOf(c).id))?.user ?? fail(9, "Invalid session key - Please re-authenticate")
-  );
+  const user =
+    (await repo.sessionUser(key(c.p.sk), appOf(c).id))?.user ?? fail(9, "Invalid session key - Please re-authenticate");
+  const method = String(c.p.method).toLowerCase();
+  const permission =
+    method.endsWith(".addtags") || method.endsWith(".removetag")
+      ? "tags.manage"
+      : ["track.scrobble", "track.updatenowplaying", "track.love", "track.unlove"].includes(method)
+        ? "listening.write"
+        : null;
+  if (permission) {
+    const { accessFor } = await import("../access/service");
+    const access = await accessFor(user.id);
+    if (!access.owner && !access.permissions.includes(permission)) fail(6, "Permission denied");
+  }
+  return user;
 }
 
 async function newSession(c: Call, userId: number): Promise<Reply> {

@@ -6,7 +6,16 @@ import { ago, api, date, dateTime, num, qs, useApi, useAuth, useTitle } from "..
 import { Async, Avatar, Empty, Pager, Section, errorText } from "../ui/base";
 import { Badge, COUNT, FACTS, FILTERBAR, LIST, PEOPLE, PERSON, QUOTE, RED } from "./common";
 import { SCROLL, SEARCH, TABLE, TOOLBAR, USER_HEAD, USER_HEAD_SUB, USER_HEAD_TITLE, WHO } from "./common";
-import { adminUrl, useQuery, useRole, useConfirm, useFlash, flagLabel, StatusBadges, type AdminKey } from "./common";
+import {
+  adminUrl,
+  useQuery,
+  usePermission,
+  useConfirm,
+  useFlash,
+  flagLabel,
+  StatusBadges,
+  type AdminKey,
+} from "./common";
 import { t, tx } from "./i18n";
 import type {
   DmFlagList,
@@ -80,17 +89,16 @@ const muteUser = (name: string, muted: boolean, note: string) =>
   api<DmMuteResult>(`/admin/users/${encodeURIComponent(name)}/dm-mute`, { body: { muted, note } });
 
 export function Messages() {
-  const role = useRole();
+  const canRead = usePermission()("messages.transcripts");
   const [sp, set] = useQuery();
-  const tab = role === "admin" ? sp.get("tab") || "threads" : "flags";
+  const tab = canRead ? sp.get("tab") || "threads" : "flags";
   useTitle(t("admin.navMessages"));
-  const tabs: [string, AdminKey][] =
-    role === "admin"
-      ? [
-          ["threads", "admin.conversations"],
-          ["flags", "admin.spamFlags"],
-        ]
-      : [["flags", "admin.spamFlags"]];
+  const tabs: [string, AdminKey][] = canRead
+    ? [
+        ["threads", "admin.conversations"],
+        ["flags", "admin.spamFlags"],
+      ]
+    : [["flags", "admin.spamFlags"]];
   return (
     <>
       <div className={TOOLBAR}>
@@ -564,7 +572,7 @@ export function Transcript() {
 }
 
 function Flags() {
-  const role = useRole();
+  const canRead = usePermission()("messages.transcripts");
   const [sp, set] = useQuery();
   const status = sp.get("status") || "open";
   const page = sp.get("page") || "";
@@ -703,7 +711,7 @@ function Flags() {
           </>
         )}
       </Async>
-      {role !== "admin" && <p className="muted small">{t("admin.adminsReadOnly")}</p>}
+      {!canRead && <p className="muted small">{t("admin.adminsReadOnly")}</p>}
     </>
   );
 }

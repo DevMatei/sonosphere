@@ -5,6 +5,13 @@ import { useAuth } from "../lib";
 import { errorText } from "../ui/base";
 import type { Role } from "../../shared/site";
 import { t, tx } from "./i18n";
+import type { Permission } from "../../shared/access";
+
+export function usePermission() {
+  const { me } = useAuth();
+  return (permission: Permission) =>
+    me?.access ? me.access.owner || me.access.permissions.includes(permission) : !!me?.admin && me.role !== "moderator";
+}
 
 export type { Role };
 export type AdminKey = Parameters<typeof t>[0];

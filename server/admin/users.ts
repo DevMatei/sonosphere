@@ -35,13 +35,13 @@ import type {
 export const router = new Router({ jsonOnly: true });
 
 router.get<AdminUsernameStatus>("/api/admin/users/:name/username", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "users.rename");
   const target = await requireUser(c.params[0]!);
   return { ...(await usernameStatus(target)), held: await heldUsernames(target.id) };
 });
 
 router.post<{ username: string }>("/api/admin/users/:name/username", async (c) => {
-  const actor = adminOnly(c);
+  const actor = adminOnly(c, "users.rename");
   const target = await requireUser(c.params[0]!);
   if (target.id !== actor.id && (await configAdminIds()).includes(target.id)) {
     bad("configuredAdmin", { username: target.username });
@@ -52,14 +52,14 @@ router.post<{ username: string }>("/api/admin/users/:name/username", async (c) =
 });
 
 router.post<Ok>("/api/admin/users/:name/username/release", async (c) => {
-  const actor = adminOnly(c);
+  const actor = adminOnly(c, "users.rename");
   const target = await requireUser(c.params[0]!);
   await manageUsernames(target.id, actor, "release", note(c));
   return { ok: true };
 });
 
 router.post<Ok>("/api/admin/users/:name/username/cooldown", async (c) => {
-  const actor = adminOnly(c);
+  const actor = adminOnly(c, "users.rename");
   const target = await requireUser(c.params[0]!);
   await manageUsernames(target.id, actor, "cooldown", note(c));
   return { ok: true };
@@ -98,7 +98,7 @@ const userAction = (
 });
 
 router.post<MeResponse>("/api/admin/users/:name/impersonate", async (c) => {
-  const actor = adminOnly(c);
+  const actor = adminOnly(c, "users.impersonate");
   const target = await requireUser(c.params[0]!);
   await canAct(actor, target, "impersonate");
   if (target.banned) bad("cantActBannedAccount");
@@ -109,10 +109,10 @@ router.post<MeResponse>("/api/admin/users/:name/impersonate", async (c) => {
 });
 
 router.get<StaffUserList>("/api/admin/users", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "users.read");
   const pg = paging(c.q);
   const term = (c.q.get("q") || "").trim();
-  const admin = isAdmin(me);
+  const admin = me.access ? me.access.owner || me.access.permissions.includes("users.private.read") : isAdmin(me);
   const { rows, total } = await repo.listUsers({
     filter: oneOf(c.q.get("filter"), FILTERS) ?? "all",
     sort: oneOf(c.q.get("sort"), SORTS) ?? "registered",
@@ -147,10 +147,14 @@ const seenOf = (u: User): StaffUserSeen | null =>
   u.seenCountry && u.seenAt ? { country: u.seenCountry, region: u.seenRegion, at: u.seenAt } : null;
 
 router.get<StaffUserPage>("/api/admin/users/:name", async (c) => {
-  const me = staff(c);
-  const u = await requireUser(c.params[0]!);
+  const me = staff(c, "users.read");
+  let u = await requireUser(c.params[0]!);
+  if (me.access) {
+    const { accessFor } = await import("../access/service");
+    u = { ...u, access: await accessFor(u.id) };
+  }
   const id = u.id;
-  const admin = isAdmin(me);
+  const admin = me.access ? me.access.owner || me.access.permissions.includes("users.private.read") : isAdmin(me);
   const [
     configuredAdmins,
     summary,
@@ -222,7 +226,7 @@ router.get<StaffUserPage>("/api/admin/users/:name", async (c) => {
 });
 
 router.post<SuspendResult>("/api/admin/users/:name/suspend", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "users.suspend");
   const t = await requireUser(c.params[0]!);
   const suspended = c.body.suspended !== false;
   if (suspended) await canAct(me, t, "suspend");
@@ -233,7 +237,7 @@ router.post<SuspendResult>("/api/admin/users/:name/suspend", async (c) => {
 });
 
 router.post<BanResult>("/api/admin/users/:name/ban", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "users.ban");
   const t = await requireUser(c.params[0]!);
   const banned = c.body.banned !== false;
   if (banned) await canAct(me, t, "ban");
@@ -246,7 +250,7 @@ router.post<BanResult>("/api/admin/users/:name/ban", async (c) => {
 });
 
 router.post<ProbationResult>("/api/admin/users/:name/probation", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "users.probation");
   const t = await requireUser(c.params[0]!);
   const probation = c.body.probation !== false;
   if (isStaff(t)) bad("staffNeverProbation");
@@ -256,7 +260,8 @@ router.post<ProbationResult>("/api/admin/users/:name/probation", async (c) => {
 });
 
 router.post<RoleResult>("/api/admin/users/:name/role", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "access.manage");
+  if (me.access) bad("protectedAccess");
   const t = await requireUser(c.params[0]!);
   const role = oneOf(String(c.body.role), ROLES) ?? bad("unknownRole");
   await canAct(me, t, "role");
@@ -271,7 +276,7 @@ router.post<RoleResult>("/api/admin/users/:name/role", async (c) => {
 });
 
 router.post<VerifyResult>("/api/admin/users/:name/verify", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "users.verify");
   const t = await requireUser(c.params[0]!);
   if (t.emailVerifiedAt) return { verifiedAt: t.emailVerifiedAt };
   if (placeholder(t)) bad("placeholderAddressCantConfirm");
@@ -282,7 +287,7 @@ router.post<VerifyResult>("/api/admin/users/:name/verify", async (c) => {
 });
 
 router.post<SessionsResult>("/api/admin/users/:name/sessions", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "users.sessions");
   const t = await requireUser(c.params[0]!);
   await canAct(me, t, "sessions");
   const revoked = await repo.revokeSessions(t.id);
@@ -292,7 +297,7 @@ router.post<SessionsResult>("/api/admin/users/:name/sessions", async (c) => {
 });
 
 router.post<Ok>("/api/admin/users/:name/delete", async (c) => {
-  const me = adminOnly(c);
+  const me = adminOnly(c, "users.delete");
   const t = await requireUser(c.params[0]!);
   await canAct(me, t, "delete");
   if (String(c.body.confirm ?? "") !== t.username) bad("typeUsernameToConfirm", { username: t.username });
@@ -304,7 +309,7 @@ router.post<Ok>("/api/admin/users/:name/delete", async (c) => {
 });
 
 router.post<NoteAdded>("/api/admin/users/:name/notes", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "notes.manage");
   const t = await requireUser(c.params[0]!);
   const body = String(c.body.body ?? "")
     .trim()
@@ -316,9 +321,9 @@ router.post<NoteAdded>("/api/admin/users/:name/notes", async (c) => {
 });
 
 router.delete<Ok>("/api/admin/notes/:id", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "notes.manage");
   const n = (await repo.findNote(Number(c.params[0]))) ?? missing("noteNotFound");
-  if (n.authorId !== me.id && !isAdmin(me)) fail(403, "onlyNotesAuthorAdminDelete");
+  if (!me.access && n.authorId !== me.id && !isAdmin(me)) fail(403, "onlyNotesAuthorAdminDelete");
   await repo.deleteNote(n.id);
   await audit(me, userAction("note.delete", { id: n.userId, username: n.username }, n.body.slice(0, 200)));
   return { ok: true };

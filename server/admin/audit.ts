@@ -7,7 +7,7 @@ import type { AuditList } from "../../shared/admin-content";
 export const router = new Router({ jsonOnly: true });
 
 router.get<AuditList>("/api/admin/audit", async (c) => {
-  staff(c);
+  staff(c, "audit.read");
   const pg = paging(c.q, 50);
   const text = (name: string) => (c.q.get(name) || "").trim();
   const filter: repo.AuditFilter = {

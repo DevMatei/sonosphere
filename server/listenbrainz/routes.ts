@@ -108,7 +108,15 @@ async function tokenUser(req: Request, q: URLSearchParams): Promise<User | null>
   return u && !u.banned ? u : fail(401, "invalidAuthorizationToken");
 }
 
-const authed = async (c: Ctx) => (await c.viewer()) ?? fail(401, "needProvideAuthorizationHeader");
+const authed = async (c: Ctx) => {
+  const user = (await c.viewer()) ?? fail(401, "needProvideAuthorizationHeader");
+  if (c.req.method !== "GET") {
+    const { accessFor } = await import("../access/service");
+    const access = await accessFor(user.id);
+    if (!access.owner && !access.permissions.includes("listening.write")) fail(403, "permissionDenied");
+  }
+  return user;
+};
 
 async function named(name: string): Promise<User> {
   const u = await users.findByName(name);

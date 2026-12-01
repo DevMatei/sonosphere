@@ -1,0 +1,43 @@
+import type { Permission } from "../../shared/access";
+import { t } from "./i18n";
+
+const labels: Record<Permission, Parameters<typeof t>[0]> = {
+  "staff.access": "admin.permissionStaffAccess",
+  "dashboard.read": "admin.permissionDashboard",
+  "reports.read": "admin.permissionReportsRead",
+  "reports.manage": "admin.permissionReportsManage",
+  "users.read": "admin.permissionUsersRead",
+  "users.private.read": "admin.permissionUsersPrivate",
+  "users.suspend": "admin.permissionSuspend",
+  "users.ban": "admin.permissionBan",
+  "users.probation": "admin.permissionProbation",
+  "users.verify": "admin.permissionVerify",
+  "users.sessions": "admin.permissionSessions",
+  "users.delete": "admin.permissionDeleteUsers",
+  "users.rename": "admin.permissionRename",
+  "users.impersonate": "admin.permissionImpersonate",
+  "notes.manage": "admin.permissionNotes",
+  "content.read": "admin.permissionContentRead",
+  "content.manage": "admin.permissionContentManage",
+  "catalogue.manage": "admin.permissionCatalogue",
+  "messages.moderate": "admin.permissionMessagesModerate",
+  "messages.transcripts": "admin.permissionTranscripts",
+  "audit.read": "admin.permissionAudit",
+  "settings.manage": "admin.permissionSettings",
+  "database.manage": "admin.permissionDatabase",
+  "changelog.manage": "admin.permissionChangelog",
+  "cosmetics.manage": "admin.permissionCosmetics",
+  "labels.manage": "admin.permissionLabels",
+  "access.manage": "admin.permissionAccess",
+  "shouts.publish": "admin.permissionShouts",
+  "journals.publish": "admin.permissionJournals",
+  "playlists.manage": "admin.permissionPlaylists",
+  "events.manage": "admin.permissionEvents",
+  "messages.send": "admin.permissionMessagesSend",
+  "wiki.edit": "admin.permissionWiki",
+  "tags.manage": "admin.permissionTags",
+  "images.upload": "admin.permissionImages",
+  "listening.write": "admin.permissionListening",
+};
+
+export const permissionLabel = (permission: Permission) => t(labels[permission]);

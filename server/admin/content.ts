@@ -25,7 +25,7 @@ const EXCERPT_LENGTH = 280;
 const excerpt = (s: string, n = EXCERPT_LENGTH) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s);
 
 router.get<ContentList>("/api/admin/content", async (c) => {
-  staff(c);
+  staff(c, "content.read");
   const kind = c.q.get("kind") || "shouts";
   const pg = paging(c.q, 25);
   const filter: repo.ContentFilter = {
@@ -85,7 +85,7 @@ router.get<ContentList>("/api/admin/content", async (c) => {
 });
 
 router.post<Ok>("/api/admin/content/delete", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "content.manage");
   const kind = String(c.body.kind);
   const id = Number(c.body.id);
   const why = note(c);
@@ -110,7 +110,7 @@ async function wikiPage(type: string, id: number): Promise<PageRef> {
 }
 
 router.get<WikiHistory>("/api/admin/wiki", async (c) => {
-  staff(c);
+  staff(c, "content.read");
   const type = c.q.get("type") || "";
   const id = Number(c.q.get("id"));
   const page = await wikiPage(type, id);
@@ -125,14 +125,14 @@ router.get<WikiHistory>("/api/admin/wiki", async (c) => {
 });
 
 router.get<WikiRevisionText>("/api/admin/wiki/revision/:id", async (c) => {
-  staff(c);
+  staff(c, "content.read");
   const content = await repo.wikiRevisionContent(Number(c.params[0]));
   if (content === null) return missing("revisionNotFound");
   return { content };
 });
 
 router.post<WikiReverted>("/api/admin/wiki/revert", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "content.manage");
   const w = (await repo.wikiRevision(Number(c.body.revision))) ?? missing("revisionNotFound");
   const page = await wikiPage(w.itemType, w.itemId);
   const top = await repo.topVersion(w.itemType, w.itemId);
@@ -151,7 +151,7 @@ router.post<WikiReverted>("/api/admin/wiki/revert", async (c) => {
 });
 
 router.post<WikiLocked>("/api/admin/wiki/lock", async (c) => {
-  const me = staff(c);
+  const me = staff(c, "content.manage");
   const type = String(c.body.type);
   const id = Number(c.body.id);
   const page = await wikiPage(type, id);
@@ -169,7 +169,7 @@ router.post<WikiLocked>("/api/admin/wiki/lock", async (c) => {
 });
 
 router.get<WikiLockList>("/api/admin/wiki/locks", async (c) => {
-  staff(c);
+  staff(c, "content.read");
   const rows = await repo.lockRows();
   const pages = await pagesOf(rows.map((l) => ({ type: l.type, id: l.id })));
   const items: WikiLockList["items"] = rows.map((l) => ({

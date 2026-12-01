@@ -4,11 +4,13 @@ import { requireUser } from "../users/service";
 import * as service from "./service";
 import type { ReportOk, SuspendResult } from "../../shared/reports";
 import { limit } from "../trust/service";
+import { permitted } from "../guards";
 
 export const router = new Router();
 
 function moderator(c: Ctx): Viewer {
   const u = need(c);
+  if (u.access) return permitted(c, "users.suspend");
   return u.isAdmin ? u : fail(403, "moderatorsOnly");
 }
 

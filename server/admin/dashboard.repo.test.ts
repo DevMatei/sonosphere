@@ -99,8 +99,8 @@ test("totals map every count query onto the dashboard fields", async () => {
   expect(state.queries[0]!.sql).toContain("count(distinct");
   expect(state.queries[0]!.params).toEqual([1_000 - 7 * 86400]);
   expect(state.queries[1]!.sql).toContain('from "users"');
-  expect(state.queries[1]!.sql).toContain('"is_admin" =');
-  expect(state.queries[1]!.sql).toContain('"role" <>');
+  expect(state.queries[1]!.sql).toContain("access_user_permissions");
+  expect(state.queries[1]!.sql).toContain("system = 'admin'");
 });
 
 test("totals are cached for a minute and a failed load is not cached", async () => {

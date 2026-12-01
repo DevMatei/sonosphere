@@ -8,6 +8,7 @@ import * as repo from "./repo";
 import { edit, ownerOf, post, remove, wallOpen, type ShoutTarget } from "./service";
 import { limit } from "../trust/service";
 import { blockedEither } from "../users/repo";
+import { allows } from "../../shared/access";
 
 export const router = new Router();
 
@@ -40,7 +41,7 @@ router.get<ShoutList>("/api/shouts", async (c) => {
     ...(await repo.listShouts(it.type, it.row.id, viewerId, pg.limit, pg.offset, parentId)),
     ...pg,
     enabled: wallOpen(it),
-    canModerate: !!c.user && (c.user.isAdmin || ownerOf(it) === c.user.id),
+    canModerate: !!c.user && (allows(c.user, "content.manage") || ownerOf(it) === c.user.id),
   };
 });
 

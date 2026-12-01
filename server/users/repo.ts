@@ -26,7 +26,7 @@ import { aliasUser } from "../account/usernames";
 import type { LovedTrack, Person, PublicUser, TaggedItem } from "../../shared/users";
 import { appearanceCols, styleCols, userAppearance } from "./appearance";
 
-export type User = typeof users.$inferSelect;
+export type User = typeof users.$inferSelect & { access?: import("../../shared/access").Access };
 
 export const openListener = () =>
   and(eq(users.hideRecent, false), eq(users.privateListening, false), eq(users.banned, false));

@@ -4,7 +4,7 @@ import { db, transact, type Conn, type Tx } from "../db/client";
 import { albums, artists, catalogueImages, catalogueImageVotes, images, shouts, users } from "../db/schema";
 import { HttpError, bad, fail, missing, type Viewer } from "../http";
 import { auditTx } from "../site/audit";
-import { isStaff } from "../site/roles";
+import { allows } from "../../shared/access";
 import { now } from "../util";
 import { pickMain, type MainCandidate } from "./main";
 import type { GalleryKind, GalleryList, GalleryVote } from "../../shared/images";
@@ -234,7 +234,7 @@ export async function remove(
       .where(eq(catalogueImages.id, entryId))
       .limit(1);
     if (!entry || (entry.itemType !== "artist" && entry.itemType !== "album")) missing("imageNotFound");
-    const staff = isStaff(viewer);
+    const staff = allows(viewer, "content.manage");
     if (entry.uploaderId !== viewer.id && !staff) fail(403, "notYourImage");
     const kind: GalleryKind = entry.itemType === "artist" ? "artist" : "album";
     const locked = await lockItem(tx, kind, entry.itemId);

@@ -179,6 +179,9 @@ export async function scrobbleMany(
   run: typeof transactRetry = transactRetry,
   announce = true
 ): Promise<ScrobbleResult[]> {
+  const { mayListen } = await import("../access/service");
+  if (!(await mayListen(userId)))
+    return inputs.map(() => ({ accepted: false, reason: tr(locale, "errors.permissionDenied") }));
   const refused = (key: ErrorKey, trackId?: number) => ({
     accepted: false as const,
     reason: tr(locale, `errors.${key}`),
@@ -213,6 +216,8 @@ export async function scrobbleMany(
 
 /** False when artist or track is missing. */
 export async function setNowPlaying(userId: number, input: ScrobbleInput): Promise<TrackRef | null> {
+  const { mayListen } = await import("../access/service");
+  if (!(await mayListen(userId))) return null;
   const ref = await resolve(input);
   if (!ref) return null;
   const sent = Math.round(Number(input.duration));
@@ -458,6 +463,8 @@ export async function editScrobbles(src: repo.Scrobble, scope: EditScope, input:
 
 /** Returns how many were newly loved. */
 export async function importLoved(userId: number, list: unknown[], tx?: Tx): Promise<number> {
+  const { mayListen } = await import("../access/service");
+  if (!(await mayListen(userId, tx))) return 0;
   const entries: { artist: string; track: string; lovedAt: number }[] = [];
   for (const item of list) {
     const t: { artist?: unknown; track?: unknown; timestamp?: unknown } =

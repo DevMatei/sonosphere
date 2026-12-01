@@ -5,8 +5,10 @@ import { useAuth, useTitle } from "../lib";
 import { Empty, Pane } from "../ui/base";
 import { COUNT, cx, useRole, type AdminKey, type Role } from "./common";
 import { t } from "./i18n";
+import type { Permission } from "../../shared/access";
 
 const Dashboard = lazy(() => import("./dashboard").then((m) => ({ default: m.Dashboard })));
+const AccessSettings = lazy(() => import("./access").then((m) => ({ default: m.AccessSettings })));
 const DebugTools = lazy(() => import("./debug-tools").then((m) => ({ default: m.DebugTools })));
 const Reports = lazy(() => import("./reports").then((m) => ({ default: m.Reports })));
 const FlagCount = lazy(() => import("./messages").then((m) => ({ default: m.FlagCount })));
@@ -32,6 +34,7 @@ const SECTIONS: [string, AdminKey, boolean][] = [
   ["/admin/audit", "admin.navAudit", false],
   ["/admin/settings", "admin.navSettings", true],
   ["/admin/debug", "admin.navDebugTools", true],
+  ["/admin/access", "admin.accessTitle", true],
 ];
 const SIGNED_IN_AS: Record<Role, AdminKey> = {
   user: "admin.signedInAsUser",
@@ -69,8 +72,24 @@ export function AdminPage() {
   // main.tsx only renders the portal for signed-in staff
   const me = useAuth().me!;
   const role = useRole();
+  const can = (permission: Permission) =>
+    me.access ? me.access.owner || me.access.permissions.includes(permission) : role === "admin";
+  const sections: Record<string, Permission> = {
+    "/admin": "dashboard.read",
+    "/admin/reports": "reports.read",
+    "/admin/messages": "messages.moderate",
+    "/admin/users": "users.read",
+    "/admin/content": "content.read",
+    "/admin/catalogue": "catalogue.manage",
+    "/admin/changelog": "changelog.manage",
+    "/admin/audit": "audit.read",
+    "/admin/settings": "settings.manage",
+    "/admin/debug": "database.manage",
+    "/admin/access": "access.manage",
+  };
   useTitle(t("admin.title"));
-  const adminOnly = (el: ReactNode) => (role === "admin" ? el : <Empty>{t("admin.adminsOnly")}</Empty>);
+  const adminOnly = (el: ReactNode, permission: Permission) =>
+    can(permission) ? el : <Empty>{t("admin.adminsOnly")}</Empty>;
   const transcriptDenied = <Empty>{t("admin.transcriptDenied")}</Empty>;
   return (
     <div className="wrap page">
@@ -82,17 +101,19 @@ export function AdminPage() {
       </div>
       <div className={LAYOUT}>
         <nav className={NAV} aria-label={t("admin.sections")}>
-          {SECTIONS.filter(([, , a]) => !a || role === "admin").map(([to, label]) => (
-            <NavLink key={to} to={to} end={to === "/admin"} className={navLink}>
-              {t(label)}
-              {to === "/admin/reports" && me.openReports > 0 && <span className={COUNT}>{me.openReports}</span>}
-              {to === "/admin/messages" && (
-                <Suspense fallback={null}>
-                  <FlagCount />
-                </Suspense>
-              )}
-            </NavLink>
-          ))}
+          {SECTIONS.filter(([to, , a]) => (me.access ? can(sections[to]) : !a || role === "admin")).map(
+            ([to, label]) => (
+              <NavLink key={to} to={to} end={to === "/admin"} className={navLink}>
+                {t(label)}
+                {to === "/admin/reports" && me.openReports > 0 && <span className={COUNT}>{me.openReports}</span>}
+                {to === "/admin/messages" && (
+                  <Suspense fallback={null}>
+                    <FlagCount />
+                  </Suspense>
+                )}
+              </NavLink>
+            )
+          )}
         </nav>
         <div className="min-w-0">
           <Pane>
@@ -100,17 +121,18 @@ export function AdminPage() {
               <Route index element={<Dashboard />} />
               <Route path="reports" element={<Reports />} />
               <Route path="messages" element={<Messages />} />
-              <Route path="messages/:id" element={role === "admin" ? <Transcript /> : transcriptDenied} />
+              <Route path="messages/:id" element={can("messages.transcripts") ? <Transcript /> : transcriptDenied} />
               <Route path="users" element={<Users />} />
               <Route path="users/:name" element={<UserDetail />} />
               <Route path="content" element={<Content />} />
-              <Route path="catalogue" element={adminOnly(<Catalogue />)} />
+              <Route path="catalogue" element={adminOnly(<Catalogue />, "catalogue.manage")} />
               <Route path="audit" element={<Audit />} />
-              <Route path="settings" element={adminOnly(<SiteSettings />)} />
-              <Route path="debug" element={adminOnly(<DebugTools />)} />
-              <Route path="changelog" element={adminOnly(<ChangelogPosts />)} />
-              <Route path="changelog/new" element={adminOnly(<ChangelogEditor />)} />
-              <Route path="changelog/:id/edit" element={adminOnly(<ChangelogEditor />)} />
+              <Route path="settings" element={adminOnly(<SiteSettings />, "settings.manage")} />
+              <Route path="access" element={adminOnly(<AccessSettings />, "access.manage")} />
+              <Route path="debug" element={adminOnly(<DebugTools />, "database.manage")} />
+              <Route path="changelog" element={adminOnly(<ChangelogPosts />, "changelog.manage")} />
+              <Route path="changelog/new" element={adminOnly(<ChangelogEditor />, "changelog.manage")} />
+              <Route path="changelog/:id/edit" element={adminOnly(<ChangelogEditor />, "changelog.manage")} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
           </Pane>

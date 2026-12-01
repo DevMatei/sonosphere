@@ -22,6 +22,67 @@ import { imageTextRefs } from "./image-refs";
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 const big = (name: string) => bigint(name, { mode: "number" });
 
+export const accessRoles = pgTable("access_roles", {
+  id: integer().primaryKey().generatedByDefaultAsIdentity(),
+  name: text().notNull().unique(),
+  system: text().unique(),
+});
+
+export const accessRolePermissions = pgTable(
+  "access_role_permissions",
+  {
+    roleId: integer("role_id")
+      .notNull()
+      .references(() => accessRoles.id, { onDelete: "cascade" }),
+    permission: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.roleId, t.permission] })]
+);
+
+export const accessRoleParents = pgTable(
+  "access_role_parents",
+  {
+    roleId: integer("role_id")
+      .notNull()
+      .references(() => accessRoles.id, { onDelete: "cascade" }),
+    parentId: integer("parent_id")
+      .notNull()
+      .references(() => accessRoles.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.roleId, t.parentId] })]
+);
+
+export const accessUserRoles = pgTable(
+  "access_user_roles",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+    roleId: integer("role_id")
+      .notNull()
+      .references(() => accessRoles.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.roleId] })]
+);
+
+export const accessUserPermissions = pgTable(
+  "access_user_permissions",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+    permission: text().notNull(),
+    allow: boolean().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.permission] })]
+);
+
+export const accessOwners = pgTable("access_owners", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+});
+
 // a real, cascading foreign key for one kind of a polymorphic type/id pair (a shout on an artist, a tag on a track)
 const kindRef = (typeCol: string, idCol: string, kind: string, target: () => AnyPgColumn) =>
   integer(`${kind}_ref`)

@@ -15,7 +15,7 @@ import {
   roleLabel,
   type AdminKey,
 } from "./common";
-import { act, actButton, adminUrl, useConfirm, useFlash, useQuery, useRole } from "./common";
+import { act, actButton, adminUrl, useConfirm, useFlash, useQuery, usePermission } from "./common";
 import { t, tx } from "./i18n";
 import { sameRun, type AuditRow } from "../../shared/admin";
 import { COSMETICS } from "../../shared/cosmetics";
@@ -302,7 +302,7 @@ export function Audit() {
   const [user, setUser] = useState(who);
   const [text, setText] = useState(term);
   const q = useApi<AuditPage>(`/admin/audit${qs({ actor, action, user: who, q: term, automatic, page })}`);
-  const admin = useRole() === "admin";
+  const admin = usePermission()("catalogue.manage");
   const [modal, ask] = useConfirm();
   const flash = useFlash();
   useTitle(t("admin.navAudit"));

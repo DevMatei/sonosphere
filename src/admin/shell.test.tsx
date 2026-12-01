@@ -53,6 +53,25 @@ mock.module("./changelog", () => ({
 
 const { AdminPage } = await import("./shell");
 
+test("custom staff navigation follows permissions instead of legacy role names", () => {
+  state.me = {
+    admin: true,
+    role: "moderator",
+    username: "reviewer",
+    access: {
+      owner: false,
+      roles: [9],
+      permissions: ["staff.access", "users.read", "access.manage"],
+    },
+  } as Me;
+  const $ = render();
+  expect(
+    $("nav[aria-label='Admin sections'] a")
+      .map((_, a) => $(a).text())
+      .get()
+  ).toEqual(["Users", "Roles and permissions"]);
+});
+
 function render(path = "/admin") {
   return load(
     renderToStaticMarkup(
@@ -88,6 +107,7 @@ test("admins see every section and their pending report count", () => {
     "Audit log",
     "Site settings",
     "Debug tools",
+    "Roles and permissions",
   ]);
   expect($("body").text()).toContain("Signed in as admin");
 });

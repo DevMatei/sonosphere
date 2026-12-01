@@ -17,7 +17,7 @@ mock.module("./db/client", () => ({
   },
 }));
 
-const { adminOnly, confirmed, need, owner, poster, staff } = await import("./guards");
+const { adminOnly, confirmed, need, owner, permitted, poster, staff } = await import("./guards");
 const { HttpError } = await import("./http");
 
 const viewer = (overrides: Partial<Viewer> = {}): Viewer =>
@@ -133,4 +133,12 @@ test("confirmed requires a verified email unless the account is staff", () => {
 
   const staffUnverified = viewer({ emailVerifiedAt: null, isAdmin: true, role: "admin" });
   expect(confirmed(staffUnverified)).toBe(staffUnverified);
+});
+
+test("permissions use the effective viewer and reject banned owners", () => {
+  const user = viewer({ access: { owner: false, roles: [], permissions: ["users.suspend"] } });
+  expect(permitted(ctx(user), "users.suspend")).toBe(user);
+  expect(guardError(() => permitted(ctx(user), "users.ban")).status).toBe(403);
+  const banned = viewer({ banned: true, access: { owner: true, roles: [], permissions: [] } });
+  expect(guardError(() => permitted(ctx(banned), "users.ban")).status).toBe(403);
 });

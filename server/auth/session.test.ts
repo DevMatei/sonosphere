@@ -131,6 +131,7 @@ mock.module("./ips", () => ({
   noteIp: (u: Viewer, ip: string) => state.noted.push({ user: u.username, ip }),
 }));
 
+mock.module("../access/service", () => ({ accessFor: async () => undefined }));
 const session = await import("./session");
 
 beforeEach(() => {

@@ -407,6 +407,14 @@ async function fileStep(j: StepJob, size: number) {
 
 async function step(j: StepJob, size: number, roundEnds: number) {
   try {
+    const { mayListen } = await import("../access/service");
+    if (!(await mayListen(j.userId))) {
+      await importTransact(async (tx) => {
+        await checkpointImport(j, { status: "failed", error: "Listening permission revoked." }, tx);
+        await clearStagedImport(tx, j.id);
+      });
+      return 0;
+    }
     if (j.kind === "lastfm" || j.phase === "loved") {
       await lastfmStep(j, roundEnds);
       return 0;

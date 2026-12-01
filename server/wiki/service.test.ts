@@ -120,7 +120,15 @@ test("a staff edit skips the lock check and passes the staff flag", async () => 
   state.staff = true;
   state.locked = true;
 
-  expect(await edit(member, "artist", 7, "Valid content", 0)).toEqual(revision);
+  expect(
+    await edit(
+      { ...member, access: { owner: false, roles: [], permissions: ["content.manage"] } },
+      "artist",
+      7,
+      "Valid content",
+      0
+    )
+  ).toEqual(revision);
 
   expect(state.calls).toEqual(["add"]);
   expect(state.saved).toEqual(["artist", 7, "Valid content", 7, 0, true]);

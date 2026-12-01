@@ -54,7 +54,7 @@ router.get<LabelDirectory>("/api/user-labels", async () => {
   return { labels: [...directory_.labels, ...tiers], users: directory_.users };
 });
 router.get<LabelDirectory>("/api/admin/user-labels", (c) => {
-  adminOnly(c);
+  adminOnly(c, "labels.manage");
   return directory(true);
 });
 
@@ -66,7 +66,7 @@ function definition(body: Record<string, unknown>) {
   return { text, icon: body.icon as string, color: body.color as string };
 }
 router.post("/api/admin/user-labels", async (c) => {
-  const actor = adminOnly(c);
+  const actor = adminOnly(c, "labels.manage");
   const value = definition(c.body);
   const [row] = await db.insert(userLabels).values(value).returning();
   await directoryChanged();
@@ -80,7 +80,7 @@ router.post("/api/admin/user-labels", async (c) => {
   return { ok: true };
 });
 router.patch("/api/admin/user-labels/:id", async (c) => {
-  const actor = adminOnly(c);
+  const actor = adminOnly(c, "labels.manage");
   const value = definition(c.body);
   const [row] = await db
     .update(userLabels)
@@ -99,7 +99,7 @@ router.patch("/api/admin/user-labels/:id", async (c) => {
   return { ok: true };
 });
 router.delete("/api/admin/user-labels/:id", async (c) => {
-  const actor = adminOnly(c);
+  const actor = adminOnly(c, "labels.manage");
   const [row] = await db
     .delete(userLabels)
     .where(eq(userLabels.id, Number(c.params[0]) || 0))
@@ -110,7 +110,7 @@ router.delete("/api/admin/user-labels/:id", async (c) => {
   return { ok: true };
 });
 router.patch("/api/admin/users/:name/labels", async (c) => {
-  const actor = adminOnly(c);
+  const actor = adminOnly(c, "labels.manage");
   const [user] = await db
     .select()
     .from(users)

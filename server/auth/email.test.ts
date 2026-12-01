@@ -470,7 +470,7 @@ test("the purge locks eligible accounts and deletes them together in one transac
   expect(timeout!.sql).toContain("set_config('transaction_timeout'");
   expect(timeout!.params).toEqual(["15000ms"]);
   expect(select!.sql).toContain('"users"."email_verified_at" is null');
-  expect(select!.sql).toContain('"users"."is_admin" =');
+  expect(select!.sql).toContain("access_user_permissions");
   expect(select!.sql).toContain('"users"."email" not like');
   expect(select!.sql).toContain('"users"."registered_at" <');
   expect(select!.sql).toContain('"users"."purge_warned_at" >=');

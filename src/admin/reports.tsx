@@ -4,7 +4,7 @@ import { RightIcon } from "../icons";
 import { Button, Input, Select } from "../kit";
 import { ago, api, dateTime, qs, useApi, useAuth, useTitle } from "../lib";
 import { Async, Empty, Pager } from "../ui/base";
-import { CHECK, NOTE, PICKED_BG, TOOLBAR, TYPE_LABEL } from "./common";
+import { CHECK, NOTE, PICKED_BG, TOOLBAR, TYPE_LABEL, usePermission } from "./common";
 import { REASONS, TYPES, adminUrl, outcomeLabel, reasonLabel, typeLabel, useQuery, useConfirm } from "./common";
 import type { AdminKey } from "./common";
 import { t, tx } from "./i18n";
@@ -90,6 +90,7 @@ const AUTHOR_LINE: Record<string, AdminKey> = {
 };
 
 export function Reports() {
+  const can = usePermission();
   const { refresh } = useAuth();
   const [sp, set] = useQuery();
   const [modal, ask] = useConfirm();
@@ -183,7 +184,7 @@ export function Reports() {
           const open = d.items.filter((r) => r.status === "open");
           return (
             <>
-              {open.length > 0 && (
+              {can("reports.manage") && open.length > 0 && (
                 <div className="bulk-bar">
                   <label className={CHECK}>
                     <Input
@@ -282,22 +283,22 @@ export function Reports() {
                         </p>
                       )}
                       {automatic && <ListeningInvestigationView id={r.id} />}
-                      {r.status === "open" ? (
+                      {r.status === "open" && can("reports.manage") ? (
                         <div className="row">
                           <Button kind="btn ghost small" type="button" onClick={() => decide(r, "dismiss")}>
                             {t("admin.dismiss")}
                           </Button>
-                          {canRemove && (
+                          {can("content.manage") && canRemove && (
                             <Button kind="btn ghost small" type="button" onClick={() => decide(r, "remove")}>
                               {dm ? t("admin.removeMessage") : t("admin.removeContent")}
                             </Button>
                           )}
-                          {canMute && (
+                          {can("messages.moderate") && can("content.manage") && canMute && (
                             <Button kind="btn ghost small" type="button" onClick={() => decide(r, "mute")}>
                               {t("admin.removeAndMuteTitle")}
                             </Button>
                           )}
-                          {canSuspend && (
+                          {can("users.suspend") && can("content.manage") && canSuspend && (
                             <Button kind="btn danger small" type="button" onClick={() => decide(r, "suspend")}>
                               {r.type === "user" ? t("admin.suspendAccount") : t("admin.removeAndSuspendAuthor")}
                             </Button>

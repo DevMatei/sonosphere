@@ -1,0 +1,179 @@
+import { eq } from "drizzle-orm";
+import {
+  PERMISSIONS,
+  hasRoleCycle,
+  isPermission,
+  resolveAccess,
+  type AccessOverview,
+  type Permission,
+  type PermissionOverride,
+  type UserAccess,
+} from "../../shared/access";
+import { transact } from "../db/client";
+import {
+  accessRoles,
+  accessRolePermissions,
+  accessRoleParents,
+  accessUserRoles,
+  accessUserPermissions,
+} from "../db/schema";
+import { bad, fail, Router, type Viewer } from "../http";
+import { owner, permitted } from "../guards";
+import { auditTx } from "../site/audit";
+import { findByName } from "../users/repo";
+import { accessFor } from "./service";
+import * as repo from "./repo";
+
+async function currentManager(actor: Viewer, tx: Parameters<typeof repo.lock>[0]) {
+  actor.access = await accessFor(actor.id, tx);
+  if (actor.banned || (!actor.access.owner && !actor.access.permissions.includes("access.manage")))
+    fail(403, "permissionDenied");
+}
+
+export const router = new Router();
+
+function manager(c: Parameters<typeof owner>[0]) {
+  owner(c);
+  return permitted(c, "access.manage");
+}
+
+function ids(value: unknown): number[] {
+  if (!Array.isArray(value) || value.length > 100 || value.some((id) => !Number.isSafeInteger(id) || id <= 0))
+    bad("invalidAccess");
+  return [...new Set(value as number[])];
+}
+
+function permissions(value: unknown): Permission[] {
+  if (!Array.isArray(value) || value.length > PERMISSIONS.length || !value.every(isPermission)) bad("invalidAccess");
+  return [...new Set(value as Permission[])];
+}
+
+function within(actor: Viewer, values: Permission[]) {
+  if (!actor.access?.owner && values.some((p) => !actor.access?.permissions.includes(p))) fail(403, "accessEscalation");
+}
+
+router.get<AccessOverview>("/api/admin/access", async (c) => {
+  manager(c);
+  return { roles: await repo.roles(), permissions: [...PERMISSIONS] };
+});
+
+router.post("/api/admin/access/roles", async (c) => {
+  const actor = manager(c);
+  const name = c.body.name;
+  if (typeof name !== "string" || !name.trim() || name.trim().length > 80) return bad("invalidAccess");
+  return transact(async (tx) => {
+    await repo.lock(tx);
+    await currentManager(actor, tx);
+    const all = await repo.roles(tx);
+    if (all.length >= 100 || all.some((r) => r.name.toLowerCase() === name.trim().toLowerCase())) bad("invalidAccess");
+    const [role] = await tx.insert(accessRoles).values({ name: name.trim() }).returning();
+    await auditTx(tx, actor, { action: "access.role.create", targetType: "role", targetId: role.id, label: role.name });
+    return role;
+  });
+});
+
+router.patch("/api/admin/access/roles/:id", async (c) => {
+  const actor = manager(c);
+  const id = Number(c.params[0]);
+  const grants = permissions(c.body.permissions);
+  const inherits = ids(c.body.inherits);
+  const name = c.body.name;
+  if (typeof name !== "string" || !name.trim() || name.trim().length > 80) return bad("invalidAccess");
+  await transact(async (tx) => {
+    await repo.lock(tx);
+    await currentManager(actor, tx);
+    const all = await repo.roles(tx);
+    const role = all.find((r) => r.id === id) ?? bad("invalidAccess");
+    if (all.some((r) => r.id !== id && r.name.toLowerCase() === name.trim().toLowerCase())) bad("invalidAccess");
+    if (inherits.some((parent) => !all.some((r) => r.id === parent))) bad("invalidAccess");
+    if (role.system && !actor.access?.owner) fail(403, "protectedAccess");
+    const updated = all.map((r) => (r.id === id ? { ...r, name: name.trim(), permissions: grants, inherits } : r));
+    if (hasRoleCycle(updated)) bad("accessCycle");
+    for (const r of [all, updated]) within(actor, resolveAccess(r, [id], []).permissions);
+    await tx.update(accessRoles).set({ name: name.trim() }).where(eq(accessRoles.id, id));
+    await tx.delete(accessRolePermissions).where(eq(accessRolePermissions.roleId, id));
+    await tx.delete(accessRoleParents).where(eq(accessRoleParents.roleId, id));
+    if (grants.length)
+      await tx.insert(accessRolePermissions).values(grants.map((permission) => ({ roleId: id, permission })));
+    if (inherits.length)
+      await tx.insert(accessRoleParents).values(inherits.map((parentId) => ({ roleId: id, parentId })));
+    await auditTx(tx, actor, {
+      action: "access.role.update",
+      targetType: "role",
+      targetId: id,
+      label: name,
+      data: { before: role, after: { permissions: grants, inherits } },
+    });
+  });
+  return { ok: true };
+});
+
+router.delete("/api/admin/access/roles/:id", async (c) => {
+  const actor = manager(c);
+  const id = Number(c.params[0]);
+  await transact(async (tx) => {
+    await repo.lock(tx);
+    await currentManager(actor, tx);
+    const all = await repo.roles(tx);
+    const role = all.find((r) => r.id === id) ?? bad("invalidAccess");
+    if (role.system) bad("protectedAccess");
+    within(actor, resolveAccess(all, [id], []).permissions);
+    await tx.delete(accessRoles).where(eq(accessRoles.id, id));
+    await auditTx(tx, actor, { action: "access.role.delete", targetType: "role", targetId: id, label: role.name });
+  });
+  return { ok: true };
+});
+
+router.get<UserAccess>("/api/admin/access/users/:name", async (c) => {
+  manager(c);
+  const user = (await findByName(c.params[0]!)) ?? bad("invalidAccess");
+  const [assigned, access] = await Promise.all([repo.userAccess(user.id), accessFor(user.id)]);
+  return { id: user.id, username: user.username, ...assigned, effective: access.permissions };
+});
+
+router.patch("/api/admin/access/users/:name", async (c) => {
+  const actor = manager(c);
+  const user = (await findByName(c.params[0]!)) ?? bad("invalidAccess");
+  const assigned = ids(c.body.roles);
+  if (!Array.isArray(c.body.overrides) || c.body.overrides.length > PERMISSIONS.length) return bad("invalidAccess");
+  const overrides: PermissionOverride[] = c.body.overrides.map((v: unknown) => {
+    if (
+      !v ||
+      typeof v !== "object" ||
+      !("permission" in v) ||
+      !isPermission(v.permission) ||
+      !("allow" in v) ||
+      typeof v.allow !== "boolean"
+    )
+      return bad("invalidAccess");
+    return { permission: v.permission, allow: v.allow };
+  });
+  if (new Set(overrides.map((v) => v.permission)).size !== overrides.length) bad("invalidAccess");
+  await transact(async (tx) => {
+    await repo.lock(tx);
+    await currentManager(actor, tx);
+    const [all, before] = await Promise.all([repo.roles(tx), repo.userAccess(user.id, tx)]);
+    if (before.owner) bad("protectedAccess");
+    if (assigned.some((id) => !all.some((r) => r.id === id))) bad("invalidAccess");
+    within(
+      actor,
+      [...before.overrides, ...overrides].map((v) => v.permission)
+    );
+    for (const roles of [before.roles, assigned]) within(actor, resolveAccess(all, roles, []).permissions);
+    await tx.delete(accessUserRoles).where(eq(accessUserRoles.userId, user.id));
+    await tx.delete(accessUserPermissions).where(eq(accessUserPermissions.userId, user.id));
+    if (assigned.length)
+      await tx.insert(accessUserRoles).values(assigned.map((roleId) => ({ userId: user.id, roleId })));
+    if (overrides.length)
+      await tx.insert(accessUserPermissions).values(overrides.map((v) => ({ userId: user.id, ...v })));
+    await auditTx(tx, actor, {
+      action: "access.user.update",
+      targetType: "user",
+      targetId: user.id,
+      subjectId: user.id,
+      label: user.username,
+      data: { before, after: { roles: assigned, overrides } },
+    });
+  });
+  return { ok: true };
+});

@@ -34,5 +34,12 @@ export function checkCanAct(actor: User, target: User, action: AccountAction, co
   }
 }
 
-export const canAct = async (actor: User, target: User, action: AccountAction): Promise<void> =>
+export const canAct = async (actor: User, target: User, action: AccountAction): Promise<void> => {
+  if (actor.access) {
+    const { accessFor } = await import("../access/service");
+    const access = await accessFor(target.id);
+    if (access.owner && action !== "sessions") bad("protectedAccess");
+    target = { ...target, access };
+  }
   checkCanAct(actor, target, action, await configAdminIds());
+};

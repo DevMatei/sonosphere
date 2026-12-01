@@ -10,7 +10,6 @@ import {
   isNotNull,
   isNull,
   max,
-  ne,
   notLike,
   or,
   sql,
@@ -58,6 +57,7 @@ import { auditRows } from "../site/repo";
 import { auditTx } from "../site/audit";
 import { handOffGroupsTx } from "../dm/groups.repo";
 import { probationSql } from "../trust/repo";
+import { administratorSql, staffSql } from "../access/sql";
 import type { AuditRow, ModNote, ReportBrief, StaffUserLink, StaffUserPage } from "../../shared/admin";
 
 const DAY = 86400;
@@ -97,9 +97,9 @@ type UserSort = "username" | "registered" | "scrobbles" | "reports" | "login";
 const notBanned = eq(users.banned, false);
 const FILTERS: Record<Exclude<UserFilter, "reported">, SQL | undefined> = {
   all: undefined,
-  staff: and(eq(users.isAdmin, true), notBanned),
-  admins: and(eq(users.isAdmin, true), ne(users.role, "moderator"), notBanned),
-  moderators: and(eq(users.isAdmin, true), eq(users.role, "moderator"), notBanned),
+  staff: and(staffSql(sql`${users.id}`), notBanned),
+  admins: and(staffSql(sql`${users.id}`), administratorSql(sql`${users.id}`), notBanned),
+  moderators: and(staffSql(sql`${users.id}`), sql`NOT ${administratorSql(sql`${users.id}`)}`, notBanned),
   suspended: and(eq(users.suspended, true), notBanned),
   banned: eq(users.banned, true),
   unconfirmed: and(isNull(users.emailVerifiedAt), notLike(users.email, "%.invalid")),
@@ -177,8 +177,9 @@ export async function listUsers(q: UserQuery) {
         "unconfirmed"
       ),
       registeredAt: users.registeredAt,
-      isAdmin: users.isAdmin,
-      role: users.role,
+      isAdmin: staffSql(sql`${users.id}`).as("isAdmin"),
+      role: sql<string>`CASE WHEN ${administratorSql(sql`${users.id}`)} THEN 'admin'
+        WHEN ${staffSql(sql`${users.id}`)} THEN 'moderator' ELSE 'user' END`.as("role"),
       suspended: users.suspended,
       banned: users.banned,
       showCosmetics: users.showCosmetics,

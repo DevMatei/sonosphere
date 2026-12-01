@@ -25,7 +25,7 @@ router.get<ChangelogPost>("/api/changelog/:id", async (c) => {
 });
 
 router.get<ChangelogCommits>("/api/admin/changelog/commits", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "changelog.manage");
   let entries;
   try {
     entries = await getHistory();
@@ -37,7 +37,7 @@ router.get<ChangelogCommits>("/api/admin/changelog/commits", async (c) => {
 });
 
 router.get<ChangelogPost>("/api/admin/changelog/:id", async (c) => {
-  adminOnly(c);
+  adminOnly(c, "changelog.manage");
   return (await repo.findPost(postId(c.params[0]!))) ?? missing("changelogPostNotFound");
 });
 
@@ -57,13 +57,13 @@ function textOf(body: Body): ChangelogText {
 }
 
 router.post<ChangelogSaved>("/api/admin/changelog", async (c) => {
-  const user = adminOnly(c);
+  const user = adminOnly(c, "changelog.manage");
   await throttle(`changelog-write:${user.id}`, 60, 3600);
   return (await repo.savePost(c.actor ?? user, textOf(c.body)))!;
 });
 
 router.patch<ChangelogSaved>("/api/admin/changelog/:id", async (c) => {
-  const user = adminOnly(c);
+  const user = adminOnly(c, "changelog.manage");
   await throttle(`changelog-write:${user.id}`, 60, 3600);
   return (
     (await repo.savePost(c.actor ?? user, textOf(c.body), postId(c.params[0]!))) ?? missing("changelogPostNotFound")
@@ -71,7 +71,7 @@ router.patch<ChangelogSaved>("/api/admin/changelog/:id", async (c) => {
 });
 
 router.post<ChangelogDeleted>("/api/admin/changelog/:id/delete", async (c) => {
-  const user = adminOnly(c);
+  const user = adminOnly(c, "changelog.manage");
   const post = (await repo.findPost(postId(c.params[0]!))) ?? missing("changelogPostNotFound");
   await repo.deletePost(c.actor ?? user, post, note(c));
   return { ok: true };

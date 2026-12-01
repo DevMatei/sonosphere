@@ -1,4 +1,5 @@
 import { findItem } from "../catalog/repo";
+import { allows } from "../../shared/access";
 import { pageOf } from "../moderation/repo";
 import type { Item } from "../catalog/service";
 import { bad, fail, missing, type Viewer } from "../http";
@@ -126,7 +127,7 @@ export async function remove(by: Viewer, s: repo.ShoutRow): Promise<void> {
     s.authorId === by.id ||
     (s.targetType === "user" && s.targetId === by.id) ||
     (s.targetType === "journal" && (await findItem("journal", s.targetId))?.userId === by.id);
-  if (!mine && !by.isAdmin) fail(403, "cantDeletePost");
+  if (!mine && !allows(by, "content.manage")) fail(403, "cantDeletePost");
   await repo.deleteShout(s.id);
   if (mine) return;
   const page = await pageOf(s.targetType, s.targetId);

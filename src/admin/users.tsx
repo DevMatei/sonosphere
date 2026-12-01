@@ -17,7 +17,7 @@ import {
   adminUrl,
   sortButton,
   useQuery,
-  useRole,
+  usePermission,
 } from "./common";
 import { t } from "./i18n";
 
@@ -59,7 +59,7 @@ function UserLinks({ links }: { links: StaffUserLink[] }) {
 
 export function Users() {
   const [sp, set] = useQuery();
-  const role = useRole();
+  const can = usePermission();
   const term = sp.get("q") || "";
   const filter = sp.get("filter") || "all";
   const sort = sp.get("sort") || "registered";
@@ -98,7 +98,7 @@ export function Users() {
           <SearchField
             value={text}
             onChange={setText}
-            placeholder={role === "admin" ? t("admin.searchUsersAdmin") : t("admin.searchUsersModerator")}
+            placeholder={can("users.private.read") ? t("admin.searchUsersAdmin") : t("admin.searchUsersModerator")}
             label={t("admin.searchUsers")}
             clearable
           />

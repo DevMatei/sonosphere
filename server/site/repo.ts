@@ -1,7 +1,7 @@
 import { and, count, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact, type Conn, type Tx } from "../db/client";
-import { auditLog, meta, siteSettings, usernameHistory, users } from "../db/schema";
+import { accessOwners, auditLog, meta, siteSettings, usernameHistory, users } from "../db/schema";
 import { first } from "../util";
 import type { Role } from "../../shared/site";
 import type { AuditRow } from "../../shared/admin";
@@ -111,7 +111,13 @@ export async function claimAdmins(names: string[], conn: Conn = db): Promise<Map
 }
 
 export async function promote(ids: number[]): Promise<void> {
-  if (ids.length) await db.update(users).set({ isAdmin: true }).where(inArray(users.id, ids));
+  if (ids.length) {
+    await db.update(users).set({ isAdmin: true }).where(inArray(users.id, ids));
+    await db
+      .insert(accessOwners)
+      .values(ids.map((userId) => ({ userId })))
+      .onConflictDoNothing();
+  }
 }
 
 export const storedSettings = (): Promise<{ key: string; value: string }[]> => db.select().from(siteSettings);

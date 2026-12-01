@@ -29,7 +29,12 @@ export async function suspend(
   target: { id: number; username: string; isAdmin: boolean },
   suspended: boolean
 ): Promise<void> {
-  if (suspended && target.isAdmin) bad("moderatorsCantSuspended");
+  if (moderator.access) {
+    const { accessFor } = await import("../access/service");
+    const access = await accessFor(target.id);
+    if (access.owner || access.permissions.includes("staff.access")) bad("moderatorsCantSuspended");
+  }
+  if (!moderator.access && suspended && target.isAdmin) bad("moderatorsCantSuspended");
   await repo.setSuspended(target.id, suspended);
   await audit(moderator, {
     action: suspended ? "user.suspend" : "user.unsuspend",

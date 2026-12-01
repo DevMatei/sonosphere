@@ -114,6 +114,7 @@ mock.module("../http", () => ({
 mock.module("../site/roles", () => ({
   clearAdminClaims: () => {},
   roleOf: (u: typeof base | null) => (u?.isAdmin ? (u.role === "moderator" ? "moderator" : "admin") : "user"),
+  isStaff: (u: typeof base | null) => !!u?.isAdmin,
   configAdminClaims: async () => new Map([...state.admins].map((name, index) => [name, index + 1])),
   configAdmins: async () => [...state.admins],
   syncAdmins: async () => {
@@ -136,6 +137,7 @@ mock.module("../account/usernames", () => ({
   lockUsernameClaims: async () => {},
 }));
 
+mock.module("../access/service", () => ({ accessFor: async () => undefined }));
 const service = await import("./service");
 
 beforeEach(() => {
