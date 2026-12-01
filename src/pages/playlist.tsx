@@ -3,13 +3,13 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type For
 import { t, tx } from "../i18n";
 import { Button, Input, Modal, Textarea, useConfirm } from "../kit";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, dur, TITLES, useApi, userUrl, useTitle } from "../lib";
+import { api, dur, TITLES, useApi, useAuth, userUrl, useTitle } from "../lib";
 import { Art, Async, Empty, useAction } from "../ui/base";
 import { TrackList, type TrackRow } from "../ui/lists";
 import { ReportButton } from "../ui/shoutbox";
 import { PlayButton } from "../player";
 import { Hero } from "./music/shared";
-import type { PlaylistOk, PlaylistPage as PlaylistData, PlaylistTrack } from "../../shared/playlists";
+import type { PlaylistCreated, PlaylistOk, PlaylistPage as PlaylistData, PlaylistTrack } from "../../shared/playlists";
 
 type PlaylistRow = PlaylistTrack & { position: number };
 const PlaylistTracks = memo(TrackList<PlaylistRow>);
@@ -23,9 +23,11 @@ export function PlaylistPage() {
 function PlaylistView({ id }: { id: string }) {
   const q = useApi<PlaylistData>(`/playlist/${id}`);
   const nav = useNavigate();
+  const { me } = useAuth();
   const [edit, setEdit] = useState<{ title: string; description: string } | null>(null);
   const [add, setAdd] = useState({ artist: "", track: "" });
   const act = useAction({ immediate: true });
+  const copy = useAction({ immediate: true });
   const reorder = useAction({ immediate: true });
   const [moving, setMoving] = useState<PlaylistRow | null>(null);
   const more = useAction({ immediate: true });
@@ -61,6 +63,12 @@ function PlaylistView({ id }: { id: string }) {
       q.reload();
     });
   };
+
+  const saveCopy = () =>
+    copy.run(async () => {
+      const saved = await api<PlaylistCreated>(`/playlist/${id}/copy`, { method: "POST" });
+      nav(`/playlist/${saved.id}`);
+    });
 
   const removeEntry = async (entryId: number) => {
     await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}`, { method: "DELETE" });
@@ -163,6 +171,11 @@ function PlaylistView({ id }: { id: string }) {
             <Button kind="btn ghost" href={`/api/playlist/${p.id}/export`} download>
               {t("playlists.csvExport")}
             </Button>
+            {me && p.canCopy && (
+              <Button kind="btn ghost" loading={copy.busy} onClick={saveCopy}>
+                {t("playlists.saveCopy")}
+              </Button>
+            )}
             {p.mine ? (
               <>
                 <Button kind="btn ghost" onClick={() => setEdit({ title: p.title, description: p.description })}>
@@ -196,8 +209,17 @@ function PlaylistView({ id }: { id: string }) {
               actions={actions}
             >
               {p.description && <p className="prose">{p.description}</p>}
+              {p.copiedFrom && (
+                <p className="prose">
+                  {tx("playlists.copiedFrom", {
+                    playlist: <Link to={`/playlist/${p.copiedFrom.id}`}>{p.copiedFrom.title}</Link>,
+                    owner: <Link to={userUrl(p.copiedFrom.owner)}>{p.copiedFrom.owner}</Link>,
+                  })}
+                </p>
+              )}
             </Hero>
             <div className="wrap page">
+              {copy.note}
               {edit && (
                 <form className="form card" onSubmit={saveDetails}>
                   <label>

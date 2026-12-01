@@ -27,6 +27,7 @@ router.get<UserPlaylists>("/api/user/playlists", async (c) => {
 router.get<PlaylistPage>("/api/playlist/:id", async (c) => {
   const p = (await repo.findPlaylist(Number(c.params[0]))) ?? missing("playlistNotFound");
   if (hiddenFrom(p, c.user)) missing("playlistNotFound");
+  const source = p.copiedFromId ? await repo.findPlaylist(p.copiedFromId) : null;
   const pg = paging(c.q, 100, 500);
   return {
     id: p.id,
@@ -35,9 +36,26 @@ router.get<PlaylistPage>("/api/playlist/:id", async (c) => {
     owner: p.owner,
     createdAt: p.createdAt,
     mine: c.user?.id === p.userId,
+    canCopy: !p.banned,
+    ...(source && !hiddenFrom(source, c.user)
+      ? { copiedFrom: { id: source.id, title: source.title, owner: source.owner } }
+      : {}),
     tracks: wantCovers(await repo.tracksOn(p.id, c.user?.id, pg.limit, pg.offset), (r) => r.id),
     total: p.trackCount,
     limit: pg.limit,
+  };
+});
+
+router.post<PlaylistCreated>("/api/playlist/:id/copy", async (c) => {
+  const u = confirmed(poster(c));
+  const id = Number(c.params[0]);
+  if (!Number.isInteger(id) || id < 1 || id > 2_147_483_647) missing("playlistNotFound");
+  return {
+    id: await repo.copyPlaylist(id, u.id, async (source) => {
+      // A copy is public, so staff-only visibility cannot authorize republication.
+      if (source.banned) missing("playlistNotFound");
+      await throttle(`playlist:${u.id}`, 30, 86_400, "tooManyPlaylistsToday");
+    }),
   };
 });
 

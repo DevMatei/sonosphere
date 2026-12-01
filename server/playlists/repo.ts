@@ -71,15 +71,15 @@ export async function playlistsOf(
   };
 }
 
-export const findPlaylist = (id: number): Promise<PlaylistWithOwner | null> =>
-  first(
-    db
-      .select({ ...getTableColumns(playlists), owner: users.username, banned: users.banned })
-      .from(playlists)
-      .innerJoin(users, eq(users.id, playlists.userId))
-      .where(eq(playlists.id, id))
-      .limit(1)
-  );
+export function findPlaylist(id: number, tx?: Tx): Promise<PlaylistWithOwner | null> {
+  const query = (tx ?? db)
+    .select({ ...getTableColumns(playlists), owner: users.username, banned: users.banned })
+    .from(playlists)
+    .innerJoin(users, eq(users.id, playlists.userId))
+    .where(eq(playlists.id, id))
+    .limit(1);
+  return first(tx ? query.for("share") : query);
+}
 
 export const findOwnPlaylist = (id: number, userId: number): Promise<Playlist | null> =>
   first(
@@ -147,6 +147,29 @@ export async function createFilledPlaylist(
         addedAt: at,
       }))
     );
+    return row.id;
+  });
+}
+
+export async function copyPlaylist(
+  sourceId: number,
+  userId: number,
+  authorize: (source: PlaylistWithOwner) => Promise<void>
+): Promise<number> {
+  return transact(async (tx) => {
+    const source = (await findPlaylist(sourceId, tx)) ?? missing("playlistNotFound");
+    await authorize(source);
+    const at = now();
+    const [row] = await tx
+      .insert(playlists)
+      .values({ userId, title: source.title, description: source.description, createdAt: at, copiedFromId: source.id })
+      .returning({ id: playlists.id });
+    if (!row) throw new Error("Playlist was not saved");
+    await tx.execute(sql`
+      INSERT INTO ${playlistTracks} (playlist_id, track_id, position, added_at)
+      SELECT ${row.id}, track_id, (row_number() OVER (ORDER BY position, id) * ${POSITION_STEP})::int, ${at}
+      FROM ${playlistTracks}
+      WHERE playlist_id = ${source.id}`);
     return row.id;
   });
 }

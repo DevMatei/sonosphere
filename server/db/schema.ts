@@ -1026,10 +1026,12 @@ export const playlists = pgTable(
     description: text().default("").notNull(),
     createdAt: integer("created_at").notNull(),
     trackCount: integer("track_count").default(0).notNull(),
+    copiedFromId: integer("copied_from_id").references((): AnyPgColumn => playlists.id, { onDelete: "set null" }),
   },
   (table) => [
     index("playlists_user").on(table.userId, table.createdAt),
     index("playlists_title_trgm").using("gin", table.title.op("gin_trgm_ops")),
+    index("playlists_copied_from").on(table.copiedFromId),
   ]
 );
 

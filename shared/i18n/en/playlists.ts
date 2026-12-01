@@ -10,6 +10,8 @@ export default {
   csvUnmatched: "Unmatched rows (skipped)",
   csvRow: "Row {row}: {artist} / {track}",
   csvMissingValue: "Missing",
+  saveCopy: "Save a copy",
+  copiedFrom: "Copied from {playlist} by {owner}",
   repeatTitle: "On repeat",
   repeatBlurb: "Your most played tracks of the last 7 days",
   monthTitle: "Top of the month",

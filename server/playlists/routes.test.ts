@@ -21,6 +21,7 @@ const playlist = {
   trackCount: 1,
   owner: "member",
   banned: false,
+  copiedFromId: null as number | null,
 };
 
 const track: PlaylistTrack = {
@@ -38,6 +39,7 @@ const state = {
   user: member as Viewer | null,
   actor: member as Viewer | null,
   playlist: playlist as typeof playlist | null,
+  source: playlist as typeof playlist | null,
   tracks: [] as PlaylistTrack[],
   cards: [] as { id: number; title: string }[],
   total: 0,
@@ -83,7 +85,12 @@ mock.module("./repo", () => ({
   },
   findPlaylist: async (id: number) => {
     state.calls.push(`find:${id}`);
-    return state.playlist;
+    return id === playlist.id ? state.playlist : state.source;
+  },
+  copyPlaylist: async (id: number, userId: number, authorize: (source: typeof playlist) => Promise<void>) => {
+    state.calls.push(`copy:${id}:${userId}`);
+    await authorize(state.playlist ?? missing("playlistNotFound"));
+    return 11;
   },
   tracksOn: async (playlistId: number, viewerId: number | undefined, limit: number, offset: number) => {
     state.calls.push(`tracks:${playlistId}:${String(viewerId)}:${limit}:${offset}`);
@@ -130,6 +137,7 @@ mock.module("./service", () => ({
 }));
 
 const { router } = await import("./routes");
+const { missing } = await import("../http");
 
 function request(path: string, method = "GET", body?: Record<string, unknown>) {
   return router.handle(
@@ -145,6 +153,7 @@ beforeEach(() => {
   state.user = member;
   state.actor = member;
   state.playlist = playlist;
+  state.source = null;
   state.tracks = [];
   state.cards = [];
   state.total = 0;
@@ -178,6 +187,7 @@ test("serves a playlist page and marks it as the viewer's own", async () => {
     owner: "member",
     createdAt: 1_700_000_000,
     mine: true,
+    canCopy: true,
     tracks: [track],
     total: 1,
     limit: 100,
@@ -198,6 +208,7 @@ test("pages the playlist tracks while keeping the full count", async () => {
     owner: "member",
     createdAt: 1_700_000_000,
     mine: true,
+    canCopy: true,
     tracks: [track],
     total: 1,
     limit: 25,
@@ -211,6 +222,33 @@ test("hides a banned owner's playlist from everyone else", async () => {
 
   expect(response.status).toBe(404);
   expect(state.calls).toEqual(["find:12", "hidden:true:7"]);
+});
+
+test("copies a readable playlist for the effective viewer", async () => {
+  state.playlist = { ...playlist, userId: 8, owner: "other" };
+  state.actor = { ...member, id: 10, isAdmin: true };
+  const response = await request("/api/playlist/12/copy", "POST");
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ id: 11 });
+  expect(state.calls).toEqual(["copy:12:7"]);
+});
+
+test("does not let staff make a public copy of a hidden playlist", async () => {
+  state.user = state.actor = { ...member, isAdmin: true };
+  state.playlist = { ...playlist, banned: true };
+  expect((await request("/api/playlist/12")).status).toBe(200);
+  expect((await request("/api/playlist/12/copy", "POST")).status).toBe(404);
+});
+
+test("omits attribution when the original becomes hidden", async () => {
+  state.playlist = { ...playlist, copiedFromId: 8 };
+  state.source = { ...playlist, id: 8, owner: "other" };
+  const response = await request("/api/playlist/12");
+  expect((await response.json()).copiedFrom).toEqual({ id: 8, title: "Road Trip", owner: "other" });
+
+  state.source = { ...state.source, banned: true };
+  const hidden = await request("/api/playlist/12");
+  expect((await hidden.json()).copiedFrom).toBeUndefined();
 });
 
 test("rejects a playlist without a title before creating anything", async () => {

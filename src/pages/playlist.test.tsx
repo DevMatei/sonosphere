@@ -35,6 +35,7 @@ const playlist: PlaylistData = {
   owner: "alice",
   createdAt: 1700000000,
   mine: true,
+  canCopy: true,
   total: 2,
   limit: 100,
   tracks: [
@@ -63,10 +64,10 @@ const playlist: PlaylistData = {
 
 const me = { id: 1, username: "alice" } as Me;
 
-function render(): ReturnType<typeof load> {
+function render(viewer: Me | null = me): ReturnType<typeof load> {
   return load(
     renderToStaticMarkup(
-      <AuthContext.Provider value={{ me, setMe: () => {}, refresh: () => {} }}>
+      <AuthContext.Provider value={{ me: viewer, setMe: () => {}, refresh: () => {} }}>
         <MemoryRouter initialEntries={["/playlist/42"]}>
           <Routes>
             <Route path="/playlist/:id" element={<PlaylistPage />} />
@@ -110,7 +111,16 @@ test("shows report and play actions on someone else's playlist", () => {
   expect($("form.inline-form").length).toBe(0);
   expect($("button").filter((_, el) => $(el).text() === t("music.editDetails")).length).toBe(0);
   expect($("button").filter((_, el) => $(el).text() === t("messages.report")).length).toBe(1);
+  expect($("button").text()).toContain(t("playlists.saveCopy"));
   expect($("a[href='/user/bob']").length).toBeGreaterThan(0);
+});
+
+test("shows source credit to visitors but requires sign-in to save a copy", () => {
+  payload = { ...playlist, copiedFrom: { id: 8, title: "Original mix", owner: "bob" } };
+  const $ = render(null);
+  expect($("button").text()).not.toContain(t("playlists.saveCopy"));
+  expect($(".prose a[href='/playlist/8']").text()).toBe("Original mix");
+  expect($(".prose a[href='/user/bob']").text()).toBe("bob");
 });
 
 test("explains an empty playlist and still lets the owner add tracks", () => {

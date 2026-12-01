@@ -25,6 +25,8 @@ export type PlaylistPage = {
   owner: string;
   createdAt: number;
   mine: boolean;
+  canCopy: boolean;
+  copiedFrom?: { id: number; title: string; owner: string };
   tracks: PlaylistTrack[];
   total: number;
   limit: number;

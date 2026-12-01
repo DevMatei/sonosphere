@@ -46,6 +46,33 @@ beforeEach(() => {
   state.events = [];
 });
 
+test("copies every entry in source order and links the original in one transaction", async () => {
+  state.responses = [[[12, 7, "Mix", "Notes", 1, 600, null, "owner", false]], [[28]], []];
+
+  expect(await repo.copyPlaylist(12, 8, async () => {})).toBe(28);
+
+  expect(state.events).toEqual(["begin", "commit"]);
+  const [source, copy, entries] = state.queries;
+  expect(source!.sql).toContain("for share");
+  expect(copy!.params).toEqual([8, "Mix", "Notes", expect.any(Number), 12]);
+  expect(entries!.sql).toContain("row_number() OVER (ORDER BY position, id)");
+  expect(entries!.sql).not.toContain("limit");
+  expect(entries!.params).toEqual([28, 65_536, expect.any(Number), 12]);
+});
+
+test("rolls back before writing when the source cannot be copied", async () => {
+  state.responses = [[[12, 7, "Mix", "Notes", 1, 0, null, "owner", true]]];
+
+  await expect(
+    repo.copyPlaylist(12, 8, async () => {
+      throw new Error("Not readable");
+    })
+  ).rejects.toThrow("Not readable");
+
+  expect(state.events).toEqual(["begin", "rollback"]);
+  expect(state.queries).toHaveLength(1);
+});
+
 test("playlistCount scopes the count to the owner", async () => {
   state.responses = [[[3]]];
 
