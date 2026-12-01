@@ -19,8 +19,9 @@ import {
   type ShoutTarget,
 } from "../../shared/shouts";
 
+const defaultReason = "spam";
 const reasons = (): [string, string][] => [
-  ["spam", t("messages.reasonSpam")],
+  [defaultReason, t("messages.reasonSpam")],
   ["abuse", t("messages.reasonAbuse")],
   ["inappropriate", t("messages.reasonInappropriate")],
   ["impersonation", t("messages.reasonImpersonation")],
@@ -42,7 +43,7 @@ export const ReportButton = (props: ReportProps) => <Report key={`${props.type}:
 function Report({ type, id, label = t("messages.report"), kind = "link small", open: forced, onClose }: ReportProps) {
   const { me } = useAuth();
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("spam");
+  const [reason, setReason] = useState(defaultReason);
   const [detail, setDetail] = useState("");
   const [sent, setSent] = useState(false);
   const act = useAction();
@@ -51,6 +52,7 @@ function Report({ type, id, label = t("messages.report"), kind = "link small", o
   const close = () => {
     setOpen(false);
     setSent(false);
+    setReason(defaultReason);
     setDetail("");
     onClose?.();
   };
