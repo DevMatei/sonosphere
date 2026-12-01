@@ -5668,6 +5668,11 @@
     min-height: 440px;
     background: var(--card);
   }
+  @media (max-height: 590px) {
+    .dm {
+      min-height: 0;
+    }
+  }
   .dm-side {
     display: flex;
     flex-direction: column;
@@ -6330,6 +6335,7 @@
       grid-template-columns: minmax(0, 1fr);
       height: calc(100vh - 56px);
       height: calc(100dvh - 56px);
+      min-height: 0;
     }
     .dm.dm-open .dm-side,
     .dm:not(.dm-open) .dm-pane {
