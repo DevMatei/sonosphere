@@ -148,6 +148,7 @@ mock.module("./api", () => ({
 }));
 mock.module("./repo", () => ({
   findLink: async () => state.link,
+  findLinkStatus: async () => state.link,
   playingLinks: async () => state.playing,
   playingLink: async (userId: number) => state.playing.filter(({ link }) => link.userId === userId).slice(0, 1),
   updateLink: async (userId: number, patch: Record<string, unknown>) => {

@@ -7,13 +7,26 @@ import type { PresencePreferences } from "../../shared/discord";
 export type Link = typeof discordRichPresence.$inferSelect;
 type NewLink = typeof discordRichPresence.$inferInsert;
 
-export async function findLink(userId: number): Promise<(Link & { banned: boolean }) | null> {
-  const [row] = await db
-    .select({ link: discordRichPresence, banned: users.banned })
-    .from(discordRichPresence)
-    .innerJoin(users, eq(users.id, discordRichPresence.userId))
-    .where(eq(discordRichPresence.userId, userId));
-  return row ? { ...row.link, banned: row.banned } : null;
+export async function findLink(userId: number): Promise<Link | null> {
+  const [row] = await db.select().from(discordRichPresence).where(eq(discordRichPresence.userId, userId));
+  return row ?? null;
+}
+
+const statusColumns = {
+  name: discordRichPresence.name,
+  on: discordRichPresence.on,
+  broken: discordRichPresence.broken,
+  createdAt: discordRichPresence.createdAt,
+  image: discordRichPresence.image,
+  details: discordRichPresence.details,
+  layout: discordRichPresence.layout,
+  branding: discordRichPresence.branding,
+};
+export type LinkStatus = Pick<Link, keyof typeof statusColumns>;
+
+export async function findLinkStatus(userId: number): Promise<LinkStatus | null> {
+  const [row] = await db.select(statusColumns).from(discordRichPresence).where(eq(discordRichPresence.userId, userId));
+  return row ?? null;
 }
 
 export async function saveLink(row: Omit<NewLink, keyof PresencePreferences>): Promise<void> {

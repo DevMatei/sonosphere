@@ -364,7 +364,7 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
   }
 }
 
-function presenceStatus(linked: boolean, link: repo.Link | null): PresenceStatus {
+function presenceStatus(linked: boolean, link: repo.LinkStatus | null): PresenceStatus {
   return {
     enabled: true,
     linked,
@@ -385,7 +385,7 @@ function presenceStatus(linked: boolean, link: repo.Link | null): PresenceStatus
 
 export async function status(userId: number): Promise<PresenceStatus> {
   if (!enabled()) return { enabled: false };
-  const [discordId, link] = await Promise.all([discordIdOf(userId), repo.findLink(userId)]);
+  const [discordId, link] = await Promise.all([discordIdOf(userId), repo.findLinkStatus(userId)]);
   return presenceStatus(!!discordId, link);
 }
 
