@@ -860,13 +860,18 @@ function LookAhead() {
 
 for (const path of apisFor(location.pathname + location.search)) prefetch(path);
 
-// Keyed on the path so a page that is still loading shows a spinner instead of the previous page.
-// Messages loads its own panes, so moving around inside it keeps the page.
+function routeFamily(pathname: string) {
+  const [, family, name] = pathname.split("/");
+  if (family === "messages" || family === "settings") return `/${family}`;
+  if (family === "user" && name) return `/user/${name}`;
+  if (family === "music" || family === "tag") return pathname.split("/+", 1)[0]!;
+  return pathname;
+}
+
 function Routed() {
   const { pathname } = useLocation();
-  const key = pathname.startsWith("/messages") ? "/messages" : pathname;
   return (
-    <Suspense key={key} fallback={<Spinner page />}>
+    <Suspense key={routeFamily(pathname)} fallback={<Spinner page />}>
       <Pages />
     </Suspense>
   );
