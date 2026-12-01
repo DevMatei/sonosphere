@@ -918,6 +918,13 @@
       "when": 1796064696009,
       "tag": "0130_scope_bulk_tally_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796085831435,
+      "tag": "0131_clever_emma_frost",
+      "breakpoints": true
     }
   ]
 }

@@ -641,7 +641,10 @@ export const tags = pgTable(
     taggers: big("taggers").default(0).notNull(),
     nameNorm: text("name_norm").notNull().unique(),
   },
-  (table) => [index("tags_name_trgm").using("gin", table.nameNorm.op("gin_trgm_ops"))]
+  (table) => [
+    index("tags_name_trgm").using("gin", table.nameNorm.op("gin_trgm_ops")),
+    index("tags_popular").on(table.useCount.desc(), table.name),
+  ]
 );
 
 export const taggings = pgTable(
@@ -663,6 +666,7 @@ export const taggings = pgTable(
     index("taggings_tag").on(table.tagId, table.itemType),
     index("taggings_item").on(table.itemType, table.itemId),
     index("taggings_user_tag").on(table.userId, table.tagId),
+    index("taggings_user_item").on(table.userId, table.itemType, table.itemId),
     uniqueIndex("taggings_unique").on(sql`COALESCE(${table.userId}, 0)`, table.tagId, table.itemType, table.itemId),
     ...kindIndexes("taggings", { artist: table.artistRef, album: table.albumRef, track: table.trackRef }),
   ]
@@ -685,6 +689,7 @@ export const wikis = pgTable(
   },
   (table) => [
     uniqueIndex("wikis_item").on(table.itemType, table.itemId, table.version),
+    index("wikis_content_trgm").using("gin", table.content.op("gin_trgm_ops")),
     ...kindIndexes("wikis", {
       artist: table.artistRef,
       album: table.albumRef,
@@ -779,6 +784,7 @@ export const shouts = pgTable(
     index("shouts_target").on(table.targetType, table.targetId, table.createdAt),
     index("shouts_parent").on(table.parentId, table.createdAt, table.id),
     index("shouts_author_created").on(table.authorId, table.createdAt),
+    index("shouts_body_trgm").using("gin", table.body.op("gin_trgm_ops")),
     ...kindIndexes("shouts", {
       artist: table.artistRef,
       album: table.albumRef,
@@ -927,7 +933,10 @@ export const playlistTracks = pgTable(
     position: integer().notNull(),
     addedAt: integer("added_at").notNull(),
   },
-  (table) => [index("playlist_tracks_order").on(table.playlistId, table.position)]
+  (table) => [
+    index("playlist_tracks_order").on(table.playlistId, table.position),
+    index("playlist_tracks_track").on(table.trackId),
+  ]
 );
 
 export const obsessions = pgTable(
@@ -1118,7 +1127,10 @@ export const journals = pgTable(
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
-  (table) => [index("journals_user").on(table.userId, table.createdAt)]
+  (table) => [
+    index("journals_user").on(table.userId, table.createdAt),
+    index("journals_body_trgm").using("gin", table.body.op("gin_trgm_ops")),
+  ]
 );
 
 export const changelogPosts = pgTable(
@@ -1311,6 +1323,7 @@ export const dmThreads = pgTable(
   (table) => [
     index("dm_threads_hi").on(table.userHi, table.lastAt),
     index("dm_threads_lo").on(table.userLo, table.lastAt),
+    index("dm_threads_requester").on(table.requesterId, table.createdAt),
     unique().on(table.userLo, table.userHi),
   ]
 );
