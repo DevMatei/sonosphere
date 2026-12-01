@@ -174,21 +174,8 @@ const wholeSite = (s: Scope) => !!s.global && !s.userId && !s.albumId && !s.trac
 // one listener's all-time ranking comes straight from the running totals
 const oneListener = (s: Scope) => !!s.userId && !s.albumId && !s.trackId && !s.artistIds && allTime(s);
 
-/** Plays (pc) and listeners (ls) per item from the running totals, limited to the artists asked for, if any. */
-function tallies(kind: "artists" | "albums", s: Scope) {
+function albumTallies(s: Scope) {
   const ids = s.artistId ? [s.artistId] : s.artistIds;
-  if (kind === "artists") {
-    return db
-      .select({
-        k: sql<number>`${userArtists.artistId}`.as("k"),
-        ls: count().as("ls"),
-        pc: sql<number>`SUM(${userArtists.plays})`.as("pc"),
-      })
-      .from(userArtists)
-      .where(ids && inArray(userArtists.artistId, ids))
-      .groupBy(userArtists.artistId)
-      .as("x");
-  }
   const ofArtists =
     ids &&
     db
@@ -206,7 +193,7 @@ function tallies(kind: "artists" | "albums", s: Scope) {
     .groupBy(userAlbums.albumId)
     .as("x");
 }
-type Tallies = ReturnType<typeof tallies>;
+type Tallies = ReturnType<typeof albumTallies>;
 type Base = {
   baseListeners: typeof artists.baseListeners | typeof albums.baseListeners | typeof tracks.baseListeners;
   basePlaycount: typeof artists.basePlaycount | typeof albums.basePlaycount | typeof tracks.basePlaycount;
@@ -232,17 +219,31 @@ function catalogued(base: Base, byArtists: (ids: number[]) => SQL, x: Tallies, s
 
 async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<TopArtist>> {
   if (wholeSite(s)) {
-    const x = tallies("artists", s);
-    const c = catalogued(artists, (ids) => inArray(artists.id, ids), x, s);
+    const ids = s.artistId ? [s.artistId] : s.artistIds;
+    const x = db
+      .select({
+        artistId: userArtists.artistId,
+        plays: sql<number>`SUM(${userArtists.plays})`.as("plays"),
+      })
+      .from(userArtists)
+      .where(ids && inArray(userArtists.artistId, ids))
+      .groupBy(userArtists.artistId)
+      .as("artist_play_totals");
+    const where = and(
+      ids && inArray(artists.id, ids),
+      or(gt(artists.baseListeners, 0), gt(artists.basePlaycount, 0), gt(artists.localListeners, 0))
+    );
+    const playcount = sql<number>`${artists.basePlaycount} + COALESCE(${x.plays}, 0)`.as("playcount");
+    const listeners = sql<number>`${artists.baseListeners} + ${artists.localListeners}`.as("listeners");
     const items = db
-      .select({ ...artistCols, playcount: c.playcount, listeners: c.listeners })
+      .select({ ...artistCols, playcount, listeners })
       .from(artists)
-      .leftJoin(x, eq(x.k, artists.id))
-      .where(c.where)
-      .orderBy(desc(c.listeners), desc(c.playcount), artists.name, artists.id)
+      .leftJoin(x, eq(x.artistId, artists.id))
+      .where(where)
+      .orderBy(desc(listeners), desc(playcount), artists.name, artists.id)
       .limit(limit)
       .offset(offset);
-    const count_ = db.select({ c: count() }).from(artists).leftJoin(x, eq(x.k, artists.id)).where(c.where);
+    const count_ = db.select({ c: count() }).from(artists).where(where);
     const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
     return { items: rows, total: total_ };
   }
@@ -322,7 +323,7 @@ type AlbumWithArtist = TopAlbum & { artistId: number };
 
 async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<AlbumWithArtist>> {
   if (wholeSite(s)) {
-    const x = tallies("albums", s);
+    const x = albumTallies(s);
     const c = catalogued(albums, (ids) => inArray(albums.artistId, ids), x, s, directly(s, "album"));
     const items = db
       .select({ ...albumCols, artistId: albums.artistId, playcount: c.playcount, listeners: c.listeners })
