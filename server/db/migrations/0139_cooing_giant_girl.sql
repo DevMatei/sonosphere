@@ -1,0 +1,2 @@
+ALTER TABLE "discord_rich_presence" ADD COLUMN "activity_type" text DEFAULT 'listening' NOT NULL;--> statement-breakpoint
+ALTER TABLE "discord_rich_presence" ADD COLUMN "custom_status" text DEFAULT '' NOT NULL;

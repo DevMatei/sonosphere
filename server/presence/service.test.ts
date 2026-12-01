@@ -200,6 +200,8 @@ const linkRow = (overrides: Record<string, unknown> = {}) => ({
   details: "trackArtist",
   layout: "stacked",
   branding: true,
+  activityType: "listening",
+  customStatus: "",
   broken: false,
   createdAt: T - 100,
   ...overrides,
@@ -414,6 +416,8 @@ test("status explains an unlinked and a linked account", async () => {
       details: "trackArtist",
       layout: "stacked",
       branding: true,
+      activityType: "listening",
+      customStatus: "",
     },
   });
 
@@ -643,6 +647,33 @@ test("startPresence follows the listener's details, layout, image and branding c
     start: String((T - 30) * 1000),
     end: undefined,
   });
+});
+
+test("startPresence follows the chosen activity type and custom status", async () => {
+  process.env.DISCORD_CLIENT_SECRET = "secret";
+  state.playing = [
+    row(701, { activityType: "playing" }, playing({ trackId: 71 })),
+    row(702, { activityType: "watching" }, playing({ trackId: 72 })),
+    row(703, { activityType: "custom", customStatus: "vibing" }, playing({ trackId: 73 })),
+    row(704, { activityType: "custom", customStatus: "" }, playing({ trackId: 74 })),
+  ];
+  state.done = () => state.creates.length >= 4;
+
+  service.startPresence();
+  await waitFor(() => state.creates.length >= 4);
+  await finishHold();
+
+  const activities = state.creates.map(({ activity }) => activity);
+  const playingActivity = activities.find((activity) => activity.type === 0)!;
+  expect(playingActivity).toMatchObject({ name: "Sonosphere", details: "Song", state: "Artist" });
+  const watchingActivity = activities.find((activity) => activity.type === 3)!;
+  expect(watchingActivity).toMatchObject({ name: "Sonosphere", details: "Song", state: "Artist" });
+  const customActivity = activities.find((activity) => activity.type === 4)!;
+  expect(customActivity).toMatchObject({ name: "Custom Status", state: "vibing" });
+  expect(customActivity.details).toBeUndefined();
+  expect(customActivity.timestamps).toBeUndefined();
+  const fallbackActivity = activities.filter((activity) => activity.type === 4).find((a) => a.state === "Sonosphere")!;
+  expect(fallbackActivity).toBeDefined();
 });
 
 test("startPresence refreshes an existing session, marks broken grants and drops expired playback", async () => {

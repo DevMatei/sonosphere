@@ -974,6 +974,13 @@
       "when": 1796102945823,
       "tag": "0138_probation_due_index",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1796141004022,
+      "tag": "0139_cooing_giant_girl",
+      "breakpoints": true
     }
   ]
 }

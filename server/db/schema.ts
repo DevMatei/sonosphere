@@ -14,7 +14,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { PresenceDetails, PresenceImage, PresenceLayout } from "../../shared/discord";
+import type { PresenceActivityType, PresenceDetails, PresenceImage, PresenceLayout } from "../../shared/discord";
 import type { ImportRow } from "../../shared/imports";
 import type { UsernameFont } from "../../shared/username-fonts";
 import { imageTextRefs } from "./image-refs";
@@ -1665,6 +1665,8 @@ export const discordRichPresence = pgTable("discord_rich_presence", {
   details: text().$type<PresenceDetails>().default("trackArtist").notNull(),
   layout: text().$type<PresenceLayout>().default("stacked").notNull(),
   branding: boolean().default(true).notNull(),
+  activityType: text("activity_type").$type<PresenceActivityType>().default("listening").notNull(),
+  customStatus: text("custom_status").default("").notNull(),
   // set when Discord refuses the link; updates stop until the listener connects again
   broken: boolean().default(false).notNull(),
   createdAt: integer("created_at").notNull(),

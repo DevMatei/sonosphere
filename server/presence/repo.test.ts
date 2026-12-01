@@ -56,6 +56,8 @@ test("findLink returns the grant without joining users", async () => {
           details: "artist",
           layout: "inline",
           branding: false,
+          activityType: "listening",
+          customStatus: "",
           broken: true,
           createdAt: T - 100,
         }),
@@ -75,6 +77,8 @@ test("findLink returns the grant without joining users", async () => {
     details: "artist",
     layout: "inline",
     branding: false,
+    activityType: "listening",
+    customStatus: "",
     broken: true,
     createdAt: T - 100,
   });
@@ -85,7 +89,7 @@ test("findLink returns the grant without joining users", async () => {
 });
 
 test("findLinkStatus reads preferences without the grant tokens", async () => {
-  state.rows = [[["discord-7", "edi", true, false, T, "logo", "artist", "inline", false]]];
+  state.rows = [[["discord-7", "edi", true, false, T, "logo", "artist", "inline", false, "playing", "vibing"]]];
   expect(await repo.findLinkStatus(7)).toEqual({
     discordId: "discord-7",
     name: "edi",
@@ -96,6 +100,8 @@ test("findLinkStatus reads preferences without the grant tokens", async () => {
     details: "artist",
     layout: "inline",
     branding: false,
+    activityType: "playing",
+    customStatus: "vibing",
   });
   expect(state.queries[0]!.sql).not.toContain("token");
   expect(state.queries[0]!.params).toEqual([7]);
@@ -141,7 +147,7 @@ test("saveLink upserts only the grant fields", async () => {
   const [query] = state.queries;
   expect(query!.sql).toContain('insert into "discord_rich_presence"');
   expect(query!.sql).toContain('on conflict ("user_id") do update set');
-  expect(query!.sql).toContain("default, default, default, default");
+  expect(query!.sql).toContain("default, default, default, default, default, default");
   expect(query!.params).toEqual([
     7,
     "discord-7",
@@ -221,6 +227,8 @@ test("playingLinks joins the current track and keeps only active, connected list
           details: "trackArtist",
           layout: "stacked",
           branding: true,
+          activityType: "listening",
+          customStatus: "",
           createdAt: T,
         }),
         42,
@@ -250,6 +258,8 @@ test("playingLinks joins the current track and keeps only active, connected list
         details: "trackArtist",
         layout: "stacked",
         branding: true,
+        activityType: "listening",
+        customStatus: "",
         broken: false,
         createdAt: T,
       },

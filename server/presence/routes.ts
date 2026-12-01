@@ -1,8 +1,10 @@
 import { need, owner } from "../guards";
 import { bad, fail, limit, oneOf, Router } from "../http";
+import { clean } from "../util";
 import * as presence from "./service";
 import type { Ok } from "../../shared/auth";
 import {
+  PRESENCE_ACTIVITY_TYPES,
   PRESENCE_DETAILS,
   PRESENCE_LAYOUTS,
   type PresencePreferencesPatch,
@@ -39,11 +41,18 @@ router.post<PresenceStatus>("/api/discord/presence", async (c) => {
 router.patch<PresenceStatus>("/api/discord/presence", async (c) => {
   const u = need(c);
   await limit(`presence-toggle:${u.id}`, 30, 3600, "tooManyRequests");
-  const { image, details, layout, branding } = c.body;
+  const { image, details, layout, branding, activityType, customStatus } = c.body;
   const patch: PresencePreferencesPatch = {};
   if (image !== undefined) patch.image = image === "logo" ? "logo" : "album";
   if (details !== undefined) patch.details = oneOf(details, PRESENCE_DETAILS) ?? bad("invalidJsonBody");
   if (layout !== undefined) patch.layout = oneOf(layout, PRESENCE_LAYOUTS) ?? bad("invalidJsonBody");
+  if (activityType !== undefined) {
+    patch.activityType = oneOf(activityType, PRESENCE_ACTIVITY_TYPES) ?? bad("invalidJsonBody");
+  }
+  if (customStatus !== undefined) {
+    if (typeof customStatus !== "string") return bad("invalidJsonBody");
+    patch.customStatus = clean(customStatus, 128);
+  }
   if (branding !== undefined) {
     if (typeof branding !== "boolean") return bad("invalidJsonBody");
     patch.branding = branding;
