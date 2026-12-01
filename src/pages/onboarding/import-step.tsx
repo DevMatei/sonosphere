@@ -16,6 +16,8 @@ function useImporter(onStart: () => void) {
   const [job, setJob, statusNote] = useImportJob();
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [parsing, setParsing] = useState(false);
+  const [selection, setSelection] = useState<{ name: string; preview: ImportPreview } | null>(null);
+  const confirming = useRef(false);
   const fileImport = useImportFile();
   const action = useAction();
   const busy = job === undefined || active(job) || !!transfer || action.busy || parsing;
@@ -53,20 +55,30 @@ function useImporter(onStart: () => void) {
 
   const fromFile = (file: File) => {
     if (busy) return;
+    setSelection(null);
     setParsing(true);
     void action
       .run(async () => {
-        try {
-          const parsed = await fileImport.read(file);
-          setParsing(false);
-          begin({ label: t("onboarding.uploading"), done: 0, total: parsed.total });
-          await upload(parsed);
-        } finally {
-          fileImport.clear();
-          setTransfer(null);
-        }
+        const preview = await fileImport.read(file);
+        setSelection({ name: file.name, preview });
       })
       .finally(() => setParsing(false));
+  };
+
+  const confirmFile = () => {
+    if (!selection || busy || confirming.current) return;
+    confirming.current = true;
+    void action.run(async () => {
+      try {
+        begin({ label: t("onboarding.uploading"), done: 0, total: selection.preview.total });
+        await upload(selection.preview);
+        fileImport.clear();
+        setSelection(null);
+      } finally {
+        setTransfer(null);
+        confirming.current = false;
+      }
+    });
   };
 
   const upload = async ({ kind, total }: ImportPreview) => {
@@ -89,7 +101,7 @@ function useImporter(onStart: () => void) {
     }
   };
 
-  return { job, statusNote, transfer, busy, parsing, action, fromLastfm, fromFile };
+  return { job, statusNote, transfer, busy, parsing, selection, action, fromLastfm, fromFile, confirmFile };
 }
 
 function ImportStatus({
@@ -167,11 +179,15 @@ function ImportForm({
   loading,
   onLastfm,
   onFile,
+  selection,
+  onConfirm,
 }: {
   busy: boolean;
   loading: boolean;
   onLastfm: (user: string) => void;
   onFile: (file: File) => void;
+  selection: { name: string; preview: ImportPreview } | null;
+  onConfirm: () => void;
 }) {
   const [user, setUser] = useState("");
   const file = useRef<HTMLInputElement>(null);
@@ -201,9 +217,11 @@ function ImportForm({
       <span className="ob-eyebrow">{t("onboarding.orFromFile")}</span>
       <div className="ob-import-row">
         <p>{t("player.importFileFormats")}</p>
-        <Button kind="btn ghost" type="button" disabled={busy} onClick={() => file.current?.click()}>
-          {t("onboarding.chooseFile")}
-        </Button>
+        {!selection && (
+          <Button kind="btn ghost" type="button" disabled={busy} onClick={() => file.current?.click()}>
+            {t("onboarding.chooseFile")}
+          </Button>
+        )}
         <input
           ref={file}
           type="file"
@@ -216,6 +234,45 @@ function ImportForm({
           }}
         />
       </div>
+      {selection && (
+        <div>
+          <p>
+            {t("player.found", {
+              items: t(selection.preview.kind === "loved" ? "player.lovedCount" : "player.scrobbleCount", {
+                count: selection.preview.total,
+              }),
+              file: selection.name,
+            })}
+          </p>
+          <table className="chartlist compact">
+            <tbody>
+              {selection.preview.sample.map((row, i) => (
+                <tr key={i}>
+                  <td className="c-name">
+                    <span className="strong">{row.track}</span>
+                    <span className="muted">
+                      {row.artist}
+                      {row.album && ` · ${row.album}`}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="ob-import-row">
+            <Button kind="btn" type="button" disabled={busy} onClick={onConfirm}>
+              {t("player.importItems", {
+                items: t(selection.preview.kind === "loved" ? "player.lovedCount" : "player.scrobbleCount", {
+                  count: selection.preview.total,
+                }),
+              })}
+            </Button>
+            <Button kind="btn ghost" type="button" disabled={busy} onClick={() => file.current?.click()}>
+              {t("onboarding.chooseFile")}
+            </Button>
+          </div>
+        </div>
+      )}
     </form>
   );
 }
@@ -249,6 +306,8 @@ export default function ImportStep({
           loading={importer.action.busy}
           onLastfm={importer.fromLastfm}
           onFile={importer.fromFile}
+          selection={importer.selection}
+          onConfirm={importer.confirmFile}
         />
         {importer.parsing && <ImportReading />}
         {importer.statusNote}
