@@ -134,27 +134,33 @@ function ImportProgress({ job, onCancel }: { job: ImportJob; onCancel: () => voi
 
   if (job.status === "done") {
     return (
-      <p className="form-ok">
-        {skipped > 0
-          ? t("player.importDoneSkipped", { items, what, skipped: num(skipped) })
-          : t("player.importDone", { items, what })}
-      </p>
+      <div className="import-progress" role="status">
+        <p className="form-ok">
+          {skipped > 0
+            ? t("player.importDoneSkipped", { items, what, skipped: num(skipped) })
+            : t("player.importDone", { items, what })}
+        </p>
+      </div>
     );
   }
   if (job.status === "failed") {
     return (
-      <p className="form-error">
-        {job.accepted > 0
-          ? t("player.importFailedKept", { what, error: job.error ?? "", items })
-          : t("player.importFailed", { what, error: job.error ?? "" })}
-      </p>
+      <div className="import-progress" role="status">
+        <p className="form-error">
+          {job.accepted > 0
+            ? t("player.importFailedKept", { what, error: job.error ?? "", items })
+            : t("player.importFailed", { what, error: job.error ?? "" })}
+        </p>
+      </div>
     );
   }
   if (job.status === "cancelled") {
     return (
-      <p className="muted">
-        {job.accepted > 0 ? t("player.importCancelledAfter", { what, items }) : t("player.importCancelled", { what })}
-      </p>
+      <div className="import-progress" role="status">
+        <p className="muted">
+          {job.accepted > 0 ? t("player.importCancelledAfter", { what, items }) : t("player.importCancelled", { what })}
+        </p>
+      </div>
     );
   }
 
