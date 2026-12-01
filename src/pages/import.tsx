@@ -70,16 +70,33 @@ function importSource(job: ImportJob) {
 
 const countOf = (loved: boolean, count: number) => t(loved ? "player.lovedCount" : "player.scrobbleCount", { count });
 
-async function uploadChunk(path: string, n: number, rows: ImportRow[]) {
+function uploadDelay(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+async function uploadChunk(path: string, n: number, rows: ImportRow[], signal: AbortSignal) {
   for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
     try {
-      await api(path, { body: { n, rows } });
+      await api(path, { body: { n, rows }, signal });
       return;
     } catch (error) {
+      signal.throwIfAborted();
       const status = (error as { status?: number }).status;
       const retryable = status === undefined || status === 408 || status === 429 || status >= 500;
       if (attempt === 2 || !retryable) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+      await uploadDelay(250 * 2 ** attempt, signal);
     }
   }
 }
@@ -88,6 +105,7 @@ async function uploadChunks(
   path: string,
   total: number,
   readChunk: (n: number) => Promise<ImportRow[]>,
+  signal: AbortSignal,
   onProgress: (done: number) => void
 ) {
   const chunks = Math.ceil(total / IMPORT_CHUNK);
@@ -100,7 +118,10 @@ async function uploadChunks(
     try {
       while (!stopped && next < chunks) {
         const n = next++;
-        const pending = reading.then(() => readChunk(n));
+        const pending = reading.then(() => {
+          signal.throwIfAborted();
+          return readChunk(n);
+        });
         reading = pending.then(
           () => undefined,
           () => {
@@ -108,8 +129,10 @@ async function uploadChunks(
           }
         );
         const chunk = await pending;
+        signal.throwIfAborted();
         if (stopped) return;
-        await uploadChunk(path, n, chunk);
+        await uploadChunk(path, n, chunk, signal);
+        signal.throwIfAborted();
         done += chunk.length;
         onProgress(done);
       }
@@ -209,6 +232,7 @@ export function ImportPage() {
   const [kind, setKind] = useState<LastfmKind>("both");
   const [download, setDownload] = useState<{ done: number; total: number } | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const upload = useRef<{ id: number | null; controller: AbortController; done: Promise<void> } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const lastfm = useAction();
   const imp = useAction();
@@ -278,31 +302,41 @@ export function ImportPage() {
 
   // Rows go up in chunks; once all are there the server takes over and the page can be closed.
   const runImport = () => {
-    if (!parsed || busy) return;
+    if (!parsed || busy || upload.current) return;
+    const aborter = new AbortController();
+    const { signal } = aborter;
     setUploading(true);
-    void imp
+    const done = imp
       .run(async () => {
         const { total } = parsed;
         const { job: created } = await api<ImportState>("/import", { body: { kind: what, total } });
+        upload.current!.id = created!.id;
         setJob(created);
         try {
-          await uploadChunks(`/import/${created!.id}/chunk`, total, fileImport.chunk, (done) => {
+          await uploadChunks(`/import/${created!.id}/chunk`, total, fileImport.chunk, signal, (done) => {
             setProgress(t("player.uploadingOf", { done: num(done), total: num(total) }));
           });
-          const started = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
+          signal.throwIfAborted();
+          const started = await api<ImportState>(`/import/${created!.id}/start`, { body: {}, signal });
+          signal.throwIfAborted();
           setJob(started.job);
           fileImport.clear();
           setParsed(null);
           setProgress("");
           if (fileInput.current) fileInput.current.value = "";
         } catch (error) {
+          if (signal.aborted) return;
           await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
             .then((r) => setJob(r.job))
             .catch(() => setJob(created));
           throw error;
         }
       })
-      .finally(() => setUploading(false));
+      .finally(() => {
+        upload.current = null;
+        setUploading(false);
+      });
+    upload.current = { id: null, controller: aborter, done };
   };
 
   return (
@@ -316,6 +350,11 @@ export function ImportPage() {
               job={job}
               onCancel={() =>
                 cancel.run(async () => {
+                  const pending = upload.current;
+                  if (pending?.id === job.id) {
+                    pending.controller.abort();
+                    await pending.done;
+                  }
                   const result = await api<ImportState>(`/import/${job.id}`, { method: "DELETE" });
                   setJob(result.job);
                 })
