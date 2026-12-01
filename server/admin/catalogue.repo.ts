@@ -438,6 +438,16 @@ async function mergeAlbumsTx(tx: Tx, moves: ItemMove[]) {
   await tx.execute(sql`DELETE FROM ${albums} s USING ${pairs} WHERE s.id = move.source`);
 }
 
+function lockArtistMergeChildren(tx: Tx, table: typeof albums | typeof tracks, src: number, dst: number) {
+  const sourceTitles = tx.select({ title: table.titleNorm }).from(table).where(eq(table.artistId, src));
+  return tx
+    .select({ id: table.id })
+    .from(table)
+    .where(or(eq(table.artistId, src), and(eq(table.artistId, dst), inArray(table.titleNorm, sourceTitles))))
+    .orderBy(table.id)
+    .for("update");
+}
+
 // Albums and tracks the target already has under the same title are merged; the rest move over as they are.
 export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{ merged: number; moved: number }> {
   const rows = await tx
@@ -452,19 +462,8 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
   if (!s) return { merged, moved };
   if (rows.length !== 2) missing("artistNotFound");
 
-  // Use the same item locks as standalone merges and gallery edits before moving child rows.
-  await tx
-    .select({ id: albums.id })
-    .from(albums)
-    .where(inArray(albums.artistId, [src, dst]))
-    .orderBy(albums.id)
-    .for("update");
-  await tx
-    .select({ id: tracks.id })
-    .from(tracks)
-    .where(inArray(tracks.artistId, [src, dst]))
-    .orderBy(tracks.id)
-    .for("update");
+  await lockArtistMergeChildren(tx, albums, src, dst);
+  await lockArtistMergeChildren(tx, tracks, src, dst);
 
   const dstTracks = alias(tracks, "dst_tracks");
   const srcTracks = await tx
@@ -733,9 +732,30 @@ export async function nameClash(kind: Kind, row: CatRow, nameNorm: string): Prom
 }
 
 export async function rename(kind: Kind, id: number, name: string, nameNorm: string): Promise<void> {
-  if (kind === "artist") await db.update(artists).set({ name, nameNorm }).where(eq(artists.id, id));
-  else if (kind === "album") await db.update(albums).set({ title: name, titleNorm: nameNorm }).where(eq(albums.id, id));
-  else await db.update(tracks).set({ title: name, titleNorm: nameNorm }).where(eq(tracks.id, id));
+  if (kind === "artist") {
+    await db.update(artists).set({ name, nameNorm }).where(eq(artists.id, id));
+    return;
+  }
+  const table = kind === "album" ? albums : tracks;
+  await transact(async (tx) => {
+    for (;;) {
+      const [row] = await tx.select({ artistId: table.artistId }).from(table).where(eq(table.id, id));
+      if (!row) return;
+      // Artist merges must see a stable set of matching titles, including titles with no match yet.
+      const [owner] = await tx
+        .select({ id: artists.id })
+        .from(artists)
+        .where(eq(artists.id, row.artistId))
+        .for("key share");
+      if (!owner) continue;
+      const [renamed] = await tx
+        .update(table)
+        .set({ title: name, titleNorm: nameNorm })
+        .where(and(eq(table.id, id), eq(table.artistId, owner.id)))
+        .returning({ id: table.id });
+      if (renamed) return;
+    }
+  });
 }
 
 const unused = (column: AnyColumn, by: AnyColumn) => notExists(db.select({ one }).from(by.table).where(eq(by, column)));

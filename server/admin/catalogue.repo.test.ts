@@ -329,6 +329,45 @@ test("merging an artist with no source row is a no-op", async () => {
   expect(await repo.mergeArtistTx(tx as unknown as Tx, 1, 2)).toEqual({ merged: 0, moved: 0 });
 });
 
+test("artist merges lock source children and matching destination titles in order", async () => {
+  state.handler = (query) => {
+    if (query.includes('from "artists"') && query.endsWith("for update")) {
+      return [
+        [1, "Source", "source", "", null, AT, 0, 0, 0, null, null, null, null, null],
+        [2, "Target", "target", "", null, AT, 0, 0, 0, null, null, null, null, null],
+      ];
+    }
+    if (query.includes('"dst_tracks"'))
+      return [
+        [3, 5],
+        [4, null],
+      ];
+    if (query.includes('"dst_albums"'))
+      return [
+        [6, null],
+        [7, 8],
+      ];
+    return [];
+  };
+
+  const result = await repo.merge("artist", 1, 2, actor, (detail) => ({ action: "catalogue.merge", detail }));
+
+  expect(result.detail).toEqual({ merged: 2, moved: 2 });
+  expect(state.events).toEqual(["begin", "commit"]);
+  const locks = state.queries.filter(({ sql }) => sql.endsWith("for update"));
+  expect(locks).toHaveLength(3);
+  for (const [index, table] of ["albums", "tracks"].entries()) {
+    const lock = locks[index + 1]!;
+    expect(lock.sql).toContain(
+      `from "${table}" where ("${table}"."artist_id" = $1 or ("${table}"."artist_id" = $2 and "${table}"."title_norm" in (select "title_norm" from "${table}" where "${table}"."artist_id" = $3)))`
+    );
+    expect(lock.sql.endsWith(`order by "${table}"."id" for update`)).toBe(true);
+    expect(lock.params).toEqual([1, 2, 1]);
+  }
+  expect(state.calls).toContainEqual(["movePairs", [{ source: 3, target: 5 }]]);
+  expect(state.calls).toContainEqual(["movePairs", [{ source: 7, target: 8 }]]);
+});
+
 test("nameClash looks across artists but within one artist's releases", async () => {
   state.rows = [[7]];
   expect(await repo.nameClash("artist", { id: 3, label: "A", artist: null, artistId: null }, "b")).toBe(7);
@@ -348,11 +387,39 @@ test("rename updates the title and normalised name on each table", async () => {
   expect(state.queries[0]!.sql).toContain('update "artists"');
   expect(state.queries[0]!.params).toEqual(["New", "new", 3]);
 
+  state.handler = (query) => (query.startsWith("select") ? [[3]] : [[4]]);
   await repo.rename("album", 4, "New", "new");
-  expect(state.queries[1]!.sql).toContain('update "albums"');
+  expect(state.queries[2]!.sql).toContain('from "artists" where "artists"."id" = $1 for key share');
+  expect(state.queries[3]!.sql).toContain('update "albums"');
+  expect(state.queries[3]!.params).toEqual(["New", "new", 4, 3]);
 
   await repo.rename("track", 5, "New", "new");
-  expect(state.queries[2]!.sql).toContain('update "tracks"');
+  expect(state.queries[5]!.sql).toContain('from "artists" where "artists"."id" = $1 for key share');
+  expect(state.queries[6]!.sql).toContain('update "tracks"');
+});
+
+test("renaming a child retries under its new owner when its artist is merged away", async () => {
+  let owner = 1;
+  state.handler = (query, params) => {
+    if (query.includes('from "tracks"')) return [[owner]];
+    if (query.endsWith("for key share")) {
+      if (params[0] === 2) return [[2]];
+      owner = 2;
+      return [];
+    }
+    if (query.startsWith('update "tracks"')) return [[5]];
+  };
+
+  await repo.rename("track", 5, "New", "new");
+
+  expect(state.events).toEqual(["begin", "commit"]);
+  expect(state.queries.filter(({ sql }) => sql.endsWith("for key share")).map(({ params }) => params)).toEqual([
+    [1],
+    [2],
+  ]);
+  expect(state.queries.filter(({ sql }) => sql.startsWith('update "tracks"')).map(({ params }) => params)).toEqual([
+    ["New", "new", 5, 2],
+  ]);
 });
 
 test("orphans list and count unscoped catalogue rows in one page", async () => {
