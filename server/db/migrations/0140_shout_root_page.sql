@@ -1,0 +1,1 @@
+CREATE INDEX "shouts_root_page" ON "shouts" USING btree ("target_type","target_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "shouts"."parent_id" is null;

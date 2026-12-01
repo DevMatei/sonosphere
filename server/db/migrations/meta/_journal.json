@@ -981,6 +981,13 @@
       "when": 1796141004022,
       "tag": "0139_cooing_giant_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1796143479534,
+      "tag": "0140_shout_root_page",
+      "breakpoints": true
     }
   ]
 }

@@ -787,6 +787,9 @@ export const shouts = pgTable(
   },
   (table) => [
     index("shouts_target").on(table.targetType, table.targetId, table.createdAt),
+    index("shouts_root_page")
+      .on(table.targetType, table.targetId, table.createdAt.desc(), table.id.desc())
+      .where(sql`${table.parentId} is null`),
     index("shouts_parent").on(table.parentId, table.createdAt, table.id),
     index("shouts_author_created").on(table.authorId, table.createdAt),
     index("shouts_body_trgm").using("gin", table.body.op("gin_trgm_ops")),
