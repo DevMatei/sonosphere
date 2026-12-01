@@ -90,11 +90,15 @@ function batchKey(termKey: string, mode: "scan" | "ids", kinds: readonly Kind[],
   return `search:batch:${mode}:v2:${termKey}:${kinds.join("+")}:${q.limit}:${q.offset}`;
 }
 
-function cachedSearch(type: string, q: Query, termKey: string): Promise<CatalogResults> {
-  if (!CACHED_TYPES.has(type)) return Promise.resolve(pageCatalog(emptyCandidates(), q));
-  return cached(candidatesKey(termKey, type), () => loadCandidates(type, q.term, termKey)).then((all) =>
-    pageCatalog(all, q)
-  );
+async function cachedSearch(type: string, q: Query, termKey: string): Promise<CatalogResults> {
+  if (!CACHED_TYPES.has(type)) return pageCatalog(emptyCandidates(), q);
+  if (isCandidateKind(type)) {
+    const all = await getJson<Cached<Candidates>>(candidatesKey(termKey, "all"));
+    if (all && all.at + SEARCH_TTL > Date.now()) {
+      return pageCatalog({ ...emptyCandidates(), [type]: all.value[type] }, q);
+    }
+  }
+  return pageCatalog(await cached(candidatesKey(termKey, type), () => loadCandidates(type, q.term, termKey)), q);
 }
 
 // Every page shows its own slice of the same ranked blend of ours and MusicBrainz's, so nothing repeats or goes
@@ -219,6 +223,7 @@ const MAX_RANKED = 400;
 type Kind = repo.CatalogKind;
 const KINDS: Kind[] = ["artists", "albums", "tracks"];
 const CACHED_TYPES = new Set(["all", "tags", ...KINDS]);
+const isCandidateKind = (type: string): type is keyof Candidates => type !== "all" && CACHED_TYPES.has(type);
 
 // Ours and MusicBrainz's for every kind wanted, in one trip to the search index. A missing entry means look elsewhere.
 async function lookUp(kinds: Kind[], q: Query): Promise<Map<string, Hit<unknown>[]>> {
