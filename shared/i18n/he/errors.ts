@@ -386,4 +386,9 @@ export default {
   leaderboardWarming: "טבלת המובילים מתעדכנת. אנא נסה שוב בעוד זמן קצר.",
   payloadTooLarge: "גוף הבקשה גדול מדי",
   musicServerReconnect: "שרת המוזיקה דחה את פרטי הכניסה השמורים. יש לחבר אותו מחדש בהגדרות.",
+  permissionDenied: "אין לך הרשאה לבצע פעולה זו.",
+  invalidAccess: "בחר תפקידים והרשאות תקפים.",
+  accessCycle: "תפקידים אינם יכולים לרשת מעצמם, לא באופן ישיר ולא באופן עקיף.",
+  protectedAccess: "לא ניתן להסיר כאן בעלות מוגנת ותפקידים מובנים.",
+  accessEscalation: "אינך יכול להעניק או לשנות הרשאות גישה מעבר להרשאות שלך.",
 } satisfies Translation<typeof en>;

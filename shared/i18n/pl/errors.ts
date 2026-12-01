@@ -389,4 +389,10 @@ export default {
   payloadTooLarge: "Treść żądania jest zbyt duża",
   musicServerReconnect:
     "Ten serwer muzyczny odrzucił zapisane dane logowania. Należy ponownie połączyć się z nim w ustawieniach.",
+  permissionDenied: "Nie masz uprawnień do wykonania tej czynności.",
+  invalidAccess: "Wybierz odpowiednie role i uprawnienia.",
+  accessCycle: "Role nie mogą dziedziczyć po samych sobie, ani bezpośrednio, ani pośrednio.",
+  protectedAccess: "W tym miejscu nie można usunąć chronionych praw własności ani wbudowanych ról.",
+  accessEscalation:
+    "Nie możesz przyznawać ani zmieniać uprawnień wykraczających poza zakres Twoich własnych uprawnień.",
 } satisfies Translation<typeof en>;

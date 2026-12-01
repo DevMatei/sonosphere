@@ -392,4 +392,9 @@ export default {
   leaderboardWarming: "ランキングが更新中です。しばらくしてからもう一度お試しください。",
   payloadTooLarge: "リクエスト本文のサイズが大きすぎます",
   musicServerReconnect: "その音楽サーバーは、保存されていたログイン情報を拒否しました。設定から再接続してください。",
+  permissionDenied: "この操作を行う権限がありません。",
+  invalidAccess: "有効なロールと権限を選択してください。",
+  accessCycle: "ロールは、直接的・間接的を問わず、自分自身から継承することはできません。",
+  protectedAccess: "ここでは、保護された所有権と組み込みの役割を削除することはできません。",
+  accessEscalation: "自身の権限の範囲を超えるアクセス権を付与したり変更したりすることはできません。",
 } satisfies Translation<typeof en>;

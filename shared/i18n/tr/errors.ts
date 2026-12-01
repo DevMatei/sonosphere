@@ -388,4 +388,9 @@ export default {
   leaderboardWarming: "Sıralama listesi güncelleniyor. Bir süre sonra tekrar deneyin.",
   payloadTooLarge: "İstek gövdesi çok büyük",
   musicServerReconnect: "Bu müzik sunucusu kaydedilmiş oturum açma bilgilerini reddetti. Ayarlardan yeniden bağlayın.",
+  permissionDenied: "Bunu yapmak için izniniz yok.",
+  invalidAccess: "Geçerli roller ve izinleri seçin.",
+  accessCycle: "Roller, doğrudan ya da dolaylı olarak kendilerinden miras alamazlar.",
+  protectedAccess: "Korunan sahiplik ve yerleşik roller buradan kaldırılamaz.",
+  accessEscalation: "Kendi izinlerinizin ötesinde erişim izni veremez veya değiştiremezsiniz.",
 } satisfies Translation<typeof en>;

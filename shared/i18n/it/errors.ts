@@ -391,4 +391,10 @@ export default {
   leaderboardWarming: "La classifica si sta aggiornando. Riprova tra poco.",
   payloadTooLarge: "Il corpo della richiesta è troppo grande",
   musicServerReconnect: "Quel server musicale ha rifiutato l'accesso salvato. Riconnettilo dalle impostazioni.",
+  permissionDenied: "Non hai l'autorizzazione per eseguire questa operazione.",
+  invalidAccess: "Scegli ruoli e autorizzazioni validi.",
+  accessCycle: "I ruoli non possono ereditare da se stessi, né direttamente né indirettamente.",
+  protectedAccess: "In questa sede non è possibile rimuovere la proprietà protetta e i ruoli predefiniti.",
+  accessEscalation:
+    "Non è possibile concedere o modificare diritti di accesso che vadano oltre le proprie autorizzazioni.",
 } satisfies Translation<typeof en>;

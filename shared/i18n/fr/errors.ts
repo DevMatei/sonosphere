@@ -393,4 +393,10 @@ export default {
   leaderboardWarming: "Le classement est en cours de mise à jour. Veuillez réessayer dans quelques instants.",
   payloadTooLarge: "Le corps de la requête est trop volumineux",
   musicServerReconnect: "Ce serveur musical a rejeté les identifiants enregistrés. Reconnectez-le dans les paramètres.",
+  permissionDenied: "Vous n'avez pas l'autorisation d'effectuer cette opération.",
+  invalidAccess: "Sélectionnez des rôles et des autorisations valides.",
+  accessCycle: "Les rôles ne peuvent pas hériter d'eux-mêmes, ni directement ni indirectement.",
+  protectedAccess: "Les droits de propriété protégés et les rôles intégrés ne peuvent pas être supprimés ici.",
+  accessEscalation:
+    "Vous ne pouvez pas accorder ou modifier des droits d'accès allant au-delà de vos propres autorisations.",
 } satisfies Translation<typeof en>;

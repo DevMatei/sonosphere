@@ -389,4 +389,9 @@ export default {
   leaderboardWarming: "Resultatlistan uppdateras just nu. Försök igen om en stund.",
   payloadTooLarge: "Förfrågans innehåll är för stort",
   musicServerReconnect: "Musikservraren avvisade den sparade inloggningen. Anslut den på nytt i inställningarna.",
+  permissionDenied: "Du har inte behörighet att göra detta.",
+  invalidAccess: "Välj giltiga roller och behörigheter.",
+  accessCycle: "Roller kan inte ärva från sig själva, varken direkt eller indirekt.",
+  protectedAccess: "Skyddat ägarskap och inbyggda roller kan inte tas bort här.",
+  accessEscalation: "Du kan inte bevilja eller ändra åtkomst utöver dina egna behörigheter.",
 } satisfies Translation<typeof en>;

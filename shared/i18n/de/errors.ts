@@ -402,4 +402,10 @@ export default {
   payloadTooLarge: "Der Request-Body ist zu groß",
   musicServerReconnect:
     "Dieser Musikserver hat die gespeicherte Anmeldung abgelehnt. Stellen Sie die Verbindung in den Einstellungen erneut her.",
+  permissionDenied: "Sie haben keine Berechtigung, dies zu tun.",
+  invalidAccess: "Wählen Sie gültige Rollen und Berechtigungen aus.",
+  accessCycle: "Rollen können weder direkt noch indirekt von sich selbst erben.",
+  protectedAccess: "Geschützte Eigentumsrechte und integrierte Rollen können hier nicht entfernt werden.",
+  accessEscalation:
+    "Sie können keine Zugriffsrechte gewähren oder ändern, die über Ihre eigenen Berechtigungen hinausgehen.",
 } satisfies Translation<typeof en>;

@@ -393,4 +393,9 @@ export default {
   payloadTooLarge: "El cuerpo de la solicitud es demasiado grande",
   musicServerReconnect:
     "Ese servidor de música ha rechazado los datos de inicio de sesión guardados. Vuelve a conectarlo en la configuración.",
+  permissionDenied: "No tienes permiso para hacer esto.",
+  invalidAccess: "Selecciona roles y permisos válidos.",
+  accessCycle: "Los roles no pueden heredar de sí mismos, ni directa ni indirectamente.",
+  protectedAccess: "La propiedad protegida y los roles integrados no se pueden eliminar aquí.",
+  accessEscalation: "No puedes conceder ni modificar accesos que superen tus propios permisos.",
 } satisfies Translation<typeof en>;

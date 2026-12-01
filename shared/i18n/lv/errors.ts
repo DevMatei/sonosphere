@@ -387,4 +387,9 @@ export default {
   leaderboardWarming: "Rezultātu tabula tiek atjaunināta. Pēc brīža mēģiniet vēlreiz.",
   payloadTooLarge: "Pieprasījuma saturs ir pārāk liels",
   musicServerReconnect: "Šis mūzikas serveris noraidīja saglabāto pieteikšanos. Atkārtoti savienojiet to iestatījumos.",
+  permissionDenied: "Jums nav atļaujas to darīt.",
+  invalidAccess: "Izvēlieties derīgas lomas un atļaujas.",
+  accessCycle: "Lomas nevar mantot no pašām sevi — ne tieši, ne netieši.",
+  protectedAccess: "Šeit nav iespējams dzēst aizsargātās īpašumtiesības un iebūvētās lomas.",
+  accessEscalation: "Jūs nevarat piešķirt vai mainīt piekļuves tiesības, kas pārsniedz jūsu paša atļaujas.",
 } satisfies Translation<typeof en>;

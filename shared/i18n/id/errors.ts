@@ -390,4 +390,9 @@ export default {
   payloadTooLarge: "Isi permintaan terlalu besar",
   musicServerReconnect:
     "Server musik tersebut menolak data masuk yang telah disimpan. Silakan sambungkan kembali melalui pengaturan.",
+  permissionDenied: "Anda tidak memiliki izin untuk melakukan hal ini.",
+  invalidAccess: "Pilih peran dan izin yang sah.",
+  accessCycle: "Peran tidak dapat mewarisi dari dirinya sendiri, baik secara langsung maupun tidak langsung.",
+  protectedAccess: "Hak kepemilikan yang dilindungi dan peran bawaan tidak dapat dihapus di sini.",
+  accessEscalation: "Anda tidak dapat memberikan atau mengubah akses di luar batas izin yang Anda miliki.",
 } satisfies Translation<typeof en>;

@@ -386,4 +386,9 @@ export default {
   leaderboardWarming: "순위표가 업데이트 중입니다. 잠시 후 다시 시도해 주세요.",
   payloadTooLarge: "요청 본문의 크기가 너무 큽니다",
   musicServerReconnect: "해당 음악 서버에서 저장된 로그인 정보를 거부했습니다. 설정에서 다시 연결해 주세요.",
+  permissionDenied: "이 작업을 수행할 권한이 없습니다.",
+  invalidAccess: "유효한 역할과 권한을 선택하십시오.",
+  accessCycle: "역할은 직접적이든 간접적이든 스스로로부터 상속받을 수 없습니다.",
+  protectedAccess: "여기서는 보호된 소유권과 내장된 역할을 제거할 수 없습니다.",
+  accessEscalation: "자신의 권한 범위를 넘어서는 액세스 권한을 부여하거나 변경할 수 없습니다.",
 } satisfies Translation<typeof en>;

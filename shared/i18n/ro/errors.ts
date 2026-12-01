@@ -389,4 +389,9 @@ export default {
   leaderboardWarming: "Clasamentul se actualizează. Vă rugăm să încercați din nou în scurt timp.",
   payloadTooLarge: "Corpul cererii este prea mare",
   musicServerReconnect: "Serverul de muzică a respins datele de autentificare salvate. Reconectează-l din setări.",
+  permissionDenied: "Nu ai permisiunea să faci acest lucru.",
+  invalidAccess: "Alegeți roluri și permisiuni valide.",
+  accessCycle: "Rolurile nu pot moșteni de la ele însele, nici direct, nici indirect.",
+  protectedAccess: "Drepturile de proprietate protejate și rolurile încorporate nu pot fi eliminate aici.",
+  accessEscalation: "Nu poți acorda sau modifica drepturile de acces dincolo de propriile permisiuni.",
 } satisfies Translation<typeof en>;

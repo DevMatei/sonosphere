@@ -387,4 +387,9 @@ export default {
   leaderboardWarming: "A tabela de classificação está sendo atualizada. Tente novamente daqui a pouco.",
   payloadTooLarge: "O corpo da solicitação é muito grande",
   musicServerReconnect: "Esse servidor de música rejeitou o login salvo. Reconecte-o nas configurações.",
+  permissionDenied: "Você não tem permissão para fazer isso.",
+  invalidAccess: "Escolha funções e permissões válidas.",
+  accessCycle: "As funções não podem herdar de si mesmas, nem direta nem indiretamente.",
+  protectedAccess: "A propriedade protegida e as funções integradas não podem ser removidas aqui.",
+  accessEscalation: "Você não pode conceder ou alterar acessos além das suas próprias permissões.",
 } satisfies Translation<typeof en>;

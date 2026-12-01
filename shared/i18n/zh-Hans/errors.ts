@@ -383,4 +383,9 @@ export default {
   leaderboardWarming: "排行榜正在更新。请稍后再试。",
   payloadTooLarge: "请求正文过大",
   musicServerReconnect: "该音乐服务器拒绝了已保存的登录信息。请在设置中重新连接。",
+  permissionDenied: "您无权执行此操作。",
+  invalidAccess: "选择有效的角色和权限。",
+  accessCycle: "角色不能直接或间接地从自身继承。",
+  protectedAccess: "此处无法删除受保护的所有权和内置角色。",
+  accessEscalation: "您无法授予或更改超出您自身权限范围的访问权限。",
 } satisfies Translation<typeof en>;
