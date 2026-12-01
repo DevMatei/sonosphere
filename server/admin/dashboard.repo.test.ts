@@ -32,6 +32,9 @@ const tx = drizzle(async (query, params) => {
     throw new Error("database unavailable");
   }
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: ++state.counts }] };
+  if (query.includes("count(distinct") && query.includes('from "scrobbles"')) return { rows: [[100, 500]] };
+  if (query.includes("filter (where") && query.includes('from "users"')) return { rows: [[1, 2, 3, 9, 10, 11, 12]] };
+  if (query.includes("filter (where") && query.includes('from "reports"')) return { rows: [[6, 8]] };
   if (query.includes("to_char")) {
     for (const [table, rows] of Object.entries(state.activityRows)) {
       if (query.includes(`"${table}"`)) return { rows };
@@ -70,29 +73,29 @@ test("totals map every count query onto the dashboard fields", async () => {
     newUsers7: 2,
     newUsers30: 3,
     active7: 100,
-    scrobbles: 4,
-    scrobbles7: 5,
+    scrobbles: 1,
+    scrobbles7: 500,
     openReports: 6,
-    openFlags: 7,
+    openFlags: 2,
     reports7: 8,
     suspended: 9,
     banned: 10,
     admins: 11,
     moderators: 12,
-    shouts7: 13,
-    journals7: 14,
-    wikis7: 15,
-    artists: 16,
-    albums: 17,
-    tracks: 18,
-    lockedWikis: 19,
+    shouts7: 3,
+    journals7: 4,
+    wikis7: 5,
+    artists: 6,
+    albums: 7,
+    tracks: 8,
+    lockedWikis: 9,
   });
-  expect(state.queries).toHaveLength(20);
+  expect(state.queries).toHaveLength(12);
   expect(state.queries[0]!.sql).toContain("count(distinct");
   expect(state.queries[0]!.params).toEqual([1_000 - 7 * 86400]);
   expect(state.queries[1]!.sql).toContain('from "users"');
-  expect(state.queries[11]!.sql).toContain('"users"."is_admin" =');
-  expect(state.queries[11]!.sql).toContain('"users"."role" <>');
+  expect(state.queries[1]!.sql).toContain('"is_admin" =');
+  expect(state.queries[1]!.sql).toContain('"role" <>');
 });
 
 test("totals are cached for a minute and a failed load is not cached", async () => {
