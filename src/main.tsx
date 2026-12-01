@@ -36,10 +36,11 @@ import {
   Navigate,
   NavLink,
   Route,
-  Routes,
+  createRoutesFromElements,
   useLocation,
   useNavigate,
   useParams,
+  useRoutes,
 } from "react-router-dom";
 import {
   clock,
@@ -664,219 +665,221 @@ function SettingsRoute() {
   return <Settings tab={tab} />;
 }
 
+const U = (tab: ComponentProps<typeof UserPage>["tab"]) => <UserPage tab={tab} />;
+const pages = createRoutesFromElements(
+  <>
+    <Route path="/" element={<Home />} />
+    <Route path="/charts" element={<Charts />} />
+    <Route path="/charts/maker" element={<ChartMaker />} />
+    <Route path="/leaderboards" element={<LeaderboardsPage />} />
+    <Route path="/leaderboards/:board" element={<LeaderboardsPage />} />
+    <Route path="/music" element={<Charts />} />
+    <Route path="/search" element={<SearchPage />} />
+    <Route path="/music/:artist" element={<ArtistPage tab="overview" />} />
+    <Route path="/music/:artist/+tracks" element={<ArtistPage tab="tracks" />} />
+    <Route path="/music/:artist/+albums" element={<ArtistPage tab="albums" />} />
+    <Route path="/music/:artist/+similar" element={<ArtistPage tab="similar" />} />
+    <Route path="/music/:artist/+images" element={<ArtistPage tab="images" />} />
+    <Route path="/music/:artist/+images/:image" element={<ArtistPage tab="images" />} />
+    <Route path="/music/:artist/+wiki" element={<ArtistPage tab="wiki" />} />
+    <Route path="/music/:artist/+listeners" element={<ArtistPage tab="listeners" />} />
+    <Route path="/music/:artist/+shoutbox" element={<ArtistPage tab="shoutbox" />} />
+    <Route path="/music/:artist/+wall" element={<ArtistPage tab="shoutbox" />} />
+    <Route path="/music/:artist/:album" element={<AlbumPage tab="overview" />} />
+    <Route path="/music/:artist/:album/+images" element={<AlbumPage tab="images" />} />
+    <Route path="/music/:artist/:album/+images/:image" element={<AlbumPage tab="images" />} />
+    <Route path="/music/:artist/:album/+wiki" element={<AlbumPage tab="wiki" />} />
+    <Route path="/music/:artist/_/:track" element={<TrackPage tab="overview" />} />
+    <Route path="/music/:artist/_/:track/+wiki" element={<TrackPage tab="wiki" />} />
+    <Route path="/tag/:tag" element={<TagPage tab="overview" />} />
+    <Route path="/tag/:tag/+wiki" element={<TagPage tab="wiki" />} />
+    <Route path="/user/:name" element={U("overview")} />
+    <Route path="/user/:name/library" element={U("library")} />
+    <Route path="/user/:name/library/music/:artist" element={U("library-artist")} />
+    <Route path="/user/:name/library/:kind" element={U("library")} />
+    <Route path="/user/:name/listening-report" element={U("report")} />
+    <Route path="/user/:name/listening-report/:type" element={U("report")} />
+    <Route path="/user/:name/journal" element={U("journal")} />
+    <Route path="/user/:name/journal/new" element={U("journal-new")} />
+    <Route path="/user/:name/journal/:post" element={U("journal-post")} />
+    <Route path="/user/:name/journal/:post/edit" element={U("journal-edit")} />
+    {(
+      [
+        "following",
+        "followers",
+        "loved",
+        "obsessions",
+        "playlists",
+        "events",
+        "neighbours",
+        "tags",
+        "shoutbox",
+        "cosmetics",
+      ] as const
+    ).map((tab) => (
+      <Route key={tab} path={`/user/:name/${tab}`} element={U(tab)} />
+    ))}
+    <Route path="/user/:name/wall" element={U("shoutbox")} />
+    <Route path="/user/:name/earworms" element={U("obsessions")} />
+    <Route path="/user/:name/soundalikes" element={U("neighbours")} />
+    <Route path="/events" element={<EventsPage />} />
+    <Route
+      path="/events/add"
+      element={
+        <Private>
+          <EventAdd />
+        </Private>
+      }
+    />
+    <Route path="/event/:id" element={<EventPage />} />
+    <Route
+      path="/event/:id/edit"
+      element={
+        <Private>
+          <EventEdit />
+        </Private>
+      }
+    />
+    <Route path="/playlist/:id" element={<PlaylistPage />} />
+    <Route path="/login" element={<AuthPage mode="login" />} />
+    <Route path="/join" element={<AuthPage mode="join" />} />
+    <Route path="/join/oauth" element={<OAuthJoinPage />} />
+    <Route path="/forgot" element={<ForgotPage />} />
+    <Route path="/reset" element={<ResetPage />} />
+    <Route path="/verify" element={<VerifyPage />} />
+    <Route
+      path="/settings"
+      element={
+        <Private>
+          <SettingsRoute />
+        </Private>
+      }
+    />
+    <Route
+      path="/settings/:tab"
+      element={
+        <Private>
+          <SettingsRoute />
+        </Private>
+      }
+    />
+    <Route path="/moderation" element={<Navigate to="/admin/reports" replace />} />
+    <Route
+      path="/admin/*"
+      element={
+        <Private>
+          <Staff />
+        </Private>
+      }
+    />
+    <Route
+      path="/inbox"
+      element={
+        <Private>
+          <Inbox />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages"
+      element={
+        <Private>
+          <MessagesPage view="inbox" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/requests"
+      element={
+        <Private>
+          <MessagesPage view="requests" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/to/:name"
+      element={
+        <Private>
+          <MessagesPage view="new" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/new"
+      element={
+        <Private>
+          <MessagesPage view="compose" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/g/:id"
+      element={
+        <Private>
+          <MessagesPage view="group" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/:id"
+      element={
+        <Private>
+          <MessagesPage view="thread" />
+        </Private>
+      }
+    />
+    <Route
+      path="/recommended"
+      element={
+        <Private>
+          <Recommended />
+        </Private>
+      }
+    />
+    <Route
+      path="/import"
+      element={
+        <Private>
+          <ImportPage />
+        </Private>
+      }
+    />
+    <Route
+      path="/scrobble"
+      element={
+        <Private>
+          <ScrobblePage />
+        </Private>
+      }
+    />
+    <Route
+      path="/connect"
+      element={
+        <Private>
+          <Connect />
+        </Private>
+      }
+    />
+    <Route
+      path="/welcome"
+      element={
+        <Private>
+          <Onboarding />
+        </Private>
+      }
+    />
+    <Route path="/invites" element={<Invites />} />
+    <Route path="/invite/:name" element={<InviteLanding />} />
+    <Route path="/changelog" element={<Changelog />} />
+    <Route path="/terms" element={<Terms />} />
+    <Route path="/privacy" element={<PrivacyPolicy />} />
+    <Route path="/guidelines" element={<Guidelines />} />
+    <Route path="*" element={<NotFound />} />
+  </>
+);
+
 function Pages() {
-  const U = (tab: ComponentProps<typeof UserPage>["tab"]) => <UserPage tab={tab} />;
-  return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/charts" element={<Charts />} />
-      <Route path="/charts/maker" element={<ChartMaker />} />
-      <Route path="/leaderboards" element={<LeaderboardsPage />} />
-      <Route path="/leaderboards/:board" element={<LeaderboardsPage />} />
-      <Route path="/music" element={<Charts />} />
-      <Route path="/search" element={<SearchPage />} />
-      <Route path="/music/:artist" element={<ArtistPage tab="overview" />} />
-      <Route path="/music/:artist/+tracks" element={<ArtistPage tab="tracks" />} />
-      <Route path="/music/:artist/+albums" element={<ArtistPage tab="albums" />} />
-      <Route path="/music/:artist/+similar" element={<ArtistPage tab="similar" />} />
-      <Route path="/music/:artist/+images" element={<ArtistPage tab="images" />} />
-      <Route path="/music/:artist/+images/:image" element={<ArtistPage tab="images" />} />
-      <Route path="/music/:artist/+wiki" element={<ArtistPage tab="wiki" />} />
-      <Route path="/music/:artist/+listeners" element={<ArtistPage tab="listeners" />} />
-      <Route path="/music/:artist/+shoutbox" element={<ArtistPage tab="shoutbox" />} />
-      <Route path="/music/:artist/+wall" element={<ArtistPage tab="shoutbox" />} />
-      <Route path="/music/:artist/:album" element={<AlbumPage tab="overview" />} />
-      <Route path="/music/:artist/:album/+images" element={<AlbumPage tab="images" />} />
-      <Route path="/music/:artist/:album/+images/:image" element={<AlbumPage tab="images" />} />
-      <Route path="/music/:artist/:album/+wiki" element={<AlbumPage tab="wiki" />} />
-      <Route path="/music/:artist/_/:track" element={<TrackPage tab="overview" />} />
-      <Route path="/music/:artist/_/:track/+wiki" element={<TrackPage tab="wiki" />} />
-      <Route path="/tag/:tag" element={<TagPage tab="overview" />} />
-      <Route path="/tag/:tag/+wiki" element={<TagPage tab="wiki" />} />
-      <Route path="/user/:name" element={U("overview")} />
-      <Route path="/user/:name/library" element={U("library")} />
-      <Route path="/user/:name/library/music/:artist" element={U("library-artist")} />
-      <Route path="/user/:name/library/:kind" element={U("library")} />
-      <Route path="/user/:name/listening-report" element={U("report")} />
-      <Route path="/user/:name/listening-report/:type" element={U("report")} />
-      <Route path="/user/:name/journal" element={U("journal")} />
-      <Route path="/user/:name/journal/new" element={U("journal-new")} />
-      <Route path="/user/:name/journal/:post" element={U("journal-post")} />
-      <Route path="/user/:name/journal/:post/edit" element={U("journal-edit")} />
-      {(
-        [
-          "following",
-          "followers",
-          "loved",
-          "obsessions",
-          "playlists",
-          "events",
-          "neighbours",
-          "tags",
-          "shoutbox",
-          "cosmetics",
-        ] as const
-      ).map((tab) => (
-        <Route key={tab} path={`/user/:name/${tab}`} element={U(tab)} />
-      ))}
-      <Route path="/user/:name/wall" element={U("shoutbox")} />
-      <Route path="/user/:name/earworms" element={U("obsessions")} />
-      <Route path="/user/:name/soundalikes" element={U("neighbours")} />
-      <Route path="/events" element={<EventsPage />} />
-      <Route
-        path="/events/add"
-        element={
-          <Private>
-            <EventAdd />
-          </Private>
-        }
-      />
-      <Route path="/event/:id" element={<EventPage />} />
-      <Route
-        path="/event/:id/edit"
-        element={
-          <Private>
-            <EventEdit />
-          </Private>
-        }
-      />
-      <Route path="/playlist/:id" element={<PlaylistPage />} />
-      <Route path="/login" element={<AuthPage mode="login" />} />
-      <Route path="/join" element={<AuthPage mode="join" />} />
-      <Route path="/join/oauth" element={<OAuthJoinPage />} />
-      <Route path="/forgot" element={<ForgotPage />} />
-      <Route path="/reset" element={<ResetPage />} />
-      <Route path="/verify" element={<VerifyPage />} />
-      <Route
-        path="/settings"
-        element={
-          <Private>
-            <SettingsRoute />
-          </Private>
-        }
-      />
-      <Route
-        path="/settings/:tab"
-        element={
-          <Private>
-            <SettingsRoute />
-          </Private>
-        }
-      />
-      <Route path="/moderation" element={<Navigate to="/admin/reports" replace />} />
-      <Route
-        path="/admin/*"
-        element={
-          <Private>
-            <Staff />
-          </Private>
-        }
-      />
-      <Route
-        path="/inbox"
-        element={
-          <Private>
-            <Inbox />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages"
-        element={
-          <Private>
-            <MessagesPage view="inbox" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/requests"
-        element={
-          <Private>
-            <MessagesPage view="requests" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/to/:name"
-        element={
-          <Private>
-            <MessagesPage view="new" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/new"
-        element={
-          <Private>
-            <MessagesPage view="compose" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/g/:id"
-        element={
-          <Private>
-            <MessagesPage view="group" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/:id"
-        element={
-          <Private>
-            <MessagesPage view="thread" />
-          </Private>
-        }
-      />
-      <Route
-        path="/recommended"
-        element={
-          <Private>
-            <Recommended />
-          </Private>
-        }
-      />
-      <Route
-        path="/import"
-        element={
-          <Private>
-            <ImportPage />
-          </Private>
-        }
-      />
-      <Route
-        path="/scrobble"
-        element={
-          <Private>
-            <ScrobblePage />
-          </Private>
-        }
-      />
-      <Route
-        path="/connect"
-        element={
-          <Private>
-            <Connect />
-          </Private>
-        }
-      />
-      <Route
-        path="/welcome"
-        element={
-          <Private>
-            <Onboarding />
-          </Private>
-        }
-      />
-      <Route path="/invites" element={<Invites />} />
-      <Route path="/invite/:name" element={<InviteLanding />} />
-      <Route path="/changelog" element={<Changelog />} />
-      <Route path="/terms" element={<Terms />} />
-      <Route path="/privacy" element={<PrivacyPolicy />} />
-      <Route path="/guidelines" element={<Guidelines />} />
-      <Route path="*" element={<NotFound />} />
-    </Routes>
-  );
+  return useRoutes(pages);
 }
 
 function LookAhead() {
