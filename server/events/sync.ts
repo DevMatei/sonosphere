@@ -213,16 +213,18 @@ async function upsertPage(input: Found[]): Promise<number[]> {
 
 /** Drops events starting after `from` that the source no longer lists. */
 async function dropGone(source: Found["source"], from: number, kept: string[]) {
-  const listed = await db
-    .select({ id: events.id, sid: events.sourceId })
-    .from(events)
-    .where(and(eq(events.source, source), gte(events.startsAt, from)));
-  const keep = new Set(kept);
-  const drop = listed.filter((g) => !keep.has(g.sid ?? "")).map((g) => g.id);
-  for (let i = 0; i < drop.length; i += 500) {
-    await db.delete(events).where(inArray(events.id, drop.slice(i, i + 500)));
-  }
-  return drop.length;
+  const [result] = await db.execute<{ dropped: number }>(sql`
+    WITH removed AS (
+      DELETE FROM ${events}
+      WHERE ${events.source} = ${source} AND ${events.startsAt} >= ${from}
+        AND NOT EXISTS (
+          SELECT 1 FROM unnest(${sql.param(kept)}::text[]) AS kept(id)
+          WHERE kept.id = coalesce(${events.sourceId}, '')
+        )
+      RETURNING 1
+    )
+    SELECT count(*)::integer AS dropped FROM removed`);
+  return result?.dropped ?? 0;
 }
 
 const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
