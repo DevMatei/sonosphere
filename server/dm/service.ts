@@ -319,23 +319,20 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
           unread: thread.userLo === to.id ? thread.loUnread : thread.hiUnread,
         };
   // a declined request is delivered nowhere
-  const recipientDelivery = recipientData
-    ? (async () => {
-        emit(to.id, {
-          t: "dm",
-          thread: threadDto(thread, to.id, {
-            user: personById.get(from.id) ?? notFound(),
-            last: out.message,
-            unread: recipientData.unread,
-          }),
-          message,
-          counts: recipientData.counts,
-        });
-        await mailMessage(to, from.username, thread.id, thread.status === "request", body);
-      })()
-    : null;
+  if (recipientData) {
+    emit(to.id, {
+      t: "dm",
+      thread: threadDto(thread, to.id, {
+        user: personById.get(from.id) ?? notFound(),
+        last: out.message,
+        unread: recipientData.unread,
+      }),
+      message,
+      counts: recipientData.counts,
+    });
+    void mailMessage(to, from.username, thread.id, thread.status === "request", body);
+  }
   emit(from.id, { t: "dm", thread: senderThread, message, counts: counts.get(from.id)!, accepted });
-  await recipientDelivery;
   return { message, thread: senderThread };
 }
 
