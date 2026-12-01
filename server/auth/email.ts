@@ -145,7 +145,7 @@ export async function confirmEmail(token: unknown): Promise<{ user: User; approv
     const old = t.oldEmail;
     if (old !== t.email) await send(mail.emailChangedMail(userLocale(u), old, u.username, t.email));
   }
-  return { user: (await findById(u.id))!, approvalPending: false };
+  return { user: u, approvalPending: false };
 }
 
 // Silent either way, so addresses cannot be probed.
