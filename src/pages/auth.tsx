@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button, Input, Modal } from "../kit";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { api, qs, TITLES, useApi, useAuth, useTitle } from "../lib";
+import { api, qs, TITLES, useApi, useAuth, useTitle, type ApiError } from "../lib";
 import { useAction } from "../ui/base";
 import { safeNext, type AuthConfig, type OAuthCreated, type OAuthPending, type Ok } from "../../shared/auth";
 import { oauthError as oauthErrorText, OAuthButtons } from "../ui/oauth";
@@ -385,13 +385,18 @@ export function ResetPage() {
   const nav = useNavigate();
   const [pw, setPw] = useState("");
   const [twoFactor, setTwoFactor] = useState(false);
+  const [expired, setExpired] = useState("");
   const act = useAction();
   useTitle(TITLES.reset);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     act.run(async () => {
-      const r = await api<LoginResult>("/auth/reset", { body: { token, password: pw } });
+      const r = await api<LoginResult>("/auth/reset", { body: { token, password: pw } }).catch((e: ApiError) => {
+        if (e.status !== 410) throw e;
+        setExpired(e.message);
+      });
+      if (!r) return;
       if ("twoFactor" in r) {
         setPw("");
         setTwoFactor(true);
@@ -417,7 +422,16 @@ export function ResetPage() {
   return (
     <div className="wrap page narrow">
       <h1 className="page-title">{t("auth.newPasswordTitle")}</h1>
-      {token ? (
+      {expired ? (
+        <div className="card form">
+          <p className="form-error" role="alert">
+            {expired}
+          </p>
+          <p>
+            <Link to="/forgot">{t("auth.requestNewResetLink")}</Link>
+          </p>
+        </div>
+      ) : token ? (
         <form className="form card" onSubmit={submit}>
           <label>
             {t("auth.newPassword")}

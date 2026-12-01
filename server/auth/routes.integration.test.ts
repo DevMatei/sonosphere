@@ -247,7 +247,7 @@ describe.skipIf(!databaseUrl)("authentication and privacy routes (disposable Pos
     expect((await login("resetuser", newPassword)).status).toBe(200);
 
     const used = await call("/api/auth/reset", { token, password: newPassword });
-    expect(used.status).toBe(400);
+    expect(used.status).toBe(410);
     expectNoSession(used);
   });
 

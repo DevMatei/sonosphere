@@ -46,6 +46,7 @@ export default {
   savePassword: "Save password",
   resetMissingCode: "This link is missing its code. Open the link from the email again, or {link}.",
   askForNewOne: "ask for a new one",
+  requestNewResetLink: "Request a new reset link",
   verifyMissingCode: "This link is missing its code. Open the link from the email again.",
   confirming: "Confirming...",
   emailChangeApproved: "Email change approved. Follow the verification link sent to your new address to finish.",

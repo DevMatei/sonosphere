@@ -140,7 +140,7 @@ export async function requestReset(email: string): Promise<void> {
 }
 
 export async function resetPassword(token: unknown, passwordHash: string): Promise<User> {
-  const expired = () => fail(400, "resetLinkExpiredWasAlready");
+  const expired = () => fail(410, "resetLinkExpiredWasAlready");
   const u = await db.transaction(async (tx) => {
     if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) return expired();
     const [pending] = await tx

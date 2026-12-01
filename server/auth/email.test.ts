@@ -375,11 +375,11 @@ test("a known address gets a reset link", async () => {
 
 test("a malformed reset token is refused before any change", async () => {
   await expect(email.resetPassword("bad", "new-hash")).rejects.toMatchObject({
-    status: 400,
+    status: 410,
     key: "resetLinkExpiredWasAlready",
   });
   await expect(email.resetPassword("a".repeat(64), "new-hash")).rejects.toMatchObject({
-    status: 400,
+    status: 410,
     key: "resetLinkExpiredWasAlready",
   });
   expect(state.users.get(7)!.passwordHash).toBe("hash");
@@ -391,14 +391,14 @@ test("a reset is refused for a banned account or an address that changed", async
   state.takeRow = token;
   state.users.get(7)!.banned = true;
   await expect(email.resetPassword(RAW, "new-hash")).rejects.toMatchObject({
-    status: 400,
+    status: 410,
     key: "resetLinkExpiredWasAlready",
   });
 
   state.users.get(7)!.banned = false;
   state.users.get(7)!.email = "changed@example.test";
   await expect(email.resetPassword(RAW, "new-hash")).rejects.toMatchObject({
-    status: 400,
+    status: 410,
     key: "resetLinkExpiredWasAlready",
   });
 });
