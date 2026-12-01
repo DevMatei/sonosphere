@@ -2,6 +2,7 @@ import { Ico } from "../../icons";
 import { t } from "../../i18n";
 import { Button } from "../../kit";
 import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, type MouseEvent } from "react";
 import { albumUrl, artistUrl, num, qs, tagUrl, TITLES, trackUrl, useApi, useParam, useTitle } from "../../lib";
 import { Art, Async, DateRange, Empty, ErrorBox, Pager, Section, useRange } from "../../ui/base";
 import { EventList } from "../../ui/events";
@@ -61,7 +62,11 @@ function ChartCol(props: ChartColProps) {
   const [top, ...rest] = items;
   const lead = kind !== "tag" && top;
   return (
-    <section className="min-w-0 mb-10 scroll-mt-[70px] max-[600px]:mb-7" id={`top-${kind}s`}>
+    <section
+      className="min-w-0 mb-10 scroll-mt-[70px] focus:outline-none max-[600px]:mb-7"
+      id={`top-${kind}s`}
+      tabIndex={-1}
+    >
       <h2 className="text-[30px] mb-3.5 max-[600px]:text-[24px]">
         <Link className="hover:text-site-ink hover:underline" to={more}>
           {title}
@@ -164,7 +169,18 @@ function ChartsOverview() {
   const [period, setPeriod] = useParam("period", "overall");
   const q = useApi<ChartsOverviewData>(`/charts/overview${qs({ period })}`);
   const p = period === "overall" ? "" : `&period=${period}`;
-  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+  const loaded = !!q.data;
+  useEffect(() => {
+    if (loaded) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [loaded]);
+  const jump = (e: MouseEvent, id: string) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    e.preventDefault();
+    history.replaceState(history.state, "", `#${id}`);
+    target.scrollIntoView({ block: "start" });
+    target.focus({ preventScroll: true });
+  };
   return (
     <div className="wrap page">
       <h1 className="page-title">{t("music.charts")}</h1>
@@ -183,9 +199,9 @@ function ChartsOverview() {
       <p className="flex items-baseline gap-x-[18px] gap-y-1 flex-wrap -mt-2.5 mb-[26px] text-[14px] max-[600px]:mb-[18px]">
         <span className="text-site-muted">{t("music.jumpTo")}</span>
         {jumps().map(([id, l]) => (
-          <Button key={id} kind="link text-[14px] font-medium" type="button" onClick={() => jump(id)}>
+          <a key={id} className="text-[14px] font-medium" href={`#${id}`} onClick={(e) => jump(e, id)}>
             {l}
-          </Button>
+          </a>
         ))}
       </p>
       {q.error && <ErrorBox error={q.error} onRetry={q.reload} />}
