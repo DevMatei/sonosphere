@@ -631,27 +631,30 @@ async function fetchPlaying(link: repo.Link): Promise<Fetched | null> {
 export async function playingNow(userId: number): Promise<SpotifyNow> {
   // For shared results, read the link after the fetch so one read also verifies its generation.
   const previous = positions.peek(userId);
-  const last = await previous?.promise;
+  if (previous) {
+    const last = await previous.promise;
+    if (positions.isCurrent(userId, previous) && last && last.at >= Date.now() - POSITION_FRESH) {
+      const identity = await repo.playbackLink(userId);
+      if (!identity || identity.broken) {
+        positions.delete(userId);
+        return { connected: false, playing: null };
+      }
+      if (previous.generation === playbackGeneration(identity) && positions.isCurrent(userId, previous)) {
+        return { connected: true, playing: { ...last, ageMs: Date.now() - last.at } };
+      }
+    }
+  }
   const link = await repo.findLink(userId);
   if (!link || link.broken) {
     positions.delete(userId);
     return { connected: false, playing: null };
   }
   const generation = playbackGeneration(link);
-  if (
-    previous?.generation === generation &&
-    positions.isCurrent(userId, previous) &&
-    last &&
-    last.at >= Date.now() - POSITION_FRESH
-  ) {
-    return { connected: true, playing: { ...last, ageMs: Date.now() - last.at } };
-  }
-
   let cached = positions.get(userId, generation);
   if (cached === previous) cached = undefined;
   if (!cached) cached = positions.set(userId, generation, fetchPlaying(link));
   const result = await cached.promise;
-  const current = await repo.findLink(userId);
+  const current = await repo.playbackLink(userId);
   if (!isPlaybackCurrent(link, current)) {
     if (positions.isCurrent(userId, cached)) positions.delete(userId);
     return { connected: !!current && !current.broken, playing: null };

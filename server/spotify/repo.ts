@@ -13,6 +13,19 @@ export async function findLink(userId: number): Promise<Link | null> {
   return link ?? null;
 }
 
+export async function playbackLink(userId: number): Promise<(LinkIdentity & Pick<Link, "broken">) | null> {
+  const [link] = await db
+    .select({
+      userId: spotifyLinks.userId,
+      spotifyId: spotifyLinks.spotifyId,
+      createdAt: spotifyLinks.createdAt,
+      broken: spotifyLinks.broken,
+    })
+    .from(spotifyLinks)
+    .where(eq(spotifyLinks.userId, userId));
+  return link ?? null;
+}
+
 export const sameLink = (a: LinkIdentity, b: LinkIdentity | null) =>
   !!b && a.userId === b.userId && a.spotifyId === b.spotifyId && a.createdAt === b.createdAt;
 
