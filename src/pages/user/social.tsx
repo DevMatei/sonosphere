@@ -8,6 +8,7 @@ import { t, tx } from "../../i18n";
 import { Art, Async, Empty, Pager, Section, useAction } from "../../ui/base";
 import { TrackList, UserList } from "../../ui/lists";
 import { ReportButton } from "../../ui/shoutbox";
+import { PlaylistCsvImport } from "../playlist-csv";
 import type { ObsessionRemoved, Obsessions as ObsessionList } from "../../../shared/obsessions";
 import { type PlaylistCreated, TEMPLATE_IDS, type TemplateId, type UserPlaylists } from "../../../shared/playlists";
 import type {
@@ -251,19 +252,22 @@ export function Playlists({ name, mine }: { name: string; mine: boolean }) {
   return (
     <>
       {mine && (
-        <form className="inline-form" onSubmit={create}>
-          <Input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={t("user.newPlaylistTitle")}
-            aria-label={t("user.newPlaylistTitle")}
-            maxLength={100}
-          />
-          <Button kind="btn" loading={act.busy && !template} disabled={!title.trim() || creatingTemplate}>
-            {t("user.createPlaylist")}
-          </Button>
-          {!template && act.note}
-        </form>
+        <>
+          <form className="inline-form" onSubmit={create}>
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={t("user.newPlaylistTitle")}
+              aria-label={t("user.newPlaylistTitle")}
+              maxLength={100}
+            />
+            <Button kind="btn" loading={act.busy && !template} disabled={!title.trim() || creatingTemplate}>
+              {t("user.createPlaylist")}
+            </Button>
+            {!template && act.note}
+          </form>
+          <PlaylistCsvImport />
+        </>
       )}
       {mine && (
         <Section title={t("user.startFromTemplate")}>

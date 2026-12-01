@@ -148,6 +148,9 @@ function PlaylistView({ id }: { id: string }) {
         const actions = (
           <>
             <PlayButton queue={tracks} label={t("music.playPlaylist")} />
+            <Button kind="btn ghost" href={`/api/playlist/${p.id}/export`} download>
+              {t("playlists.csvExport")}
+            </Button>
             {p.mine ? (
               <>
                 <Button kind="btn ghost" onClick={() => setEdit({ title: p.title, description: p.description })}>

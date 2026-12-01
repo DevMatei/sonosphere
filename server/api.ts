@@ -30,6 +30,7 @@ import { router as imports } from "./listening/imports";
 import { router as notifications } from "./notifications/routes";
 import { router as obsessions } from "./obsessions/routes";
 import { router as playlists } from "./playlists/routes";
+import { csvRoutes as playlistCsv } from "./playlists/csv-routes";
 import { router as reports } from "./reports/routes";
 import { router as search } from "./search/routes";
 import { router as shouts } from "./shouts/routes";
@@ -81,6 +82,7 @@ export const api = new Router().include(
   users,
   obsessions,
   playlists,
+  playlistCsv,
   events,
   journals,
   notifications,

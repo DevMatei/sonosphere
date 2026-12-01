@@ -6,9 +6,9 @@ import { matches } from "../db/dialect";
 import { albums, artists, playlists, playlistTracks, tracks, users } from "../db/schema";
 import { first, like, now } from "../util";
 import type { PlaylistCard, PlaylistTrack } from "../../shared/playlists";
+import { PLAYLIST_MAX } from "../../shared/playlist-csv";
 import { fail, missing } from "../http";
 
-const PLAYLIST_MAX = 1000;
 const POSITION_STEP = 65_536;
 const POSITION_MIN = -2_000_000_000;
 const POSITION_MAX = 2_000_000_000;
