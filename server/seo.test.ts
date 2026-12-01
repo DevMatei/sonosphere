@@ -369,8 +369,10 @@ test("track wiki pages expose MusicRecording metadata and share the base track p
 });
 
 test("catalog metadata is cached for anonymous requests", async () => {
-  const first = await pageSeo(url("/music/Cache+Artist"), false);
-  const second = await pageSeo(url("/music/Cache+Artist"), false);
+  const [first, second] = await Promise.all([
+    pageSeo(url("/music/Cache+Artist"), false),
+    pageSeo(url("/music/Cache+Artist"), false),
+  ]);
 
   expect(catalog.calls).toEqual(["artist:Cache Artist"]);
   expect(second).toBe(first);

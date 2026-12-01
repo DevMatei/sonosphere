@@ -391,6 +391,7 @@ const PAGE_SEO_TTL = 2 * 60 * 1000;
 const CATALOG_PAGE_SEO_TTL = 15 * 60 * 1000;
 const SEO_PAGE_PREFIX = "seo:page:";
 const pageSeoCache = boundedCache<string, { page: Page; expires: number }>(CACHE_LIMIT);
+const pendingCataloguePages = new Map<string, Promise<Page>>();
 const defaultPage: Page = { title: "Sonosphere", description: landing["/"][1] };
 const isCatalogueKey = (key: string) => /^\/(?:music|tag)\//i.test(key);
 const pageTtl = (key: string) => (isCatalogueKey(key) ? CATALOG_PAGE_SEO_TTL : PAGE_SEO_TTL);
@@ -414,10 +415,18 @@ async function cachedPage(key: string): Promise<Page | undefined> {
 
 export async function pageSeo(url: URL, signedIn: boolean, resolvedUser?: User | null): Promise<Page> {
   if (signedIn) return defaultPage;
-  const path = url.pathname.replace(/\/+$/, "") || "/";
-  // Profile links must reflect the current visibility settings.
-  const profile = /^\/user\/[^/]+$/i.test(path);
   const key = pageKey(url);
+  if (!isCatalogueKey(key)) return resolvePageSeo(url, key, resolvedUser);
+  const running = pendingCataloguePages.get(key);
+  if (running) return running;
+  const page = resolvePageSeo(url, key, resolvedUser).finally(() => pendingCataloguePages.delete(key));
+  pendingCataloguePages.set(key, page);
+  return page;
+}
+
+async function resolvePageSeo(url: URL, key: string, resolvedUser?: User | null): Promise<Page> {
+  // Profile links must reflect the current visibility settings.
+  const profile = /^\/user\/[^/]+$/i.test(key);
   const cached = profile ? undefined : await cachedPage(key);
   if (cached) return cached;
   try {
