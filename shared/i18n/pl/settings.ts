@@ -427,4 +427,5 @@ export default {
   presenceActivityCustom: "Status niestandardowy",
   presenceCustomStatus: "Niestandardowy tekst statusu",
   presenceCustomStatusPlaceholder: "Co robisz",
+  presenceActivityScrobbling: "Przesyłanie danych do Sonosphere",
 } satisfies Translation<typeof en>;

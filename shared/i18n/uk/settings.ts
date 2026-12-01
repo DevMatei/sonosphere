@@ -428,4 +428,5 @@ export default {
   presenceActivityCustom: "Індивідуальний статус",
   presenceCustomStatus: "Текст статусу, визначений користувачем",
   presenceCustomStatusPlaceholder: "Що ви робите",
+  presenceActivityScrobbling: "Скроблінг у Sonosphere",
 } satisfies Translation<typeof en>;

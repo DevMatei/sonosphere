@@ -422,4 +422,5 @@ export default {
   presenceActivityCustom: "Pielāgots statuss",
   presenceCustomStatus: "Pielāgots statusa teksts",
   presenceCustomStatusPlaceholder: "Ko tu dari?",
+  presenceActivityScrobbling: "Ievadīšana Sonosphere",
 } satisfies Translation<typeof en>;

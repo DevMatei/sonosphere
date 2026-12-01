@@ -395,4 +395,5 @@ export default {
   presenceActivityCustom: "自定义状态",
   presenceCustomStatus: "自定义状态文本",
   presenceCustomStatusPlaceholder: "你在做什么",
+  presenceActivityScrobbling: "将播放记录同步到 Sonosphere",
 } satisfies Translation<typeof en>;

@@ -410,4 +410,5 @@ export default {
   presenceActivityCustom: "Anpassad status",
   presenceCustomStatus: "Anpassad statustext",
   presenceCustomStatusPlaceholder: "Vad du gör",
+  presenceActivityScrobbling: "Scrobbling till Sonosphere",
 } satisfies Translation<typeof en>;

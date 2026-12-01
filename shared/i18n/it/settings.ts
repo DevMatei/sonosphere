@@ -414,4 +414,5 @@ export default {
   presenceActivityCustom: "Stato personalizzato",
   presenceCustomStatus: "Testo personalizzato dello stato",
   presenceCustomStatusPlaceholder: "Cosa stai facendo",
+  presenceActivityScrobbling: "Scrobbling su Sonosphere",
 } satisfies Translation<typeof en>;

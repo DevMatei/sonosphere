@@ -406,4 +406,5 @@ export default {
   presenceActivityCustom: "사용자 정의 상태",
   presenceCustomStatus: "사용자 정의 상태 텍스트",
   presenceCustomStatusPlaceholder: "지금 하고 계신 일",
+  presenceActivityScrobbling: "Sonosphere로 스크로블링하기",
 } satisfies Translation<typeof en>;

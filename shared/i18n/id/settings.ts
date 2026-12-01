@@ -410,4 +410,5 @@ export default {
   presenceActivityCustom: "Status khusus",
   presenceCustomStatus: "Teks status khusus",
   presenceCustomStatusPlaceholder: "Apa yang sedang kamu lakukan",
+  presenceActivityScrobbling: "Mengirim data ke Sonosphere",
 } satisfies Translation<typeof en>;

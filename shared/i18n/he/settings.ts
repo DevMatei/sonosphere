@@ -402,4 +402,5 @@ export default {
   presenceActivityCustom: "סטטוס מותאם אישית",
   presenceCustomStatus: "טקסט מצב מותאם אישית",
   presenceCustomStatusPlaceholder: "מה שאתה עושה",
+  presenceActivityScrobbling: "העלאת שירים ל-Sonosphere",
 } satisfies Translation<typeof en>;

@@ -412,4 +412,5 @@ export default {
   presenceActivityCustom: "Özel durum",
   presenceCustomStatus: "Özel durum metni",
   presenceCustomStatusPlaceholder: "Ne yapıyorsun?",
+  presenceActivityScrobbling: "Sonosphere’e scrobbling",
 } satisfies Translation<typeof en>;

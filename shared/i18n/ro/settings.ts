@@ -423,4 +423,5 @@ export default {
   presenceActivityCustom: "Stare personalizată",
   presenceCustomStatus: "Text personalizat pentru stare",
   presenceCustomStatusPlaceholder: "Ce faci",
+  presenceActivityScrobbling: "Înregistrarea activității pe Sonosphere",
 } satisfies Translation<typeof en>;

@@ -408,4 +408,5 @@ export default {
   presenceActivityCustom: "カスタムステータス",
   presenceCustomStatus: "カスタムステータステキスト",
   presenceCustomStatusPlaceholder: "今、あなたがしていること",
+  presenceActivityScrobbling: "Sonosphereへのスクロブ",
 } satisfies Translation<typeof en>;

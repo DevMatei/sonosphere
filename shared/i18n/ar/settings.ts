@@ -427,4 +427,5 @@ export default {
   presenceActivityCustom: "حالة مخصصة",
   presenceCustomStatus: "نص الحالة المخصص",
   presenceCustomStatusPlaceholder: "ما الذي تفعله؟",
+  presenceActivityScrobbling: "نشر الأغاني على Sonosphere",
 } satisfies Translation<typeof en>;
