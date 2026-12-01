@@ -420,6 +420,11 @@ function SpotifySettings() {
         act.note
       )}
       <div className="row">
+        {redo && (
+          <Button kind="btn ghost" type="button" disabled={act.busy} onClick={() => setRedo(false)}>
+            {t("common.cancel")}
+          </Button>
+        )}
         {!l.broken && !redo && (
           <>
             <Button kind="btn" loading={act.busy} onClick={() => sync(s)}>
