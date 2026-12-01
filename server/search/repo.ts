@@ -23,6 +23,11 @@ export type CatalogRows = {
 
 const empty = (): CatalogRows => ({ artists: [], albums: [], tracks: [] });
 
+function searchPattern(term: string): string {
+  const escaped = like(term);
+  return Array.from(term).length < 3 ? escaped.slice(1) : escaped;
+}
+
 // rows found by the search index, in its order
 const inOrder = <T extends { id: number }>(ids: number[], rows: T[]) => {
   const at = new Map(rows.map((r) => [r.id, r]));
@@ -109,7 +114,7 @@ function toCatalog(rows: readonly Row[]): CatalogRows {
 /** Every wanted kind searched in one round trip; each branch keeps its own ranking and paging. */
 export async function searchCatalogRows(kinds: readonly CatalogKind[], q: Query): Promise<CatalogRows> {
   if (!kinds.length) return empty();
-  const pattern = like(q.term);
+  const pattern = searchPattern(q.term);
   const tail = sql`ORDER BY exact DESC, sim DESC, listeners DESC, id LIMIT ${q.limit} OFFSET ${q.offset}`;
   const branches = kinds.map(
     (kind, i) =>
@@ -145,7 +150,7 @@ export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> 
   return db
     .select({ name: tags.name, count: tags.useCount })
     .from(tags)
-    .where(matches(tags.nameNorm, like(term)))
+    .where(matches(tags.nameNorm, searchPattern(term)))
     .orderBy(desc(tags.useCount), tags.id)
     .limit(limit)
     .offset(offset);
@@ -157,7 +162,7 @@ const searchPlaycounts = new Map<number, { count: number; expires: number }>();
 
 export async function searchUsers({ term, limit, offset }: Query): Promise<{ users: FoundUser[]; more: boolean }> {
   const realname = sql`lower(${users.realname})`;
-  const pattern = like(term);
+  const pattern = searchPattern(term);
   const named = or(matches(users.usernameNorm, pattern), matches(realname, pattern));
   const exact = or(eq(users.usernameNorm, term), eq(realname, term));
   const rows = await db

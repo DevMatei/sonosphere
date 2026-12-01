@@ -35,6 +35,18 @@ test("user search batches cosmetics for the returned page and skips the paginati
   const [page, counts, cosmetics] = queries;
   expect(queries).toHaveLength(3);
   expect(page?.params.slice(-2)).toEqual([3, 2]);
+  expect(page?.params).toContain("%listener%");
   expect(counts?.params).toEqual([1]);
   expect(cosmetics?.params).toEqual([true, 1, 2]);
+});
+
+test("one- and two-character user searches use an escaped prefix", async () => {
+  for (const [term, pattern] of [
+    ["あ", "あ%"],
+    ["a_", "a\\_%"],
+  ]) {
+    queries.length = 0;
+    await searchUsers({ term, limit: 2, offset: 0 });
+    expect(queries[0]!.params.filter((param) => param === pattern)).toHaveLength(2);
+  }
 });
