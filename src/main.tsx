@@ -28,8 +28,19 @@ import { loadLocale, t } from "./i18n";
 import { Button, isServerLink, RouteLink } from "./kit";
 import { createRoot } from "react-dom/client";
 import { PageMetadata } from "./page-metadata";
+import { isSettingsTab, settingsTabs } from "./pages/settings/tabs";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
 import {
   clock,
   api,
@@ -644,6 +655,15 @@ function Staff() {
   return <AdminPage />;
 }
 
+function SettingsRoute() {
+  const { tab = "profile" } = useParams();
+  if (isSettingsTab(tab)) {
+    // The lazy tab reports a failed import through the route's error boundary.
+    void settingsTabs[tab]().catch(() => {});
+  }
+  return <Settings tab={tab} />;
+}
+
 function Pages() {
   const U = (tab: ComponentProps<typeof UserPage>["tab"]) => <UserPage tab={tab} />;
   return (
@@ -731,7 +751,7 @@ function Pages() {
         path="/settings"
         element={
           <Private>
-            <Settings />
+            <SettingsRoute />
           </Private>
         }
       />
@@ -739,7 +759,7 @@ function Pages() {
         path="/settings/:tab"
         element={
           <Private>
-            <Settings />
+            <SettingsRoute />
           </Private>
         }
       />

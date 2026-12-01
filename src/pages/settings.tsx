@@ -1,16 +1,28 @@
 import { lazy } from "react";
-import { NavLink, useParams } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import { useAuth, useTitle } from "../lib";
 import { t, type MessageKey } from "../i18n";
 import { Pane } from "../ui/base";
-import { AppearanceSettings } from "./settings/appearance";
-import { NotificationSettings } from "./settings/notifications";
-import { PrivacySettings } from "./settings/privacy";
-import { InviteSettings, ProfileSettings } from "./settings/profile";
+import { settingsTabs } from "./settings/tabs";
 
-const AccountSettings = lazy(() => import("./settings/account").then((m) => ({ default: m.AccountSettings })));
-const AppSettings = lazy(() => import("./settings/applications").then((m) => ({ default: m.AppSettings })));
-const DataSettings = lazy(() => import("./settings/data").then((m) => ({ default: m.DataSettings })));
+const ProfileSettings = lazy(() =>
+  settingsTabs.profile().then((m) => ({
+    default: () => (
+      <>
+        <m.ProfileSettings />
+        <m.InviteSettings />
+      </>
+    ),
+  }))
+);
+const AppearanceSettings = lazy(() => settingsTabs.appearance().then((m) => ({ default: m.AppearanceSettings })));
+const PrivacySettings = lazy(() => settingsTabs.privacy().then((m) => ({ default: m.PrivacySettings })));
+const NotificationSettings = lazy(() =>
+  settingsTabs.notifications().then((m) => ({ default: m.NotificationSettings }))
+);
+const AccountSettings = lazy(() => settingsTabs.account().then((m) => ({ default: m.AccountSettings })));
+const AppSettings = lazy(() => settingsTabs.applications().then((m) => ({ default: m.AppSettings })));
+const DataSettings = lazy(() => settingsTabs.data().then((m) => ({ default: m.DataSettings })));
 
 const TABS: [string, MessageKey][] = [
   ["", "settings.tabProfile"],
@@ -22,8 +34,7 @@ const TABS: [string, MessageKey][] = [
   ["/data", "settings.tabData"],
 ];
 
-export function Settings() {
-  const tab = useParams().tab || "profile";
+export function Settings({ tab }: { tab: string }) {
   const { me } = useAuth();
   useTitle(t("settings.title"));
   return (
@@ -39,7 +50,6 @@ export function Settings() {
       <div className={tab === "appearance" ? undefined : "narrow-col"}>
         <Pane key={me?.id}>
           {tab === "profile" && <ProfileSettings />}
-          {tab === "profile" && <InviteSettings />}
           {tab === "appearance" && <AppearanceSettings />}
           {tab === "privacy" && <PrivacySettings />}
           {tab === "notifications" && <NotificationSettings />}

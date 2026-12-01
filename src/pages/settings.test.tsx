@@ -3,8 +3,8 @@ import { load } from "cheerio";
 import type { Me } from "../lib";
 import { AuthContext } from "../lib";
 import * as lib from "../lib";
-import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { prerender } from "react-dom/static";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { t } from "../i18n";
 import { makeMe } from "./test-fixtures";
 
@@ -29,23 +29,26 @@ afterAll(() => {
   delete (globalThis as { window?: unknown }).window;
 });
 
-function render(path: string, me: Me = makeMe()) {
-  return load(
-    renderToStaticMarkup(
-      <AuthContext.Provider value={{ me, setMe: () => {}, refresh: () => {} }}>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route path="/settings/:tab?" element={<Settings />} />
-          </Routes>
-        </MemoryRouter>
-      </AuthContext.Provider>
-    )
-  );
+function SettingsRoute() {
+  return <Settings tab={useParams().tab ?? "profile"} />;
 }
 
-test("renders every settings tab and the profile tab by default", () => {
+async function render(path: string, me: Me = makeMe()) {
+  const { prelude } = await prerender(
+    <AuthContext.Provider value={{ me, setMe: () => {}, refresh: () => {} }}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/settings/:tab?" element={<SettingsRoute />} />
+        </Routes>
+      </MemoryRouter>
+    </AuthContext.Provider>
+  );
+  return load(await new Response(prelude).text());
+}
+
+test("renders every settings tab and the profile tab by default", async () => {
   responses.set("/invites/mine", { link: "https://sonosphere.fm/invite/abc", invited: 2 });
-  const $ = render("/settings");
+  const $ = await render("/settings");
   expect($("h1").text()).toBe(t("settings.title"));
   expect(
     $(".tabs a")
@@ -70,16 +73,16 @@ test("renders every settings tab and the profile tab by default", () => {
   ).not.toContain(t("settings.appearance"));
 });
 
-test("switches the pane to the tab in the route", () => {
-  const $ = render("/settings/notifications");
+test("switches the pane to the tab in the route", async () => {
+  const $ = await render("/settings/notifications");
   expect($(".tabs a[aria-current='page']").attr("href")).toBe("/settings/notifications");
   expect($("body").text()).toContain(t("settings.onScreenAlerts"));
   expect($(".section h2").first().text()).not.toBe(t("settings.avatar"));
   expect($(".ob-title").length).toBe(0);
 });
 
-test("keeps the tabs when the route names no known pane", () => {
-  const $ = render("/settings/nope");
+test("keeps the tabs when the route names no known pane", async () => {
+  const $ = await render("/settings/nope");
   expect($(".tabs a").length).toBe(7);
   expect($(".section").length).toBe(0);
   expect($(".tabs a[aria-current='page']").length).toBe(0);
