@@ -65,7 +65,13 @@ export async function send(mail: Mail): Promise<void> {
   wakeDelivery();
 }
 
+let delivery: Promise<void> | undefined;
+let deliveryRequested = false;
+
 export function wakeDelivery(): void {
+  if (deliveryRequested) return;
+  deliveryRequested = true;
+  if (delivery) return;
   queueMicrotask(() => {
     deliver().catch((e) => {
       log.error("Mail delivery failed", { error: e });
@@ -162,7 +168,23 @@ async function deliverOne(transport: Transport, row: typeof outbox.$inferSelect,
   });
 }
 
-export async function deliver(): Promise<void> {
+export function deliver(): Promise<void> {
+  return (delivery ??= drainRequestedMail());
+}
+
+async function drainRequestedMail(): Promise<void> {
+  try {
+    do {
+      deliveryRequested = false;
+      await drainOutbox();
+    } while (deliveryRequested);
+  } finally {
+    delivery = undefined;
+    deliveryRequested = false;
+  }
+}
+
+async function drainOutbox(): Promise<void> {
   await exclusive("mail", 5 * 60_000, async () => {
     let transport: Transport | undefined;
     try {

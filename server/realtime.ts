@@ -394,7 +394,7 @@ const sweep = globalThis as { __spinSocketSweep?: ReturnType<typeof setInterval>
 clearInterval(sweep.__spinSocketSweep);
 let sweeping = false;
 sweep.__spinSocketSweep = setInterval(async () => {
-  if (sweeping) return;
+  if (sweeping || sockets.size === (sockets.has(0) ? 1 : 0)) return;
   sweeping = true;
   try {
     const at = Date.now();

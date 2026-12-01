@@ -26,16 +26,32 @@ const COMPANY = new Set([
 ]);
 
 const knowledge = new Map<string, boolean>();
+const KNOWLEDGE_LIMIT = 20_000;
 
 /** Which names MusicBrainz knows as artists, or null while it can't be asked. */
 async function known(names: string[]): Promise<Set<string> | null> {
   if (!mbdb.available()) return null;
-  const ask = names.filter((n) => !knowledge.has(norm(n)));
+  const answers = new Map<string, boolean>();
+  const ask = names.filter((name) => {
+    const key = norm(name);
+    const cached = knowledge.get(key);
+    if (cached === undefined) return true;
+    answers.set(key, cached);
+    return false;
+  });
   if (ask.length) {
     try {
       const found = await mbdb.knownArtists(ask);
-      if (knowledge.size >= 20_000) knowledge.clear();
-      for (const n of ask) knowledge.set(norm(n), found.has(n));
+      for (const name of ask) {
+        const key = norm(name);
+        const exists = found.has(name);
+        answers.set(key, exists);
+        knowledge.set(key, exists);
+      }
+      for (const key of knowledge.keys()) {
+        if (knowledge.size <= KNOWLEDGE_LIMIT) break;
+        knowledge.delete(key);
+      }
     } catch (e) {
       if (mbdb.isConnectionError(e)) mbdb.pause(e);
       else {
@@ -45,7 +61,7 @@ async function known(names: string[]): Promise<Set<string> | null> {
       return null;
     }
   }
-  return new Set(names.filter((n) => knowledge.get(norm(n))));
+  return new Set(names.filter((name) => answers.get(norm(name))));
 }
 
 // "Tyler, The Creator" and "Simon & Garfunkel" are one artist; only split when each part is a known artist and the whole isn't

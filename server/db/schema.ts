@@ -917,7 +917,10 @@ export const playlists = pgTable(
     createdAt: integer("created_at").notNull(),
     trackCount: integer("track_count").default(0).notNull(),
   },
-  (table) => [index("playlists_user").on(table.userId, table.createdAt)]
+  (table) => [
+    index("playlists_user").on(table.userId, table.createdAt),
+    index("playlists_title_trgm").using("gin", table.title.op("gin_trgm_ops")),
+  ]
 );
 
 export const playlistTracks = pgTable(
@@ -1109,6 +1112,7 @@ export const reports = pgTable(
     index("reports_status").on(table.status, table.createdAt),
     index("reports_status_resolved").on(table.status, table.resolvedAt.desc(), table.id.desc()),
     index("reports_target").on(table.targetType, table.targetId, table.outcome),
+    index("reports_reporter_created").on(table.reporterId, table.createdAt),
     uniqueIndex("reports_open_by_reporter")
       .on(table.reporterId, table.targetType, table.targetId)
       .where(sql`${table.status} = 'open'`),

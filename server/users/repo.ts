@@ -269,17 +269,19 @@ type PersonRow = PublicUser & {
   lastPlayedAt: number | null;
 };
 
-const personList = (userId: number, viewerId: number | undefined, following: boolean) => {
+async function personPage(
+  userId: number,
+  viewerId: number | undefined,
+  following: boolean,
+  limit: number,
+  offset: number
+): Promise<Person[]> {
   const otherId = following ? follows.followeeId : follows.followerId;
   const lastPlay = lastPlayQuery();
-  return db
+  const rows = await db
     .select({
       ...publicCols,
       privateListening: users.privateListening,
-      playcount:
-        sql<number>`COALESCE((SELECT SUM(${userTracks.plays}) FROM ${userTracks} WHERE ${userTracks.userId} = ${users.id}), 0)::int`.mapWith(
-          Number
-        ),
       isFollowing: viewerId
         ? sql<boolean>`EXISTS (SELECT 1 FROM ${follows} WHERE ${follows.followerId} = ${viewerId} AND ${follows.followeeId} = ${users.id})`
         : sql<boolean>`false`,
@@ -293,8 +295,13 @@ const personList = (userId: number, viewerId: number | undefined, following: boo
     .leftJoinLateral(lastPlay, sql`true`)
     .where(and(following ? eq(follows.followerId, userId) : eq(follows.followeeId, userId), eq(users.banned, false)))
     .orderBy(desc(follows.createdAt), otherId)
-    .$dynamic();
-};
+    .limit(limit)
+    .offset(offset);
+  const counts = await playcounts(
+    rows.filter((row) => !row.privateListening || row.id === viewerId).map((row) => row.id)
+  );
+  return rows.map((row) => person({ ...row, playcount: counts.get(row.id) ?? 0 }, viewerId));
+}
 
 function person(row: PersonRow, viewerId: number | undefined): Person {
   const { privateListening, lastTitle, lastArtist, lastPlayedAt } = row;
@@ -311,20 +318,10 @@ function person(row: PersonRow, viewerId: number | undefined): Person {
   };
 }
 
-export const followingPage = async (
-  userId: number,
-  limit: number,
-  offset: number,
-  viewerId?: number
-): Promise<Person[]> =>
-  (await personList(userId, viewerId, true).limit(limit).offset(offset)).map((row) => person(row, viewerId));
-export const followerPage = async (
-  userId: number,
-  limit: number,
-  offset: number,
-  viewerId?: number
-): Promise<Person[]> =>
-  (await personList(userId, viewerId, false).limit(limit).offset(offset)).map((row) => person(row, viewerId));
+export const followingPage = (userId: number, limit: number, offset: number, viewerId?: number): Promise<Person[]> =>
+  personPage(userId, viewerId, true, limit, offset);
+export const followerPage = (userId: number, limit: number, offset: number, viewerId?: number): Promise<Person[]> =>
+  personPage(userId, viewerId, false, limit, offset);
 export const followingNamesPage = async (userId: number, limit: number, offset: number): Promise<string[]> =>
   (await followingList(userId).limit(limit).offset(offset)).map((u) => u.username);
 export const followerNamesPage = async (userId: number, limit: number, offset: number): Promise<string[]> =>
