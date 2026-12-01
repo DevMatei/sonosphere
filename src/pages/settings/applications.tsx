@@ -969,9 +969,14 @@ function NewToken({ onCreated }: { onCreated: () => void }) {
 }
 
 function Relay({ onCreated }: { onCreated: () => void }) {
-  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
   return (
-    <details className="relay" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details
+      className="relay"
+      onToggle={(e) => {
+        if (e.currentTarget.open) setOpened(true);
+      }}
+    >
       <summary>
         {t("settings.relayTitle")}
         <Ico.ChevDown />
@@ -980,7 +985,7 @@ function Relay({ onCreated }: { onCreated: () => void }) {
       <p className="muted small">{t("settings.relayPrivacy")}</p>
       <p>{t("settings.relayListenBrainzIntro")}</p>
       <p className="muted small">{t("settings.relayListenBrainzPrivacy")}</p>
-      {open && (
+      {opened && (
         <Suspense fallback={<Spinner />}>
           <RelayLink onCreated={onCreated} />
         </Suspense>
