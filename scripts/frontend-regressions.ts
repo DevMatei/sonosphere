@@ -53,6 +53,7 @@ const app = Bun.serve({
 const driverPath = process.env.CHROMEDRIVER ?? "chromedriver";
 const driver = Bun.spawn([driverPath, "--port=0"], { stdout: "pipe", stderr: "inherit" });
 let driverUrl = "";
+let driverTail = "";
 let session = "";
 const artifacts = process.env.FRONTEND_REGRESSION_ARTIFACTS;
 
@@ -252,23 +253,26 @@ async function localeFallbacks() {
 async function waitForDriver() {
   const output = driver.stdout.getReader();
   const decoder = new TextDecoder();
-  let startup = "";
-  const readPort = async () => {
+  const ready = Promise.withResolvers<string>();
+  const drain = async () => {
     while (true) {
       const { done, value } = await output.read();
-      assert(!done, `ChromeDriver exited at startup: ${startup}`);
-      const next = startup + decoder.decode(value, { stream: true });
-      startup = next.slice(-4096);
-      const port = next.match(/started successfully on port (\d+)/i)?.[1];
-      if (port) return `http://127.0.0.1:${port}`;
+      if (done) break;
+      const next = driverTail + decoder.decode(value, { stream: true });
+      driverTail = next.slice(-4096);
+      if (!driverUrl) {
+        const port = next.match(/started successfully on port (\d+)/i)?.[1];
+        if (port) ready.resolve(`http://127.0.0.1:${port}`);
+      }
     }
+    ready.reject(new Error(`ChromeDriver exited at startup: ${driverTail}`));
   };
-  const deadline = Promise.withResolvers<never>();
+  void drain().catch(ready.reject);
   const timer = setTimeout(() => {
-    deadline.reject(new Error(`ChromeDriver did not start within 15 seconds: ${startup}`));
+    ready.reject(new Error(`ChromeDriver did not start within 15 seconds: ${driverTail}`));
   }, 15_000);
   try {
-    return await Promise.race([readPort(), deadline.promise]);
+    return await ready.promise;
   } finally {
     clearTimeout(timer);
   }
@@ -301,6 +305,7 @@ try {
     log.info("scenario passed", { scenario: scenario.name, ms: Math.round(performance.now() - start) });
   }
 } catch (error) {
+  if (driverUrl && driverTail) log.warn("ChromeDriver stdout tail", { output: driverTail });
   if (artifacts && session) {
     await captureFailure(artifacts).catch((captureError) => {
       log.warn("could not save frontend regression diagnostics", { directory: artifacts, error: captureError });
