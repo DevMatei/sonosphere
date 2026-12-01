@@ -262,12 +262,13 @@ export async function topListeners(where: SQL, from: number, to: number, limit: 
 
 export type Bucket = "day" | "month" | "year";
 
-export const activity = (userId: number, bucket: Bucket, from: number, to: number) =>
+export const activity = (userId: number, bucket: Bucket, from: number | undefined, to: number) =>
   db.execute<{ start: number; plays: number }>(sql`
     SELECT extract(epoch FROM date_trunc(${bucket}, to_timestamp(${scrobbles.playedAt}) AT TIME ZONE 'UTC'))::int AS start,
       count(*)::int AS plays
     FROM ${scrobbles}
-    WHERE ${scrobbles.userId} = ${userId} AND ${scrobbles.playedAt} >= ${from} AND ${scrobbles.playedAt} < ${to}
+    WHERE ${scrobbles.userId} = ${userId} AND ${scrobbles.playedAt} < ${to}
+      ${from === undefined ? sql.empty() : sql`AND ${scrobbles.playedAt} >= ${from}`}
     GROUP BY 1`);
 
 export const hourly = (userId: number, from: number, to: number) =>

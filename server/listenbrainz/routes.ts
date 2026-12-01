@@ -630,9 +630,13 @@ on(endpoints.activity, async (c) => {
   if (!canSeeCharts(u, await c.viewer())) return null;
   const { range, from: since, to = now() + 1 } = rangeOf(c.q);
   const bucket = bucketOf(range);
-  const from = since || (await repo.listenSpan(u.id)).oldest;
+  const [rows, span] = await Promise.all([
+    repo.activity(u.id, bucket, since || undefined, to),
+    since ? undefined : repo.listenSpan(u.id),
+  ]);
+  const from = since || span?.oldest;
   if (!from) return null;
-  const plays = new Map([...(await repo.activity(u.id, bucket, from, to))].map((r) => [r.start, r.plays]));
+  const plays = new Map([...rows].map((r) => [r.start, r.plays]));
   const starts = steps(bucket, from, to);
   const activity = starts.map((s, i) => ({
     from_ts: s,
