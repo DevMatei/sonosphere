@@ -265,6 +265,13 @@ test("caches the guest home per locale", async () => {
   expect(html).not.toContain("[en:home]");
 });
 
+test("sets right-to-left direction on Arabic and Hebrew guest homes", async () => {
+  for (const locale of ["ar", "he"] as const) {
+    state.locale = locale;
+    expect(await (await get("/")).text()).toContain(`<html lang="${locale}" dir="rtl">`);
+  }
+});
+
 test("preloads the full session and embeds only the effective viewer ID and locale", async () => {
   state.viewer = viewer({ locale: "fr" });
   state.actor = viewer({ id: 8, isAdmin: true });

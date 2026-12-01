@@ -9,7 +9,7 @@ import { commonText, requestLocale } from "./i18n";
 import { localizeGuestHome, SHELL_LABELS } from "./home-shell";
 import { crawlerRoutes } from "./sitemap";
 import { ICONS } from "./icons";
-import { isLocale, LOCALES, type Locale } from "../shared/i18n/core";
+import { isLocale, LOCALES, RTL, type Locale } from "../shared/i18n/core";
 import type { ShellSession } from "../shared/auth";
 import { findByName, type User } from "./users/repo";
 import { TITLES } from "../shared/titles";
@@ -59,7 +59,8 @@ const policy = (nonce: string) =>
 
 const GUEST_DATA = JSON.stringify({ user: null } satisfies ShellSession);
 
-function compileShell(html: string, lang: string) {
+function compileShell(html: string, lang: Locale) {
+  const dir = RTL.has(lang) ? ' dir="rtl"' : "";
   const parts = html.split(
     /(<html lang="en">|<title>[^<]*<\/title>|<div id=["']?root["']?>|<\/head>|<script(?=[\s>]))/g
   );
@@ -70,7 +71,7 @@ function compileShell(html: string, lang: string) {
         if (index % 2 === 0) return part;
         switch (part) {
           case '<html lang="en">':
-            return `<html lang="${lang}"${scheme}>`;
+            return `<html lang="${lang}"${dir}${scheme}>`;
           case "</head>":
             return `<script${nonceAttr}>window.__ME=${data}</script></head>`;
           case "<script":
