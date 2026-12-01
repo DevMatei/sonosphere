@@ -344,4 +344,7 @@ export default {
   loadMoreTracks: "더 많은 곡 불러오기",
   imageOf: "{total} 중 {position}번째 이미지",
   mainImageOf: "{total} 중 {position}번째 이미지, 메인 이미지",
+  friendsListeningEmpty: "팔로우 중인 사람들의 최근 재생 내역이 없습니다.",
+  friendsListeningFailed: "친구들의 재생 목록을 불러올 수 없습니다.",
+  removeTrack: "재생 목록에서 {track} 제거하기",
 } satisfies Translation<typeof en>;

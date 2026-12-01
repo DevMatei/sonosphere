@@ -99,7 +99,6 @@ export default {
   journalEmpty: "{name} 님은 아직 저널 글을 쓰지 않았어요.",
   yourJournal: "내 저널",
   writePost: "글쓰기",
-  readPost: "글 읽기",
   deleteThisPost: "이 글 삭제",
   keepIt: "유지하기",
   delete: "삭제",
@@ -273,8 +272,13 @@ export default {
     "Sonosphere는 내가 듣는 음악을 기록하고, 차트를 만들고, 새로운 음악과 취향이 비슷한 사람을 찾도록 도와줍니다.",
   statStreak: "연승",
   draftRestored: "저장하지 않으셨던 변경 사항을 복원했습니다.",
-  discardDraft: "그것들을 버리세요",
   latestScrobbles: "최근 스크로블 기록",
   firstLibraryPage: "첫 페이지",
   artistHistoryLink: { other: "{plays}의 {artist} 스크로블, 재생 기록 열기" },
+  draftSaveFailed:
+    "이 기기에는 초안을 저장할 수 없습니다. 이 페이지를 열어 둔 상태에서, 페이지를 떠나거나 새로 고침하기 전에 작성한 내용을 복사해 두세요. 편집 시 저장 작업이 다시 시도됩니다.",
+  leaveWithoutDraft: "초안을 저장하지 않고 나가기",
+  keepDraftAndLeave: "초안을 보관하고 나가기",
+  discardJournalDraft: "초안 삭제",
+  confirmDiscardJournalDraft: "이 게시물의 저장되지 않은 변경 사항을 취소하시겠습니까?",
 } satisfies Translation<typeof en>;

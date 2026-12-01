@@ -258,4 +258,5 @@ export default {
   mainNavigation: "Galvenā lapa",
   sonosphereHome: "Sonosphere sākumlapa",
   moreNavigation: "Vairāk lappušu",
+  policyContents: "Saturs",
 } satisfies Translation<typeof en>;

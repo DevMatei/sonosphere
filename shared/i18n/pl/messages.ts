@@ -169,4 +169,12 @@ export default {
   saveEdit: "Zapisz",
   earlierFailed: "Nie udało się załadować wcześniejszych wiadomości.",
   newMessagesBelow: "Nowe wiadomości poniżej",
+  unreadNotice: "Nieprzeczytane",
+  messageActions: "Operacje na wiadomościach",
+  reactionPending: "Trwa aktualizacja reakcji…",
+  reactionFailed: "Nie udało się zaktualizować reakcji. Spróbuj ponownie.",
+  blockFailed: "Nie udało się potwierdzić, że {name} zostało zablokowane. Spróbuj zablokować je ponownie.",
+  blockedDeclineFailed:
+    "Zablokowałeś użytkownika {name}, ale nie udało Ci się odrzucić jego prośby. Spróbuj ponownie ją odrzucić.",
+  confirmDeleteConversation: "Czy chcesz usunąć rozmowę z {name} ze swoich wiadomości?",
 } satisfies Translation<typeof en>;

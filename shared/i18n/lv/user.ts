@@ -104,7 +104,6 @@ export default {
   journalEmpty: "{name} vēl nav uzrakstījis nevienu žurnāla ierakstu.",
   yourJournal: "Tavs žurnāls",
   writePost: "Rakstīt ierakstu",
-  readPost: "Lasīt ierakstu",
   deleteThisPost: "Dzēst šo ierakstu",
   keepIt: "Paturēt",
   delete: "Dzēst",
@@ -309,11 +308,16 @@ export default {
     "Sonosphere pieraksta, ko tu klausies, veido tavus topus un palīdz atrast jaunu mūziku un cilvēkus ar līdzīgu gaumi.",
   statStreak: "Sērija",
   draftRestored: "Mēs atjaunojām izmaiņas, kuras jūs nebija saglabājuši.",
-  discardDraft: "Izmetiet tos",
   latestScrobbles: "Jaunākie skrobli",
   firstLibraryPage: "Pirmā lapa",
   artistHistoryLink: {
     one: "{plays} {artist} skrobēšana, atvērt klausīšanās vēsturi",
     other: "{plays} skrobēšanas ieraksti par {artist}, atvērt klausīšanās vēsturi",
   },
+  draftSaveFailed:
+    "Jūsu uzmetumu neizdevās saglabāt šajā ierīcē. Lūdzu, atstājiet šo lapu atvērtu un nokopējiet savu tekstu, pirms aizverat vai atjaunināt lapu. Saglabāšana tiks mēģināta atkārtoti, kad sāksiet rediģēt.",
+  leaveWithoutDraft: "Aiziet, nesaglabājot uzmetumu",
+  keepDraftAndLeave: "Saglabājiet uzmetumu un izietiet",
+  discardJournalDraft: "Atcelt uzmetumu",
+  confirmDiscardJournalDraft: "Vai vēlaties atcelt neuzglabātās izmaiņas šajā ierakstā?",
 } satisfies Translation<typeof en>;

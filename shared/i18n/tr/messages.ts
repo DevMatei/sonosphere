@@ -159,4 +159,11 @@ export default {
   saveEdit: "Kaydet",
   earlierFailed: "Önceki mesajlar yüklenemedi.",
   newMessagesBelow: "Aşağıda yeni mesajlar var",
+  unreadNotice: "Okunmamış",
+  messageActions: "Mesaj işlemleri",
+  reactionPending: "Tepki güncelleniyor…",
+  reactionFailed: "Tepki güncellenemedi. Lütfen tekrar deneyin.",
+  blockFailed: "{name}'ın engellendiğini doğrulayamadım. Onları tekrar engellemeyi dene.",
+  blockedDeclineFailed: "{name}'ı engellediniz, ancak isteğini reddedemediniz. Tekrar reddetmeyi deneyin.",
+  confirmDeleteConversation: "{name} ile yaptığınız sohbeti mesajlarınızdan silmek ister misiniz?",
 } satisfies Translation<typeof en>;

@@ -103,7 +103,6 @@ export default {
   journalEmpty: "{name} hasn't written any journal posts yet.",
   yourJournal: "Your journal",
   writePost: "Write a post",
-  readPost: "Read post",
   deleteThisPost: "Delete this post",
   keepIt: "Keep it",
   delete: "Delete",

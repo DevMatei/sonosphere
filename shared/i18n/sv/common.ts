@@ -258,4 +258,5 @@ export default {
   mainNavigation: "Huvudsida",
   sonosphereHome: "Sonosphere – startsidan",
   moreNavigation: "Fler sidor",
+  policyContents: "Innehållsförteckning",
 } satisfies Translation<typeof en>;

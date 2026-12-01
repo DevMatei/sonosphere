@@ -160,4 +160,11 @@ export default {
   saveEdit: "Simpan",
   earlierFailed: "Tidak dapat memuat pesan-pesan sebelumnya.",
   newMessagesBelow: "Pesan baru di bawah ini",
+  unreadNotice: "Belum dibaca",
+  messageActions: "Tindakan pesan",
+  reactionPending: "Memperbarui reaksi…",
+  reactionFailed: "Tidak dapat memperbarui reaksi. Silakan coba lagi.",
+  blockFailed: "Tidak dapat dipastikan bahwa {name} telah diblokir. Coba blokir mereka lagi.",
+  blockedDeclineFailed: "Anda telah memblokir {name}, tetapi tidak dapat menolak permintaannya. Coba tolak lagi.",
+  confirmDeleteConversation: "Apakah Anda ingin menghapus percakapan Anda dengan {name} dari riwayat pesan Anda?",
 } satisfies Translation<typeof en>;

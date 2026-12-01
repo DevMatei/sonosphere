@@ -167,4 +167,11 @@ export default {
   saveEdit: "Salvare",
   earlierFailed: "Nu s-au putut încărca mesajele anterioare.",
   newMessagesBelow: "Mesajele noi se află mai jos",
+  unreadNotice: "Necitite",
+  messageActions: "Acțiuni privind mesajele",
+  reactionPending: "Se actualizează reacția…",
+  reactionFailed: "Nu s-a putut actualiza reacția. Încearcă din nou.",
+  blockFailed: "Nu s-a putut confirma că {name} a fost blocat. Încearcă să-l blochezi din nou.",
+  blockedDeclineFailed: "Ai blocat {name}, dar nu ai putut să îi respingi cererea. Încearcă să o respingi din nou.",
+  confirmDeleteConversation: "Vrei să ștergi conversația cu {name} din mesajele tale?",
 } satisfies Translation<typeof en>;

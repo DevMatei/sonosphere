@@ -173,7 +173,6 @@ export default {
   journalEmpty: "لم يكتب {name} أي منشورات في يومياته بعد.",
   yourJournal: "يومياتك",
   writePost: "اكتب منشورًا",
-  readPost: "اقرأ المنشور",
   deleteThisPost: "حذف هذا المنشور",
   keepIt: "إبقاؤه",
   delete: "حذف",
@@ -399,11 +398,16 @@ export default {
   invitedYouBody: "يسجّل Sonosphere ما تستمع إليه، ويبني قوائمك، ويساعدك على اكتشاف موسيقى جديدة وأشخاص بذوق مشابه.",
   statStreak: "سلسلة",
   draftRestored: "لقد استعدنا التغييرات التي لم تقم بحفظها.",
-  discardDraft: "تخلص منها",
   latestScrobbles: "أحدث عمليات التسجيل",
   firstLibraryPage: "الصفحة الأولى",
   artistHistoryLink: {
     one: "{plays} تسجيل {artist}، فتح سجل الاستماع",
     other: "{plays} سجلات الاستماع لـ {artist}، فتح سجل الاستماع",
   },
+  draftSaveFailed:
+    "تعذر حفظ مسودتك على هذا الجهاز. أبقِ هذه الصفحة مفتوحة وانسخ ما كتبته قبل مغادرة الصفحة أو إعادة تحميلها. ستتم إعادة محاولة الحفظ عند قيامك بالتحرير.",
+  leaveWithoutDraft: "الخروج دون حفظ المسودة",
+  keepDraftAndLeave: "احتفظ بالمسودة وغادر",
+  discardJournalDraft: "حذف المسودة",
+  confirmDiscardJournalDraft: "هل تريد إلغاء التغييرات التي لم يتم حفظها في هذا المنشور؟",
 } satisfies Translation<typeof en>;

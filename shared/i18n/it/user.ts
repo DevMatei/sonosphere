@@ -100,7 +100,6 @@ export default {
   journalEmpty: "{name} non ha ancora scritto nessun post nel diario.",
   yourJournal: "Il tuo diario",
   writePost: "Scrivi un post",
-  readPost: "Leggi il post",
   deleteThisPost: "Eliminare questo post?",
   keepIt: "Tienilo",
   delete: "Elimina",
@@ -285,11 +284,16 @@ export default {
     "Sonosphere tiene traccia di ciò che ascolti, crea le tue classifiche e ti aiuta a scoprire nuova musica e persone con gusti simili.",
   statStreak: "Serie",
   draftRestored: "Abbiamo ripristinato le modifiche che non avevi salvato.",
-  discardDraft: "Buttali via",
   latestScrobbles: "Ultimi scrobble",
   firstLibraryPage: "Prima pagina",
   artistHistoryLink: {
     one: "{plays} scrobble di {artist}, apri la cronologia di ascolto",
     other: "{plays} scrobble di {artist}, apri la cronologia di ascolto",
   },
+  draftSaveFailed:
+    "Non è stato possibile salvare la bozza su questo dispositivo. Tieni aperta questa pagina e copia il testo prima di uscire o ricaricare la pagina. Il salvataggio verrà riprovato quando modificherai il testo.",
+  leaveWithoutDraft: "Esci senza salvare la bozza",
+  keepDraftAndLeave: "Tieni il progetto e vattene",
+  discardJournalDraft: "Elimina la bozza",
+  confirmDiscardJournalDraft: "Vuoi annullare le modifiche non salvate a questo post?",
 } satisfies Translation<typeof en>;

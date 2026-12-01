@@ -155,4 +155,11 @@ export default {
   saveEdit: "저장",
   earlierFailed: "이전 메시지를 불러올 수 없습니다.",
   newMessagesBelow: "아래에 새로운 메시지가 있습니다",
+  unreadNotice: "읽지 않음",
+  messageActions: "메시지 작업",
+  reactionPending: "반응 업데이트 중…",
+  reactionFailed: "반응을 업데이트할 수 없습니다. 다시 시도해 주세요.",
+  blockFailed: "{name}이 차단되었는지 확인할 수 없습니다. 다시 차단해 보세요.",
+  blockedDeclineFailed: "{name}을 차단했지만, 해당 요청을 거절하지는 못했습니다. 다시 거절해 보세요.",
+  confirmDeleteConversation: "{name}와의 대화 내역을 메시지에서 삭제하시겠습니까?",
 } satisfies Translation<typeof en>;

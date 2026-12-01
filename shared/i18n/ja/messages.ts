@@ -156,4 +156,12 @@ export default {
   saveEdit: "保存",
   earlierFailed: "以前のメッセージを読み込めませんでした。",
   newMessagesBelow: "以下の新しいメッセージ",
+  unreadNotice: "未読",
+  messageActions: "メッセージの操作",
+  reactionPending: "反応を更新中…",
+  reactionFailed: "リアクションを更新できませんでした。もう一度お試しください。",
+  blockFailed: "{name}がブロックされたことを確認できませんでした。もう一度ブロックしてみてください。",
+  blockedDeclineFailed:
+    "{name}をブロックしましたが、そのリクエストを拒否することはできませんでした。もう一度拒否してみてください。",
+  confirmDeleteConversation: "{name}さんとの会話をメッセージ一覧から削除しますか？",
 } satisfies Translation<typeof en>;

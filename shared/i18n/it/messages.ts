@@ -159,4 +159,12 @@ export default {
   saveEdit: "Salva",
   earlierFailed: "Impossibile caricare i messaggi precedenti.",
   newMessagesBelow: "Nuovi messaggi qui sotto",
+  unreadNotice: "Non letti",
+  messageActions: "Azioni relative ai messaggi",
+  reactionPending: "Aggiornamento della reazione…",
+  reactionFailed: "Impossibile aggiornare la reazione. Riprova.",
+  blockFailed: "Non è stato possibile confermare che {name} sia stato bloccato. Prova a bloccarlo di nuovo.",
+  blockedDeclineFailed:
+    "Hai bloccato {name}, ma non sei riuscito a rifiutare la sua richiesta. Prova a rifiutarla di nuovo.",
+  confirmDeleteConversation: "Vuoi eliminare la conversazione con {name} dai tuoi messaggi?",
 } satisfies Translation<typeof en>;

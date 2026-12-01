@@ -258,4 +258,5 @@ export default {
   mainNavigation: "Inicio",
   sonosphereHome: "Página de inicio de Sonosphere",
   moreNavigation: "Más páginas",
+  policyContents: "Índice",
 } satisfies Translation<typeof en>;

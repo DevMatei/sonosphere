@@ -119,7 +119,6 @@ export default {
   journalEmpty: "{name} ще не написав жодного запису в щоденнику.",
   yourJournal: "Твій щоденник",
   writePost: "Написати запис",
-  readPost: "Читати запис",
   deleteThisPost: "Видалити цей запис",
   keepIt: "Залишити",
   delete: "Видалити",
@@ -331,11 +330,16 @@ export default {
     "Sonosphere веде журнал того, що ви слухаєте, будує ваші чарти й допомагає знаходити нову музику та людей зі схожим смаком.",
   statStreak: "Серія",
   draftRestored: "Ми відновили зміни, які ви не зберегли.",
-  discardDraft: "Викиньте їх",
   latestScrobbles: "Останні записи",
   firstLibraryPage: "Перша сторінка",
   artistHistoryLink: {
     one: "{plays} додати запис про {artist}, відкрити історію прослуховування",
     other: "{plays} записів {artist}, відкрити історію прослуховування",
   },
+  draftSaveFailed:
+    "Ваш чернетку не вдалося зберегти на цьому пристрої. Залиште цю сторінку відкритою та скопіюйте текст перед тим, як закрити її або перезавантажити. Система спробує зберегти текст знову під час редагування.",
+  leaveWithoutDraft: "Вийти без збереження чернетки",
+  keepDraftAndLeave: "Зберегти чернетку та вийти",
+  discardJournalDraft: "Видалити чернетку",
+  confirmDiscardJournalDraft: "Скинути незбережені зміни в цьому дописі?",
 } satisfies Translation<typeof en>;

@@ -356,4 +356,7 @@ export default {
   loadMoreTracks: "Weitere Titel laden",
   imageOf: "Bild {position} von {total}",
   mainImageOf: "Bild {position} von {total}, Hauptbild",
+  friendsListeningEmpty: "Es gibt keine aktuellen Höraktivitäten von Personen, denen du folgst.",
+  friendsListeningFailed: "Die Wiedergabeliste der Freunde konnte nicht geladen werden.",
+  removeTrack: "{track} aus der Wiedergabeliste entfernen",
 } satisfies Translation<typeof en>;

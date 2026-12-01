@@ -258,4 +258,5 @@ export default {
   mainNavigation: "主页",
   sonosphereHome: "Sonosphere 首页",
   moreNavigation: "更多页面",
+  policyContents: "目录",
 } satisfies Translation<typeof en>;

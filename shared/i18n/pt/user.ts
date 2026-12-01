@@ -99,7 +99,6 @@ export default {
   journalEmpty: "{name} ainda não escreveu nenhum post no diário.",
   yourJournal: "Seu diário",
   writePost: "Escrever um post",
-  readPost: "Ler post",
   deleteThisPost: "Excluir este post",
   keepIt: "Manter",
   delete: "Excluir",
@@ -284,11 +283,16 @@ export default {
     "O Sonosphere registra o que você ouve, monta suas paradas e ajuda você a encontrar músicas novas e pessoas com gosto parecido.",
   statStreak: "Sequência",
   draftRestored: "Recuperamos as alterações que você não havia salvo.",
-  discardDraft: "Jogue-os fora",
   latestScrobbles: "Últimos scrobbles",
   firstLibraryPage: "Primeira página",
   artistHistoryLink: {
     one: "{plays} scrobble de {artist}, abrir histórico de reprodução",
     other: "{plays} scrobbles de {artist}, abrir histórico de reprodução",
   },
+  draftSaveFailed:
+    "Não foi possível salvar seu rascunho neste dispositivo. Mantenha esta página aberta e copie o que escreveu antes de sair ou atualizar a página. O sistema tentará salvar novamente quando você editar o texto.",
+  leaveWithoutDraft: "Sair sem salvar o rascunho",
+  keepDraftAndLeave: "Manter o rascunho e sair",
+  discardJournalDraft: "Descartar rascunho",
+  confirmDiscardJournalDraft: "Deseja descartar as alterações não salvas nesta postagem?",
 } satisfies Translation<typeof en>;

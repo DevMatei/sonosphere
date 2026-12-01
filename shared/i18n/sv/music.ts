@@ -352,4 +352,7 @@ export default {
   loadMoreTracks: "Ladda fler låtar",
   imageOf: "Bild {position} av {total}",
   mainImageOf: "Bild {position} av {total}, huvudbild",
+  friendsListeningEmpty: "Inga nya lyssningar från personer du följer.",
+  friendsListeningFailed: "Det gick inte att ladda in vad vännerna lyssnar på.",
+  removeTrack: "Ta bort {track} från spellistan",
 } satisfies Translation<typeof en>;

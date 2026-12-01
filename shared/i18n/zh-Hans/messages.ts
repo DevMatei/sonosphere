@@ -147,4 +147,11 @@ export default {
   saveEdit: "保存",
   earlierFailed: "无法加载之前的消息。",
   newMessagesBelow: "新消息如下",
+  unreadNotice: "未读",
+  messageActions: "消息操作",
+  reactionPending: "正在更新反应……",
+  reactionFailed: "无法更新反应。请重试。",
+  blockFailed: "无法确认{name}已被屏蔽。请尝试再次屏蔽他们。",
+  blockedDeclineFailed: "您已屏蔽了 {name}，但未能拒绝其请求。请尝试再次拒绝该请求。",
+  confirmDeleteConversation: "要从消息中删除您与{name}的对话吗？",
 } satisfies Translation<typeof en>;

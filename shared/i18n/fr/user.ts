@@ -100,7 +100,6 @@ export default {
   journalEmpty: "{name} n'a encore écrit aucun billet.",
   yourJournal: "Ton journal",
   writePost: "Écrire un billet",
-  readPost: "Lire le billet",
   deleteThisPost: "Supprimer ce billet",
   keepIt: "Le garder",
   delete: "Supprimer",
@@ -288,11 +287,16 @@ export default {
     "Sonosphere garde une trace de ce que vous écoutez, crée vos classements et vous aide à découvrir de nouvelles musiques et des personnes aux goûts proches.",
   statStreak: "Série",
   draftRestored: "Nous avons récupéré les modifications que vous n'aviez pas enregistrées.",
-  discardDraft: "Jetez-les",
   latestScrobbles: "Derniers scrobbles",
   firstLibraryPage: "Première page",
   artistHistoryLink: {
     one: "{plays} scrobble de {artist}, ouvrir l'historique d'écoute",
     other: "{plays} scrobbles de {artist}, ouvrir l'historique d'écoute",
   },
+  draftSaveFailed:
+    "Votre brouillon n'a pas pu être enregistré sur cet appareil. Veuillez laisser cette page ouverte et copier votre texte avant de quitter la page ou de la recharger. L'enregistrement sera réessayé lorsque vous modifierez votre texte.",
+  leaveWithoutDraft: "Quitter sans enregistrer le brouillon",
+  keepDraftAndLeave: "Conserver le brouillon et quitter",
+  discardJournalDraft: "Supprimer le brouillon",
+  confirmDiscardJournalDraft: "Voulez-vous annuler les modifications non enregistrées apportées à cet article ?",
 } satisfies Translation<typeof en>;

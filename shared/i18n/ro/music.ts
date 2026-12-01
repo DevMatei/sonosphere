@@ -370,4 +370,7 @@ export default {
   loadMoreTracks: "Încărcați mai multe melodii",
   imageOf: "Imaginea {position} din {total}",
   mainImageOf: "Imaginea {position} din {total}, imaginea principală",
+  friendsListeningEmpty: "Nu există ascultări recente din partea persoanelor pe care le urmărești.",
+  friendsListeningFailed: "Nu s-a putut încărca lista de melodii ascultate de prieteni.",
+  removeTrack: "Elimină {track} din lista de redare",
 } satisfies Translation<typeof en>;

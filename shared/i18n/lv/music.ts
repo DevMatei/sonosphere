@@ -366,4 +366,7 @@ export default {
   loadMoreTracks: "Ielādēt vairāk dziesmu",
   imageOf: "Attēls {position} no {total}",
   mainImageOf: "Attēls {position} no {total}, galvenais attēls",
+  friendsListeningEmpty: "Nav nesenu klausīšanās ierakstu no cilvēkiem, kurus sekojat.",
+  friendsListeningFailed: "Neizdevās ielādēt draugu klausīšanās vēsturi.",
+  removeTrack: "No atskaņošanas saraksta izņemt {track}",
 } satisfies Translation<typeof en>;

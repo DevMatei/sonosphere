@@ -175,4 +175,11 @@ export default {
   saveEdit: "حفظ",
   earlierFailed: "تعذر تحميل الرسائل السابقة.",
   newMessagesBelow: "الرسائل الجديدة أدناه",
+  unreadNotice: "غير مقروء",
+  messageActions: "إجراءات الرسائل",
+  reactionPending: "جاري تحديث رد الفعل…",
+  reactionFailed: "تعذر تحديث التفاعل. حاول مرة أخرى.",
+  blockFailed: "لم نتمكن من التأكد من حظر {name}. حاول حظره مرة أخرى.",
+  blockedDeclineFailed: "لقد قمت بحظر {name}، لكنك لم تتمكن من رفض طلبه. حاول رفضه مرة أخرى.",
+  confirmDeleteConversation: "هل تريد حذف محادثتك مع {name} من رسائلك؟",
 } satisfies Translation<typeof en>;
