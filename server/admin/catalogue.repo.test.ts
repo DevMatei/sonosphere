@@ -368,6 +368,28 @@ test("artist merges lock source children and matching destination titles in orde
   expect(state.calls).toContainEqual(["movePairs", [{ source: 7, target: 8 }]]);
 });
 
+test("artist merge moves history in bounded batches after the metadata transaction, then deletes the source", async () => {
+  let batches = 2;
+  state.handler = (query) => {
+    if (query.includes('from "artists"') && query.includes("for update")) return [[1], [2]];
+    if (query.includes("WITH batch AS")) return batches-- > 0 ? [[9]] : [];
+    return [];
+  };
+
+  const result = await repo.merge("artist", 1, 2, actor, (detail) => ({ action: "catalogue.merge", detail }));
+
+  expect(result).toEqual({ detail: { merged: 0, moved: 0 }, artists: [2] });
+  expect(state.events).toEqual(["begin", "commit"]);
+  const metadata = state.queries.findIndex(({ sql }) => sql.includes('INSERT INTO "catalogue_moves"'));
+  const batchesAt = state.queries.flatMap(({ sql }, i) => (sql.includes("WITH batch AS") ? [i] : []));
+  const deletion = state.queries.findIndex(({ sql }) => sql.startsWith('delete from "artists"'));
+  expect(metadata).toBeGreaterThan(-1);
+  expect(batchesAt).toHaveLength(3);
+  expect(state.queries[batchesAt[0]!]!.params).toEqual([1, 2000, 2]);
+  expect(batchesAt[0]).toBeGreaterThan(metadata);
+  expect(deletion).toBeGreaterThan(batchesAt.at(-1)!);
+});
+
 test("nameClash looks across artists but within one artist's releases", async () => {
   state.rows = [[7]];
   expect(await repo.nameClash("artist", { id: 3, label: "A", artist: null, artistId: null }, "b")).toBe(7);

@@ -67,6 +67,7 @@ import { moveEntriesTx, syncAlbumMainsTx, syncMainTx } from "../images/gallery";
 export type Kind = CatalogueKind;
 export type Actor = { id: number | null; username: string };
 type Page = { limit: number; offset: number };
+const SCROBBLE_MOVE_BATCH = 2_000;
 export type CatRow = { id: number; label: string; artist: string | null; artistId: number | null };
 
 const one = sql`1`;
@@ -503,23 +504,6 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
     moved += movableAlbums.length;
   }
 
-  await tx.update(scrobbles).set({ artistId: dst }).where(eq(scrobbles.artistId, src));
-
-  const ta = alias(trackArtists, "ta");
-  const dupCredit = tx
-    .select({ one })
-    .from(ta)
-    .where(and(eq(ta.trackId, trackArtists.trackId), eq(ta.artistId, dst)));
-  const leads = tx
-    .select({ one })
-    .from(tracks)
-    .where(and(eq(tracks.id, trackArtists.trackId), eq(tracks.artistId, dst)));
-  await tx
-    .update(trackArtists)
-    .set({ artistId: dst })
-    .where(and(eq(trackArtists.artistId, src), notExists(dupCredit), notExists(leads)));
-  await tx.delete(trackArtists).where(eq(trackArtists.artistId, src));
-
   const o = alias(similarArtists, "o");
   const ea = alias(eventArtists, "ea");
   const dupSimilarFrom = tx
@@ -571,8 +555,34 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
     .where(eq(artists.id, dst));
   await syncMainTx(tx, "artist", dst);
   await recordMovesTx(tx, "artist", pairs);
-  await tx.delete(artists).where(eq(artists.id, src));
+
+  const ta = alias(trackArtists, "ta");
+  const dupCredit = tx
+    .select({ one })
+    .from(ta)
+    .where(and(eq(ta.trackId, trackArtists.trackId), eq(ta.artistId, dst)));
+  const leads = tx
+    .select({ one })
+    .from(tracks)
+    .where(and(eq(tracks.id, trackArtists.trackId), eq(tracks.artistId, dst)));
+  await tx
+    .update(trackArtists)
+    .set({ artistId: dst })
+    .where(and(eq(trackArtists.artistId, src), notExists(dupCredit), notExists(leads)));
+  await tx.delete(trackArtists).where(eq(trackArtists.artistId, src));
+
   return { merged, moved };
+}
+
+// History can be millions of rows: move it in short transactions so the merge never holds those locks.
+async function drainArtistScrobbles(src: number, dst: number): Promise<void> {
+  for (;;) {
+    const moved = await db.execute<{ id: number }>(sql`
+      WITH batch AS (SELECT id FROM ${scrobbles} WHERE artist_id = ${src} LIMIT ${SCROBBLE_MOVE_BATCH})
+      UPDATE ${scrobbles} s SET artist_id = ${dst} FROM batch WHERE s.id = batch.id
+      RETURNING s.id`);
+    if (!moved.length) return;
+  }
 }
 
 export const tracklist = (albumId: number): Promise<TracklistTrack[]> =>
@@ -683,7 +693,7 @@ export async function merge(
   actor: Actor,
   entry: (detail: MergeDetail) => AuditEntry
 ): Promise<{ detail: MergeDetail; artists: number[] }> {
-  return transactRetry(async (tx) => {
+  const result = await transactRetry(async (tx) => {
     let detail: MergeDetail = {};
     let changed = [dst];
     if (kind === "artist") {
@@ -710,6 +720,11 @@ export async function merge(
     await auditTx(tx, actor, entry(detail));
     return { detail, artists: [...new Set(changed)] };
   });
+  if (kind === "artist") {
+    await drainArtistScrobbles(src, dst);
+    await db.delete(artists).where(eq(artists.id, src));
+  }
+  return result;
 }
 
 // For albums and tracks, a clash is only with the same artist.
