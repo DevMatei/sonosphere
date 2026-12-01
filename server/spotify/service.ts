@@ -548,22 +548,10 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
     .map((l, i) => ({ l, at: used[i] ?? 0, r: Math.random() }))
     .sort((a, b) => a.at - b.at || a.r - b.r)
     .map((x) => x.l);
-  const until = Date.now() + 5000;
-  const tried = new Set<string>();
-  for (let i = 0; i < order.length; i++) {
-    const link = order[i]!;
-    if (tried.has(link.clientId)) continue;
+  for (const link of order) {
     if (spare && (await getJson<number>(strikeKey(link.clientId)))) continue;
     if (spare && !(await attempt(`spotify-spare:${link.clientId}`, 1, 2000))) continue;
-    if (!(await attempt(`spotify-turn:${link.clientId}`, 1, 400))) {
-      // every free app was just used: wait for the next turn (a few seconds at most)
-      if (!spare && i === order.length - 1 && Date.now() < until) {
-        await new Promise((r) => setTimeout(r, 150));
-        i = -1;
-      }
-      continue;
-    }
-    tried.add(link.clientId);
+    if (!(await attempt(`spotify-turn:${link.clientId}`, 1, 400))) continue;
     await setJson(`spotify-used:${link.clientId}`, Date.now(), 3600_000);
     try {
       const res = await request({ ...link }, path);
