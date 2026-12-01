@@ -399,27 +399,30 @@ export async function geoTopArtists(
 ): Promise<{ items: GeoArtist[]; total: number }> {
   const listeners = countDistinct(userArtists.userId).as("listeners");
   const playcount = sql<number>`SUM(${userArtists.plays})`.as("playcount");
+  const groupedTotal = sql<number>`count(*) over ()`.mapWith(Number);
   const w = inCountry(code);
-  const [items, all] = await Promise.all([
-    db
-      .select({ id: artists.id, name: artists.name, image: artists.imageId, listeners, playcount })
-      .from(userArtists)
-      .innerJoin(artists, eq(artists.id, userArtists.artistId))
-      .innerJoin(users, eq(users.id, userArtists.userId))
-      .where(w)
-      .groupBy(artists.id)
-      .orderBy(desc(listeners), desc(playcount), artists.name)
-      .limit(limit)
-      .offset(offset),
-    total(
-      db
-        .select({ c: countDistinct(userArtists.artistId) })
-        .from(userArtists)
-        .innerJoin(users, eq(users.id, userArtists.userId))
-        .where(w)
-    ),
-  ]);
-  return { items, total: all };
+  const rows = await db
+    .select({ id: artists.id, name: artists.name, image: artists.imageId, listeners, playcount, total: groupedTotal })
+    .from(userArtists)
+    .innerJoin(artists, eq(artists.id, userArtists.artistId))
+    .innerJoin(users, eq(users.id, userArtists.userId))
+    .where(w)
+    .groupBy(artists.id)
+    .orderBy(desc(listeners), desc(playcount), artists.name)
+    .limit(limit)
+    .offset(offset);
+  const all =
+    rows[0]?.total ??
+    (offset || limit === 0
+      ? await total(
+          db
+            .select({ c: countDistinct(userArtists.artistId) })
+            .from(userArtists)
+            .innerJoin(users, eq(users.id, userArtists.userId))
+            .where(w)
+        )
+      : 0);
+  return { items: rows.map(({ total: _, ...item }) => item), total: all };
 }
 
 export async function geoTopTracks(
@@ -429,37 +432,41 @@ export async function geoTopTracks(
 ): Promise<{ items: GeoTrack[]; total: number }> {
   const listeners = countDistinct(userTracks.userId).as("listeners");
   const playcount = sql<number>`SUM(${userTracks.plays})`.as("playcount");
+  const groupedTotal = sql<number>`count(*) over ()`.mapWith(Number);
   const w = inCountry(code);
-  const [items, all] = await Promise.all([
-    db
-      .select({
-        id: tracks.id,
-        title: tracks.title,
-        duration: tracks.duration,
-        artist: artists.name,
-        image: trackImage(),
-        listeners,
-        playcount,
-      })
-      .from(userTracks)
-      .innerJoin(tracks, eq(tracks.id, userTracks.trackId))
-      .innerJoin(artists, eq(artists.id, tracks.artistId))
-      .leftJoin(albums, eq(albums.id, tracks.albumId))
-      .innerJoin(users, eq(users.id, userTracks.userId))
-      .where(w)
-      .groupBy(tracks.id, artists.id, albums.id)
-      .orderBy(desc(listeners), desc(playcount), tracks.title)
-      .limit(limit)
-      .offset(offset),
-    total(
-      db
-        .select({ c: countDistinct(userTracks.trackId) })
-        .from(userTracks)
-        .innerJoin(users, eq(users.id, userTracks.userId))
-        .where(w)
-    ),
-  ]);
-  return { items, total: all };
+  const rows = await db
+    .select({
+      id: tracks.id,
+      title: tracks.title,
+      duration: tracks.duration,
+      artist: artists.name,
+      image: trackImage(),
+      listeners,
+      playcount,
+      total: groupedTotal,
+    })
+    .from(userTracks)
+    .innerJoin(tracks, eq(tracks.id, userTracks.trackId))
+    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .leftJoin(albums, eq(albums.id, tracks.albumId))
+    .innerJoin(users, eq(users.id, userTracks.userId))
+    .where(w)
+    .groupBy(tracks.id, artists.id, albums.id)
+    .orderBy(desc(listeners), desc(playcount), tracks.title)
+    .limit(limit)
+    .offset(offset);
+  const all =
+    rows[0]?.total ??
+    (offset || limit === 0
+      ? await total(
+          db
+            .select({ c: countDistinct(userTracks.trackId) })
+            .from(userTracks)
+            .innerJoin(users, eq(users.id, userTracks.userId))
+            .where(w)
+        )
+      : 0);
+  return { items: rows.map(({ total: _, ...item }) => item), total: all };
 }
 
 // Desktop sign-in tokens are valid for an hour; app sessions expire after a year idle.

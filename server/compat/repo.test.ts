@@ -295,23 +295,24 @@ test("personal tag pages scope by user, tag and item type", async () => {
 });
 
 test("geoTopArtists reads the country code and pages in SQL", async () => {
-  state.rows = [[[1500]], [[1, "Glass Harbor", "pic", 4, 20]]];
+  state.rows = [[[1, "Glass Harbor", "pic", 4, 20, 1500]]];
 
   expect(await repo.geoTopArtists("US", 50, 100)).toEqual({
     items: [{ id: 1, name: "Glass Harbor", image: "pic", listeners: 4, playcount: 20 }],
     total: 1500,
   });
 
-  const [count, items] = state.queries;
+  const [items] = state.queries;
   expect(items!.sql).toContain('"users"."country_code" =');
   expect(items!.sql).toContain("limit");
   expect(items!.params.slice(0, 3)).toEqual(["US", false, false]);
   expect(items!.params.slice(3)).toEqual([50, 100]);
-  expect(count!.sql).toContain("count(distinct");
+  expect(items!.sql).toContain("count(*) over ()");
+  expect(state.queries).toHaveLength(1);
 });
 
 test("geoTopTracks returns plays with their artist and picture", async () => {
-  state.rows = [[[1]], [[1, "Echoes", 245, "Glass Harbor", "pic", 3, 9]]];
+  state.rows = [[[1, "Echoes", 245, "Glass Harbor", "pic", 3, 9, 1]]];
 
   expect(await repo.geoTopTracks("DE", 25, 50)).toEqual({
     items: [
@@ -320,11 +321,18 @@ test("geoTopTracks returns plays with their artist and picture", async () => {
     total: 1,
   });
 
-  expect(state.queries[1]!.sql).toContain('from "user_tracks"');
-  expect(state.queries[1]!.sql).toContain('"users"."country_code" =');
-  expect(state.queries[1]!.params.slice(0, 3)).toEqual(["DE", false, false]);
-  expect(state.queries[1]!.params.slice(3)).toEqual([25, 50]);
-  expect(state.queries[0]!.sql).toContain("count(distinct");
+  expect(state.queries[0]!.sql).toContain('from "user_tracks"');
+  expect(state.queries[0]!.sql).toContain('"users"."country_code" =');
+  expect(state.queries[0]!.params.slice(0, 3)).toEqual(["DE", false, false]);
+  expect(state.queries[0]!.params.slice(3)).toEqual([25, 50]);
+  expect(state.queries[0]!.sql).toContain("count(*) over ()");
+  expect(state.queries).toHaveLength(1);
+});
+
+test("a geo chart page beyond the last result still returns the total", async () => {
+  state.rows = [[], [[3]]];
+  expect(await repo.geoTopTracks("DE", 25, 50)).toEqual({ items: [], total: 3 });
+  expect(state.queries).toHaveLength(2);
 });
 
 test("dropStaleTokens removes old requests and idle sessions", async () => {
