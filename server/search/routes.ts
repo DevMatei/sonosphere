@@ -23,16 +23,16 @@ router.get<SearchResults>("/api/search", async (c) => {
   const q = { term, limit: pg.limit, offset: pg.offset };
   const termKey = digest(term);
   // Keep account visibility and listening privacy changes effective even on cache hits.
-  const [result, users] = await Promise.all([
+  const [result, userPage] = await Promise.all([
     cachedSearch(type, q, termKey),
-    type === "all" || type === "users" ? repo.searchUsers({ ...q, limit: q.limit + 1 }) : [],
+    type === "all" || type === "users" ? repo.searchUsers(q) : null,
   ]);
   const tracks = await repo.withLoved(result.tracks, c.user?.id);
   return {
     ...result,
     tracks,
-    users: users.slice(0, q.limit),
-    more: { ...result.more, users: users.length > q.limit },
+    users: userPage?.users ?? [],
+    more: { ...result.more, users: userPage?.more ?? false },
     ...pg,
   };
 });

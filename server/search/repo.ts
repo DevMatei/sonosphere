@@ -156,7 +156,7 @@ const SEARCH_PLAYCOUNT_TTL = 30_000;
 const SEARCH_PLAYCOUNT_LIMIT = 2048;
 const searchPlaycounts = new Map<number, { count: number; expires: number }>();
 
-export async function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
+export async function searchUsers({ term, limit, offset }: Query): Promise<{ users: FoundUser[]; more: boolean }> {
   const realname = sql`lower(${users.realname})`;
   const pattern = like(term);
   const named = or(matches(users.usernameNorm, pattern), matches(realname, pattern));
@@ -166,13 +166,14 @@ export async function searchUsers({ term, limit, offset }: Query): Promise<Found
     .from(users)
     .where(and(named, eq(users.banned, false)))
     .orderBy(desc(sql`coalesce(${exact}, false)`), users.id)
-    .limit(limit)
+    .limit(limit + 1)
     .offset(offset);
 
+  const page = rows.slice(0, limit);
   const counts = new Map<number, number>();
   const missing: number[] = [];
   const at = Date.now();
-  for (const row of rows) {
+  for (const row of page) {
     if (row.privateListening) continue;
     const cached = searchPlaycounts.get(row.id);
     if (cached && cached.expires > at) counts.set(row.id, cached.count);
@@ -190,5 +191,8 @@ export async function searchUsers({ term, limit, offset }: Query): Promise<Found
       searchPlaycounts.delete(searchPlaycounts.keys().next().value!);
     }
   }
-  return withCosmetics(rows.map(({ privateListening, ...row }) => ({ ...row, playcount: counts.get(row.id) ?? 0 })));
+  const found = await withCosmetics(
+    page.map(({ privateListening, ...row }) => ({ ...row, playcount: counts.get(row.id) ?? 0 }))
+  );
+  return { users: found, more: rows.length > limit };
 }

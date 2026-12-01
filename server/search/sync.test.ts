@@ -153,7 +153,7 @@ mock.module("./repo", () => ({
   },
   catalogRowsByIds: async () => ({ artists: [], albums: [], tracks: [] }),
   searchTags: async () => [],
-  searchUsers: async () => [],
+  searchUsers: async () => ({ users: [], more: false }),
   withLoved: async (rows: unknown[]) => rows,
 }));
 mock.module("@sentry/bun", () => ({ captureException: () => {} }));
