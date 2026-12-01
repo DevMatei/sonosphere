@@ -39,14 +39,6 @@ digest() {
       "https://ghcr.io/v2/${IMAGE#ghcr.io/}/manifests/$1" | tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }'
 }
 
-# CI tags each image :pending before its gate passes, so its layers can download while the gate finishes.
-prefetch() {
-  pending=$(digest pending)
-  [ -n "$pending" ] && [ "$pending" != "$prefetched" ] || return 0
-  prefetched=$pending
-  docker pull -q "$IMAGE@$pending" > /dev/null 2>&1 &
-}
-
 mark_deployed() {
   marker=$1.deployed
   [ "$1" != deploy ] || marker=deployed
@@ -384,7 +376,6 @@ while true; do
         waiting_since=$(date +%s)
         fetch "$head" > /dev/null 2>&1
       fi
-      prefetch
       # Catch the image as soon as CI publishes it, without polling fast forever after a failed gate.
       [ $(( $(date +%s) - waiting_since )) -lt 300 ] && pause=1
     fi

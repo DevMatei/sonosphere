@@ -131,9 +131,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha
 
-      # Matches the Dockerfile's final stage but uploads only the app layer.
-      - name: Build and push
-        id: build
+      # Matches the Dockerfile's final stage without rebuilding the dependency layer.
+      - name: Assemble and load the release image
         env:
           SHA: ${{ steps.meta.outputs.sha }}
           BASE: ghcr.io/sonosphere-fm/sonosphere:${{ steps.deps.outputs.tag }}
@@ -145,13 +144,19 @@ jobs:
           tar -czf "$RUNNER_TEMP/app.tar.gz" --owner=0 --group=0 --numeric-owner --transform 's,^,app/,' \
             --exclude='server/db/migrations/meta/*_snapshot.json' --exclude='*.env' --exclude=.DS_Store \
             package.json shared server dist
-          ref=$("$RUNNER_TEMP/crane" mutate "$BASE" --append "$RUNNER_TEMP/app.tar.gz" --env "SENTRY_RELEASE=$SHA" \
+          "$RUNNER_TEMP/crane" mutate "$BASE" --append "$RUNNER_TEMP/app.tar.gz" --env "SENTRY_RELEASE=$SHA" \
             --label org.opencontainers.image.source=https://github.com/sonosphere-fm/sonosphere \
-            --label "org.opencontainers.image.revision=$SHA" -t ghcr.io/sonosphere-fm/sonosphere:pending)
-          echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
+            --label "org.opencontainers.image.revision=$SHA" \
+            -t "ghcr.io/sonosphere-fm/sonosphere:$SHA" -o "$RUNNER_TEMP/app-image.tar"
+          docker load --input "$RUNNER_TEMP/app-image.tar"
 
-      - name: Tag the tested revision
+      - name: Smoke test the packaged image
+        timeout-minutes: 6
         env:
           SHA: ${{ steps.meta.outputs.sha }}
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: '"$RUNNER_TEMP/crane" tag "ghcr.io/sonosphere-fm/sonosphere@$DIGEST" "$SHA"'
+        run: bash deploy/tests/image-smoke.sh "ghcr.io/sonosphere-fm/sonosphere:$SHA"
+
+      - name: Push the smoke-tested image
+        env:
+          SHA: ${{ steps.meta.outputs.sha }}
+        run: docker push "ghcr.io/sonosphere-fm/sonosphere:$SHA"
