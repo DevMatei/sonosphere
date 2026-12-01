@@ -12,7 +12,6 @@ import {
   inArray,
   isNotNull,
   lt,
-  lte,
   min,
   or,
   sql,
@@ -230,12 +229,20 @@ type Base = {
   basePlaycount: typeof artists.basePlaycount | typeof albums.basePlaycount | typeof tracks.basePlaycount;
 };
 
-function catalogued(base: Base, byArtists: (ids: number[]) => SQL, x: Tallies, s: Scope, direct?: SQL) {
-  const ids = s.artistId ? [s.artistId] : s.artistIds;
-  const hasAny = or(isNotNull(x.pc), gt(base.baseListeners, 0), gt(base.basePlaycount, 0));
+function catalogueTotals(base: Base, x: Pick<Tallies, "pc" | "ls">) {
   return {
     playcount: sql<number>`${base.basePlaycount} + COALESCE(${x.pc}, 0)`.as("playcount"),
     listeners: sql<number>`${base.baseListeners} + COALESCE(${x.ls}, 0)`.as("listeners"),
+    hasAny: or(isNotNull(x.pc), gt(base.baseListeners, 0), gt(base.basePlaycount, 0)),
+  };
+}
+
+function catalogued(base: Base, byArtists: (ids: number[]) => SQL, x: Tallies, s: Scope, direct?: SQL) {
+  const ids = s.artistId ? [s.artistId] : s.artistIds;
+  const { playcount, listeners, hasAny } = catalogueTotals(base, x);
+  return {
+    playcount,
+    listeners,
     where: and(hasAny, ids && or(byArtists(ids), direct)),
   };
 }
@@ -2344,58 +2351,43 @@ export async function topAlbums(s: Scope, limit = 50, offset = 0): Promise<TopLi
   return { items: items.map(({ artistId: _, ...album }) => album), total };
 }
 
-/** Each artist's best albums in one pass, ranked and cut per artist. */
 export async function topAlbumsByArtist(artistIds: number[], limit = 4): Promise<Map<number, TopAlbum[]>> {
   const byArtist = new Map<number, TopAlbum[]>();
-  if (!artistIds.length) return byArtist;
-  const s: Scope = { artistIds, global: true };
-  const x = tallies("albums", s);
-  const c = catalogued(albums, (ids) => inArray(albums.artistId, ids), x, s);
-  const pool = db.$with("album_pool").as(
-    db
-      .select({
-        artistId: albums.artistId,
-        ...albumCols,
-        image: albumCols.image.as("image"),
-        playcount: c.playcount,
-        listeners: c.listeners,
-      })
-      .from(albums)
-      .innerJoin(artists, eq(artists.id, albums.artistId))
-      .leftJoin(x, eq(x.k, albums.id))
-      .where(c.where)
-  );
-  const ranked = db.$with("ranked_album_pool").as(
-    db
-      .select({
-        artistId: pool.artistId,
-        id: pool.id,
-        title: pool.title,
-        image: pool.image,
-        artist: pool.artist,
-        playcount: pool.playcount,
-        listeners: pool.listeners,
-        rank: sql<number>`row_number() OVER (
-          PARTITION BY ${pool.artistId}
-          ORDER BY ${pool.listeners} DESC, ${pool.playcount} DESC, ${pool.title}, ${pool.id}
-        )`.as("rank"),
-      })
-      .from(pool)
-  );
-  const rows = await db
-    .with(pool, ranked)
+  if (!artistIds.length || limit <= 0) return byArtist;
+  const x = db
+    .select({ ls: count().as("ls"), pc: sql<number>`SUM(${userAlbums.plays})`.as("pc") })
+    .from(userAlbums)
+    .where(eq(userAlbums.albumId, albums.id))
+    .as("x");
+  const { playcount, listeners, hasAny } = catalogueTotals(albums, x);
+  const top = db
     .select({
-      artistId: ranked.artistId,
-      id: ranked.id,
-      title: ranked.title,
-      image: ranked.image,
-      artist: ranked.artist,
-      playcount: ranked.playcount,
-      listeners: ranked.listeners,
+      id: albumCols.id,
+      title: albumCols.title,
+      image: albumCols.image.as("image"),
+      playcount,
+      listeners,
     })
-    .from(ranked)
-    .where(lte(ranked.rank, limit))
-    .orderBy(asc(ranked.artistId), asc(ranked.rank));
+    .from(albums)
+    .innerJoinLateral(x, sql`true`)
+    .where(and(eq(albums.artistId, artists.id), hasAny))
+    .orderBy(desc(listeners), desc(playcount), albums.title, albums.id)
+    .limit(limit)
+    .as("top");
+  const rows = await db
+    .select({
+      artistId: artists.id,
+      id: top.id,
+      title: top.title,
+      image: top.image,
+      artist: albumCols.artist,
+      playcount: top.playcount,
+      listeners: top.listeners,
+    })
+    .from(artists)
+    .innerJoinLateral(top, sql`true`)
+    .where(inArray(artists.id, artistIds))
+    .orderBy(artists.id, desc(top.listeners), desc(top.playcount), top.title, top.id);
   for (const { artistId, ...album } of wantBare("album", rows, (r) => r.id)) {
     const list = byArtist.get(artistId);
     if (list) list.push(album);
