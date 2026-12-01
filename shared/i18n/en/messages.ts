@@ -18,6 +18,7 @@ export default {
   previewMine: "You: {body}",
   preview: "{name}: {body}",
   unread: "{count} unread",
+  unreadNotice: "Unread",
   message: "Message",
   send: "Send",
   charsLeft: { one: "{count} character left", other: "{count} characters left" },

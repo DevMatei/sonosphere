@@ -56,6 +56,7 @@ export function Inbox() {
                       <span className="avatar" />
                     )}
                     <div className="grow">
+                      {!n.read && <span className="sr-only">{t("messages.unreadNotice")}: </span>}
                       <NoticeText n={n} me={me!.username} />
                     </div>
                     <span className="muted small nowrap">{ago(n.createdAt)}</span>
