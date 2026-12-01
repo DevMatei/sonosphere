@@ -55,7 +55,10 @@ mark_deployed() {
 }
 
 mark_failed() {
-  attempts=$(cat "$STATE/$1.attempts" 2>/dev/null || echo 0)
+  attempts=0
+  if [ "$2" = "$(cat "$STATE/$1.failed" 2>/dev/null)" ]; then
+    attempts=$(cat "$STATE/$1.attempts" 2>/dev/null || echo 0)
+  fi
   attempts=$((attempts + 1))
   echo "$attempts" > "$STATE/$1.attempts"
   echo "$2" > "$STATE/$1.failed"
