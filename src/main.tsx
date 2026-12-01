@@ -1,4 +1,4 @@
-import { Ico, Spinner } from "./icons";
+import { CloseIcon, RightIcon, SearchIcon, Spinner } from "./icons";
 import { registerPwa } from "./pwa";
 import {
   Component,
@@ -183,10 +183,10 @@ function Header() {
             aria-label={t("common.closeSearch")}
             onClick={close}
           >
-            <Ico.X />
+            <CloseIcon />
           </button>
           <button type="submit" className={`${searchButton} ${searchGo}`} aria-label={t("common.search")}>
-            <Ico.Search />
+            <SearchIcon />
           </button>
         </form>
       </header>
@@ -216,7 +216,7 @@ function Header() {
         </Link>
         <nav className="site-nav" aria-label={t("common.mainNav")}>
           <Button kind={navSearch} type="button" aria-label={t("common.search")} onClick={() => setOpen(true)}>
-            <Ico.Search />
+            <SearchIcon />
           </Button>
           <NavLink to="/" end>
             {t("common.navHome")}
@@ -359,7 +359,7 @@ function Footer() {
           <Logo />
         </Link>
         <Link className={cta} to={me ? `${u}/library` : "/join"}>
-          {me ? t("common.yourLibrary") : t("common.joinSonosphere")} <Ico.Right />
+          {me ? t("common.yourLibrary") : t("common.joinSonosphere")} <RightIcon />
         </Link>
       </div>
       <div className={`wrap ${footerCols}`}>
