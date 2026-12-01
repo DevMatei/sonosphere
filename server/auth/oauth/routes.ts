@@ -203,20 +203,19 @@ router.post<OAuthCreated>("/api/auth/oauth/complete", async (c) => {
   await limit(`signup:${ipOf(c.req)}`, 5, 3600, "tooManySignups");
   const t = hexCookie(c.req, "oauth_ticket");
   const key = `oauth:pending:${digest(t)}`;
-  const pd = (t && (await getJson<Pending>(key))) || bad("signUpExpiredStartAgain");
+  const pd = (t && (await takeJson<Pending>(key))) || bad("signUpExpiredStartAgain");
   const username = clean(c.body.username, 15);
-  await checkNewAccount(username, pd.email, ipOf(c.req));
-  if (await repo.findLink(pd.provider, pd.subject)) {
-    bad("providerAlreadyConnected", { provider: providerLabel(pd.provider) });
-  }
-  if (!(await takeJson<Pending>(key))) bad("signUpExpiredStartAgain");
-  const link = { provider: pd.provider, subject: pd.subject, name: pd.name };
-  // the provider confirmed the address, so it counts as confirmed here
-  const u = await createAccount(username, pd.email, "", requestLocale(c.req), true, link).catch(async (e) => {
-    // nothing was created, so the same sign-up can be tried again, perhaps with another username
+  const restore = async (e: unknown): Promise<never> => {
     await setJson(key, pd, PENDING_LIFE * 1000);
     throw e;
-  });
+  };
+  await checkNewAccount(username, pd.email, ipOf(c.req)).catch(restore);
+  if (await repo.findLink(pd.provider, pd.subject).catch(restore)) {
+    bad("providerAlreadyConnected", { provider: providerLabel(pd.provider) });
+  }
+  const link = { provider: pd.provider, subject: pd.subject, name: pd.name };
+  // the provider confirmed the address, so it counts as confirmed here
+  const u = await createAccount(username, pd.email, "", requestLocale(c.req), true, link).catch(restore);
   await creditInvite(c, u.id);
   if (pd.provider === "discord")
     void syncMemberRole(pd.subject, u.id).catch((e) => log.error("Discord role sync failed", { error: e }));
