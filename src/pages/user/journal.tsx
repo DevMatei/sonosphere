@@ -1,5 +1,5 @@
 import { Ico } from "../../icons";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Input } from "../../kit";
 import { Markdown, MdEditor, plainMd } from "../../md";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -186,6 +186,14 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
   const [f, setF] = useState<Draft | null>(null);
   const [restored, setRestored] = useState(false);
   const act = useAction();
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | null>(null);
+  const flushDraft = useCallback(() => {
+    const draft = pending.current;
+    if (!draft) return;
+    clearTimeout(draft.timer);
+    pending.current = null;
+    draft.write();
+  }, []);
 
   useEffect(() => {
     if (id && q.data && !saved) setSaved({ title: q.data.title, body: q.data.body });
@@ -200,16 +208,27 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
   const dirty = !!f && !!saved && (f.title !== saved.title || f.body !== saved.body);
   useEffect(() => {
     if (!f) return;
-    try {
-      if (dirty) localStorage.setItem(draftKey, JSON.stringify(f));
-      else localStorage.removeItem(draftKey);
-      draftWriteFailed = false;
-    } catch (e) {
-      if (draftWriteFailed) return;
-      draftWriteFailed = true;
-      log.debug("could not save journal draft", { key: draftKey, error: e });
-    }
-  }, [f]);
+    if (pending.current) clearTimeout(pending.current.timer);
+    const write = () => {
+      try {
+        if (dirty) localStorage.setItem(draftKey, JSON.stringify(f));
+        else localStorage.removeItem(draftKey);
+        draftWriteFailed = false;
+      } catch (e) {
+        if (draftWriteFailed) return;
+        draftWriteFailed = true;
+        log.debug("could not save journal draft", { key: draftKey, error: e });
+      }
+    };
+    pending.current = { timer: setTimeout(flushDraft, 500), write };
+  }, [dirty, draftKey, f, flushDraft]);
+  useEffect(() => {
+    window.addEventListener("pagehide", flushDraft);
+    return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      flushDraft();
+    };
+  }, [draftKey, flushDraft]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -221,6 +240,8 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
   if (!f || !saved) return null;
 
   const forget = () => {
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = null;
     try {
       localStorage.removeItem(draftKey);
     } catch (e) {
@@ -243,7 +264,13 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
   };
 
   return (
-    <form className="form narrow-col journal-form" onSubmit={save}>
+    <form
+      className="form narrow-col journal-form"
+      onSubmit={save}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) flushDraft();
+      }}
+    >
       <h2>{id ? t("user.editPost") : t("user.newJournalPost")}</h2>
       {restored && (
         <p className="muted small" role="status">
