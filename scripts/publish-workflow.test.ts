@@ -96,9 +96,15 @@ test("dev refs cannot reach production publishing through either workflow", () =
   const mainOnly = "github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main'";
   const botGuard = "(github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot')";
   expect(publish.jobs.gate.if).toContain(mainOnly);
-  expect(publish.jobs.suites.if).toBe(mainOnly);
-  expect(publish.jobs.gate.if).toContain(botGuard);
-  expect(publish.jobs.build.needs).toContain("gate");
+  expect(publish.jobs.gate.if).toContain(
+    "(inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot'))"
+  );
+  expect(publish.jobs.suites.needs).toBe("gate");
+  expect(publish.jobs.suites.if).toBe("${{ !cancelled() && needs.gate.result == 'success' }}");
+  expect(publish.jobs.build.needs).toEqual(["gate", "suites"]);
+  expect(publish.jobs.build.if).toBe(
+    "${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' }}"
+  );
   expect(translate.on.push?.branches).toEqual(["main"]);
   expect(translate.jobs.translate.if).toBe(`github.ref == 'refs/heads/main' && ${botGuard}`);
 
