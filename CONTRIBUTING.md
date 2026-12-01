@@ -30,6 +30,31 @@ Run `bun run test:ci scripts/ci.test.ts` to reproduce the workflow checks withou
 
 If you add or change user-facing text, put the new keys in `shared/i18n/en`. The other locales are translated automatically.
 
+### Browser tests
+
+The Playwright tests run Chromium against the production build and a dedicated PostgreSQL database. To run them locally with Docker:
+
+```sh
+docker run --rm -d --name sonosphere-e2e -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_DB=sonosphere_e2e -e POSTGRES_USER=sonosphere_e2e \
+  -e POSTGRES_PASSWORD=sonosphere_e2e postgres:17
+bun run build
+bun install --frozen-lockfile --cwd e2e
+bun --bun e2e/node_modules/.bin/playwright install chromium
+bun run test:e2e:smoke
+```
+
+Run `bun run test:e2e` for all browser tests, including smoke. Playwright starts the app on port `3100`. When finished, run `docker stop sonosphere-e2e`.
+
+Smoke covers production startup and same-page navigation, readiness and public API discovery, and the path from sign-in through a scrobble to the public library. The full suite also checks:
+
+- Account signup and onboarding, password changes, two-factor recovery, private listening, and staff access.
+- Catalogue search, loved tracks, library corrections and deletions, listening reports, and CSV export and upload.
+- ListenBrainz submission and token revocation, public now playing, duplicate handling, and signed Last.fm sign-in and scrobbling.
+- Journal posts, playlists, event attendance, follows and notifications, blocking, message requests, and moderation.
+
+The browser suite uses the real local server and database and blocks external browser requests. CI runs separate Bun integration suites for background work such as applying imports, plus unit tests for input validation and failure cases.
+
 ## AI and LLM-assisted contributions
 
 If you use an LLM or coding assistant to help with a pull request, we ask that you keep a few things in mind:

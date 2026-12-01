@@ -495,11 +495,13 @@ jobs:
         timeout-minutes: 3
       - run: bun run build
         timeout-minutes: 4
-      - run: bun install --cwd e2e
+      - run: bun install --frozen-lockfile --cwd e2e
         timeout-minutes: 3
       - run: bun --bun e2e/node_modules/.bin/playwright install --with-deps chromium
         timeout-minutes: 5
-      - run: bun --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts --reporter=line,junit
+      - run: |
+          bun run test:e2e --reporter=line,junit
+          test -s junit.xml
         timeout-minutes: 8
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit.xml

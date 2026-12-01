@@ -9,8 +9,14 @@ const username = `e2e${crypto.randomUUID().slice(0, 8)}`;
 const password = `start-${crypto.randomUUID()}`;
 
 try {
-  await createUser(username, `${username}@example.invalid`, await hashPassword(password), "en", true);
-  console.log(JSON.stringify({ username, password }));
+  const user = await createUser(username, `${username}@example.invalid`, await hashPassword(password), "en", true);
+  if (process.argv.includes("--moderator")) {
+    const { setRole } = await import("../server/site/repo");
+    await setRole(user.id, "moderator");
+  }
+  await Bun.write(Bun.stdout, JSON.stringify({ username, password }));
 } finally {
   await pg.end();
 }
+// Imported server modules keep background timers alive.
+process.exit(0);

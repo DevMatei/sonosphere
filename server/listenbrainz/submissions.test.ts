@@ -121,6 +121,9 @@ test("single listens require an integer timestamp inside the accepted range", ()
   expect(errorOf(() => parseSubmission(body(AT - 0.5), { at: AT })).key).toBe("listenedAtNotInteger");
   expect(errorOf(() => parseSubmission(body(946684799), { at: AT })).key).toBe("listenedAtTooLow");
   expect(errorOf(() => parseSubmission(body(AT + 3601), { at: AT })).key).toBe("listenedAtTooHigh");
+  for (const boundary of [946684800, AT + 3600]) {
+    expect(parseSubmission(body(boundary), { at: AT }).listens[0]?.timestamp).toBe(boundary);
+  }
 });
 
 test("validates document shape, payload size and relay payload types", () => {
@@ -201,6 +204,15 @@ test("ordinary submissions only use the local writer", async () => {
   expect(calls.scrobbles).toHaveLength(1);
   expect(calls.scrobbles[0]![2]).toBe("lb:navidrome");
   expect(calls.mbids).toEqual([[{ mbid: RECORDING_MBID, trackId: 3 }]]);
+});
+
+test("an invalid listen rejects an entire batch before anything is written", async () => {
+  const { calls, store } = fakeStore();
+  const batch = { listen_type: "import", payload: [listen(), { track_metadata: { artist_name: "Missing track" } }] };
+  await expect(submitLocally(7, request(batch), store)).rejects.toMatchObject({ key: "missingTrackName" });
+  expect(calls.scrobbles).toEqual([]);
+  expect(calls.nowPlaying).toEqual([]);
+  expect(calls.mbids).toEqual([]);
 });
 
 test("local recording MBID failures are surfaced to the relay", async () => {

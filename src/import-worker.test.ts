@@ -104,7 +104,16 @@ test("an upload with no eligible plays is reported as an error", async () => {
   expect(reply && "error" in reply ? reply.error.length : 0).toBeGreaterThan(0);
 });
 
-test("chunk requests before an upload return an empty list", async () => {
+test("a rejected replacement cannot upload rows from the previous preview", async () => {
+  await send(file(JSON.stringify([standard])));
+  await send(file("["));
+  expect(messages.at(-1)).toHaveProperty("error");
+  messages.length = 0;
+  await send({ chunk: 0 });
+  expect(messages).toEqual([{ rows: [] }]);
+});
+
+test("chunk requests with no parsed rows return an empty list", async () => {
   await send({ chunk: 0 });
   expect(messages).toEqual([{ rows: [] }]);
 });

@@ -1,6 +1,10 @@
 import { expect, navigation, test } from "./fixtures";
 
-test("guest startup loads real scripts, styles and fonts and supports client navigation", async ({ page }) => {
+const chartsChunk = /\/assets\/charts-[^/]+\.js$/;
+
+test("guest startup loads real scripts, styles and fonts and supports client navigation", { tag: "@smoke" }, async ({
+  page,
+}) => {
   const errors: Error[] = [];
   page.on("pageerror", (error) => errors.push(error));
   const assets = ["script", "stylesheet", "font"].map((type) =>
@@ -58,25 +62,25 @@ test("search shows loading and a usable error, then recovers on a new query", as
 });
 
 test("a stale lazy chunk reloads once and renders the original destination", async ({ page }) => {
-  const helpChunk = /\/assets\/help-[^/]+\.js$/;
   let navigations = 0;
   page.on("request", (request) => {
-    if (request.isNavigationRequest() && new URL(request.url()).pathname === "/help") navigations++;
+    if (request.isNavigationRequest() && new URL(request.url()).pathname === "/charts") navigations++;
   });
-  await page.route(helpChunk, (route) => route.fulfill({ status: 404 }), { times: 1 });
-  await page.goto("/help", { waitUntil: "commit" });
-  await expect(page.getByRole("main").getByRole("heading", { name: "Scrobbling help" })).toBeVisible();
+  await page.route(chartsChunk, (route) => route.fulfill({ status: 404 }), { times: 1 });
+  await page.goto("/charts", { waitUntil: "commit" });
+  await expect.poll(() => navigations).toBe(2);
+  await expect(page.getByRole("main").getByRole("heading", { name: "Charts", exact: true })).toBeVisible();
   expect(navigations).toBe(2);
 });
 
 test("a persistently missing lazy chunk stops at the error boundary after one reload", async ({ page }) => {
   let failures = 0;
-  await page.route(/\/assets\/help-[^/]+\.js$/, (route) => {
+  await page.route(chartsChunk, (route) => {
     failures++;
     return route.fulfill({ status: 404 });
   });
-  await page.goto("/help", { waitUntil: "commit" });
+  await page.goto("/charts", { waitUntil: "commit" });
   await expect.poll(() => failures).toBe(2);
   await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
-  await expect(page).toHaveURL("/help");
+  await expect(page).toHaveURL("/charts");
 });

@@ -1,9 +1,9 @@
-import { beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
 
 let storage: Map<string, string>;
 let reloads: number;
-let online: boolean;
+const loadedAt = 1_700_000_000_000;
 
 class FakeLinkElement {
   href: string;
@@ -23,7 +23,7 @@ function errorEvent(target: unknown, type = "error") {
 beforeEach(() => {
   storage = new Map();
   reloads = 0;
-  online = true;
+  setSystemTime(new Date(loadedAt));
   (globalThis as { __spinAssetReload?: boolean }).__spinAssetReload = false;
   Object.defineProperty(globalThis, "HTMLLinkElement", { value: FakeLinkElement, configurable: true });
   Object.defineProperty(globalThis, "location", {
@@ -32,7 +32,7 @@ beforeEach(() => {
   });
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
-    value: { onLine: online },
+    value: { onLine: true },
   });
   Object.defineProperty(globalThis, "sessionStorage", {
     configurable: true,
@@ -42,6 +42,8 @@ beforeEach(() => {
     },
   });
 });
+
+afterEach(() => setSystemTime());
 
 test("recognizes stale build failures", () => {
   expect(isStaleBuild(new Error("Failed to fetch dynamically imported module: /assets/x.js"))).toBe(true);
@@ -74,15 +76,17 @@ test("only treats same-origin build stylesheet and modulepreload errors as recov
   expect(isFailedBuildLink("nope")).toBe(false);
 });
 
-test("reloads once for a stale asset and remembers the reload time", async () => {
+test("reloads once per page even if the cooldown expires", async () => {
   recoverAsset();
-  expect(storage.has("stale-build-reload")).toBe(true);
+  expect(storage.get("stale-build-reload")).toBe(String(loadedAt));
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(reloads).toBe(1);
 
+  setSystemTime(new Date(loadedAt + 30_000));
   recoverAsset();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(reloads).toBe(1);
+  expect(storage.get("stale-build-reload")).toBe(String(loadedAt));
 });
 
 test("skips the reload while offline", async () => {
@@ -93,11 +97,19 @@ test("skips the reload while offline", async () => {
   expect(storage.size).toBe(0);
 });
 
-test("does not reload again within the cooldown window", async () => {
-  storage.set("stale-build-reload", String(Date.now()));
+test("a fresh page can recover once the saved reload is 30 seconds old", async () => {
+  storage.set("stale-build-reload", String(loadedAt));
+  setSystemTime(new Date(loadedAt + 29_999));
   recoverAsset();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(reloads).toBe(0);
+  expect(storage.get("stale-build-reload")).toBe(String(loadedAt));
+
+  setSystemTime(new Date(loadedAt + 30_000));
+  recoverAsset();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(reloads).toBe(1);
+  expect(storage.get("stale-build-reload")).toBe(String(loadedAt + 30_000));
 });
 
 test("gives up when session storage is unavailable", async () => {
@@ -114,4 +126,27 @@ test("gives up when session storage is unavailable", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(reloads).toBe(0);
   expect((globalThis as { __spinAssetReload?: boolean }).__spinAssetReload).toBe(false);
+});
+
+test("does not reload without a saved cooldown and can recover once writes work", async () => {
+  const session = globalThis.sessionStorage;
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: session.getItem,
+      setItem: () => {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      },
+    },
+  });
+  recoverAsset();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(reloads).toBe(0);
+  expect(storage.size).toBe(0);
+
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: session });
+  recoverAsset();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(reloads).toBe(1);
+  expect(storage.get("stale-build-reload")).toBe(String(loadedAt));
 });

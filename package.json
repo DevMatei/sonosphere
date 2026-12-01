@@ -14,6 +14,8 @@
     "typecheck": "tsc --noEmit -p .",
     "typecheck:locales": "tsc --noEmit -p tsconfig.locales.json",
     "test:ci": "env -i PATH=\"$PATH\" HOME=\"$HOME\" bun --no-env-file test --parallel=2",
+    "test:e2e": "PW_DISABLE_TS_ESM=1 bun --no-env-file --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts",
+    "test:e2e:smoke": "bun run test:e2e --grep @smoke",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "check": "biome check .",

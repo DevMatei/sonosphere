@@ -1,14 +1,20 @@
 import { expect, navigation, signIn, test } from "./fixtures";
 
-test("manual scrobble is added to recent listening and survives reload", async ({ page, account }) => {
-  await page.goto("/login?next=%2Fscrobble");
+test("manual scrobble survives reload and appears in the public library", { tag: "@smoke" }, async ({
+  page,
+  account,
+  guestPage,
+}) => {
+  await page.goto("/scrobble");
+  await expect(page).toHaveURL("/login?next=%2Fscrobble");
   await signIn(page, account);
+  await expect(page).toHaveURL("/scrobble");
 
   const main = page.getByRole("main");
   const track = `Smoke track ${account.username}`;
   const artist = `Smoke artist ${account.username}`;
-  await main.getByRole("combobox", { name: "Track", exact: true }).fill(track);
-  await main.getByRole("combobox", { name: "Artist", exact: true }).fill(artist);
+  await main.getByRole("combobox", { name: /^Track\b/ }).fill(track);
+  await main.getByRole("combobox", { name: /^Artist\b/ }).fill(artist);
   await main.getByRole("button", { name: "Scrobble", exact: true }).click();
   await expect(main.getByText(`Scrobbled “${track}” by ${artist}.`, { exact: true })).toBeVisible();
 
@@ -16,6 +22,11 @@ test("manual scrobble is added to recent listening and survives reload", async (
   await expect(recent).toContainText(artist);
   await page.reload();
   await expect(recent).toContainText(artist);
+
+  await guestPage.goto(`/user/${account.username}/library`);
+  await expect(navigation(guestPage).getByRole("link", { name: "Log in", exact: true })).toBeVisible();
+  const publicScrobble = guestPage.getByRole("main").getByRole("row").filter({ hasText: track });
+  await expect(publicScrobble).toContainText(artist);
 });
 
 test("journal draft is restored, then published, edited and deleted", async ({ page, account }) => {
@@ -28,8 +39,7 @@ test("journal draft is restored, then published, edited and deleted", async ({ p
   const title = "A browser smoke journal post";
   const body = "I listened to a new record this morning.";
   const editor = main.getByRole("textbox", { name: "Post", exact: true });
-  const journalForm = main.locator("form").filter({ has: editor });
-  const titleInput = journalForm.locator('input[type="text"]');
+  const titleInput = main.getByRole("textbox", { name: /^Title\b/ });
   await titleInput.fill(title);
   await editor.fill(body);
   await expect
@@ -67,10 +77,14 @@ test("account password change survives logout and a fresh signed-in startup", as
 
   const main = page.getByRole("main");
   const password = `updated-${crypto.randomUUID()}`;
-  const currentPassword = main.locator('input[autocomplete="current-password"]');
+  const changePassword = main.getByRole("button", { name: "Change password", exact: true });
+  const passwordForm = main.locator("form").filter({
+    has: page.getByRole("button", { name: "Change password", exact: true }),
+  });
+  const currentPassword = passwordForm.locator('input[autocomplete="current-password"]');
   await currentPassword.fill(account.password);
-  await main.locator('input[autocomplete="new-password"]').fill(password);
-  await main.getByRole("button", { name: "Change password", exact: true }).click();
+  await passwordForm.locator('input[autocomplete="new-password"]').fill(password);
+  await changePassword.click();
   await expect(main.getByText("Password changed. Other devices were signed out.", { exact: true })).toBeVisible();
 
   const nav = navigation(page);
