@@ -25,6 +25,7 @@ const state = {
   topTracks: { items: [] as unknown[] },
   calls: [] as string[],
   leases: [] as { key: string; ttl: number }[],
+  cards: new Map<string, unknown>(),
 };
 
 mock.module("../auth/session", () => ({
@@ -39,6 +40,10 @@ mock.module("../site/roles", () => ({
 }));
 mock.module("../site/audit", () => ({ audit: async () => {} }));
 mock.module("../kv", () => ({
+  getJson: async (key: string) => state.cards.get(key) ?? null,
+  setJson: async (key: string, value: unknown) => {
+    state.cards.set(key, value);
+  },
   exclusive: async (key: string, ttl: number, job: () => Promise<unknown>) => {
     state.calls.push(key);
     state.leases.push({ key, ttl });
@@ -146,6 +151,7 @@ const item = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
+  state.cards.clear();
   state.user = member;
   state.target = member;
   state.requireError = null;
@@ -433,6 +439,9 @@ test("a year card is a downloadable PNG built from the year's listening", async 
   expect(tracks[0]!.image).toBe(Buffer.from([1, 2, 3]).toString("base64"));
   expect(tracks[1]!.image).toBeNull();
   expect(state.pictures).toEqual(["artist-cover:full", "track-cover:small"]);
+  const repeat = await request("/api/user/year-card?name=ada&year=2024");
+  expect(Buffer.from(await repeat.arrayBuffer())).toEqual(Buffer.from("png-bytes"));
+  expect(state.spawns).toHaveLength(1);
 });
 
 test("year cards reject malformed years, private listeners and rate limits", async () => {

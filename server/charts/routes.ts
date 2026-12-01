@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { clockOf, midnight, zoneFrom } from "../time";
 import { need } from "../guards";
 import { bad, fail, HttpError, ipOf, limit, limitWindows, Router, type Body } from "../http";
-import { exclusive } from "../kv";
+import { exclusive, getJson, setJson } from "../kv";
 import { requestLocale } from "../i18n";
 import { picture } from "../images/routes";
 import { format, type Entry, type Locale } from "../../shared/i18n/core";
@@ -23,6 +23,22 @@ import type { RenderCell, RenderJob } from "./render";
 import type { CardJob } from "./year-card";
 
 export const router = new Router();
+const YEAR_CARD_TTL = 3 * 60_000;
+const pendingCards = new Map<string, Promise<string>>();
+
+function yearCard(key: string, draw: () => Promise<string>): Promise<string> {
+  const pending = pendingCards.get(key);
+  if (pending) return pending;
+  const value = (async () => {
+    const cached = await getJson<string>(key);
+    if (cached) return cached;
+    const png = await draw();
+    await setJson(key, png, YEAR_CARD_TTL);
+    return png;
+  })().finally(() => pendingCards.delete(key));
+  pendingCards.set(key, value);
+  return value;
+}
 
 const SCRIPT = join(import.meta.dir, "render.ts");
 const CARD_SCRIPT = join(import.meta.dir, "year-card.ts");
@@ -264,49 +280,52 @@ router.get("/api/user/year-card", async (c) => {
   const year = Number(c.q.get("year"));
   if (!Number.isInteger(year) || year < 2000 || year > new Date().getUTCFullYear()) bad("invalidNumber");
   const z = zoneFrom(c.q);
-  const png = await slot(async () => {
-    const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
-    const locale = requestLocale(c.req);
-    const [total, days, artists, tracks, words] = await Promise.all([
-      counts(scope),
-      series(scope, "day", await clockOf(z)),
-      topArtists(scope, 5),
-      topTracks(scope, 5),
-      music(locale),
-    ]);
-    const number = new Intl.NumberFormat(locale);
-    const plays = (count: number) => format(locale, words.chartPlays!, { count });
-    const base64 = async (id: string | null, small: boolean) => {
-      const pic = id ? await picture(id, small).catch(() => null) : null;
-      return pic ? Buffer.from(pic.data).toString("base64") : null;
-    };
-    const job: CardJob = {
-      name: u.username,
-      title: format(locale, words.yearCardTitle!, { year }),
-      plays: number.format(total.playcount),
-      playsLabel: format(locale, words.yearCardScrobbles!, { count: total.playcount }),
-      days: number.format(days.length),
-      daysLabel: format(locale, words.yearCardDays!, { count: days.length }),
-      artistsLabel: format(locale, words.topArtists!),
-      tracksLabel: format(locale, words.topTracks!),
-      artists: await Promise.all(
-        artists.items.map(async (a, i) => ({
-          name: a.name,
-          plays: plays(a.playcount),
-          image: i ? null : await base64(a.image, false),
-        }))
-      ),
-      tracks: await Promise.all(
-        tracks.items.map(async (t) => ({
-          title: t.title,
-          artist: t.artist,
-          plays: plays(t.playcount),
-          image: await base64(t.image, true),
-        }))
-      ),
-    };
-    return (await draw<{ png: string }>(CARD_SCRIPT, job)).png;
-  });
+  const locale = requestLocale(c.req);
+  const key = `year-card:${u.id}:${u.username}:${year}:${locale}:${z.name ?? z.minutes}`;
+  const png = await yearCard(key, () =>
+    slot(async () => {
+      const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
+      const [total, days, artists, tracks, words] = await Promise.all([
+        counts(scope),
+        series(scope, "day", await clockOf(z)),
+        topArtists(scope, 5),
+        topTracks(scope, 5),
+        music(locale),
+      ]);
+      const number = new Intl.NumberFormat(locale);
+      const plays = (count: number) => format(locale, words.chartPlays!, { count });
+      const base64 = async (id: string | null, small: boolean) => {
+        const pic = id ? await picture(id, small).catch(() => null) : null;
+        return pic ? Buffer.from(pic.data).toString("base64") : null;
+      };
+      const job: CardJob = {
+        name: u.username,
+        title: format(locale, words.yearCardTitle!, { year }),
+        plays: number.format(total.playcount),
+        playsLabel: format(locale, words.yearCardScrobbles!, { count: total.playcount }),
+        days: number.format(days.length),
+        daysLabel: format(locale, words.yearCardDays!, { count: days.length }),
+        artistsLabel: format(locale, words.topArtists!),
+        tracksLabel: format(locale, words.topTracks!),
+        artists: await Promise.all(
+          artists.items.map(async (a, i) => ({
+            name: a.name,
+            plays: plays(a.playcount),
+            image: i ? null : await base64(a.image, false),
+          }))
+        ),
+        tracks: await Promise.all(
+          tracks.items.map(async (t) => ({
+            title: t.title,
+            artist: t.artist,
+            plays: plays(t.playcount),
+            image: await base64(t.image, true),
+          }))
+        ),
+      };
+      return (await draw<{ png: string }>(CARD_SCRIPT, job)).png;
+    })
+  );
   return new Response(Buffer.from(png, "base64"), {
     headers: {
       "Content-Type": "image/png",
