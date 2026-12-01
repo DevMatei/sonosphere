@@ -1,59 +1,15 @@
 import { memo, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { readSettings, writeSettings, validSide, presets, type Form } from "../../charts/maker-settings";
 import { periodOptions, titleOptions } from "../../charts/constants";
 import { settingsLines } from "../../charts/options";
 import { t } from "../../i18n";
 import { ChevDownIcon } from "../../icons";
 import { Button, Input, Select } from "../../kit";
-import { api, TITLES, useAuth, useTitle } from "../../lib";
+import { api, copyText, TITLES, useAuth, useTitle } from "../../lib";
 import { DatePicker } from "../../datepicker";
 import { dayStart, Section } from "../../ui/base";
-import {
-  CHART_MAX_SIDE,
-  type ChartPeriod,
-  type ChartReply,
-  type ChartRequest,
-  type ChartTitles,
-} from "../../../shared/charts";
-
-type Form = {
-  username: string;
-  kind: "albums" | "artists";
-  period: ChartPeriod | "custom";
-  fromDay: string;
-  toDay: string;
-  width: string;
-  height: string;
-  titles: ChartTitles;
-  skip: boolean;
-  rainbow: boolean;
-  sfw: boolean;
-  hideSingles: boolean;
-  releaseFilter: string;
-  filteredArtist: string;
-  genres: string;
-  censorArtists: string;
-  censorAlbums: string;
-};
-
-const INITIAL: Form = {
-  username: "",
-  kind: "albums",
-  period: "weekly",
-  fromDay: "",
-  toDay: "",
-  width: "3",
-  height: "3",
-  titles: "titles",
-  skip: false,
-  rainbow: false,
-  sfw: false,
-  hideSingles: false,
-  releaseFilter: "",
-  filteredArtist: "",
-  genres: "",
-  censorArtists: "",
-  censorAlbums: "",
-};
+import { CHART_MAX_SIDE, type ChartReply, type ChartRequest } from "../../../shared/charts";
 
 type Chart = { url: string; name: string; width: number; height: number; count: number; description: string };
 
@@ -130,9 +86,12 @@ const ChartPlaceholder = memo(function ChartPlaceholder({ cols, rows }: { cols: 
 });
 
 export function ChartMaker() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { me } = useAuth();
-  const [form, setForm] = useState<Form>(INITIAL);
-  const [usernameTouched, setUsernameTouched] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
+  const params = new URLSearchParams(location.search);
+  const form = (location.state?.chartDraft as Form | undefined) ?? readSettings(params, me?.username);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState(false);
@@ -142,16 +101,41 @@ export function ChartMaker() {
   useTitle(TITLES.chartMaker);
 
   useEffect(() => {
-    if (me?.username && !usernameTouched) setForm((f) => ({ ...f, username: me.username }));
-  }, [me?.username, usernameTouched]);
-
-  useEffect(() => {
     if (!chart) return;
     return () => URL.revokeObjectURL(chart.url);
   }, [chart]);
   useEffect(() => () => request.current?.abort(), []);
 
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+  function settingsUrl(next: Form) {
+    const query = writeSettings(params, next).toString();
+    return { pathname: location.pathname, search: `?${query}`, hash: location.hash };
+  }
+
+  function update(next: Form, replace = true) {
+    setCopyStatus("");
+    // An incomplete size stays editable without replacing the last valid URL size.
+    const previous = readSettings(params);
+    const url = settingsUrl({
+      ...next,
+      width: validSide(next.width) ? next.width : previous.width,
+      height: validSide(next.height) ? next.height : previous.height,
+    });
+    navigate(url, {
+      replace,
+      preventScrollReset: true,
+      state: validSide(next.width) && validSide(next.height) ? null : { chartDraft: next },
+    });
+  }
+
+  const set = <K extends keyof Form>(key: K, value: Form[K]) => update({ ...form, [key]: value });
+
+  async function share() {
+    const destination = settingsUrl(form);
+    if (destination.search !== location.search) navigate(destination, { replace: true, preventScrollReset: true });
+    const url = new URL(window.location.href);
+    url.search = destination.search;
+    setCopyStatus(t((await copyText(url.href)) ? "music.chartLinkCopied" : "music.chartLinkCopyFailed"));
+  }
 
   const fail = (message: string) => {
     setChart(null);
@@ -164,9 +148,8 @@ export function ChartMaker() {
     if (request.current) return;
     const width = Number(form.width);
     const height = Number(form.height);
-    const sides = [width, height];
     if (!form.username.trim()) return fail(t("music.chartEnterUsername"));
-    if (!sides.every((n) => Number.isInteger(n) && n >= 1 && n <= CHART_MAX_SIDE)) {
+    if (!validSide(form.width) || !validSide(form.height)) {
       return fail(t("music.chartWholeNumbers"));
     }
 
@@ -246,15 +229,7 @@ export function ChartMaker() {
         <div className="cm-bar">
           <label className="cm-user">
             {t("music.chartUsername")}
-            <Input
-              value={form.username}
-              onChange={(e) => {
-                setUsernameTouched(true);
-                set("username", e.target.value);
-              }}
-              maxLength={64}
-              required
-            />
+            <Input value={form.username} onChange={(e) => set("username", e.target.value)} maxLength={64} required />
           </label>
           <label>
             {t("music.chartType")}
@@ -279,11 +254,23 @@ export function ChartMaker() {
           </label>
           <label className="cm-num">
             {t("music.chartColumns")}
-            <Input type="number" min="1" max="15" value={form.width} onChange={(e) => set("width", e.target.value)} />
+            <Input
+              type="number"
+              min="1"
+              max={CHART_MAX_SIDE}
+              value={form.width}
+              onChange={(e) => set("width", e.target.value)}
+            />
           </label>
           <label className="cm-num">
             {t("music.chartRows")}
-            <Input type="number" min="1" max="15" value={form.height} onChange={(e) => set("height", e.target.value)} />
+            <Input
+              type="number"
+              min="1"
+              max={CHART_MAX_SIDE}
+              value={form.height}
+              onChange={(e) => set("height", e.target.value)}
+            />
           </label>
           <label>
             {t("music.chartTitles")}
@@ -360,6 +347,36 @@ export function ChartMaker() {
           </div>
 
           <aside className="cm-side">
+            <label>
+              {t("music.chartPreset")}
+              <Select
+                label={t("music.chartPreset")}
+                value=""
+                options={[
+                  ["", t("music.chartChoosePreset")],
+                  ...presets.map(({ id, label }): [string, string] => [id, t(label)]),
+                ]}
+                onChange={(id) => {
+                  const preset = presets.find((item) => item.id === id);
+                  if (preset) update({ ...preset.form, username: form.username }, false);
+                }}
+              />
+            </label>
+            <div className="grid gap-2">
+              <Button
+                type="button"
+                kind="btn ghost"
+                onClick={share}
+                disabled={!validSide(form.width) || !validSide(form.height)}
+              >
+                {t("music.chartCopyLink")}
+              </Button>
+              {copyStatus && (
+                <p className="text-site-muted" role="status">
+                  {copyStatus}
+                </p>
+              )}
+            </div>
             <Button type="button" kind="btn ghost" onClick={download} disabled={busy || !chart}>
               {t("music.chartDownload")}
             </Button>
