@@ -248,6 +248,7 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     }
     await runImportRound();
     expect(await repo.recentTotal({ userId: user.id })).toBe(1);
+    await runImportRound();
     expect(await json(await user.request("/api/import"))).toMatchObject({
       job: { status: "done", done: 1, accepted: 1 },
     });
@@ -293,6 +294,54 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
       job: { status: "failed", done: 2, total: 3 },
     });
   });
+
+  test("keeps importing file rows while a Last.fm page is waiting", async () => {
+    const remote = await listener("slow-remote");
+    const local = await listener("local-lane");
+    await db.insert(importJobs).values({
+      userId: remote.id,
+      kind: "lastfm",
+      status: "queued",
+      lastfmUser: "fixture-remote",
+      createdAt: now() - 1,
+      updatedAt: now() - 1,
+    });
+    const [job] = await db
+      .insert(importJobs)
+      .values({ userId: local.id, kind: "scrobbles", status: "queued", total: 1, createdAt: now(), updatedAt: now() })
+      .returning({ id: importJobs.id });
+    await db.insert(importChunks).values({ jobId: job!.id, n: 0, rows: [{ ...song, timestamp: AT }] });
+
+    const started = Promise.withResolvers<void>();
+    const page = Promise.withResolvers<Response>();
+    const original = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async () => {
+        started.resolve();
+        return page.promise;
+      },
+      { preconnect: original.preconnect }
+    );
+    const round = runImportRound();
+    try {
+      await started.promise;
+      const until = Date.now() + 3_000;
+      let done = 0;
+      while (!done && Date.now() < until) {
+        const [localJob] = await db
+          .select({ done: importJobs.done })
+          .from(importJobs)
+          .where(eq(importJobs.id, job!.id));
+        done = localJob?.done ?? 0;
+        if (!done) await Bun.sleep(25);
+      }
+      expect(done).toBe(1);
+    } finally {
+      page.resolve(Response.json({ recenttracks: { track: [], "@attr": { totalPages: "0", total: "0" } } }));
+      await round;
+      globalThis.fetch = original;
+    }
+  }, 10_000);
 
   test("fetches Last.fm pages concurrently and continues after a nonfinal page with no eligible plays", async () => {
     const user = await listener("lastfm");

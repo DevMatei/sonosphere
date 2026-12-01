@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { db, importDb, importTransact, importTransactRetry, transact, type Conn } from "../db/client";
 import { importChunks, importFeedback, importJobs, lovedTracks, recordingMbids } from "../db/schema";
 import { need } from "../guards";
@@ -26,7 +26,7 @@ const ACTIVE = ["uploading", "queued", "running"];
 const CHUNK_BODY_LIMIT = 8 * 1024 * 1024;
 const ROUND_MS = 10_000;
 const SLICE_MS = 2_000;
-const ROUND_CONCURRENCY = 2;
+const FILE_CONCURRENCY = 2;
 const IMPORT_SLICE = 250;
 const LASTFM_BATCH_PAGES = 5;
 const LASTFM_WINDOW = 4;
@@ -161,8 +161,8 @@ class LastfmError extends Error {
   }
 }
 
-async function lastfm<T>(params: Record<string, string>): Promise<T> {
-  const r = await lastfmCall(params, 20_000);
+async function lastfm<T>(params: Record<string, string>, remaining: number): Promise<T> {
+  const r = await lastfmCall(params, remaining);
   if (!r) throw new LastfmError("Last.fm isn't answering right now. The import will keep trying.", false);
   const body = r.body as ({ error?: number; message?: string } & T) | null;
   if (body?.error === 6) throw new LastfmError("There is no Last.fm profile by that name.", true);
@@ -202,9 +202,20 @@ async function checkpointImport(j: StepJob, set: Partial<Job>, tx: Conn) {
   if (!updated) throw new ImportMoved();
 }
 
-async function lastfmPage(params: Record<string, string>, user: string, page: number, scrobbles: boolean) {
-  while (!(await attempt("import-lastfm", LASTFM_RATE, 1000))) await Bun.sleep(100);
-  const body = await lastfm<{ recenttracks?: LfmPage; lovedtracks?: LfmPage }>({ ...params, user, page: String(page) });
+async function lastfmPage(
+  params: Record<string, string>,
+  user: string,
+  page: number,
+  scrobbles: boolean,
+  until: number
+) {
+  while (Date.now() < until && !(await attempt("import-lastfm", LASTFM_RATE, 1000))) await Bun.sleep(100);
+  const remaining = until - Date.now();
+  if (remaining <= 0) throw new LastfmError("Last.fm import step ran out of time.", false);
+  const body = await lastfm<{ recenttracks?: LfmPage; lovedtracks?: LfmPage }>(
+    { ...params, user, page: String(page) },
+    remaining
+  );
   const result = scrobbles ? body.recenttracks : body.lovedtracks;
   const value = result?.["@attr"]?.totalPages;
   const pages = Number(value);
@@ -214,14 +225,14 @@ async function lastfmPage(params: Record<string, string>, user: string, page: nu
   return { result, pages };
 }
 
-async function lastfmStep(j: StepJob) {
+async function lastfmStep(j: StepJob, roundEnds: number) {
   const user = j.lastfmUser!;
   const scrobbles = j.phase === "scrobbles";
   const lastfmTo = j.lastfmTo ?? now();
   const params: Record<string, string> = scrobbles
     ? { method: "user.getrecenttracks", limit: "200", to: String(lastfmTo) }
     : { method: "user.getlovedtracks", limit: "500" };
-  const until = Date.now() + LASTFM_BATCH_MS;
+  const until = Math.min(roundEnds, Date.now() + LASTFM_BATCH_MS);
   const rows: Row[] = [];
   let cursor = j.cursor;
   let pages = j.pages;
@@ -233,7 +244,7 @@ async function lastfmStep(j: StepJob) {
     const count = pages ? Math.min(LASTFM_WINDOW, left, pages - cursor) : 1;
     if (count <= 0) break;
     const results = await Promise.allSettled(
-      Array.from({ length: count }, (_, i) => lastfmPage(params, user, cursor + i + 1, scrobbles))
+      Array.from({ length: count }, (_, i) => lastfmPage(params, user, cursor + i + 1, scrobbles, until))
     );
     let stopped = false;
     for (const result of results) {
@@ -392,10 +403,10 @@ async function fileStep(j: StepJob, size: number) {
   return slice.length;
 }
 
-async function step(j: StepJob, size: number) {
+async function step(j: StepJob, size: number, roundEnds: number) {
   try {
     if (j.kind === "lastfm" || j.phase === "loved") {
-      await lastfmStep(j);
+      await lastfmStep(j, roundEnds);
       return 0;
     }
     return await fileStep(j, size);
@@ -437,6 +448,16 @@ export async function runImportRound() {
     }
   });
   const until = performance.now() + ROUND_MS;
+  const roundEnds = Date.now() + ROUND_MS;
+  const results = await Promise.allSettled([importLane(until, roundEnds, false), importLane(until, roundEnds, true)]);
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+  return results.some((result) => result.status === "fulfilled" && result.value);
+}
+
+async function importLane(until: number, roundEnds: number, remote: boolean) {
+  const source = remote
+    ? or(eq(importJobs.kind, "lastfm"), eq(importJobs.phase, "loved"))
+    : and(ne(importJobs.kind, "lastfm"), or(isNull(importJobs.phase), ne(importJobs.phase, "loved")));
   const deferred: number[] = [];
   const msPerRow = new Map<number, number>();
   let worked = false;
@@ -447,11 +468,12 @@ export async function runImportRound() {
       .where(
         and(
           inArray(importJobs.status, ["queued", "running"]),
+          source,
           deferred.length ? notInArray(importJobs.id, deferred) : undefined
         )
       )
       .orderBy(asc(importJobs.updatedAt), asc(importJobs.id))
-      .limit(ROUND_CONCURRENCY);
+      .limit(remote ? 1 : FILE_CONCURRENCY);
     if (!jobs.length) return worked;
     const started = performance.now();
     const budget = Math.min(SLICE_MS, until - started);
@@ -463,7 +485,7 @@ export async function runImportRound() {
       jobs.map(async (j) => {
         const rate = msPerRow.get(j.id) ?? SLICE_MS / 250;
         const size = Math.max(1, Math.min(IMPORT_SLICE, Math.floor(budget / rate)));
-        const rows = await step(j, size);
+        const rows = await step(j, size, roundEnds);
         return { rows, elapsed: performance.now() - started };
       })
     );
