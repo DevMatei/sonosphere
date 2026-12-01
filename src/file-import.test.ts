@@ -172,6 +172,36 @@ test("preserves CSV and Last.fm JSON imports", async () => {
   expect(await parseImportFile(lastfm)).toEqual({ kind: "loved", rows: [{ ...row, album: "" }] });
 });
 
+test("reads headerless CSV with blank lines, quoted fields and a final row without a newline", async () => {
+  const file = new File(
+    [
+      `\r\n"Artist, Jr.",Album,"Track ""one""\r\ncontinued",${row.timestamp}\r\n,,,\r\nArtist,Album,Track,${row.timestamp}`,
+    ],
+    "history.csv"
+  );
+  expect(await parseImportFile(file)).toEqual({
+    kind: "scrobbles",
+    rows: [{ ...row, artist: "Artist, Jr.", track: 'Track "one"\r\ncontinued' }, row],
+  });
+});
+
+test("rejects CSV with an unclosed quoted field after a valid row", async () => {
+  const file = new File([`Artist,Album,Track,${row.timestamp}\n"unfinished`], "history.csv");
+  await expect(parseImportFile(file)).rejects.toThrow("valid CSV");
+});
+
+test("reads nested Last.fm pages in order and skips now-playing and incomplete entries", async () => {
+  const pages = [
+    { recenttracks: { track: [{ ...row, "@attr": { nowplaying: "true" } }, row] } },
+    [null, { artist: "Artist" }, { track: [{ ...row, track: "Next" }] }],
+  ];
+  const file = new File([`\n ${JSON.stringify(pages)}`], "history.txt");
+  expect(await parseImportFile(file)).toEqual({
+    kind: "scrobbles",
+    rows: [row, { ...row, track: "Next" }],
+  });
+});
+
 test("rejects oversized plain imports before reading them", async () => {
   let read = false;
   const file = {
