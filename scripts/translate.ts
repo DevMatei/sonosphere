@@ -216,8 +216,8 @@ async function main() {
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
   if (unavailable.signal.aborted) {
-    log.warn("translation skipped after three HTTP 503 responses; no locale files changed");
-    process.exitCode = 75;
+    log.error("translation stopped after three HTTP 503 responses");
+    process.exitCode = 1;
     return;
   }
   for (const [path, text] of pruned) await Bun.write(path, text);
@@ -248,8 +248,7 @@ async function main() {
     const text = await Bun.file(path).text();
     const end = text.lastIndexOf("\n} satisfies");
     if (end === -1) {
-      log.warn('skipping file without a closing "} satisfies" line', { path });
-      continue;
+      throw new Error(`Missing closing "} satisfies" line in ${path}`);
     }
     const added = complete.map(([k, v]) => line(k, v)).join("\n");
     const before = text.slice(0, end).trimEnd();
@@ -259,7 +258,9 @@ async function main() {
   }
 
   await refreshShells();
-  log.info("translation finished", { translated: done.size, failed: jobs.length - done.size });
+  const failed = jobs.length - done.size;
+  log.info("translation finished", { translated: done.size, failed });
+  if (failed) process.exitCode = 1;
 }
 
 async function refreshShells() {

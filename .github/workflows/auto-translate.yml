@@ -41,27 +41,16 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - id: translation
-        run: |
-          status=0
-          bun run scripts/translate.ts || status=$?
-          if [[ "$status" == 75 ]]; then
-            echo "skipped=true" >> "$GITHUB_OUTPUT"
-          elif [[ "$status" != 0 ]]; then
-            exit "$status"
-          fi
+      - run: bun run scripts/translate.ts
         env:
           TOKEN: ${{ secrets.DEEPL_TOKEN }}
 
-      - if: steps.translation.outputs.skipped != 'true'
-        run: ./node_modules/.bin/biome format --write shared/i18n
+      - run: ./node_modules/.bin/biome format --write shared/i18n
 
       # Guard: translated files must still satisfy Translation<typeof en>.
-      - if: steps.translation.outputs.skipped != 'true'
-        run: bun run typecheck:locales
+      - run: bun run typecheck:locales
 
       - id: sync
-        if: steps.translation.outputs.skipped != 'true'
         run: |
           if [ -n "$(git status --porcelain -- shared/i18n)" ]; then
             git config user.name sonosphere-bot
