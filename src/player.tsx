@@ -369,7 +369,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const lookup = useRef<AbortController | null>(null);
   const [order, setOrder] = useState<PlaybackSource[]>(me?.playbackOrder ?? [...PLAYBACK_SOURCES]);
   const orderRef = useRef(order);
-  const orderSave = useRef({ chain: Promise.resolve(), n: 0 });
+  const orderSave = useRef<{ confirmed: PlaybackSource[]; pending: PlaybackSource[] | null; busy: boolean }>({
+    confirmed: order,
+    pending: null,
+    busy: false,
+  });
   orderRef.current = order;
   const [checked, setChecked] = useState<{ userId: number; sources: Availability } | null>(null);
   const [requestedFor, setRequestedFor] = useState<number | null>(null);
@@ -897,21 +901,32 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
     orderRef.current = next;
     setOrder(next);
-    // saved one at a time, and only the newest reply touches what is shown
     const writes = orderSave.current;
-    const n = ++writes.n;
-    writes.chain = writes.chain.then(() => {
-      if (writes !== orderSave.current) return;
-      return api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: next } })
-        .then((r) => {
-          if (writes === orderSave.current && n === writes.n) setMe(mergeProfile(viewer, r.user));
-        })
-        .catch(() => {
-          if (writes !== orderSave.current || n !== writes.n) return;
-          orderRef.current = previous;
-          setOrder(previous);
-        });
-    });
+    writes.pending = next;
+    if (!writes.busy) {
+      writes.busy = true;
+      void (async () => {
+        try {
+          while (writes === orderSave.current && writes.pending) {
+            const pending = writes.pending;
+            writes.pending = null;
+            if (pending.join() === writes.confirmed.join()) continue;
+            try {
+              const r = await api<ProfileSaved>("/me", { method: "PATCH", body: { playbackOrder: pending } });
+              if (writes !== orderSave.current) return;
+              writes.confirmed = r.user.playbackOrder ?? pending;
+              setMe(mergeProfile(viewer, { id: viewer.id, playbackOrder: writes.confirmed }));
+            } catch {
+              if (writes !== orderSave.current || writes.pending) continue;
+              orderRef.current = writes.confirmed;
+              setOrder(writes.confirmed);
+            }
+          }
+        } finally {
+          writes.busy = false;
+        }
+      })();
+    }
     const first = (o: PlaybackSource[]) => usable(o, availableRef.current)[0];
     if (first(next) !== first(previous) || (selected && selected !== s.source)) restart(selected ?? first(next));
   };
@@ -1110,8 +1125,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     stationRequest.current?.abort();
     fallBack.current = () => {};
     cands.current = [];
-    orderSave.current = { chain: Promise.resolve(), n: 0 };
     const nextOrder = me?.playbackOrder ?? [...PLAYBACK_SOURCES];
+    orderSave.current = { confirmed: nextOrder, pending: null, busy: false };
     orderRef.current = nextOrder;
     setOrder(nextOrder);
     setRequestedFor(null);
