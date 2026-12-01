@@ -1,5 +1,5 @@
 import { Ico } from "../../icons";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Input } from "../../kit";
 import { Markdown, MdEditor, plainMd } from "../../md";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -153,7 +153,6 @@ export function JournalPost({ name, id, mine }: { name: string; id: number; mine
 type Draft = { title: string; body: string };
 
 const log = logger("journal");
-let draftWriteFailed = false;
 
 // Unsaved work is kept on this device, so a reload or a closed tab doesn't lose a long post.
 function readDraft(key: string): Draft | null {
@@ -182,6 +181,8 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
   const [saved, setSaved] = useState<Draft | null>(id ? null : { title: "", body: "" });
   const [f, setF] = useState<Draft | null>(null);
   const [restored, setRestored] = useState(false);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const draftWriteFailed = useRef(false);
   const act = useAction();
 
   useEffect(() => {
@@ -200,10 +201,12 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
     try {
       if (dirty) localStorage.setItem(draftKey, JSON.stringify(f));
       else localStorage.removeItem(draftKey);
-      draftWriteFailed = false;
+      draftWriteFailed.current = false;
+      setDraftSaveFailed(false);
     } catch (e) {
-      if (draftWriteFailed) return;
-      draftWriteFailed = true;
+      setDraftSaveFailed(true);
+      if (draftWriteFailed.current) return;
+      draftWriteFailed.current = true;
       log.debug("could not save journal draft", { key: draftKey, error: e });
     }
   }, [f]);
@@ -248,6 +251,11 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
           {t("user.draftRestored")}
         </p>
       )}
+      {draftSaveFailed && (
+        <p className="state error" role="alert">
+          {t("user.draftSaveFailed")}
+        </p>
+      )}
       <label>
         {t("user.title")}
         <Input
@@ -274,7 +282,7 @@ export function JournalEditor({ name, id }: { name: string; id?: number }) {
           {id ? t("user.saveChanges") : t("user.publish")}
         </Button>
         <Button kind="btn ghost" href={id ? `${base}/${id}` : base}>
-          {dirty ? t("user.keepDraftAndLeave") : t("user.cancel")}
+          {dirty ? t(draftSaveFailed ? "user.leaveWithoutDraft" : "user.keepDraftAndLeave") : t("user.cancel")}
         </Button>
         {dirty && (
           <Button kind="btn danger" type="button" disabled={act.busy} onClick={discard}>

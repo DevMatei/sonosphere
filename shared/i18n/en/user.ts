@@ -115,6 +115,9 @@ export default {
   post: "Post",
   saveChanges: "Save changes",
   draftRestored: "We brought back the changes you hadn't saved.",
+  draftSaveFailed:
+    "Your draft could not be saved on this device. Keep this page open and copy your writing before leaving or reloading. Saving will be retried when you edit.",
+  leaveWithoutDraft: "Leave without saving draft",
   keepDraftAndLeave: "Keep draft and leave",
   discardJournalDraft: "Discard draft",
   confirmDiscardJournalDraft: "Discard the unsaved changes to this post?",
