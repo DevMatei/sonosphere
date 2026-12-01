@@ -86,19 +86,44 @@ function rawTime(r: Obj) {
   return r.timestamp ?? r.date ?? r.played_at ?? r.playedAt ?? r.uts ?? r.endTime;
 }
 
-function* csvRows(body: string): Generator<Obj> {
-  let cols: string[] | undefined;
+function importLimit() {
+  return new Error(t("player.historyTooBig", { max: IMPORT_MAX.toLocaleString(locale()) }));
+}
+
+function csvColumns(names: string[]) {
+  const at = (name: string) => names.lastIndexOf(name);
+  return {
+    artist: at("artist"),
+    album: at("album"),
+    track: at("track"),
+    title: at("title"),
+    name: at("name"),
+    timestamp: at("timestamp"),
+    date: at("date"),
+    played: at("played_at"),
+    uts: at("uts"),
+  };
+}
+
+function csvImportRows(body: string): ImportRow[] {
+  const rows: ImportRow[] = [];
+  let columns: ReturnType<typeof csvColumns> | undefined;
   for (const row of parseCsv(body)) {
-    if (!cols) {
-      const head = row.map((h) => h.trim().toLowerCase());
-      if (head.includes("artist")) {
-        cols = head;
-        continue;
-      }
-      cols = ["artist", "album", "track", "timestamp"];
+    if (!columns) {
+      const header = row.map((h) => h.trim().toLowerCase());
+      const hasHeader = header.includes("artist");
+      columns = csvColumns(hasHeader ? header : ["artist", "album", "track", "timestamp"]);
+      if (hasHeader) continue;
     }
-    yield Object.fromEntries(cols.map((c, i) => [c, row[i]]));
+    const artist = text(row[columns.artist]);
+    const track = text(row[columns.track] ?? row[columns.title] ?? row[columns.name]);
+    if (!artist || !track) continue;
+    if (rows.length === IMPORT_MAX) throw importLimit();
+    const album = text(row[columns.album]);
+    const timestamp = toStamp(row[columns.timestamp] ?? row[columns.date] ?? row[columns.played] ?? row[columns.uts]);
+    rows.push({ artist, track, album, timestamp });
   }
+  return rows;
 }
 
 function parseJson(body: string): unknown {
@@ -213,7 +238,7 @@ export async function parseImportFile(file: File): Promise<ImportFile> {
     const body = await file.text();
     isLoved ||= /"lovedtracks"/.test(body.slice(0, 2000));
     if (!name.endsWith(".json") && !/^\s*[[{]/.test(body)) {
-      return checkedImport({ kind: isLoved ? "loved" : "scrobbles", rows: mapImportRows(csvRows(body)) });
+      return checkedImport({ kind: isLoved ? "loved" : "scrobbles", rows: csvImportRows(body) });
     }
     json = parseJson(body);
   }
