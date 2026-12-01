@@ -1,5 +1,4 @@
-import { useLayoutEffect, type CSSProperties } from "react";
-import { useLocation } from "react-router-dom";
+import { useLayoutEffect, useMemo, type CSSProperties } from "react";
 import { isProfileAccent } from "../../shared/profile-accent";
 import type { UserAppearance } from "../../shared/username-fonts";
 import { useAuth } from "../lib";
@@ -44,10 +43,15 @@ function textTone(hex: string, dark: boolean, backgrounds: string[], min = 7) {
 
 const onColor = (hex: string) => (contrast(hex, "#000000") > contrast(hex, "#ffffff") ? "#000000" : "#ffffff");
 
+const paletteCache = new Map<string, CSSProperties>();
+
 export function profileAccentStyle(user: UserAppearance): CSSProperties | undefined {
   if (!isProfileAccent(user.profileAccent)) return undefined;
-  const start = user.profileAccent;
-  const end = isProfileAccent(user.profileAccentEnd) ? user.profileAccentEnd : start;
+  const start = user.profileAccent.toLowerCase();
+  const end = isProfileAccent(user.profileAccentEnd) ? user.profileAccentEnd.toLowerCase() : start;
+  const key = `${start}${end}`;
+  const cached = paletteCache.get(key);
+  if (cached) return cached;
   const pair = (amount: number, light = "#fffdf7", dark = "#101012") =>
     `light-dark(${mix(start, light, amount)}, ${mix(start, dark, amount * 0.32)})`;
   const surface = (amount: number, darkAmount = amount) =>
@@ -65,7 +69,7 @@ export function profileAccentStyle(user: UserAppearance): CSSProperties | undefi
   const darkBg = mix(start, "#101012", 0.048);
   const onBg = (light: string, dark: string, amount: number) =>
     `light-dark(${mix(light, lightBg, amount)}, ${mix(dark, darkBg, amount * 0.4)})`;
-  return {
+  const style = {
     "--profile-line": onBg(start, startDark, 0.25),
     "--profile-tint": onBg(start, startDark, 0.18),
     "--profile-faint": onBg(start, startDark, 0.08),
@@ -91,56 +95,58 @@ export function profileAccentStyle(user: UserAppearance): CSSProperties | undefi
     "--profile-banner-shade": `linear-gradient(0deg, light-dark(${mix(start, "#fffdf7", 0.12)}, ${mix(start, "#101012", 0.12)}), transparent 45%), linear-gradient(90deg, light-dark(${mix(start, "#fffdf7", 0.12)}b8, ${mix(start, "#101012", 0.12)}b8), light-dark(${mix(end, "#fffdf7", 0.12)}2e, ${mix(end, "#101012", 0.12)}2e))`,
     "--profile-bar": barStart,
   } as CSSProperties;
+  if (paletteCache.size >= 32) paletteCache.delete(paletteCache.keys().next().value!);
+  paletteCache.set(key, style);
+  return style;
 }
 
 const shellPalettes = new Map<string, CSSProperties>();
-let appliedKeys: string[] = [];
+let applied: Record<string, string> = {};
 
 function applyShellPalette() {
   const root = document.documentElement;
-  for (const key of appliedKeys) root.style.removeProperty(key);
   const style = shellPalettes.get("profile") ?? shellPalettes.get("personal");
-  appliedKeys = style ? Object.keys(style) : [];
-  if (!style) {
-    root.removeAttribute("data-profile-shell");
-    return;
+  const next: Record<string, string> = style ? (style as Record<string, string>) : {};
+  for (const key of Object.keys(applied)) {
+    if (!Object.hasOwn(next, key)) root.style.removeProperty(key);
   }
-  for (const [key, value] of Object.entries(style)) root.style.setProperty(key, String(value));
-  root.setAttribute("data-profile-shell", "custom");
+  for (const [key, value] of Object.entries(next)) {
+    if (applied[key] !== value) root.style.setProperty(key, value);
+  }
+  applied = next;
+  if (style && root.getAttribute("data-profile-shell") !== "custom") root.setAttribute("data-profile-shell", "custom");
+  if (!style && root.hasAttribute("data-profile-shell")) root.removeAttribute("data-profile-shell");
 }
 
-function mountPalette(key: string, style: CSSProperties | undefined) {
-  if (style) shellPalettes.set(key, style);
-  else shellPalettes.delete(key);
-  applyShellPalette();
-  return () => {
-    shellPalettes.delete(key);
+function useShellPalette(key: "personal" | "profile", profileAccent?: string | null, profileAccentEnd?: string | null) {
+  const start = isProfileAccent(profileAccent) ? profileAccent.toLowerCase() : undefined;
+  const end = start && isProfileAccent(profileAccentEnd) ? profileAccentEnd.toLowerCase() : start;
+  const style = useMemo(() => profileAccentStyle({ profileAccent: start, profileAccentEnd: end }), [start, end]);
+  useLayoutEffect(() => {
+    if (style) shellPalettes.set(key, style);
+    else shellPalettes.delete(key);
     applyShellPalette();
-  };
+  }, [key, style]);
+  useLayoutEffect(
+    () => () => {
+      // Let an incoming profile claim the palette in the same commit before restoring the personal colors.
+      if (shellPalettes.delete(key)) queueMicrotask(applyShellPalette);
+    },
+    [key]
+  );
 }
 
 export function PersonalShellTheme() {
   const { me } = useAuth();
-  const id = me?.id;
-  const enabled = me?.useProfileTheme;
-  const profileAccent = me?.profileAccent;
-  const profileAccentEnd = me?.profileAccentEnd;
-  useLayoutEffect(
-    () => mountPalette("personal", enabled ? profileAccentStyle({ profileAccent, profileAccentEnd }) : undefined),
-    [id, enabled, profileAccent, profileAccentEnd]
-  );
+  const user = me?.useProfileTheme ? me : null;
+  useShellPalette("personal", user?.profileAccent, user?.profileAccentEnd);
   return null;
 }
 
 /** Layout cleanup also runs when Suspense hides a profile during navigation. */
 export function ProfileShellTheme({ user, name }: { user: UserAppearance & { username: string }; name: string }) {
-  const { pathname } = useLocation();
-  const { profileAccent, profileAccentEnd } = user;
-  useLayoutEffect(() => {
-    // useApi defers paths: never apply the previous listener's palette to a new route.
-    if (user.username.toLowerCase() !== name.toLowerCase()) return;
-    const style = profileAccentStyle({ profileAccent, profileAccentEnd });
-    return mountPalette("profile", style);
-  }, [pathname, name, user.username, profileAccent, profileAccentEnd]);
+  // useApi defers paths, so the loaded profile may still belong to the previous route.
+  const current = user.username.toLowerCase() === name.toLowerCase() ? user : null;
+  useShellPalette("profile", current?.profileAccent, current?.profileAccentEnd);
   return null;
 }
