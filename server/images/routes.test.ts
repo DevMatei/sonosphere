@@ -132,6 +132,7 @@ mock.module("../storage/budget", () => ({
   },
 }));
 mock.module("./process", () => ({
+  validateGif: async () => state.events.push("validate-gif"),
   convert: async (data: Uint8Array) => {
     if (state.convert) throw state.convert;
     state.events.push("convert");
@@ -550,6 +551,8 @@ test("GIF uploads keep their animation but lose metadata", async () => {
   expect(response.status).toBe(200);
   expect(state.savedGifs).toEqual([{ data: new Uint8Array([1, 2, 3]), userId: 7 }]);
   expect(state.userImages).toEqual([{ userId: 7, image: "saved-gif" }]);
+  expect(state.convertCalls).toEqual([]);
+  expect(state.events).toContain("validate-gif");
 });
 
 test("an unreadable GIF and an oversized stripped GIF are refused", async () => {

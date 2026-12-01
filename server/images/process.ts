@@ -4,7 +4,7 @@ import type { ErrorKey } from "../i18n";
 import { IMAGE_EDGES } from "../../shared/images";
 
 export type Converted = { width: number; height: number; large: Uint8Array; small: Uint8Array };
-type ChildResult = { error?: string; width?: number; height?: number; large?: string; small?: string };
+type ChildResult = { error?: string; width?: number; height?: number; large?: string; small?: string; valid?: boolean };
 
 export function sniff(b: Uint8Array): "jpeg" | "png" | "webp" | "gif" | null {
   const at = (i: number, ...v: number[]) => v.every((x, j) => b[i + j] === x);
@@ -46,9 +46,9 @@ async function slot<T>(job: () => Promise<T>): Promise<T> {
 }
 
 // Decoders are a classic way in for malicious files, so decoding runs in a separate process with no environment.
-async function runChild(input: Uint8Array, preview: boolean): Promise<ChildResult> {
+async function runChild(input: Uint8Array, mode: "full" | "preview" | "validate-gif"): Promise<ChildResult> {
   const cmd = [process.execPath, "--no-env-file", SCRIPT];
-  if (preview) cmd.push("--preview");
+  if (mode !== "full") cmd.push(`--${mode}`);
   const child = Bun.spawn(cmd, {
     stdin: input,
     stdout: "pipe",
@@ -79,7 +79,7 @@ async function processImage(
   preview: boolean
 ): Promise<Omit<ChildResult, "small"> & { small: Buffer }> {
   if (!sniff(input)) fail(400, "uploadPngJpegWebpGif");
-  const out = await slot(() => runChild(input, preview));
+  const out = await slot(() => runChild(input, preview ? "preview" : "full"));
   if (out.error) fail(400, REASONS[out.error] ?? "fileNotAnImage");
   if (!isWebp(out.small)) fail(500, PROCESSING_FAILED);
   return { ...out, small: Buffer.from(out.small as string, "base64") };
@@ -98,4 +98,11 @@ export async function convert(input: Uint8Array): Promise<Converted> {
 
 export async function convertPreview(input: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   return Uint8Array.from((await processImage(input, true)).small);
+}
+
+export async function validateGif(input: Uint8Array): Promise<void> {
+  if (sniff(input) !== "gif") fail(400, "fileNotAnImage");
+  const out = await slot(() => runChild(input, "validate-gif"));
+  if (out.error) fail(400, REASONS[out.error] ?? "fileNotAnImage");
+  if (!out.valid) fail(500, PROCESSING_FAILED);
 }

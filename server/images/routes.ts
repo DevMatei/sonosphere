@@ -6,7 +6,7 @@ import { bad, fail, ipOf, limit, limitWindows, missing, readCapped, Router, type
 import { exclusive, getJson, hits, setJson } from "../kv";
 import { store } from "../storage";
 import { caps, spendRead, takeRead } from "../storage/budget";
-import { convert, sniff } from "./process";
+import { convert, sniff, validateGif } from "./process";
 import { stripGifMetadata } from "./metadata";
 import { fetchRemote, REMOTE_TIMEOUT_MS, sized, type Picture } from "./remote";
 import * as gallery from "./gallery";
@@ -32,10 +32,9 @@ async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<
   const data = await readCapped(c.req, MAX_BYTES);
   if (!data) return bad("imagesMustUnder8Mb");
   if (!data.length) bad("emptyUpload");
-  const img = await convert(data);
-
   let pending: Pending;
   if (preserveGif && sniff(data) === "gif") {
+    await validateGif(data);
     let stripped: Uint8Array;
     try {
       stripped = stripGifMetadata(data);
@@ -45,6 +44,7 @@ async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<
     if (used + stripped.length > caps.userBytes) fail(403, full);
     pending = { kind: "gif", data: stripped };
   } else {
+    const img = await convert(data);
     if (used + img.large.length + img.small.length > caps.userBytes) fail(403, full);
     pending = { kind: "image", staged: await repo.stageImage(img) };
   }

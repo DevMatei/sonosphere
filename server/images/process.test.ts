@@ -19,7 +19,7 @@ mock.module("../http", () => ({
   },
 }));
 
-const { convert, convertPreview, sniff } = await import("./process");
+const { convert, convertPreview, sniff, validateGif } = await import("./process");
 
 const PNG = new Uint8Array(
   Buffer.from(
@@ -81,3 +81,13 @@ test("runs several conversions through a bounded number of slots", async () => {
   expect([...preview]).toEqual([...first.small]);
   expect(third).toEqual(first);
 }, 30_000);
+
+test("validates preserved GIF pixels without converting to WebP", async () => {
+  const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+  await expect(validateGif(gif)).resolves.toBeUndefined();
+  await expect(validateGif(gif.subarray(0, 9))).rejects.toMatchObject({ status: 400 });
+  const oversized = Buffer.from(gif);
+  oversized.writeUInt16LE(10_000, 6);
+  oversized.writeUInt16LE(10_000, 8);
+  await expect(validateGif(oversized)).rejects.toMatchObject({ status: 400, key: "imageTooManyPixels" });
+});

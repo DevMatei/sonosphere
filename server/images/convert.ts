@@ -36,8 +36,21 @@ async function convert(input: Uint8Array) {
 if (import.meta.main) {
   try {
     const input = new Uint8Array(await Bun.stdin.arrayBuffer());
-    const result = process.argv[2] === "--preview" ? { small: await smallWebp(input) } : await convert(input);
-    process.stdout.write(JSON.stringify(result));
+    if (process.argv[2] === "--validate-gif") {
+      if (input.length >= 10) {
+        const header = new DataView(input.buffer);
+        if (header.getUint16(6, true) * header.getUint16(8, true) > MAX_PIXELS) {
+          process.stdout.write(JSON.stringify({ error: "ERR_IMAGE_TOO_MANY_PIXELS" }));
+          process.exit(0);
+        }
+      }
+      // metadata() alone only reads headers. Decode the image with the usual pixel limit.
+      await new Image(input, OPTIONS).resize(1, 1, { fit: "inside" }).png().bytes();
+      process.stdout.write(JSON.stringify({ valid: true }));
+    } else {
+      const result = process.argv[2] === "--preview" ? { small: await smallWebp(input) } : await convert(input);
+      process.stdout.write(JSON.stringify(result));
+    }
   } catch (e) {
     const code = (e as { code?: string }).code ?? "ERR_IMAGE_DECODE_FAILED";
     process.stdout.write(JSON.stringify({ error: code }));
