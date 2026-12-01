@@ -12,6 +12,7 @@ const empty: VideoLookup = { videoIds: [] };
 const pending: VideoLookup = { videoIds: [], pending: true };
 const g = globalThis as { __spinVideoPrefetches?: Set<string> };
 const prefetches = (g.__spinVideoPrefetches ??= new Set());
+const apiLookups = new Map<string, Promise<VideoLookup>>();
 
 async function findVideos(query: string, key: string | undefined): Promise<string[]> {
   if (key) {
@@ -45,15 +46,31 @@ async function findVideos(query: string, key: string | undefined): Promise<strin
 
 const keyOf = (artist: string, track: string) => `${norm(artist)}\u001f${norm(track)}`;
 
-export async function videosFor(
+export function videosFor(
   artist: string,
   track: string,
   mode: VideoLookupMode,
   beforeFetch: () => Promise<void>
 ): Promise<VideoLookup> {
   const apiKey = process.env.YOUTUBE_API_KEY;
-  if (mode === "prefetch" && apiKey) return empty;
   const key = keyOf(artist, track);
+  if (!apiKey || mode !== "play") return lookupVideos(artist, track, mode, beforeFetch, key, apiKey);
+  const running = apiLookups.get(key);
+  if (running) return running;
+  const job = lookupVideos(artist, track, mode, beforeFetch, key, apiKey).finally(() => apiLookups.delete(key));
+  apiLookups.set(key, job);
+  return job;
+}
+
+async function lookupVideos(
+  artist: string,
+  track: string,
+  mode: VideoLookupMode,
+  beforeFetch: () => Promise<void>,
+  key: string,
+  apiKey: string | undefined
+): Promise<VideoLookup> {
+  if (mode === "prefetch" && apiKey) return empty;
   const wasPending = prefetches.has(key);
   const hit = await repo.cached(key);
   const keep = hit?.videoId ? (apiKey ? KEEP_API : KEEP_SCRAPED) : KEEP_EMPTY;

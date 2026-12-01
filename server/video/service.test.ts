@@ -64,10 +64,15 @@ test("cached scraped matches and empty results outlive the old cache windows", a
 test("a configured key uses the Data API for playback and skips scrape prefetch", async () => {
   process.env.YOUTUBE_API_KEY = "test-key";
   cache.set(cacheKey, { videoId: "old-video11", fetchedAt: now() - 31 * 86400 });
-  fetchVideo.mockResolvedValueOnce(Response.json({ items: [{ id: { videoId } }] }));
+  const response = Promise.withResolvers<Response>();
+  fetchVideo.mockReturnValueOnce(response.promise);
   expect(await videosFor("Artist", "Track", "prefetch", charge)).toEqual({ videoIds: [] });
-  expect(await videosFor("Artist", "Track", "play", charge)).toEqual({ videoIds: [videoId] });
+  const first = videosFor("Artist", "Track", "play", charge);
+  const second = videosFor(" artist ", "TRACK", "play", charge);
+  response.resolve(Response.json({ items: [{ id: { videoId } }] }));
+  expect(await Promise.all([first, second])).toEqual([{ videoIds: [videoId] }, { videoIds: [videoId] }]);
   expect(fetchVideo).toHaveBeenCalledTimes(1);
+  expect(charge).toHaveBeenCalledTimes(1);
   expect(new URL(String(fetchVideo.mock.calls[0]![0])).hostname).toBe("www.googleapis.com");
 });
 
