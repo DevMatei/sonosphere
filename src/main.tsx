@@ -45,7 +45,7 @@ import {
   userUrl,
   type Me,
 } from "./lib";
-import type { MeResponse } from "../shared/auth";
+import type { MeResponse, ShellSession } from "../shared/auth";
 import type { UserRecent } from "../shared/users";
 import { DISCORD_INVITE } from "../shared/discord";
 import { reportStart, reportType } from "../shared/listening";
@@ -877,12 +877,12 @@ function Routed() {
   );
 }
 
-// The server embeds the /api/me response in the page (server/app.ts); in development it is fetched.
-const boot = (window as { __ME?: MeResponse }).__ME;
+const boot = (window as { __ME?: ShellSession }).__ME;
 
 function App() {
-  const [me, setMeRaw] = useState<Me | null>(() => boot?.user ?? null);
-  const [ready, setReady] = useState(!!boot);
+  const [me, setMeRaw] = useState<Me | null | undefined>(boot?.user === null ? null : undefined);
+  const ready = me !== undefined;
+  const [sessionError, setSessionError] = useState(false);
   const pageTheme = usePageTheme();
   const themePref = me?.theme ?? pageTheme;
   useEffect(() => {
@@ -899,7 +899,8 @@ function App() {
   // API responses depend on the viewer, so a change of viewer refetches everything.
   const setMe = useCallback((m: Me | null) => {
     setMeRaw((prev) => {
-      if ((prev?.username ?? null) !== (m?.username ?? null)) invalidateAll();
+      const previousId = prev === undefined ? boot?.user?.id : prev?.id;
+      if (previousId !== m?.id || (prev && prev.username !== m?.username)) invalidateAll();
       return m;
     });
   }, []);
@@ -907,20 +908,21 @@ function App() {
     setMeRaw((me) => (me?.id === userId && me.unread !== unread ? { ...me, unread } : me));
   }, []);
   const refresh = useCallback(() => {
+    setSessionError(false);
     api<MeResponse>("/me")
       .then((r) => {
         sessionRefreshFailed = false;
         setMe(r.user);
       })
       .catch((e) => {
+        setSessionError(true);
         if (sessionRefreshFailed) return;
         sessionRefreshFailed = true;
         log.warn("could not refresh session", { error: e });
-      })
-      .finally(() => setReady(true));
+      });
   }, [setMe]);
   useEffect(() => {
-    if (!boot) refresh();
+    if (boot?.user !== null) refresh();
   }, [refresh]);
 
   useEffect(() => {
@@ -963,7 +965,8 @@ function App() {
     }
   });
 
-  if (!ready)
+  // Keep the signed-in UI gated until its roles, banners and appearance are known.
+  if (me === undefined)
     return (
       <>
         <header className="site-header bg-site-bar">
@@ -973,7 +976,16 @@ function App() {
             </span>
           </div>
         </header>
-        <Spinner page />
+        {sessionError ? (
+          <main className="wrap">
+            <p role="alert">{t("common.somethingWrong")}</p>
+            <button type="button" className="btn" onClick={refresh}>
+              {t("common.tryAgain")}
+            </button>
+          </main>
+        ) : (
+          <Spinner page />
+        )}
       </>
     );
   return (

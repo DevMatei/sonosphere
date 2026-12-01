@@ -9,6 +9,7 @@ type Viewer = {
   id: number;
   username: string;
   theme: string | null;
+  locale: string;
   isAdmin: boolean;
   banned: boolean;
   role: string;
@@ -45,7 +46,9 @@ mock.module("./auth/session", () => ({
   },
 }));
 mock.module("./auth/service", () => ({
-  me: (viewer: Viewer) => ({ id: viewer.id, username: viewer.username }),
+  me: () => {
+    throw new Error("The HTML shell must not load a full session");
+  },
 }));
 mock.module("./seo", () => ({
   escape: escapeHtml,
@@ -158,6 +161,7 @@ const viewer = (overrides: Partial<Viewer> = {}): Viewer => ({
   id: 7,
   username: "listener",
   theme: "dark",
+  locale: "en",
   isAdmin: false,
   banned: false,
   role: "user",
@@ -261,28 +265,32 @@ test("caches the guest home per locale", async () => {
   expect(html).not.toContain("[en:home]");
 });
 
-test("renders the authenticated shell with viewer data and a dark scheme", async () => {
-  state.viewer = viewer();
-  state.actor = state.viewer;
+test("preloads the full session and embeds only the effective viewer ID and locale", async () => {
+  state.viewer = viewer({ locale: "fr" });
+  state.actor = viewer({ id: 8, isAdmin: true });
 
   const response = await get("/");
   const html = await response.text();
   expect(response.status).toBe(200);
   expect(html).toContain('<html lang="en" data-scheme="dark">');
   expect(html).toContain(`<title>${TITLES.home}</title>`);
-  expect(html).toContain('window.__ME={"user":{"id":7,"username":"listener"}}');
+  expect(html).toContain('window.__ME={"user":{"id":7,"locale":"fr"}}');
+  expect(html).not.toContain("listener");
   expect(html).toContain(`<script nonce="${nonceOf(html)}" src="/assets/app.js"></script>`);
+  expect(response.headers.get("link")).toContain("</api/me>; rel=preload; as=fetch; crossorigin=anonymous");
   expect(response.headers.get("link")).toContain("</api/home>; rel=preload");
   expect(response.headers.get("cache-control")).toBe("private, no-cache");
 });
 
-test("escapes viewer data embedded in the shell", async () => {
-  state.viewer = viewer({ username: "</script><b>" });
+test("omits unrecognized locales from the inline session", async () => {
+  state.viewer = viewer({ locale: "</script><b>" });
   state.actor = state.viewer;
 
-  const html = await (await get("/charts")).text();
-  expect(html).toContain("\\u003c/script>");
-  expect(html).not.toContain('"username":"</script>');
+  const response = await get("/charts");
+  const html = await response.text();
+  expect(html).toContain('window.__ME={"user":{"id":7,"locale":""}}');
+  expect(html).not.toContain("</script><b>");
+  expect(response.headers.get("link")).toBe("</api/me>; rel=preload; as=fetch; crossorigin=anonymous");
 });
 
 test("omits the scheme attribute for the default theme", async () => {
