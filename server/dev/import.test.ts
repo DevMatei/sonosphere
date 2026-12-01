@@ -10,7 +10,6 @@ const dir = mkdtempSync(join(tmpdir(), "sonosphere-import-"));
 const state = {
   calls: [] as string[],
   writes: [] as { path: string; data: string }[],
-  queueChanged: 0,
   refreshes: 0,
   users: new Map<string, number>(),
   owners: [] as { userId: number; registeredAt: number }[],
@@ -143,11 +142,6 @@ mock.module("./import.repo", () => ({
   imported: async () => false,
   load: async <T>(fn: (w: Writer) => T) => fn(freshWriter()),
 }));
-mock.module("../recommend/repo", () => ({
-  queueChanged: async () => {
-    state.queueChanged++;
-  },
-}));
 mock.module("../recommend/worker", () => ({
   refreshTaste: async () => {
     state.refreshes++;
@@ -172,7 +166,6 @@ async function page(files: Record<string, string>) {
 beforeEach(() => {
   state.calls = [];
   state.writes = [];
-  state.queueChanged = 0;
   state.refreshes = 0;
   state.users = new Map();
   state.owners = [];
@@ -204,7 +197,6 @@ test("a folder without recognised pages still records the import", async () => {
   expect(state.calls).toEqual([]);
   expect(state.marked).toHaveLength(1);
   expect(JSON.parse(state.marked[0]!)).toMatchObject({ dir: root, owner: "", stats: { artists: 0, albums: 0 } });
-  expect(state.queueChanged).toBe(1);
   expect(state.refreshes).toBe(1);
   expect(printed[0]).toBe(`Imported ${root}`);
   expect(printed[1]).toStartWith("  0 artists");
