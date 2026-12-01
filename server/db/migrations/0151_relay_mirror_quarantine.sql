@@ -1,0 +1,1 @@
+ALTER TABLE "relay_mirrors" ADD COLUMN "failed_at" integer;

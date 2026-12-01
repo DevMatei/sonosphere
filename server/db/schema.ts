@@ -1086,6 +1086,7 @@ export const relayMirrors = pgTable(
     createdAt: integer("created_at").notNull(),
     ready: boolean().default(false).notNull(),
     attempts: integer().default(0).notNull(),
+    failedAt: integer("failed_at"),
     nextAt: integer("next_at").notNull(),
   },
   (table) => [index("relay_mirrors_due").on(table.ready, table.nextAt)]
