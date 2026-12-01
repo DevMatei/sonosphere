@@ -529,13 +529,6 @@ function userTabApi(p: string[], sp: URLSearchParams, name: string): string[] {
   const page = Number(sp.get("page")) || 1;
   const period = sp.get("period");
   switch (p[2]) {
-    case undefined: {
-      const tops = ["artists", "albums", "tracks"].map((kind) => {
-        const limit = kind === "tracks" ? 10 : 8;
-        return `/user/top${qs({ name, kind, period: period || "7day", limit })}`;
-      });
-      return [`/user/recent${qs({ name, limit: 10 })}`, ...tops];
-    }
     case "library": {
       if (p[3] === "music" || sp.get("from") || sp.get("to")) return [];
       const params = { name, page, limit: 50, period: period || "overall" };
