@@ -2803,6 +2803,10 @@
     width: 360px;
     max-width: calc(100vw - 24px);
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    --player-focus: var(--sun);
+  }
+  .vplayer :focus-visible {
+    outline-color: var(--player-focus);
   }
   .vplayer.off {
     display: none;
@@ -2899,7 +2903,7 @@
     inset: -8px 0;
   }
   .vplayer-progress:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--player-focus);
     outline-offset: 2px;
   }
   .vplayer-time {
