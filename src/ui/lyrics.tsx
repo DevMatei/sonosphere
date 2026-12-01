@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { usePlayer, useProgress, type PTrack } from "../player";
 import { Section } from "./base";
 import { t } from "../i18n";
@@ -204,18 +204,20 @@ export function Lyrics({ track }: { track: PTrack }) {
     if (found && !following && box) box.scrollTop = 0;
   }, [found, following]);
 
+  const onLineClick = useEffectEvent((e: Event) => {
+    const ms = (e as CustomEvent<{ timestamp: number }>).detail?.timestamp ?? 0;
+    if (current) p.seek(ms / 1000);
+    else if (clock) api<{ ok: boolean }>("/spotify/seek", { body: { positionMs: ms } }).catch(() => {});
+    else p.play([track], 0, ms / 1000);
+  });
+  const hasElement = ready && found !== false;
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const click = (e: Event) => {
-      const ms = (e as CustomEvent<{ timestamp: number }>).detail?.timestamp ?? 0;
-      if (current) p.seek(ms / 1000);
-      else if (clock) api<{ ok: boolean }>("/spotify/seek", { body: { positionMs: ms } }).catch(() => {});
-      else p.play([track], 0, ms / 1000);
-    };
+    if (!hasElement) return;
+    const el = ref.current!;
+    const click = (e: Event) => onLineClick(e);
     el.addEventListener("line-click", click);
     return () => el.removeEventListener("line-click", click);
-  });
+  }, [hasElement]);
 
   if (found === false) return null;
   return (
