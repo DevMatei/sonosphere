@@ -2,6 +2,7 @@ import { and, asc, eq, gt, lte, sql, type SQL } from "drizzle-orm";
 import { albumUrl, artistUrl, tagUrl, trackUrl, userUrl } from "../shared/paths";
 import { db } from "./db/client";
 import { albums, artists, events, journals, playlists, tags, tracks, users } from "./db/schema";
+import { revalidate, weakEtag } from "./etag";
 import { absolute, escape, landing } from "./seo";
 
 const size = 5000;
@@ -99,23 +100,35 @@ const kinds = Object.keys(sources) as (keyof typeof sources)[];
 const xml = (root: "urlset" | "sitemapindex", entry: "url" | "sitemap", paths: string[]) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<${root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...new Set(paths)].map((path) => `<${entry}><loc>${escape(absolute(path))}</loc></${entry}>`).join("\n")}\n</${root}>`;
 
-const xmlResponse = (body: string) =>
-  new Response(body, {
-    headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=900" },
-  });
+const xmlHeaders = { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=900" };
+const xmlResponse = (body: string) => new Response(body, { headers: xmlHeaders });
 
 const cacheTtl = 15 * 60 * 1000;
-const pageCache = new Map<string, { expiresAt: number; body: Promise<string> }>();
+const maxCachedPages = 32;
+const pageCache = new Map<string, { expiresAt: number; page: Promise<{ body: string; etag: string }> }>();
 
 const cachedPage = (key: string, build: () => Promise<string>) => {
   const hit = pageCache.get(key);
-  if (hit && Date.now() < hit.expiresAt) return hit.body;
-  const body = build().catch((error) => {
+  if (hit) {
     pageCache.delete(key);
-    throw error;
-  });
-  pageCache.set(key, { expiresAt: Date.now() + cacheTtl, body });
-  return body;
+    if (Date.now() < hit.expiresAt) {
+      pageCache.set(key, hit);
+      return hit.page;
+    }
+  }
+  const page = build()
+    .then((body) => {
+      entry.expiresAt = Date.now() + cacheTtl;
+      return { body, etag: weakEtag(body) };
+    })
+    .catch((error) => {
+      if (pageCache.get(key) === entry) pageCache.delete(key);
+      throw error;
+    });
+  const entry = { expiresAt: Infinity, page };
+  pageCache.set(key, entry);
+  if (pageCache.size > maxCachedPages) pageCache.delete(pageCache.keys().next().value!);
+  return page;
 };
 
 const filename = (kind: string, page: number) => `/sitemaps/${kind}-${page}.xml`;
@@ -174,10 +187,10 @@ export const crawlerRoutes = {
     const { table, paths } = sources[kind as keyof typeof sources];
     const first = Number(page) * size;
     if (first >= 2147483647) return new Response("Not found", { status: 404 });
-    const body = await cachedPage(`${kind}-${page}`, async () => {
+    const { body, etag } = await cachedPage(`${kind}-${first}`, async () => {
       const urls = await paths(and(gt(table.id, first), lte(table.id, Math.min(first + size, 2147483647)))!);
       return xml("urlset", "url", urls);
     });
-    return xmlResponse(body);
+    return revalidate(req, body, etag, xmlHeaders);
   },
 };
