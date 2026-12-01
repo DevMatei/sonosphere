@@ -118,19 +118,21 @@ export async function taggedArtists(tagId: number, limit: number): Promise<Tagge
       ORDER BY weight DESC
       FETCH FIRST (${limit}) ROWS WITH TIES
     )
+    , ranked AS (
+      SELECT ${artists.id}, candidates.weight, ${artists.baseListeners} + ${artists.localListeners} AS listeners
+      FROM candidates
+      JOIN ${artists} ON ${artists.id} = candidates.id
+      ORDER BY candidates.weight DESC, listeners DESC, ${artists.id}
+      LIMIT ${limit}
+    )
     SELECT ${artists.id}, ${artists.name}, ${artists.imageId} AS image,
-      candidates.weight AS "tagCount",
-      ${artists.baseListeners} + totals.listeners AS listeners,
-      ${artists.basePlaycount} + totals.plays AS playcount
-    FROM candidates
-    JOIN ${artists} ON ${artists.id} = candidates.id
-    CROSS JOIN LATERAL (
-      SELECT COUNT(*) AS listeners, COALESCE(SUM(${userArtists.plays}), 0) AS plays
-      FROM ${userArtists}
-      WHERE ${userArtists.artistId} = candidates.id
-    ) AS totals
-    ORDER BY candidates.weight DESC, listeners DESC, ${artists.id}
-    LIMIT ${limit}
+      ranked.weight AS "tagCount", ranked.listeners,
+      ${artists.basePlaycount} + COALESCE(SUM(${userArtists.plays}), 0) AS playcount
+    FROM ranked
+    JOIN ${artists} ON ${artists.id} = ranked.id
+    LEFT JOIN ${userArtists} ON ${userArtists.artistId} = ranked.id
+    GROUP BY ${artists.id}, ranked.weight, ranked.listeners
+    ORDER BY ranked.weight DESC, ranked.listeners DESC, ${artists.id}
   `);
 }
 
