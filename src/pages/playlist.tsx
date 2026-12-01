@@ -23,6 +23,7 @@ function PlaylistView({ id }: { id: string }) {
   const [add, setAdd] = useState({ artist: "", track: "" });
   const act = useAction();
   const reorder = useAction();
+  const [reorderPending, setReorderPending] = useState(false);
   const more = useAction();
   const [extra, setExtra] = useState<PlaylistTrack[]>([]);
   const c = useConfirm();
@@ -63,17 +64,22 @@ function PlaylistView({ id }: { id: string }) {
   // one move at a time, applied locally first so the next click starts from the new order
   const moveEntry = (entryId: number, to: number) =>
     reorder.run(async () => {
-      await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } });
-      const p = q.data!;
-      const tracks = [...p.tracks, ...extra];
-      const [moved] = tracks.splice(
-        tracks.findIndex((x) => x.entryId === entryId),
-        1
-      );
-      tracks.splice(to - 1, 0, moved!);
-      setExtra([]);
-      q.setData({ ...p, tracks });
-      q.reload();
+      setReorderPending(true);
+      try {
+        await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } });
+        const p = q.data!;
+        const tracks = [...p.tracks, ...extra];
+        const [moved] = tracks.splice(
+          tracks.findIndex((x) => x.entryId === entryId),
+          1
+        );
+        tracks.splice(to - 1, 0, moved!);
+        setExtra([]);
+        q.setData({ ...p, tracks });
+        q.reload();
+      } finally {
+        setReorderPending(false);
+      }
     });
 
   const loadMore = (p: PlaylistData) =>
@@ -175,7 +181,8 @@ function PlaylistView({ id }: { id: string }) {
                               <Button
                                 kind="link small"
                                 aria-label={t("music.moveUp", { track: r.title })}
-                                disabled={r.position === 1}
+                                aria-busy={reorderPending}
+                                disabled={reorderPending || r.position === 1}
                                 onClick={() => moveEntry(r.entryId, r.position - 1)}
                               >
                                 <Ico.MoveUp />
@@ -183,7 +190,8 @@ function PlaylistView({ id }: { id: string }) {
                               <Button
                                 kind="link small"
                                 aria-label={t("music.moveDown", { track: r.title })}
-                                disabled={r.position === tracks.length}
+                                aria-busy={reorderPending}
+                                disabled={reorderPending || r.position === tracks.length}
                                 onClick={() => moveEntry(r.entryId, r.position + 1)}
                               >
                                 <Ico.MoveDown />
