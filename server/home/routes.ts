@@ -1,11 +1,11 @@
 import { need } from "../guards";
-import { bad, missing, oneOf, paging, Router, throttle } from "../http";
+import { bad, bool, int, missing, oneOf, paging, Router, throttle } from "../http";
 import { range } from "../listening/period";
 import { withLoved } from "../listening/loved";
 import { counts, firstScrobble, friendPlays, siteTop, topAlbumsByArtist } from "../listening/repo";
 import { requireItem } from "../catalog/service";
 import { isDislikeKind } from "../recommend/dislikes";
-import { setDislike } from "../recommend/repo";
+import { dismissedRecommendations, setDislike } from "../recommend/repo";
 import { feedback, recommendations, recommendedArtists, type Feedback } from "../recommend/service";
 import { listEvents } from "../events/repo";
 import { getJson, setJson } from "../kv";
@@ -23,6 +23,7 @@ import {
   type LeaderPage,
   type Recommended,
 } from "../../shared/home";
+import type { DismissedRecommendations } from "../../shared/recommend";
 import { wantCovers } from "../metadata/wanted";
 
 export const router = new Router();
@@ -256,15 +257,27 @@ router.get<Recommended>("/api/recommended", async (c) => {
   return { ...payload, listened: first !== null };
 });
 
+router.get<DismissedRecommendations>("/api/recommended/dismissed", async (c) => {
+  const u = need(c);
+  const pg = paging(c.q, 25, 100);
+  if (!Number.isSafeInteger(pg.offset)) return bad("invalidOffset");
+  return { ...(await dismissedRecommendations(u.id, pg.limit, pg.offset)), ...pg };
+});
+
 router.post<{ dismissed: boolean }>("/api/recommended/dismiss", async (c) => {
   const u = need(c);
   const kind = c.body.kind;
   if (!isDislikeKind(kind)) return bad("invalidItemType");
   await throttle(`dismiss:${u.id}`, 300, 3600);
-  const { row } = await requireItem(kind, c.body.id, [kind]);
-  const artistId = "artistId" in row ? row.artistId : row.id;
-  const dismissed = c.body.dismissed !== false;
-  await setDislike(u.id, kind, row.id, artistId, dismissed);
+  const dismissed = bool(c.body.dismissed, true);
+  const id = int(c.body.id);
+  if (id === null || id < 1 || id > 2_147_483_647) return missing("itemNotFound");
+  if (dismissed) {
+    const { row } = await requireItem(kind, id, [kind]);
+    await setDislike(u.id, kind, row.id, "artistId" in row ? row.artistId : row.id);
+  } else {
+    await setDislike(u.id, kind, id, null);
+  }
   return { dismissed };
 });
 

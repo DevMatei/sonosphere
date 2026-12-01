@@ -1,4 +1,4 @@
-import type { PublicUser } from "./users";
+import type { Paging, PublicUser } from "./users";
 import type { TopAlbum, TopTrack } from "./listening";
 
 export type SimilarArtist = { id: number; name: string; image: string | null; match: number; listeners: number };
@@ -28,3 +28,11 @@ export type Recommendation = {
 };
 
 export type DislikeKind = "artist" | "album" | "track";
+export type DismissedRecommendation = {
+  kind: DislikeKind;
+  id: number;
+  name: string | null;
+  artist: string;
+  at: number;
+};
+export type DismissedRecommendations = Paging & { items: DismissedRecommendation[]; total: number };

@@ -6,10 +6,11 @@ import { EventList } from "../ui/events";
 import { Dismiss, RecCard, TrackList, recommendationReasonText, type TrackRow } from "../ui/lists";
 import { PlayButton, StationButton } from "../player";
 import { HomeTabs, ImportPrompt, type HomeTab } from "./music/shared";
+import { DismissedRecommendations } from "./dismissed-recommendations";
 import type { Recommended as RecommendedData } from "../../shared/home";
 import type { RecommendedTrack } from "../../shared/recommend";
 
-type RecTab = Exclude<HomeTab, "home">;
+type RecTab = Exclude<HomeTab, "home" | "dismissed">;
 
 const RECOMMENDED_TITLES: Record<RecTab, () => string> = {
   artists: () => t("music.recommendedArtists"),
@@ -64,10 +65,8 @@ function RecommendedBody({ d, at }: { d: RecommendedData; at: HomeTab }) {
   );
 }
 
-export function Recommended() {
+function RecommendedPicks({ at }: { at: RecTab }) {
   const q = useApi<RecommendedData>("/recommended");
-  const show = useSearchParams()[0].get("show");
-  const at: RecTab = show === "tracks" || show === "albums" || show === "events" ? show : "artists";
   useTitle(TITLES.recommended);
   return (
     <>
@@ -78,4 +77,11 @@ export function Recommended() {
       </div>
     </>
   );
+}
+
+export function Recommended() {
+  const show = useSearchParams()[0].get("show");
+  if (show === "dismissed") return <DismissedRecommendations />;
+  const at = show === "tracks" || show === "albums" || show === "events" ? show : "artists";
+  return <RecommendedPicks at={at} />;
 }

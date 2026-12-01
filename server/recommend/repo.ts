@@ -22,6 +22,7 @@ import {
   users,
 } from "../db/schema";
 import type { TopTrack } from "../../shared/listening";
+import type { DislikeKind, DismissedRecommendation } from "../../shared/recommend";
 import { now, rid } from "../util";
 import { getJson, setJson } from "../kv";
 import { publicCols } from "../users/repo";
@@ -462,9 +463,34 @@ export async function dislikes(userId: number) {
 const dislikeVersionKey = (userId: number) => `rec-dislikes:version:${userId}`;
 export const dislikeVersion = (userId: number) => getJson<string>(dislikeVersionKey(userId));
 
-export async function setDislike(userId: number, kind: string, itemId: number, artistId: number, on: boolean) {
+export async function dismissedRecommendations(userId: number, limit: number, offset: number) {
+  const scope = eq(recDislikes.userId, userId);
+  const [items, [{ total }]] = await Promise.all([
+    db
+      .select({
+        kind: sql<DislikeKind>`${recDislikes.kind}`,
+        id: recDislikes.itemId,
+        name: sql<DismissedRecommendation["name"]>`CASE ${recDislikes.kind}
+          WHEN 'artist' THEN ${artists.name} WHEN 'album' THEN ${albums.title} ELSE ${tracks.title} END`,
+        artist: artists.name,
+        at: recDislikes.createdAt,
+      })
+      .from(recDislikes)
+      .innerJoin(artists, eq(artists.id, recDislikes.artistId))
+      .leftJoin(albums, and(eq(recDislikes.kind, "album"), eq(albums.id, recDislikes.itemId)))
+      .leftJoin(tracks, and(eq(recDislikes.kind, "track"), eq(tracks.id, recDislikes.itemId)))
+      .where(scope)
+      .orderBy(desc(recDislikes.createdAt), recDislikes.kind, recDislikes.itemId)
+      .limit(limit)
+      .offset(offset),
+    db.select({ total: count() }).from(recDislikes).where(scope),
+  ]);
+  return { items, total };
+}
+
+export async function setDislike(userId: number, kind: DislikeKind, itemId: number, artistId: number | null) {
   const key = and(eq(recDislikes.userId, userId), eq(recDislikes.kind, kind), eq(recDislikes.itemId, itemId));
-  if (on)
+  if (artistId !== null)
     await db.insert(recDislikes).values({ userId, kind, itemId, artistId, createdAt: now() }).onConflictDoNothing();
   else await db.delete(recDislikes).where(key);
   await setJson(dislikeVersionKey(userId), rid(12), 24 * 3600_000);

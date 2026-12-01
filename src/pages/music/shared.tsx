@@ -118,7 +118,7 @@ export function RemoveScrobbles({
   );
 }
 
-export type HomeTab = "home" | "artists" | "albums" | "tracks" | "events";
+export type HomeTab = "home" | "artists" | "albums" | "tracks" | "events" | "dismissed";
 
 const homeTabs = (): [HomeTab, string, string][] => [
   ["home", t("music.allRecommendations"), "/"],
@@ -126,6 +126,7 @@ const homeTabs = (): [HomeTab, string, string][] => [
   ["albums", t("music.albums"), "/recommended?show=albums"],
   ["tracks", t("music.tracks"), "/recommended?show=tracks"],
   ["events", t("music.events"), "/recommended?show=events"],
+  ["dismissed", t("music.dismissedRecommendations"), "/recommended?show=dismissed"],
 ];
 
 export function TopTabs({ children }: { children: ReactNode }) {

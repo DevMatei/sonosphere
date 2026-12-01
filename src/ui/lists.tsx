@@ -2,7 +2,20 @@ import { HeartIcon, StarIcon, DiscIcon, MusicIcon, ThumbsDownIcon, CheckIcon, Pl
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "../kit";
 import { Link, useNavigate } from "react-router-dom";
-import { ago, albumUrl, api, artistUrl, dateTime, dur, num, tagUrl, trackUrl, useAuth, userUrl } from "../lib";
+import {
+  ago,
+  albumUrl,
+  api,
+  artistUrl,
+  dateTime,
+  dur,
+  num,
+  invalidateMatching,
+  tagUrl,
+  trackUrl,
+  useAuth,
+  userUrl,
+} from "../lib";
 import { PlayButton, type PTrack } from "../player";
 import { Art, Empty, Avatar } from "./base";
 import { UserLabels } from "./user-labels";
@@ -617,6 +630,7 @@ export function Dismiss({ kind, id }: { kind: DislikeKind; id: number }) {
     setOn(!on);
     try {
       await api("/recommended/dismiss", { body: { kind, id, dismissed: !on } });
+      invalidateMatching((path) => path.startsWith("/recommended/dismissed?"));
     } catch {
       setOn(on);
     } finally {

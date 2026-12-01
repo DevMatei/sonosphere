@@ -3,6 +3,7 @@ import type { Viewer } from "../http";
 import type { FriendPlay } from "../listening/repo";
 import type { PublicUser } from "../../shared/users";
 import type { Feedback } from "../recommend/service";
+import type { DismissedRecommendation } from "../../shared/recommend";
 
 const NOW = 2_000_000_000;
 const WEEK = 7 * 86400;
@@ -40,6 +41,7 @@ const state = {
   item: null as { row: Record<string, unknown> } | null,
   itemError: null as Error | null,
   dislikes: [] as unknown[][],
+  dismissed: [] as DismissedRecommendation[],
   hit: 0,
   allowed: true,
   kv: new Map<string, unknown>(),
@@ -108,6 +110,10 @@ mock.module("../catalog/service", () => ({
   },
 }));
 mock.module("../recommend/repo", () => ({
+  dismissedRecommendations: async (userId: number, limit: number, offset: number) => {
+    state.calls.push(`dismissed:${userId}:${limit}:${offset}`);
+    return { items: state.dismissed, total: 30 };
+  },
   setDislike: async (...args: unknown[]) => {
     state.dislikes.push(args);
   },
@@ -223,6 +229,7 @@ beforeEach(() => {
   state.item = null;
   state.itemError = null;
   state.dislikes = [];
+  state.dismissed = [];
   state.hit = 0;
   state.allowed = true;
   state.kv.clear();
@@ -614,19 +621,33 @@ test("new listeners are told they have not listened yet", async () => {
 test("dismissing an item records it against its artist", async () => {
   state.item = { row: { id: 10, artistId: 55 } };
 
-  let response = await request("/api/recommended/dismiss", "POST", { kind: "album", id: 10 });
+  const response = await request("/api/recommended/dismiss", "POST", { kind: "album", id: 10 });
 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ dismissed: true });
   expect(state.calls).toEqual(["item:album:10:album"]);
-  expect(state.dislikes).toEqual([[7, "album", 10, 55, true]]);
+  expect(state.dislikes).toEqual([[7, "album", 10, 55]]);
+});
 
-  state.item = { row: { id: 3 } };
-  response = await request("/api/recommended/dismiss", "POST", { kind: "artist", id: 3, dismissed: false });
+test("undoing a dismissal does not require the item to still exist", async () => {
+  state.itemError = new HttpError(404, "contentNotFound");
+  const response = await request("/api/recommended/dismiss", "POST", { kind: "album", id: 10, dismissed: false });
 
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ dismissed: false });
-  expect(state.dislikes.at(-1)).toEqual([7, "artist", 3, 3, false]);
+  expect(state.calls).toEqual([]);
+  expect(state.dislikes).toEqual([[7, "album", 10, null]]);
+});
+
+test("dismissed recommendations are paginated for the effective viewer", async () => {
+  state.actor = { ...member, id: 8 };
+  state.dismissed = [{ kind: "album", id: 10, name: null, artist: "Unwound", at: NOW }];
+
+  const response = await request("/api/recommended/dismissed?page=2");
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ items: state.dismissed, total: 30, page: 2, limit: 25, offset: 25 });
+  expect(state.calls).toEqual(["dismissed:7:25:25"]);
 });
 
 test("dismissing rejects unknown kinds, rate limits and missing items", async () => {
@@ -690,6 +711,7 @@ test("private routes need a signed-in listener", async () => {
 
   expect((await request("/api/home/friends")).status).toBe(401);
   expect((await request("/api/recommended")).status).toBe(401);
+  expect((await request("/api/recommended/dismissed")).status).toBe(401);
   expect((await request("/api/recommended/dismiss", "POST", { kind: "album", id: 1 })).status).toBe(401);
   expect(state.calls).toEqual([]);
 });

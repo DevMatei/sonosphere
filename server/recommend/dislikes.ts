@@ -6,7 +6,7 @@ const SHARE: Record<DislikeKind, number> = { artist: 1, album: 0.5, track: 0.35 
 // fades over about a year, so taste can come back around
 const FADE = 365 * DAY;
 
-export const isDislikeKind = (v: unknown): v is DislikeKind => typeof v === "string" && v in SHARE;
+export const isDislikeKind = (v: unknown): v is DislikeKind => typeof v === "string" && Object.hasOwn(SHARE, v);
 
 export const dislikeWeight = (kind: string, at: number, now: number) =>
   isDislikeKind(kind) ? SHARE[kind] * Math.exp(-Math.max(0, now - at) / FADE) : 0;
