@@ -195,8 +195,25 @@ export function Lyrics({ track }: { track: PTrack }) {
     el.paused = !clock.playing;
     el.currentTime = clockNow(clock);
     if (!clock.playing) return;
-    const timer = setInterval(() => (el.currentTime = clockNow(clock)), 200);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sample = () => {
+      if (document.hidden) return;
+      el.currentTime = clockNow(clock);
+      timer = setTimeout(sample, 1000);
+    };
+    const visibility = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      el.currentTime = clockNow(clock);
+      // A second sample starts the element's own interpolated playback clock.
+      timer = setTimeout(sample, 200);
+    };
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibility);
+    };
   }, [ready, current, following, clock, p.state.playing, progress.position]);
 
   useEffect(() => {
