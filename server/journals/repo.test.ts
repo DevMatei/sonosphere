@@ -102,7 +102,7 @@ test("journalsWithCommentCounts preserves the total when the offset is beyond th
   state.responses = [[], [[2]]];
 
   expect(await repo.journalsWithCommentCounts(7, 10, 20)).toEqual({ items: [], total: 2 });
-  expect(state.queries.map(({ params }) => params)).toEqual([[7, 10, 20], [7]]);
+  expect(state.queries.map(({ params }) => params)).toEqual([["journal", false, 7, 10, 20], [7]]);
 });
 
 test("journalsWithCommentCounts counts live comments and folds the total into the page", async () => {

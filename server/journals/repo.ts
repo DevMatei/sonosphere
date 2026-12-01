@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
 import { journals, shouts, users } from "../db/schema";
 import { first, now } from "../util";
