@@ -4,7 +4,6 @@ import { execSync } from "node:child_process";
 import tailwind from "bun-plugin-tailwind";
 import { guestHomeShell } from "./home-shell";
 import { STAFF_BUNDLE_MARK } from "../src/admin/index";
-import "./changelog";
 import { ICONS } from "../server/icons";
 import { scalarAsset, scalarBundle } from "../server/api-reference";
 import { IMPORT_WORKER_PATH } from "../shared/import-worker";

@@ -101,7 +101,9 @@ jobs:
           git log -30 --first-parent --diff-merges=first-parent --numstat \
             --format='%x00%H%x00%cI%x00%an%x00%s%x00' HEAD -- > server/changelog/history.gitlog
           bun install --frozen-lockfile
-          CHANGELOG_GIT_LOG=server/changelog/history.gitlog SENTRY_RELEASE=$(git rev-parse HEAD) bun run build
+          CHANGELOG_GIT_LOG=server/changelog/history.gitlog bun scripts/changelog.ts
+          rm server/changelog/history.gitlog
+          SENTRY_RELEASE=$(git rev-parse HEAD) bun run build
 
       - name: Find the dependency image
         id: deps

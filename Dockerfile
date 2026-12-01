@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Packages the output of `bun run build` (dist and server/changelog/history.json), which
-# .github/workflows/publish.yml produces before invoking Docker. Run the same steps first for a manual build.
+# Packages dist and server/changelog/history.json. For a manual build, run `bun run build`
+# and `bun scripts/changelog.ts` from a Git checkout (or provide CHANGELOG_GIT_LOG).
 FROM oven/bun:1.4.5 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
@@ -19,5 +19,6 @@ COPY --link package.json ./
 COPY --link shared shared
 COPY --link server server
 COPY --link dist dist
+COPY --link server/changelog/history.json server/changelog/history.json
 ARG GIT_SHA
 ENV SENTRY_RELEASE=$GIT_SHA
