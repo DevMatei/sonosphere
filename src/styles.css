@@ -1407,7 +1407,7 @@
     font-size: 14px;
   }
   .astryx-button[data-variant="primary"]:hover {
-    background-color: var(--accent-dark);
+    background-color: var(--primary-hover);
   }
   .astryx-button[data-variant="secondary"]:hover,
   .astryx-button[data-variant="destructive"]:hover {

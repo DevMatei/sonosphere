@@ -9,7 +9,7 @@
 import { neutralTheme } from '@astryxdesign/theme-neutral';
 const themeIcons = neutralTheme["icons"];
 /**
- * sonosphere theme — built by `bunx astryx theme build`
+ * sonosphere theme — built by `bunx @astryxdesign/cli@0.7.16 theme build`
  * Import the CSS file alongside this module:
  *
  *   import { sonosphereTheme } from './sonosphere';
@@ -119,7 +119,7 @@ export const sonosphereTheme = {
     "--color-background-card": "light-dark(#ffffff, #1a1b1f)",
     "--color-background-popover": "light-dark(#ffffff, #202125)",
     "--color-background-muted": "light-dark(#f5f3ef, #141518)",
-    "--color-accent": "light-dark(#2438d6, #5468ff)",
+    "--color-accent": "light-dark(#2438d6, #4a5cf5)",
     "--color-accent-muted": "light-dark(#fbe3e1, #252b42)",
     "--color-neutral": "light-dark(#0000000F, #ffffff1A)",
     "--color-overlay": "light-dark(#00000080, #000000CC)",

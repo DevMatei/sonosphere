@@ -11,7 +11,7 @@ export const sonosphereTheme = defineTheme({
   typography: { scale: { base: 16, ratio: 1.2 }, body: FONT, heading: FONT },
   radius: { base: 0, multiplier: 0 },
   tokens: {
-    "--color-accent": ["#2438d6", "#5468ff"],
+    "--color-accent": ["#2438d6", "#4a5cf5"],
     "--color-on-accent": ["#ffffff", "#ffffff"],
     "--color-accent-muted": ["#fbe3e1", "#252b42"],
     "--color-text-accent": ["#2438d6", "#ffd257"],
