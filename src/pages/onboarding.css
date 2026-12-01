@@ -462,13 +462,12 @@
   gap: 8px;
   margin-top: 24px;
   padding: 20px;
-  background: var(--ob-paper);
-  color: var(--ob-ink);
-  color-scheme: light;
+  background: var(--card);
+  color: var(--ink);
 }
 .ob-import .ob-eyebrow {
   margin: 0;
-  color: #45413a;
+  color: var(--ink-2);
 }
 .ob-import .ob-eyebrow + .ob-import-row + .ob-eyebrow {
   margin-top: 14px;
@@ -487,7 +486,7 @@
 }
 .ob .ob-import-row p {
   margin: 0;
-  color: #45413a;
+  color: var(--ink-2);
   font-size: 15px;
 }
 
