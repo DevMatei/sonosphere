@@ -314,33 +314,52 @@ export async function discography(mbid: string): Promise<MbAlbum[]> {
   return rows.map(albumOf).filter((a) => a.title);
 }
 
-/** The names as MusicBrainz credits them, when the artist has a recording with that title. */
-export async function recorded(artistName: string, title: string): Promise<{ artist: string; title: string } | null> {
-  const r = await recordingOf(artistName, title);
-  return r && { artist: r.artist, title: r.title };
-}
+const recordingCredits = (artistName: string) => db()`
+  SELECT DISTINCT artist_credit AS id FROM artist_credit_name
+  WHERE position = 0 AND mbkey(${artistName}) <> '' AND artist IN
+    (SELECT id FROM artist WHERE key = mbkey(${artistName})
+     UNION SELECT artist FROM artist_alias WHERE key = mbkey(${artistName}))`;
+
+// Pass credits as values so the planner can account for how common the title is and how prolific the artist is.
+const recordingMatches = (credits: number[], title: string) => db()`
+  FROM recording r JOIN recording_top rt ON rt.id = r.id
+  JOIN artist_credit_name acn ON acn.artist_credit = r.artist_credit AND acn.position = 0
+  JOIN artist a ON a.id = acn.artist
+  WHERE r.artist_credit IN ${db()(credits)} AND mbkey(${title}) <> ''
+    AND r.key = mbkey(${title}) AND rt.key = mbkey(${title})`;
 
 export type Recording = { mbid: string; title: string; artist: string; artistMbid: string };
 
 /** The most played recording MusicBrainz has with that artist and title. */
 export async function recordingOf(artistName: string, title: string): Promise<Recording | null> {
-  // Credits go in as values: in one query the planner can't see how common the title or how prolific the artist
-  // is, and a title like "Intro" then reads every recording that has it.
-  const credits = await db()<{ id: number }[]>`
-    SELECT DISTINCT artist_credit AS id FROM artist_credit_name
-    WHERE position = 0 AND mbkey(${artistName}) <> '' AND artist IN
-      (SELECT id FROM artist WHERE key = mbkey(${artistName})
-       UNION SELECT artist FROM artist_alias WHERE key = mbkey(${artistName}))`;
+  const credits = await db()<{ id: number }[]>`${recordingCredits(artistName)}`;
   if (!credits.length) return null;
   const [r] = await db()<Recording[]>`
     SELECT r.gid::text AS mbid, r.name AS title, acn.name AS artist, a.gid::text AS "artistMbid"
-    FROM recording r JOIN recording_top rt ON rt.id = r.id
-    JOIN artist_credit_name acn ON acn.artist_credit = r.artist_credit AND acn.position = 0
-    JOIN artist a ON a.id = acn.artist
-    WHERE r.artist_credit IN ${db()(credits.map((c) => c.id))} AND mbkey(${title}) <> ''
-      AND r.key = mbkey(${title}) AND rt.key = mbkey(${title})
+    ${recordingMatches(
+      credits.map((c) => c.id),
+      title
+    )}
     ORDER BY rt.n DESC LIMIT 1`;
   return r ? { ...r, title: tidy(r.title), artist: tidy(r.artist) } : null;
+}
+
+type RecordingNames = Pick<Recording, "artist" | "title">;
+
+/** The best split recording, but only when the submitted artist and full title are unknown. */
+export async function recordingCorrection(sent: RecordingNames, split: RecordingNames): Promise<RecordingNames | null> {
+  const [credits] = await db()<{ split: number[]; sent: number[] }[]>`
+    SELECT ARRAY(${recordingCredits(split.artist)}) AS split, ARRAY(${recordingCredits(sent.artist)}) AS sent`;
+  if (!credits?.split.length) return null;
+  const sentMatch = credits.sent.length
+    ? db()`AND NOT EXISTS (SELECT 1 ${recordingMatches(credits.sent, sent.title)})`
+    : db()``;
+  const [r] = await db()<RecordingNames[]>`
+    SELECT r.name AS title, acn.name AS artist
+    ${recordingMatches(credits.split, split.title)}
+    ${sentMatch}
+    ORDER BY rt.n DESC LIMIT 1`;
+  return r ? { title: tidy(r.title), artist: tidy(r.artist) } : null;
 }
 
 export const track = (artistName: string, title: string) => orUnfeat(title, (t) => trackAs(artistName, t));

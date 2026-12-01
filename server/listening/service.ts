@@ -57,8 +57,8 @@ export async function unscramble(artist: string, track: string): Promise<{ artis
   if (!mbdb.available()) return null;
   let found: { artist: string; track: string } | null = null;
   try {
-    const real = await mbdb.recorded(m[1]!, m[2]!);
-    if (real && !(await mbdb.recorded(artist, track))) found = { artist: real.artist, track: real.title };
+    const real = await mbdb.recordingCorrection({ artist, title: track }, { artist: m[1]!, title: m[2]! });
+    if (real) found = { artist: real.artist, track: real.title };
   } catch (e) {
     if (mbdb.isConnectionError(e)) mbdb.pause(e);
     else {
