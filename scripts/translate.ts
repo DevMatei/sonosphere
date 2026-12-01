@@ -40,7 +40,7 @@ const CONCURRENCY = 3;
 const RETRIES = 3;
 const ATTEMPT_TIMEOUT_MS = 20_000;
 const unavailable = new AbortController();
-let unavailableResponses = 0;
+let unavailableStreak = 0;
 
 type Job = { locale: Exclude<Locale, "en">; ns: string; key: string; form?: string; text: string };
 
@@ -65,14 +65,23 @@ async function translate(text: string, target: string): Promise<string> {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` },
         body: JSON.stringify({ sourceLang: "EN", targetLang: target, text: masked }),
       });
-      if (res.status === 503 && ++unavailableResponses >= 3) {
-        unavailable.abort(new Error("Translation service returned HTTP 503 three times"));
+      // Long runs see the odd 503; only a streak of them means the service is down.
+      if (res.status === 503) {
+        if (++unavailableStreak >= 10) {
+          unavailable.abort(new Error("Translation service returned HTTP 503 ten times in a row"));
+        }
+        unavailable.signal.throwIfAborted();
+        await Bun.sleep(2000 * (attempt + 1));
       }
-      unavailable.signal.throwIfAborted();
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      unavailableStreak = 0;
       const json = await res.json();
       if (json.code !== 200 || typeof json.data !== "string") throw new Error(JSON.stringify(json));
-      const out = json.data.replace(/<x(\d+)>/g, (_: string, i: string) => tokens[Number(i)]);
+      // The translator sometimes drops the brackets and returns a bare x0.
+      const out = json.data.replace(
+        /<x(\d+)>|\bx(\d+)\b/g,
+        (match: string, a?: string, b?: string) => tokens[Number(a ?? b)] ?? match
+      );
       if (placeholders(out) !== placeholders(text)) throw new Error(`placeholders lost: ${out}`);
       return out;
     } catch (err) {
@@ -216,7 +225,7 @@ async function main() {
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
   if (unavailable.signal.aborted) {
-    log.error("translation stopped after three HTTP 503 responses");
+    log.error("translation stopped after ten HTTP 503 responses in a row");
     process.exitCode = 1;
     return;
   }
