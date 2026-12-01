@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { periodOptions, titleOptions } from "../../charts/constants";
 import { settingsLines } from "../../charts/options";
 import { t } from "../../i18n";
@@ -106,6 +106,16 @@ function Fold({ title, open, children }: { title: string; open: boolean; childre
     </details>
   );
 }
+
+const ChartPlaceholder = memo(function ChartPlaceholder({ cols, rows }: { cols: number; rows: number }) {
+  return (
+    <div className="cm-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }} aria-hidden>
+      {Array.from({ length: cols * rows }, (_, i) => (
+        <span key={i} />
+      ))}
+    </div>
+  );
+});
 
 export function ChartMaker() {
   const { me } = useAuth();
@@ -304,11 +314,7 @@ export function ChartMaker() {
               {chart ? (
                 <img src={chart.url} width={chart.width} height={chart.height} alt={t("music.chartGenerated")} />
               ) : (
-                <div className="cm-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }} aria-hidden>
-                  {Array.from({ length: cols * rows }, (_, i) => (
-                    <span key={i} />
-                  ))}
-                </div>
+                <ChartPlaceholder cols={cols} rows={rows} />
               )}
             </div>
             {!chart && <p className="text-site-muted">{t("music.chartPlaceholder")}</p>}
