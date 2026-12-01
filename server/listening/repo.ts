@@ -29,6 +29,7 @@ import {
   artists,
   importJobs,
   lovedTracks,
+  meta,
   nowPlaying as playing,
   scrobbles,
   taggings,
@@ -1833,6 +1834,9 @@ export async function playedTags(
 }
 
 const TALLY_REBUILD_USERS = 500;
+const TALLY_VERIFY_USERS = 50;
+const TALLY_VERIFY_BUDGET = 8 * 60_000;
+const TALLY_VERIFY_CURSOR = "tallies_verified_through";
 
 // triggers normally keep the running totals in step with the scrobble log
 type TxRunner = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
@@ -1846,17 +1850,24 @@ async function rebuildTallies(conn: Conn = db, run: TxRunner = transactRetry): P
     ORDER BY id
   `);
   for (let i = 0; i < rows.length; i += TALLY_REBUILD_USERS) {
-    const chunk = rows.slice(i, i + TALLY_REBUILD_USERS).map((row) => row.id);
-    const users = sql`(${sql.join(
-      chunk.map((id) => sql`${id}::int`),
-      sql`, `
-    )})`;
-    await run(async (tx) => {
-      // Not every scrobble write takes the change lock, so only a table lock keeps a chunk from racing them; it still
-      // lets readers through.
-      await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
-      await tx.delete(userArtists).where(inArray(userArtists.userId, chunk));
-      await tx.execute(sql`
+    await rebuildTallyUsers(
+      rows.slice(i, i + TALLY_REBUILD_USERS).map((row) => row.id),
+      run
+    );
+  }
+}
+
+async function rebuildTallyUsers(chunk: number[], run: TxRunner) {
+  const users = sql`(${sql.join(
+    chunk.map((id) => sql`${id}::int`),
+    sql`, `
+  )})`;
+  await run(async (tx) => {
+    // Not every scrobble write takes the change lock, so only a table lock keeps a chunk from racing them; it still
+    // lets readers through.
+    await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
+    await tx.delete(userArtists).where(inArray(userArtists.userId, chunk));
+    await tx.execute(sql`
         INSERT INTO ${userArtists} (user_id, artist_id, plays)
         SELECT user_id, artist_id, count(*) FROM (
           SELECT user_id, artist_id FROM ${scrobbles} WHERE user_id IN ${users}
@@ -1864,32 +1875,57 @@ async function rebuildTallies(conn: Conn = db, run: TxRunner = transactRetry): P
           SELECT s.user_id, c.artist_id FROM ${scrobbles} s JOIN ${trackArtists} c ON c.track_id = s.track_id
           WHERE s.user_id IN ${users}
         ) AS p GROUP BY user_id, artist_id`);
-      await tx.delete(userAlbums).where(inArray(userAlbums.userId, chunk));
-      await tx.execute(sql`
+    await tx.delete(userAlbums).where(inArray(userAlbums.userId, chunk));
+    await tx.execute(sql`
         INSERT INTO ${userAlbums} (user_id, album_id, plays)
         SELECT user_id, album_id, count(*) FROM ${scrobbles}
         WHERE user_id IN ${users} AND album_id IS NOT NULL
         GROUP BY user_id, album_id`);
-      await tx.delete(userTracks).where(inArray(userTracks.userId, chunk));
-      await tx.execute(sql`
+    await tx.delete(userTracks).where(inArray(userTracks.userId, chunk));
+    await tx.execute(sql`
         INSERT INTO ${userTracks} (user_id, track_id, plays)
         SELECT user_id, track_id, count(*) FROM ${scrobbles}
         WHERE user_id IN ${users}
         GROUP BY user_id, track_id`);
-    });
-  }
+  });
 }
 
-async function talliesNeedRebuild(conn: Conn): Promise<boolean> {
-  const logged = await total(conn.select({ c: count() }).from(scrobbles));
-  const sum = (plays: typeof userArtists.plays | typeof userTracks.plays) => sql<number>`COALESCE(SUM(${plays}), 0)`;
-  const credited = await total(
-    conn.select({ c: count() }).from(scrobbles).innerJoin(trackArtists, eq(trackArtists.trackId, scrobbles.trackId))
-  );
-  const artistPlays = await total(conn.select({ c: sum(userArtists.plays) }).from(userArtists));
-  if (artistPlays !== logged + credited) return true;
-  const trackPlays = await total(conn.select({ c: sum(userTracks.plays) }).from(userTracks));
-  return trackPlays !== logged;
+async function tallyDrift(conn: Conn, ids: number[]) {
+  return conn.execute<{ id: number }>(sql`
+    WITH plays AS MATERIALIZED (
+      SELECT user_id, track_id, artist_id, album_id, count(*) AS n
+      FROM ${scrobbles}
+      WHERE ${inArray(scrobbles.userId, ids)}
+      GROUP BY user_id, track_id, artist_id, album_id
+    ), artist_plays AS (
+      SELECT user_id, artist_id, n FROM plays
+      UNION ALL
+      SELECT p.user_id, c.artist_id, p.n FROM plays p
+      JOIN ${trackArtists} c ON c.track_id = p.track_id
+    ), expected AS (
+      SELECT 'artist' AS kind, user_id, artist_id AS item_id, sum(n) AS plays
+      FROM artist_plays GROUP BY user_id, artist_id
+      UNION ALL
+      SELECT 'album', user_id, album_id, sum(n)
+      FROM plays WHERE album_id IS NOT NULL GROUP BY user_id, album_id
+      UNION ALL
+      SELECT 'track', user_id, track_id, sum(n)
+      FROM plays GROUP BY user_id, track_id
+    ), actual AS (
+      SELECT 'artist' AS kind, user_id, artist_id AS item_id, plays
+      FROM ${userArtists} WHERE ${inArray(userArtists.userId, ids)}
+      UNION ALL
+      SELECT 'album', user_id, album_id, plays
+      FROM ${userAlbums} WHERE ${inArray(userAlbums.userId, ids)}
+      UNION ALL
+      SELECT 'track', user_id, track_id, plays
+      FROM ${userTracks} WHERE ${inArray(userTracks.userId, ids)}
+    )
+    SELECT DISTINCT user_id AS id
+    FROM expected FULL JOIN actual USING (kind, user_id, item_id)
+    WHERE expected.plays IS DISTINCT FROM actual.plays
+    ORDER BY id
+  `);
 }
 
 /** Cheap boot check: rebuild only when scrobbles exist but no tally rows were restored with them. */
@@ -1903,7 +1939,34 @@ export async function ensureTallies(): Promise<void> {
 
 /** Full validation and repair, for maintenance runs rather than every boot. */
 export async function verifyTallies(conn: Conn = db, run: TxRunner = transactRetry): Promise<void> {
-  if (await talliesNeedRebuild(conn)) await rebuildTallies(conn, run);
+  const [saved] = await conn.select({ value: meta.value }).from(meta).where(eq(meta.key, TALLY_VERIFY_CURSOR));
+  let cursor = Number(saved?.value) || 0;
+  const until = performance.now() + TALLY_VERIFY_BUDGET;
+  while (performance.now() < until) {
+    const page = await conn
+      .select({ id: users.id })
+      .from(users)
+      .where(gt(users.id, cursor))
+      .orderBy(users.id)
+      .limit(TALLY_VERIFY_USERS);
+    if (page.length) {
+      const drift = await tallyDrift(
+        conn,
+        page.map(({ id }) => id)
+      );
+      if (drift.length)
+        await rebuildTallyUsers(
+          drift.map(({ id }) => id),
+          run
+        );
+    }
+    cursor = page.length === TALLY_VERIFY_USERS ? page.at(-1)!.id : 0;
+    await conn
+      .insert(meta)
+      .values({ key: TALLY_VERIFY_CURSOR, value: String(cursor) })
+      .onConflictDoUpdate({ target: meta.key, set: { value: String(cursor) } });
+    if (!cursor) return;
+  }
 }
 
 export type Scrobble = typeof scrobbles.$inferSelect;

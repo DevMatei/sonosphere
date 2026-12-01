@@ -254,6 +254,35 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     });
   });
 
+  test("repairs album drift and offsetting track tally errors", async () => {
+    const user = await listener("tally-repair");
+    await service.scrobbleMany(
+      user.id,
+      [0, 1, 2, 3].map((i) => ({
+        ...song,
+        track: i < 2 ? "First tally track" : "Second tally track",
+        timestamp: AT + i,
+      })),
+      "import"
+    );
+    const before = await tallies(user.id);
+    const [first, second] = before.track;
+    await db
+      .update(userTracks)
+      .set({ plays: 1 })
+      .where(and(eq(userTracks.userId, user.id), eq(userTracks.trackId, first!.id)));
+    await db
+      .update(userTracks)
+      .set({ plays: 3 })
+      .where(and(eq(userTracks.userId, user.id), eq(userTracks.trackId, second!.id)));
+    await db.update(userAlbums).set({ plays: 1 }).where(eq(userAlbums.userId, user.id));
+    await repo.verifyTallies();
+    const after = await tallies(user.id);
+    expect(after.album).toEqual(before.album);
+    expect(after.track).toHaveLength(before.track.length);
+    expect(after.track).toEqual(expect.arrayContaining(before.track));
+  });
+
   test("restores ListenBrainz feedback that precedes its play mapping in another slice", async () => {
     const user = await listener("early-feedback");
     const recordingMbid = crypto.randomUUID();
