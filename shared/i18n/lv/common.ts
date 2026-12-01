@@ -257,4 +257,5 @@ export default {
   home: "Sākums",
   mainNavigation: "Galvenā lapa",
   sonosphereHome: "Sonosphere sākumlapa",
+  moreNavigation: "Vairāk lappušu",
 } satisfies Translation<typeof en>;

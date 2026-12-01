@@ -257,4 +257,5 @@ export default {
   home: "ホーム",
   mainNavigation: "メイン",
   sonosphereHome: "Sonosphere ホーム",
+  moreNavigation: "その他のページ",
 } satisfies Translation<typeof en>;
