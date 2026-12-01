@@ -629,21 +629,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return pending;
   };
 
-  const loadMusicAudio = (url: string, at: number): Promise<boolean> =>
+  const loadMusicAudio = (url: string, at: number, signal?: AbortSignal): Promise<boolean> =>
     new Promise((resolve) => {
       const player = audio.current;
-      if (!player) return resolve(false);
+      if (!player || signal?.aborted) return resolve(false);
       let done = false;
       const finish = (ok: boolean) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        signal?.removeEventListener("abort", failed);
         player.removeEventListener("loadedmetadata", ready);
         player.removeEventListener("error", failed);
         resolve(ok);
       };
       const ready = () => {
-        if (done) return;
+        if (done || signal?.aborted || player.readyState < 1) return;
         if (at > 0) {
           try {
             player.currentTime = at;
@@ -655,6 +656,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       };
       const failed = () => finish(false);
       const timer = setTimeout(() => (player.readyState >= 1 ? ready() : finish(false)), 15_000);
+      signal?.addEventListener("abort", failed, { once: true });
       player.addEventListener("loadedmetadata", ready);
       player.addEventListener("error", failed);
       player.src = url;
@@ -811,7 +813,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (stale()) return false;
         if (matches === null) directOff.current = true;
         else if (!matches.length) return false;
-        else if (await loadMusicAudio(musicStreamUrl(auth, matches[0]!.id), from.current)) {
+        else if (await loadMusicAudio(musicStreamUrl(auth, matches[0]!.id), from.current, signal)) {
           if (stale()) return false;
           markMusic(
             t,
@@ -827,7 +829,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         signal,
       }).catch(() => null);
       if (!source || stale()) return false;
-      if (!(await loadMusicAudio(source.proxy, from.current))) return false;
+      if (!(await loadMusicAudio(source.proxy, from.current, signal))) return false;
       if (stale()) return false;
       markMusic(t, false, source.albumUrl, null);
       return true;
@@ -1239,12 +1241,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!s.music?.direct) return giveUp();
     // the browser lost the server: try the same track through the proxy before another source
     setState((v) => ({ ...v, status: "finding", playing: false }));
-    api<MusicSource>(`/music/source${qs({ artist: track.artist, track: track.title })}`, {
-      signal: lookup.current?.signal,
-    })
+    const signal = lookup.current?.signal;
+    api<MusicSource>(`/music/source${qs({ artist: track.artist, track: track.title })}`, { signal })
       .then(async (source) => {
         if (run.current.token !== token) return true;
-        if (!(await loadMusicAudio(source.proxy, at))) return false;
+        if (!(await loadMusicAudio(source.proxy, at, signal))) return false;
         if (run.current.token !== token) return true;
         markMusic(track, false, source.albumUrl, null);
         return true;
