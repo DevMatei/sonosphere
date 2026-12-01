@@ -172,9 +172,12 @@ jobs:
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
       - run: bun run test:ci --reporter=junit --reporter-outfile=junit.xml
+        id: tests
         timeout-minutes: 4
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
+        with:
+          outcome: ${{ steps.tests.outcome }}
 
   deployment-regressions:
     needs: changes
@@ -298,6 +301,7 @@ jobs:
           SQL
 
       - name: PostgreSQL regressions
+        id: postgres-tests
         run: bun --no-env-file test --reporter=junit --reporter-outfile=postgres.xml server/db/postgres.test.ts
         timeout-minutes: 4
         env:
@@ -307,8 +311,10 @@ jobs:
         with:
           suite: postgres
           path: postgres.xml
+          outcome: ${{ steps.postgres-tests.outcome }}
 
       - name: Background jobs
+        id: background-tests
         if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
         run: bun --no-env-file test --reporter=junit --reporter-outfile=background-jobs.xml server/background-jobs.integration.test.ts
         timeout-minutes: 3
@@ -321,8 +327,10 @@ jobs:
         with:
           suite: background-jobs
           path: background-jobs.xml
+          outcome: ${{ steps.background-tests.outcome }}
 
       - name: Social regressions
+        id: social-tests
         if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
         run: bun --no-env-file test --reporter=junit --reporter-outfile=social-regressions.xml server/social.integration.test.ts
         timeout-minutes: 4
@@ -333,8 +341,10 @@ jobs:
         with:
           suite: social-regressions
           path: social-regressions.xml
+          outcome: ${{ steps.social-tests.outcome }}
 
       - name: Catalog regressions
+        id: catalog-tests
         if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
         run: bun --no-env-file test --reporter=junit --reporter-outfile=catalog-regressions.xml server/catalog/catalog.integration.test.ts
         timeout-minutes: 3
@@ -345,6 +355,7 @@ jobs:
         with:
           suite: catalog-regressions
           path: catalog-regressions.xml
+          outcome: ${{ steps.catalog-tests.outcome }}
 
   database-load:
     needs: changes
@@ -385,12 +396,15 @@ jobs:
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
       - run: bun test --reporter=junit --reporter-outfile=junit.xml server/db/load.test.ts
+        id: tests
         timeout-minutes: 5
         env:
           SONOSPHERE_PERF_DATABASE_URL: postgres://postgres:perf@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_perf
           SONOSPHERE_PERF_VALKEY_URL: redis://127.0.0.1:${{ job.services.valkey.ports['6379'] }}
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
+        with:
+          outcome: ${{ steps.tests.outcome }}
 
   listening-regressions:
     needs: changes
@@ -422,11 +436,14 @@ jobs:
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
       - run: bun test --reporter=junit --reporter-outfile=junit.xml server/listening/regressions.test.ts
+        id: tests
         timeout-minutes: 4
         env:
           LISTENING_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_listening_test
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
+        with:
+          outcome: ${{ steps.tests.outcome }}
 
   auth-regression:
     needs: changes
@@ -457,11 +474,14 @@ jobs:
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
       - run: bun --no-env-file test --isolate --reporter=junit --reporter-outfile=junit.xml server/auth/routes.integration.test.ts server/auth/valkey.integration.test.ts
+        id: tests
         timeout-minutes: 4
         env:
           AUTH_TEST_DATABASE_URL: postgres://sonosphere_test:sonosphere_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/sonosphere_auth_test
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
+        with:
+          outcome: ${{ steps.tests.outcome }}
 
   browser:
     needs: changes
@@ -501,6 +521,7 @@ jobs:
       - run: bun --bun e2e/node_modules/.bin/playwright install --with-deps chromium
         timeout-minutes: 5
       - run: bun --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts --reporter=line,junit
+        id: tests
         timeout-minutes: 8
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit.xml
@@ -514,3 +535,5 @@ jobs:
 
       - uses: ./.github/actions/test-report
         if: ${{ !cancelled() }}
+        with:
+          outcome: ${{ steps.tests.outcome }}

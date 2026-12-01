@@ -7,6 +7,8 @@ inputs:
   path:
     description: Path to the JUnit report
     default: junit.xml
+  outcome:
+    description: Outcome of the step expected to produce the report
 runs:
   using: composite
   steps:
@@ -14,8 +16,9 @@ runs:
       with:
         name: test-report-${{ inputs.suite || github.job }}
         path: ${{ inputs.path }}
-        if-no-files-found: ignore
+        if-no-files-found: warn
     - shell: bash
       env:
         REPORT_PATH: ${{ inputs.path }}
-      run: python3 scripts/test-summary.py "$REPORT_PATH" >> "$GITHUB_STEP_SUMMARY"
+        TEST_OUTCOME: ${{ inputs.outcome }}
+      run: python3 scripts/test-summary.py "$REPORT_PATH" "$TEST_OUTCOME" >> "$GITHUB_STEP_SUMMARY"

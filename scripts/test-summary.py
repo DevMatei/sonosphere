@@ -6,6 +6,15 @@ from xml.etree import ElementTree
 
 report = Path(sys.argv[1])
 if not report.is_file():
+    outcome = sys.argv[2] if len(sys.argv) > 2 else ''
+    if outcome == 'success':
+        print('Tests succeeded, but the expected JUnit report was not produced.')
+    elif outcome in ('skipped', 'cancelled'):
+        print(f'No JUnit report: the test step was {outcome}.')
+    elif outcome == 'failure':
+        print('The test step failed before producing a JUnit report.')
+    else:
+        print('The expected JUnit report was not produced.')
     sys.exit(0)
 
 try:
