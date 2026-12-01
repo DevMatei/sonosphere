@@ -150,21 +150,47 @@ router.get<StaffUserPage>("/api/admin/users/:name", async (c) => {
   const me = staff(c);
   const u = await requireUser(c.params[0]!);
   const id = u.id;
-  const shouts = await repo.recentShouts(id, 5);
-  const pages = await pagesOf(shouts.map((s) => ({ type: s.targetType, id: s.targetId })));
-  const recentShouts = shouts.map((s) => ({
-    id: s.id,
-    body: s.body,
-    createdAt: s.createdAt,
-    where: pages.get(`${s.targetType}:${s.targetId}`) ?? null,
-  }));
+  const admin = isAdmin(me);
+  const [
+    configuredAdmins,
+    summary,
+    ips,
+    lastScrobble,
+    reportsAgainst,
+    reportsBy,
+    recentShouts,
+    history,
+    dm,
+    trust,
+    notes,
+  ] = await Promise.all([
+    configAdminIds(),
+    repo.userSummary(id),
+    admin ? ipsOf(id) : undefined,
+    repo.lastScrobbleOf(id),
+    repo.reportsAgainst(u),
+    repo.reportsBy(id),
+    repo.recentShouts(id, 5).then(async (shouts) => {
+      const pages = await pagesOf(shouts.map((s) => ({ type: s.targetType, id: s.targetId })));
+      return shouts.map((s) => ({
+        id: s.id,
+        body: s.body,
+        createdAt: s.createdAt,
+        where: pages.get(`${s.targetType}:${s.targetId}`) ?? null,
+      }));
+    }),
+    repo.userHistory(id, 50),
+    repo.dmActivity(u, now()),
+    standing(u),
+    repo.notesOn(id),
+  ]);
   return {
     user: {
       ...userAppearance(u),
       id,
       username: u.username,
       realname: u.realname,
-      email: isAdmin(me) ? u.email : undefined,
+      email: admin ? u.email : undefined,
       country: u.country,
       about: u.about,
       image: u.imageId,
@@ -178,20 +204,20 @@ router.get<StaffUserPage>("/api/admin/users/:name", async (c) => {
       emailVerifiedAt: u.emailVerifiedAt,
       placeholder: placeholder(u),
       unconfirmed: unconfirmed(u),
-      configAdmin: (await configAdminIds()).includes(u.id),
+      configAdmin: configuredAdmins.includes(id),
       self: id === me.id,
     },
-    ...(await repo.userSummary(id)),
-    seen: isAdmin(me) ? seenOf(u) : undefined,
-    ips: isAdmin(me) ? await ipsOf(id) : undefined,
-    lastScrobble: await repo.lastScrobbleOf(id),
-    reportsAgainst: await repo.reportsAgainst(u),
-    reportsBy: await repo.reportsBy(id),
+    ...summary,
+    seen: admin ? seenOf(u) : undefined,
+    ips,
+    lastScrobble,
+    reportsAgainst,
+    reportsBy,
     recentShouts,
-    history: await repo.userHistory(id, 50),
-    dm: await repo.dmActivity(u, now()),
-    trust: await standing(u),
-    notes: await repo.notesOn(id),
+    history,
+    dm,
+    trust,
+    notes,
   };
 });
 
