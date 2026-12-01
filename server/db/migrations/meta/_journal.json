@@ -1114,6 +1114,13 @@
       "when": 1796161556336,
       "tag": "0158_demonic_marauders",
       "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1796161622691,
+      "tag": "0159_dark_vision",
+      "breakpoints": true
     }
   ]
 }
