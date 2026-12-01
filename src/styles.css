@@ -5424,11 +5424,13 @@
     content: "";
     position: absolute;
     top: 0;
-    inset-inline-end: 0;
-    width: 100vw;
-    height: 1px;
-    background: var(--line);
+    inset-inline: 0;
+    border-top: 1px solid;
+    border-image: linear-gradient(var(--line), var(--line)) 1 / 1px 0 0 / 0 0 0 100vw;
     pointer-events: none;
+  }
+  [dir="rtl"] :is(.home-page, .search-page) .cols > .main::before {
+    border-image-outset: 0 100vw 0 0;
   }
   @media (max-width: 900px) {
     .home-page .cols > .main::before,
