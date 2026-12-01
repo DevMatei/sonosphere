@@ -452,25 +452,32 @@ export async function tagsUsedBy(
 
 export async function taggedBy(userId: number, tagId: number, limit: number, offset: number) {
   const filter = and(eq(taggings.userId, userId), eq(taggings.tagId, tagId));
-  const total = await db.$count(taggings, filter);
-  if (offset >= total) return { items: [], total };
-
+  const page = db
+    .$with("tagged_page")
+    .as(
+      db
+        .select({ itemType: taggings.itemType, itemId: taggings.itemId, createdAt: taggings.createdAt })
+        .from(taggings)
+        .where(filter)
+        .orderBy(desc(taggings.createdAt), taggings.itemType, taggings.itemId)
+        .limit(limit)
+        .offset(offset)
+    );
   const artist = alias(artists, "item_artist");
-  const items: TaggedItem[] = await db
+  const rows = db
+    .with(page)
     .select({
-      type: taggings.itemType,
-      id: taggings.itemId,
+      type: page.itemType,
+      id: page.itemId,
       name: sql<string | null>`COALESCE(${artists.name}, ${albums.title}, ${tracks.title})`,
       artist: artist.name,
     })
-    .from(taggings)
-    .leftJoin(artists, and(eq(taggings.itemType, "artist"), eq(artists.id, taggings.itemId)))
-    .leftJoin(albums, and(eq(taggings.itemType, "album"), eq(albums.id, taggings.itemId)))
-    .leftJoin(tracks, and(eq(taggings.itemType, "track"), eq(tracks.id, taggings.itemId)))
+    .from(page)
+    .leftJoin(artists, and(eq(page.itemType, "artist"), eq(artists.id, page.itemId)))
+    .leftJoin(albums, and(eq(page.itemType, "album"), eq(albums.id, page.itemId)))
+    .leftJoin(tracks, and(eq(page.itemType, "track"), eq(tracks.id, page.itemId)))
     .leftJoin(artist, eq(artist.id, sql`COALESCE(${albums.artistId}, ${tracks.artistId})`))
-    .where(filter)
-    .orderBy(sql`${taggings.createdAt} DESC NULLS LAST`, taggings.itemType, taggings.itemId)
-    .limit(limit)
-    .offset(offset);
+    .orderBy(desc(page.createdAt), page.itemType, page.itemId);
+  const [total, items]: [number, TaggedItem[]] = await Promise.all([db.$count(taggings, filter), rows]);
   return { items, total };
 }
