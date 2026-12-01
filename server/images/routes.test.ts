@@ -14,6 +14,7 @@ const member = {
 const state = {
   user: member as Viewer | null,
   actor: member as Viewer | null,
+  viewerCalls: 0,
   attempt: true,
   hits: 0,
   hitWindowsWait: 0,
@@ -65,7 +66,10 @@ const state = {
 };
 
 mock.module("../auth/session", () => ({
-  viewerOf: async () => ({ user: state.user, actor: state.actor }),
+  viewerOf: async () => {
+    state.viewerCalls++;
+    return { user: state.user, actor: state.actor };
+  },
   impersonating: (user: Viewer | null, actor: Viewer | null) => !!user && !!actor && user.id !== actor.id,
   tokenOf: () => "",
 }));
@@ -239,6 +243,7 @@ function request(path: string, method = "GET", body?: Uint8Array | Record<string
 const bytes = (text: string) => new TextEncoder().encode(text);
 
 beforeEach(() => {
+  state.viewerCalls = 0;
   state.user = member;
   state.actor = member;
   state.attempt = true;
@@ -338,10 +343,15 @@ test("large stored pictures are cached instead of read from the object store aga
   state.storeData.set("img/large.webp", new Uint8Array(200_000).fill(1));
 
   const first = await request(`/api/image/${id(9)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.209" });
-  const second = await request(`/api/image/${id(9)}`, "GET", undefined, { "x-forwarded-for": "203.0.113.210" });
+  const second = await request(`/api/image/${id(9)}`, "GET", undefined, {
+    "x-forwarded-for": "203.0.113.210",
+    cookie: "spin_session=test-session",
+  });
 
   expect(first.status).toBe(200);
   expect(second.status).toBe(200);
+  expect(second.headers.get("etag")).toBe(first.headers.get("etag"));
+  expect(state.viewerCalls).toBe(0);
   expect(state.findImageCalls).toEqual([id(9)]);
 });
 

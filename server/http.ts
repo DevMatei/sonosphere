@@ -49,7 +49,7 @@ type Options = {
   /** Refuse writes whose body is not JSON. */
   jsonOnly?: boolean;
 };
-type RouteOptions = { edgeMaxAge?: number; bodyLimit?: number };
+type RouteOptions = { edgeMaxAge?: number; bodyLimit?: number; sessionless?: boolean };
 type Route = {
   method: Method;
   re: RegExp;
@@ -58,6 +58,7 @@ type Route = {
   jsonOnly: boolean;
   bodyLimit: number;
   edgeMaxAge?: number;
+  sessionless: boolean;
 };
 
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
@@ -80,6 +81,7 @@ export class Router {
       jsonOnly: !!this.opts.jsonOnly,
       bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT,
       edgeMaxAge: options.edgeMaxAge,
+      sessionless: method === "GET" && !!options.sessionless,
     });
   }
   include(...others: Router[]) {
@@ -107,7 +109,7 @@ export class Router {
       for (const r of this.index.candidates(req.method, url.pathname)) {
         const m = r.re.exec(url.pathname);
         if (!m) continue;
-        const { user, actor } = await viewerOf(req);
+        const { user, actor } = r.sessionless ? { user: null, actor: null } : await viewerOf(req);
         await budget(req, user, url.pathname);
         // the body and query are left out: they can carry passwords and tokens
         if (req.method !== "GET" && url.pathname !== "/api/me/stop-impersonating" && impersonating(user, actor)) {

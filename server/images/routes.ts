@@ -202,13 +202,17 @@ export async function picture(id: string, small: boolean): Promise<CachedPicture
   return pending;
 }
 
-router.get("/api/image/:id", async (c) => {
-  if (!(await allowPicture(ipOf(c.req)))) fail(429, "tooManyRequests");
-  const id = c.params[0] ?? "";
-  if (!/^[0-9a-f]{32}$/.test(id)) missing("imageNotFound");
-  const pic = (await picture(id, c.q.get("s") === "small")) ?? missing("imageNotFound");
-  return revalidate(c.req, pic.data, pic.etag, { "Content-Type": pic.mime, ...IMMUTABLE });
-});
+router.get(
+  "/api/image/:id",
+  async (c) => {
+    if (!(await allowPicture(ipOf(c.req)))) fail(429, "tooManyRequests");
+    const id = c.params[0] ?? "";
+    if (!/^[0-9a-f]{32}$/.test(id)) missing("imageNotFound");
+    const pic = (await picture(id, c.q.get("s") === "small")) ?? missing("imageNotFound");
+    return revalidate(c.req, pic.data, pic.etag, { "Content-Type": pic.mime, ...IMMUTABLE });
+  },
+  { sessionless: true }
+);
 
 // album art the player found on Spotify, given an address of ours like every other picture
 router.post<ImageSaved>("/api/image/art", async (c) => {
