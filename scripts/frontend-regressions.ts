@@ -249,16 +249,33 @@ async function localeFallbacks() {
   );
 }
 
-try {
+async function waitForDriver() {
   const output = driver.stdout.getReader();
+  const decoder = new TextDecoder();
   let startup = "";
-  while (!driverUrl) {
-    const { done, value } = await output.read();
-    assert(!done, `ChromeDriver exited at startup: ${startup}`);
-    startup += new TextDecoder().decode(value);
-    const port = startup.match(/started successfully on port (\d+)/i)?.[1];
-    if (port) driverUrl = `http://127.0.0.1:${port}`;
+  const readPort = async () => {
+    while (true) {
+      const { done, value } = await output.read();
+      assert(!done, `ChromeDriver exited at startup: ${startup}`);
+      const next = startup + decoder.decode(value, { stream: true });
+      startup = next.slice(-4096);
+      const port = next.match(/started successfully on port (\d+)/i)?.[1];
+      if (port) return `http://127.0.0.1:${port}`;
+    }
+  };
+  const deadline = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    deadline.reject(new Error(`ChromeDriver did not start within 15 seconds: ${startup}`));
+  }, 15_000);
+  try {
+    return await Promise.race([readPort(), deadline.promise]);
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+try {
+  driverUrl = await waitForDriver();
   const args = [
     "--headless",
     "--disable-dev-shm-usage",
