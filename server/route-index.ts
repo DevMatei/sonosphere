@@ -24,6 +24,7 @@ type Entry<R extends IndexedRoute> = { route: R; seq: number };
 type Node<R extends IndexedRoute> = {
   children: Map<string, Node<R>>;
   buckets: Map<string, Entry<R>[]>;
+  ordered?: Map<string, readonly R[]>;
 };
 
 const node = <R extends IndexedRoute>(): Node<R> => ({ children: new Map(), buckets: new Map() });
@@ -31,8 +32,10 @@ const node = <R extends IndexedRoute>(): Node<R> => ({ children: new Map(), buck
 export class RouteIndex<R extends IndexedRoute> {
   private root = node<R>();
   private seq = 0;
+  private dirty = true;
 
   add(route: R) {
+    this.dirty = true;
     let current = this.root;
     for (const segment of route.key.split("/").slice(1)) {
       let child = current.children.get(segment);
@@ -49,6 +52,7 @@ export class RouteIndex<R extends IndexedRoute> {
   }
 
   include(other: RouteIndex<R>) {
+    this.dirty = true;
     this.merge(this.root, other.root, this.seq);
     this.seq += other.seq;
   }
@@ -70,18 +74,34 @@ export class RouteIndex<R extends IndexedRoute> {
     }
   }
 
-  candidates(method: string, pathname: string): R[] {
-    const entries: Entry<R>[] = [];
+  private order(current: Node<R>, ancestors: Map<string, Entry<R>[]>, ordered: Map<string, readonly R[]>) {
+    if (current.buckets.size) {
+      ancestors = new Map(ancestors);
+      ordered = new Map(ordered);
+      for (const [method, bucket] of current.buckets) {
+        const entries = [...(ancestors.get(method) ?? []), ...bucket].sort((a, b) => a.seq - b.seq);
+        ancestors.set(method, entries);
+        ordered.set(
+          method,
+          entries.map((entry) => entry.route)
+        );
+      }
+    }
+    current.ordered = ordered;
+    for (const child of current.children.values()) this.order(child, ancestors, ordered);
+  }
+
+  candidates(method: string, pathname: string): readonly R[] {
+    if (this.dirty) {
+      this.order(this.root, new Map(), new Map());
+      this.dirty = false;
+    }
     let current = this.root;
-    const root = current.buckets.get(method);
-    if (root) entries.push(...root);
     for (const segment of pathname.split("/").slice(1)) {
       const child = current.children.get(segment);
       if (!child) break;
       current = child;
-      const bucket = current.buckets.get(method);
-      if (bucket) entries.push(...bucket);
     }
-    return entries.sort((a, b) => a.seq - b.seq).map((entry) => entry.route);
+    return current.ordered!.get(method) ?? [];
   }
 }
