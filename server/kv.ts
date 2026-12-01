@@ -613,7 +613,17 @@ export async function setFinish<T>(key: string, batch: SetBatch<T>, progress?: T
 const RELEASE = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end`;
 const RENEW = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) else return 0 end`;
 
-type Lock = { release: () => Promise<void>; renew: () => Promise<void> };
+// renew resolves false once another owner holds the lock or it has expired, and throws when it cannot tell
+type Lock = { release: () => Promise<void>; renew: () => Promise<boolean> };
+
+export class LeaseLost extends Error {
+  constructor(name: string) {
+    super(`Lost the ${name} lease`);
+  }
+}
+
+/** Lets a job stop, or refuse to commit, once its lease is no longer held. */
+export type Lease = { signal: AbortSignal; check: () => void };
 
 async function claim(name: string, ttlMs: number): Promise<Lock | null> {
   const key = "lock:" + name;
@@ -626,7 +636,9 @@ async function claim(name: string, ttlMs: number): Promise<Lock | null> {
         if (memGet(key) === token) memory.delete(key);
       },
       renew: async () => {
-        if (memGet(key) === token) memory.set(key, { v: token, until: Date.now() + ttlMs });
+        if (memGet(key) !== token) return false;
+        memory.set(key, { v: token, until: Date.now() + ttlMs });
+        return true;
       },
     };
   }
@@ -638,16 +650,16 @@ async function claim(name: string, ttlMs: number): Promise<Lock | null> {
     warn(e);
     return null;
   }
-  const run = async (args: string[]) => {
-    try {
-      await client.send("EVAL", args);
-    } catch (e) {
-      warn(e);
-    }
-  };
   return {
-    release: () => run([RELEASE, "1", PREFIX + key, token]),
-    renew: () => run([RENEW, "1", PREFIX + key, token, String(Math.ceil(ttlMs))]),
+    release: async () => {
+      try {
+        await client.send("EVAL", [RELEASE, "1", PREFIX + key, token]);
+      } catch (e) {
+        warn(e);
+      }
+    },
+    renew: async () =>
+      Number(await client.send("EVAL", [RENEW, "1", PREFIX + key, token, String(Math.ceil(ttlMs))])) === 1,
   };
 }
 
@@ -657,8 +669,9 @@ let closing = false;
 /**
  * Runs a job in one process at a time; returns null without running it if another process holds `name`.
  * The lock is renewed while the job runs, so `ttlMs` only bounds how long a dead process keeps it.
+ * If renewal finds the lock gone, or cannot reach the store before it would expire, the lease's signal aborts.
  */
-export async function exclusive<T>(name: string, ttlMs: number, job: () => Promise<T>): Promise<T | null> {
+export async function exclusive<T>(name: string, ttlMs: number, job: (lease: Lease) => Promise<T>): Promise<T | null> {
   if (closing) return null;
   const lock = await claim(name, ttlMs);
   if (!lock) return null;
@@ -668,9 +681,27 @@ export async function exclusive<T>(name: string, ttlMs: number, job: () => Promi
   }
   const settled = Promise.withResolvers<void>();
   held.add(settled.promise);
-  const renewing = setInterval(lock.renew, ttlMs / 3);
+  const lost = new AbortController();
+  const lease: Lease = {
+    signal: lost.signal,
+    check: () => {
+      if (lost.signal.aborted) throw new LeaseLost(name);
+    },
+  };
+  let expires = Date.now() + ttlMs;
+  const renewing = setInterval(async () => {
+    if (lost.signal.aborted) return;
+    const asked = Date.now();
+    try {
+      if (await lock.renew()) expires = asked + ttlMs;
+      else lost.abort(new LeaseLost(name));
+    } catch (e) {
+      warn(e);
+      if (Date.now() >= expires) lost.abort(new LeaseLost(name));
+    }
+  }, ttlMs / 3);
   try {
-    return await job();
+    return await job(lease);
   } finally {
     clearInterval(renewing);
     try {

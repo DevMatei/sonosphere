@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { attempt, hits, rateWindows } from "./kv";
+import { attempt, exclusive, hits, LeaseLost, rateWindows, setJson } from "./kv";
+
+test("a job's lease aborts once another owner replaces its lock", async () => {
+  const name = crypto.randomUUID();
+  const result = await exclusive(name, 60, async (lease) => {
+    lease.check();
+    await setJson(`lock:${name}`, "another-owner", 60_000);
+    await new Promise((resolve) => lease.signal.addEventListener("abort", resolve, { once: true }));
+    expect(() => lease.check()).toThrow(LeaseLost);
+    return "stopped";
+  });
+  expect(result).toBe("stopped");
+});
 
 test("batched checks share counters with single checks and stop at the first rejection", async () => {
   const prefix = crypto.randomUUID();

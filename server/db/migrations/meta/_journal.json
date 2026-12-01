@@ -1072,6 +1072,13 @@
       "when": 1796146449121,
       "tag": "0152_stored_image_validators",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796147148913,
+      "tag": "0153_lease_fences",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,8 @@ import { db, importDb, importTransact, importTransactRetry, transact, type Conn 
 import { importChunks, importFeedback, importJobs, lovedTracks, recordingMbids } from "../db/schema";
 import { need } from "../guards";
 import { bad, fail, int, missing, Router, throttle } from "../http";
-import { attempt, exclusive } from "../kv";
+import { attempt, type Lease, LeaseLost } from "../kv";
+import { type Fence, fencedExclusive } from "../leases";
 import { advanceLatestImport } from "../listenbrainz/repo";
 import { lastfmCall } from "../metadata/sources";
 import { clean, now, UUID } from "../util";
@@ -65,7 +66,7 @@ const stepColumns = {
   accepted: importJobs.accepted,
   failures: importJobs.failures,
 };
-type StepJob = Pick<Job, keyof typeof stepColumns>;
+type StepJob = Pick<Job, keyof typeof stepColumns> & { fence: Fence };
 
 const shown = (j: Pick<Job, keyof typeof statusColumns>): ImportJob => ({
   id: j.id,
@@ -187,6 +188,7 @@ function tracksOf(p: LfmPage | undefined) {
 class ImportMoved extends Error {}
 
 async function checkpointImport(j: StepJob, set: Partial<Job>, tx: Conn) {
+  await j.fence(tx);
   const [updated] = await tx
     .update(importJobs)
     .set({ failures: 0, ...set, updatedAt: now() })
@@ -412,6 +414,7 @@ async function step(j: StepJob, size: number, roundEnds: number) {
     return await fileStep(j, size);
   } catch (e) {
     if (e instanceof ImportMoved) return 0;
+    if (e instanceof LeaseLost) throw e;
     // a lasting problem ends it; anything else (Last.fm busy, a name added by another process meanwhile) is tried again
     const lasting = e instanceof LastfmError && e.lasting;
     if (!lasting) {
@@ -434,7 +437,7 @@ async function step(j: StepJob, size: number, roundEnds: number) {
   }
 }
 
-export async function runImportRound() {
+export async function runImportRound(lease?: Lease, fence: Fence = async () => {}) {
   const abandoned = and(eq(importJobs.status, "uploading"), lt(importJobs.updatedAt, now() - 86_400));
   await importTransact(async (tx) => {
     const stale = await tx
@@ -449,12 +452,15 @@ export async function runImportRound() {
   });
   const until = performance.now() + ROUND_MS;
   const roundEnds = Date.now() + ROUND_MS;
-  const results = await Promise.allSettled([importLane(until, roundEnds, false), importLane(until, roundEnds, true)]);
+  const round = { until, roundEnds, lease, fence };
+  const results = await Promise.allSettled([importLane(round, false), importLane(round, true)]);
   for (const result of results) if (result.status === "rejected") throw result.reason;
   return results.some((result) => result.status === "fulfilled" && result.value);
 }
 
-async function importLane(until: number, roundEnds: number, remote: boolean) {
+type Round = { until: number; roundEnds: number; lease?: Lease; fence: Fence };
+
+async function importLane({ until, roundEnds, lease, fence }: Round, remote: boolean) {
   const source = remote
     ? or(eq(importJobs.kind, "lastfm"), eq(importJobs.phase, "loved"))
     : and(ne(importJobs.kind, "lastfm"), or(isNull(importJobs.phase), ne(importJobs.phase, "loved")));
@@ -462,7 +468,8 @@ async function importLane(until: number, roundEnds: number, remote: boolean) {
   const msPerRow = new Map<number, number>();
   let worked = false;
   do {
-    const jobs = await importDb
+    lease?.check();
+    const found = await importDb
       .select(stepColumns)
       .from(importJobs)
       .where(
@@ -474,7 +481,8 @@ async function importLane(until: number, roundEnds: number, remote: boolean) {
       )
       .orderBy(asc(importJobs.updatedAt), asc(importJobs.id))
       .limit(remote ? 1 : FILE_CONCURRENCY);
-    if (!jobs.length) return worked;
+    if (!found.length) return worked;
+    const jobs = found.map((j) => ({ ...j, fence }));
     const started = performance.now();
     const budget = Math.min(SLICE_MS, until - started);
     if (budget <= 0) return true;
@@ -510,7 +518,7 @@ export function startImports() {
   const tick = async () => {
     let delay = 10_000;
     try {
-      if (await exclusive("imports", 5 * 60_000, runImportRound)) delay = 2000;
+      if (await fencedExclusive("imports", 5 * 60_000, runImportRound)) delay = 2000;
     } catch (e) {
       log.error("Import round failed", { error: e });
       Sentry.captureException(e);

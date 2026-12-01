@@ -229,6 +229,30 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect((await tallies(user.id)).track.map((r) => r.plays)).toEqual([first.length + 1]);
   }, 65_000);
 
+  test("a superseded import worker cannot commit after a new owner takes the lease", async () => {
+    const { takeFence } = await import("../leases");
+    const { LeaseLost } = await import("../kv");
+    const user = await listener("fenced");
+    const [job] = await db
+      .insert(importJobs)
+      .values({ userId: user.id, kind: "scrobbles", status: "queued", total: 1, createdAt: now(), updatedAt: now() })
+      .returning({ id: importJobs.id });
+    await db.insert(importChunks).values({ jobId: job!.id, n: 0, rows: [{ ...song, timestamp: AT }] });
+    const name = `imports-${runId}`;
+    const superseded = await takeFence(name);
+    const current = await takeFence(name);
+
+    let error: unknown;
+    await runImportRound(undefined, superseded).catch((e) => (error = e));
+    expect(error).toBeInstanceOf(LeaseLost);
+    expect(await repo.recentTotal({ userId: user.id })).toBe(0);
+    const [untouched] = await db.select().from(importJobs).where(eq(importJobs.id, job!.id));
+    expect(untouched).toMatchObject({ status: "queued", done: 0, failures: 0 });
+
+    await runImportRound(undefined, current);
+    expect(await repo.recentTotal({ userId: user.id })).toBe(1);
+  });
+
   test("rolls back file import data when its progress checkpoint fails", async () => {
     const user = await listener("checkpoint");
     const [job] = await db

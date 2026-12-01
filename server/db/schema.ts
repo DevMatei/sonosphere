@@ -864,6 +864,12 @@ export const meta = pgTable("meta", {
   value: text().notNull(),
 });
 
+// Bumped by each new owner of a worker lease; a write that checks an older generation is from a superseded owner.
+export const leaseFences = pgTable("lease_fences", {
+  name: text().primaryKey(),
+  generation: integer().notNull(),
+});
+
 export const events = pgTable(
   "events",
   {
