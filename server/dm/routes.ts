@@ -15,6 +15,7 @@ import type {
   DmGroupSent,
   DmLink,
   DmList,
+  DmMute,
   DmReacted,
   DmSent,
   DmThreadPage,
@@ -61,6 +62,7 @@ router.post<DmSent>("/api/dm/send", async (c) => {
 });
 
 router.post<DmDone>("/api/dm/thread/:id/read", (c) => dm.read(need(c), c.params[0], c.body.upTo));
+router.post<DmMute>("/api/dm/thread/:id/mute", (c) => dm.mute(need(c), c.params[0], c.body.muted));
 router.post<DmAccepted>("/api/dm/thread/:id/accept", (c) => dm.accept(need(c), c.params[0]));
 router.post<DmDone>("/api/dm/thread/:id/decline", (c) => dm.decline(need(c), c.params[0]));
 router.delete<DmDone>("/api/dm/thread/:id", (c) => dm.clear(need(c), c.params[0]));
@@ -72,6 +74,7 @@ router.post<DmGroupSent>("/api/dm/group", (c) => groups.create(confirmed(need(c)
 router.get<DmGroupPage>("/api/dm/group/:id", (c) => groups.page(requestLocale(c.req), need(c), c.params[0], before(c)));
 router.post<DmGroupSent>("/api/dm/group/:id/send", (c) => groups.send(confirmed(need(c)), c.params[0], c.body.body));
 router.post<DmDone>("/api/dm/group/:id/read", (c) => groups.read(need(c), c.params[0], c.body.upTo));
+router.post<DmMute>("/api/dm/group/:id/mute", (c) => groups.mute(need(c), c.params[0], c.body.muted));
 router.post<DmGroupSent>("/api/dm/group/:id/title", (c) => groups.rename(need(c), c.params[0], c.body.title));
 router.post<DmGroupSent>("/api/dm/group/:id/members", (c) =>
   groups.addMember(confirmed(need(c)), c.params[0], c.body.user)

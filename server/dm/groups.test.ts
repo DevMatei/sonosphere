@@ -98,6 +98,7 @@ const state = {
   members: [] as (DmUser & { groupId: number })[],
   lastMessages: [] as GroupMessage[],
   unread: new Map<number, number>(),
+  mutedMembers: new Set<number>(),
   listGroups: [] as { group: Group; member: Member }[],
   contacts: [] as DmUser[],
   contactCalls: [] as [number, number[], boolean][],
@@ -200,6 +201,11 @@ mock.module("./service", () => ({
     if (state.checkUnsendFails) throw new HttpError(403, "messagesOnlyUnsent15Minutes");
   },
   dmCounts: async () => ({ unread: 1, requests: 0 }),
+  announceMute: async (userId: number, kind: string, id: number, muted: boolean) => {
+    const event = { t: "dm-mute", kind, id, muted, counts: { unread: 1, requests: 0 } };
+    state.pushes.push({ userId, event });
+    return event;
+  },
   dmCountsFor: async (ids: number[]) => new Map(ids.map((id) => [id, { unread: id, requests: 0 }])),
   dmLimits: async () => ({ perMinute: 20, perDay: 500, newThreads: 15, copies: 4 }),
   gate: async () => {
@@ -255,9 +261,16 @@ mock.module("./groups.repo", () => ({
       ? { group: state.group, member: state.member.userId === userId ? state.member : membership(userId) }
       : null,
   memberIds: async () => state.members.map((m) => m.id),
-  membersOf: async () => state.members.map((m) => ({ ...m, unread: 0, clearedId: 0 })),
+  setMuted: async (groupId: number, userId: number) =>
+    state.members.some((m) => m.groupId === groupId && m.id === userId),
+  membersOf: async () =>
+    state.members.map((m) => ({
+      ...m,
+      unread: m.id === 7 ? (state.unread.get(m.groupId) ?? 0) : 0,
+      clearedId: 0,
+      muted: state.mutedMembers.has(m.id),
+    })),
   lastMessages: async () => state.lastMessages,
-  unreadByGroup: async () => state.unread,
   listGroups: async () => state.listGroups,
   contacts: async (id: number, members: number[], admin: boolean) => {
     state.contactCalls.push([id, members, admin]);
@@ -337,6 +350,7 @@ beforeEach(() => {
   state.members = [person(7, "me"), person(8, "other")].map((p) => ({ ...p, groupId: 3 }));
   state.lastMessages = [message()];
   state.unread = new Map([[3, 2]]);
+  state.mutedMembers = new Set();
   state.listGroups = [{ group: group(), member: membership(7) }];
   state.contacts = [];
   state.contactCalls = [];
@@ -595,6 +609,24 @@ test("send writes the line, announces it and mails the other members", async () 
   expect(result.message).toMatchObject({ id: 100, body: "Hello", from: 7 });
   expect(state.mails).toEqual([[other, "me", "g3", false, "Hello"]]);
   expect(state.pushes.map((p) => p.userId)).toEqual([8]);
+});
+
+test("a muted group still delivers the message without a toast or email", async () => {
+  state.mutedMembers.add(8);
+  await groups.send(me, 3, "Hello");
+
+  const event = state.pushes.find((p) => p.userId === 8)?.event;
+  expect(event).toMatchObject({ t: "dm-group", groupId: 3, muted: true, message: { body: "Hello" } });
+  expect(event).not.toHaveProperty("toast");
+  expect(state.mails).toEqual([]);
+});
+
+test("only group members can mute, and only their own sessions receive the change", async () => {
+  expect((await failure(groups.mute(third, 3, true))).status).toBe(404);
+  expect((await failure(groups.mute(me, 3, "false"))).key).toBe("invalidBoolean");
+  const event = await groups.mute(me, 3, true);
+  expect(event).toMatchObject({ t: "dm-mute", kind: "group", id: 3, muted: true });
+  expect(state.pushes).toEqual([{ userId: 7, event }]);
 });
 
 test("read clamps to the newest message and pushes counts when it advances", async () => {

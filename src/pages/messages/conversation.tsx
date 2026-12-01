@@ -28,6 +28,7 @@ import {
   Older,
   moreButton,
   setBlocked,
+  useConversationMute,
   useMarkRead,
   JumpToLatest,
   useMessagePane,
@@ -75,6 +76,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
   const d = q.data;
   const thread = d?.thread;
   const myId = me!.id;
+  const mute = useConversationMute(threadPath(id), myId);
   const username = thread?.user.username ?? "";
   const { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest } = useMessagePane(
     threadPath(id),
@@ -251,6 +253,11 @@ export function Conversation({ id, back }: { id: number; back: string }) {
     <>
       <Head user={other} back={back}>
         <DropdownMenu placement="below" alignment="end" hasChevron={false} menuWidth={210} button={moreButton()}>
+          <DropdownMenuItem
+            label={t(thread.muted ? "messages.unmuteConversation" : "messages.muteConversation")}
+            isDisabled={mute.busy}
+            onClick={() => mute.setMuted(!thread.muted)}
+          />
           <DropdownMenuItem label={t("messages.viewProfile")} href={userUrl(other.username)} />
           {lastTheirs && (
             <DropdownMenuItem
@@ -304,6 +311,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
         <DirectTyping id={id} myId={myId} other={other} scroller={scroller} />
       </div>
       {requestAction.note}
+      {mute.note}
       <JumpToLatest show={unseen} onJump={jumpToLatest} />
       {footer}
       {reporting > 0 && <ReportButton type="dm" id={reporting} open onClose={() => setReporting(0)} />}

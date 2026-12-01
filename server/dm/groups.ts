@@ -10,6 +10,7 @@ import { mailMessage } from "../notifications/email";
 import { notify } from "../notifications/repo";
 import {
   announceRemoved,
+  announceMute,
   canPost,
   checkUnsend,
   DM,
@@ -35,9 +36,11 @@ import type {
   DmGroupMessage,
   DmGroupPage,
   DmGroupSent,
+  DmMute,
   DmReacted,
   DmReaction,
   DmUnsent,
+  DmUser,
 } from "../../shared/dm";
 
 const GROUP = {
@@ -93,30 +96,33 @@ const messageShape = (m: GroupMessage, reactions: DmReaction[] = []): DmGroupMes
   event: m.event,
 });
 
+type Profile = Awaited<ReturnType<typeof repo.membersOf>>[number];
+const publicProfile = ({ groupId: _, unread: __, clearedId: ___, muted: ____, ...person }: Profile): DmUser => person;
+
 async function shapeAll(groups: Group[], userId: number): Promise<DmGroup[]> {
   if (!groups.length) return [];
   const ids = groups.map((g) => g.id);
-  const [members, lasts, unread] = await Promise.all([
+  const [members, lasts] = await Promise.all([
     repo.membersOf(ids),
     repo.lastMessages(ids, userId).then(async (rows) => {
       const blocked = await blockedAmong([userId], [...new Set(rows.map((m) => m.senderId))]);
       return rows.filter((m) => m.event || !blocked.has(m.senderId));
     }),
-    repo.unreadByGroup(ids, userId),
   ]);
   const lastById = new Map(lasts.map((m) => [m.groupId, m]));
   return groups.map((group) => {
     const last = lastById.get(group.id);
+    const profiles = members.filter((m) => m.groupId === group.id);
+    const viewer = profiles.find((m) => m.id === userId);
     return {
       id: group.id,
       title: group.title,
       owner: group.ownerId,
-      members: members
-        .filter((m) => m.groupId === group.id)
-        .map(({ groupId: _, unread: __, clearedId: ___, ...person }) => person),
+      members: profiles.map(publicProfile),
       last: last ? messageShape(last) : null,
       at: group.lastAt,
-      unread: unread.get(group.id) ?? 0,
+      unread: viewer?.unread ?? 0,
+      muted: viewer?.muted ?? false,
     };
   });
 }
@@ -145,10 +151,10 @@ async function announce(groupId: number, messageId: number, gone: number[] = [])
     return notFound();
   }
   const message = messageShape(row);
-  const members = profiles.map(({ groupId: _, unread: __, clearedId: ___, ...person }) => person);
+  const members = profiles.map(publicProfile);
   const recipients = profiles
     .filter((member) => member.id !== message.from && member.clearedId < messageId)
-    .map((member) => ({ id: member.id, unread: member.unread }));
+    .map(({ id, unread, muted }) => ({ id, unread, muted }));
   const blocked = message.event
     ? new Set<number>()
     : await blockedAmong(
@@ -159,10 +165,10 @@ async function announce(groupId: number, messageId: number, gone: number[] = [])
   const from = members.find((person) => person.id === message.from);
   const counts = await dmCountsFor([...gone, ...to.map((r) => r.id)]);
   for (const uid of gone) push(uid, { t: "dm-group-gone", groupId, counts: counts.get(uid)! });
-  for (const { id, unread } of to) {
-    const event: DmEvent = { t: "dm-group", groupId, message, unread, counts: counts.get(id)! };
+  for (const { id, unread, muted } of to) {
+    const event: DmEvent = { t: "dm-group", groupId, message, unread, muted, counts: counts.get(id)! };
     if (message.event) event.group = { id: groupId, title: group.title, owner: group.ownerId, members };
-    else if (from && id !== from.id) {
+    else if (from && !muted) {
       const name =
         group.title ||
         members
@@ -299,7 +305,7 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
     MAIL_CONCURRENCY,
     recipients.map((userId) => () => notify(userId, "message", me.id, { link: `/messages/g/${group.id}` }))
   ).catch((error) => Sentry.captureException(error, { extra: { groupId: group.id, messageId: id } }));
-  void findByIds(recipients)
+  void findByIds(to.filter((r) => r.id !== me.id && !r.muted).map((r) => r.id))
     .then((people) =>
       inParallel(
         MAIL_CONCURRENCY,
@@ -319,6 +325,14 @@ export async function read(me: User, groupId: unknown, upTo: unknown): Promise<D
     push(me.id, { t: "dm-counts", counts });
   }
   return { ok: true, counts };
+}
+
+export async function mute(me: User, groupId: unknown, muted: unknown): Promise<DmMute> {
+  if (typeof muted !== "boolean") return fail(400, "invalidBoolean");
+  const id = Number(groupId);
+  if (!Number.isSafeInteger(id) || id <= 0 || id >= 2 ** 31) return notFound();
+  if (!(await repo.setMuted(id, me.id, muted))) return notFound();
+  return announceMute(me.id, "group", id, muted);
 }
 
 export async function rename(me: User, groupId: unknown, rawTitle: unknown): Promise<DmGroupSent> {

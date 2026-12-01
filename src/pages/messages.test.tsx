@@ -45,6 +45,7 @@ const thread: DmThread = {
   last: { id: 9, from: 1, body: "see you there", at: now - 60, deleted: false, reactions: [] },
   at: now - 60,
   unread: 2,
+  muted: false,
   seen: 0,
   left: null,
 };
@@ -57,6 +58,7 @@ const group: DmGroup = {
   last: { id: 12, from: 2, body: "new pick", at: now - 120, deleted: false, reactions: [], name: "bob", event: null },
   at: now - 120,
   unread: 0,
+  muted: false,
 };
 
 const inbox: ListReply = {

@@ -1472,6 +1472,8 @@ export const dmThreads = pgTable(
     hiCleared: integer("hi_cleared").default(0).notNull(),
     loUnread: integer("lo_unread").default(0).notNull(),
     hiUnread: integer("hi_unread").default(0).notNull(),
+    loMuted: boolean("lo_muted").default(false).notNull(),
+    hiMuted: boolean("hi_muted").default(false).notNull(),
   },
   (table) => [
     index("dm_threads_hi").on(table.userHi, table.lastAt),
@@ -1546,6 +1548,7 @@ export const dmGroupMembers = pgTable(
     readId: integer("read_id").default(0).notNull(),
     clearedId: integer("cleared_id").default(0).notNull(),
     unread: integer().default(0).notNull(),
+    muted: boolean().default(false).notNull(),
   },
   (table) => [primaryKey({ columns: [table.groupId, table.userId] }), index("dm_group_members_user").on(table.userId)]
 );

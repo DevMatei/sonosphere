@@ -41,6 +41,7 @@ const page = (overrides: Partial<DmThreadPage> = {}, thread: Partial<DmThreadPag
     last: null,
     at: now,
     unread: 0,
+    muted: false,
     seen: 0,
     left: null,
     ...thread,

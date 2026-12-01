@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ChatIcon, PlusIcon } from "../icons";
 import { t } from "../i18n";
 import { Button } from "../kit";
-import { ago, api, useApi, useAuth, useTitle } from "../lib";
+import { ago, api, useApi, useAuth, useLive, useTitle } from "../lib";
 import { Avatar, useAction } from "../ui/base";
 import { UserLabels } from "../ui/user-labels";
 import { Username } from "../ui/username";
@@ -32,6 +32,22 @@ export function MessagesPage({ view }: { view: View }) {
   const counts = me!.dm;
   const open = view !== "inbox" && view !== "requests";
   useTitle(counts.unread ? t("messages.titleUnread", { count: counts.unread }) : t("messages.title"));
+  useLive((event) => {
+    if (event.t !== "dm-mute") return;
+    const { kind, id, muted } = event;
+    const update = <T extends { id: number; muted: boolean }>(row: T): T => (row.id === id ? { ...row, muted } : row);
+    setOlder((previous) => {
+      if (!previous) return previous;
+      const { reply } = previous;
+      return {
+        ...previous,
+        reply:
+          kind === "thread"
+            ? { ...reply, items: reply.items.map(update) }
+            : { ...reply, groups: reply.groups.map(update) },
+      };
+    });
+  });
 
   let pane;
   if (view === "thread") {
@@ -180,7 +196,10 @@ function ThreadRow({
             <b>
               <Username user={thread.user} /> <UserLabels name={thread.user.username} />
             </b>
-            <span className="muted small nowrap">{ago(thread.at)}</span>
+            <span className="muted small nowrap">
+              {thread.muted && `${t("messages.muted")} · `}
+              {ago(thread.at)}
+            </span>
           </span>
           <span className="dm-preview">{preview}</span>
         </span>
@@ -207,7 +226,10 @@ function GroupRow({ g, current, myId }: { g: DmGroup; current: boolean; myId: nu
         <span className="grow">
           <span className="dm-thread-top">
             <b>{groupName(g, myId)}</b>
-            <span className="muted small nowrap">{ago(g.at)}</span>
+            <span className="muted small nowrap">
+              {g.muted && `${t("messages.muted")} · `}
+              {ago(g.at)}
+            </span>
           </span>
           <span className="dm-preview">{preview}</span>
         </span>

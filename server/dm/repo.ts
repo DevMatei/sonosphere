@@ -139,6 +139,22 @@ export const threadFor = (id: number, userId: number): Promise<Thread | null> =>
       .limit(1)
   );
 
+export async function setMuted(id: number, userId: number, side: Side, muted: boolean): Promise<boolean> {
+  const participant = side === "lo" ? dmThreads.userLo : dmThreads.userHi;
+  const [row] = await db
+    .update(dmThreads)
+    .set(side === "lo" ? { loMuted: muted } : { hiMuted: muted })
+    .where(
+      and(
+        eq(dmThreads.id, id),
+        eq(participant, userId),
+        or(ne(dmThreads.status, "declined"), eq(dmThreads.requesterId, userId))
+      )
+    )
+    .returning({ id: dmThreads.id });
+  return !!row;
+}
+
 export const activeThreadFor = (id: number, userId: number): Promise<Thread | null> =>
   first(
     db
@@ -198,7 +214,12 @@ export function unreadCountsQuery(userId: number) {
         ),
     })
     .from(dmThreads)
-    .where(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)));
+    .where(
+      or(
+        and(eq(dmThreads.userLo, userId), eq(dmThreads.loMuted, false)),
+        and(eq(dmThreads.userHi, userId), eq(dmThreads.hiMuted, false))
+      )
+    );
 }
 
 export async function unreadCounts(userId: number): Promise<DmCounts> {
@@ -219,12 +240,12 @@ export async function unreadCountsFor(userIds: number[]): Promise<Map<number, Dm
         SELECT v.id AS viewer, t.status, t.requester_id,
           CASE WHEN v.id = t.user_lo THEN t.lo_unread ELSE t.hi_unread END AS unread
         FROM viewers v
-        JOIN ${dmThreads} AS t ON t.user_lo = v.id
+        JOIN ${dmThreads} AS t ON t.user_lo = v.id AND NOT t.lo_muted
         UNION ALL
         SELECT v.id, t.status, t.requester_id,
           CASE WHEN v.id = t.user_lo THEN t.lo_unread ELSE t.hi_unread END
         FROM viewers v
-        JOIN ${dmThreads} AS t ON t.user_hi = v.id
+        JOIN ${dmThreads} AS t ON t.user_hi = v.id AND NOT t.hi_muted
       )
       SELECT s.viewer AS id,
         count(*) FILTER (WHERE s.status = 'active' AND s.unread > 0) AS unread,
@@ -254,7 +275,7 @@ export async function unreadSinceFor(
     counts AS (
       SELECT v.id, count(*) AS messages, count(DISTINCT m.sender_id) AS people
       FROM viewers v
-      JOIN ${dmThreads} t ON t.user_lo = v.id OR t.user_hi = v.id
+      JOIN ${dmThreads} t ON (t.user_lo = v.id AND NOT t.lo_muted) OR (t.user_hi = v.id AND NOT t.hi_muted)
       JOIN ${dmMessages} m ON m.thread_id = t.id
       WHERE t.status <> 'declined'
         AND m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since
@@ -264,7 +285,7 @@ export async function unreadSinceFor(
       UNION ALL
       SELECT v.id, count(*), count(DISTINCT m.sender_id)
       FROM viewers v
-      JOIN ${dmGroupMembers} g ON g.user_id = v.id
+      JOIN ${dmGroupMembers} g ON g.user_id = v.id AND NOT g.muted
       JOIN ${dmGroupMessages} m ON m.group_id = g.group_id
       WHERE m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since
         AND m.event IS NULL AND m.id > greatest(g.read_id, g.cleared_id)

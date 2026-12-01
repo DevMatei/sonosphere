@@ -17,6 +17,7 @@ const group = (members: DmUser[]): DmGroup => ({
   last: null,
   at: 0,
   unread: 0,
+  muted: false,
 });
 
 test("shows the two other members as a stacked group avatar", () => {

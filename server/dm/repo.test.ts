@@ -78,6 +78,8 @@ const asThread = (row: ThreadRow) => ({
   hiCleared: row[11]!,
   loUnread: row[12]!,
   hiUnread: row[13]!,
+  loMuted: false,
+  hiMuted: false,
 });
 
 const state = {
@@ -300,7 +302,7 @@ test("unreadCounts separates accepted unread threads from incoming requests", as
   expect(query!.sql).toContain('"dm_threads"."lo_unread"');
   expect(query!.sql).not.toContain("dm_messages");
   expect(query!.sql).toContain('"requester_id" <>');
-  expect(query!.params).toEqual([7, 7, 7, 7, 7]);
+  expect(query!.params).toEqual([7, 7, 7, 7, false, 7, false]);
 });
 
 test("unreadCounts reads zeros when no thread is waiting", async () => {
@@ -323,8 +325,8 @@ test("unreadCountsFor maps grouped rows back to every requested viewer", async (
   expect(counts.get(7)).toEqual({ unread: 2, requests: 1 });
   expect(counts.get(8)).toEqual({ unread: 0, requests: 3 });
   expect(state.queries[0]!.sql).toContain("UNION ALL");
-  expect(state.queries[0]!.sql).toContain("ON t.user_lo = v.id");
-  expect(state.queries[0]!.sql).toContain("ON t.user_hi = v.id");
+  expect(state.queries[0]!.sql).toContain("ON t.user_lo = v.id AND NOT t.lo_muted");
+  expect(state.queries[0]!.sql).toContain("ON t.user_hi = v.id AND NOT t.hi_muted");
   expect(state.queries[0]!.sql).toContain("t.lo_unread");
   expect(state.queries[0]!.sql).not.toContain("dm_messages");
   expect(state.queries[0]!.params).toEqual([[7, 8]]);
@@ -345,11 +347,11 @@ test("unreadSinceFor batches digest cutoffs and counts direct and group messages
     [7, 8],
     [100, 200],
   ]);
-  expect(query!.sql).toContain("t.user_lo = v.id OR t.user_hi = v.id");
+  expect(query!.sql).toContain("(t.user_lo = v.id AND NOT t.lo_muted) OR (t.user_hi = v.id AND NOT t.hi_muted)");
   expect(query!.sql).toContain("t.status <> 'declined'");
   expect(query!.sql).toContain("greatest(t.lo_read, t.lo_cleared)");
   expect(query!.sql).toContain("greatest(t.hi_read, t.hi_cleared)");
-  expect(query!.sql).toContain("g.user_id = v.id");
+  expect(query!.sql).toContain("g.user_id = v.id AND NOT g.muted");
   expect(query!.sql).toContain("m.event IS NULL");
   expect(query!.sql).toContain("greatest(g.read_id, g.cleared_id)");
   expect(query!.sql.match(/m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since/g)).toHaveLength(2);

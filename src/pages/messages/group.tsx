@@ -28,6 +28,7 @@ import {
   DayDivider,
   Older,
   moreButton,
+  useConversationMute,
   useMarkRead,
   JumpToLatest,
   useMessagePane,
@@ -88,6 +89,7 @@ export function GroupConversation({ id }: { id: number }) {
   const d = q.data;
   const g = d?.group;
   const myId = me!.id;
+  const mute = useConversationMute(path, myId);
   const members = g?.members;
   const { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest } = useMessagePane<
     DmGroupMessage,
@@ -182,11 +184,17 @@ export function GroupConversation({ id }: { id: number }) {
         </button>
         <DropdownMenu placement="below" alignment="end" hasChevron={false} menuWidth={210} button={moreButton()}>
           <DropdownMenuItem
+            label={t(g.muted ? "messages.unmuteConversation" : "messages.muteConversation")}
+            isDisabled={mute.busy}
+            onClick={() => mute.setMuted(!g.muted)}
+          />
+          <DropdownMenuItem
             label={info ? t("messages.backToMessages") : t("messages.groupDetails")}
             onClick={() => setInfo(!info)}
           />
         </DropdownMenu>
       </header>
+      {mute.note}
       {info ? (
         <div className="dm-scroll" key="info">
           <GroupInfo key={d.group.id} d={d} onDone={() => setInfo(false)} />

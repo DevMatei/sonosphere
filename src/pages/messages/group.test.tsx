@@ -38,6 +38,7 @@ const page = (overrides: Partial<DmGroupPage> = {}, group: Partial<DmGroupPage["
     last: null,
     at: now,
     unread: 0,
+    muted: false,
     ...group,
   },
   messages: [

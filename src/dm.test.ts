@@ -34,6 +34,7 @@ function thread(overrides: Partial<DmThread> = {}): DmThread {
     last: message(5),
     at: 5,
     unread: 0,
+    muted: false,
     seen: 0,
     left: null,
     ...overrides,
@@ -49,6 +50,7 @@ function group(overrides: Partial<DmGroup> = {}): DmGroup {
     last: { ...message(20, "group message"), name: "other", event: null },
     at: 20,
     unread: 0,
+    muted: false,
     ...overrides,
   };
 }
@@ -56,6 +58,24 @@ function group(overrides: Partial<DmGroup> = {}): DmGroup {
 function groupMessage(id: number, body = `group ${id}`): DmGroupMessage {
   return { ...message(id, body), name: "other", event: null };
 }
+
+test("muting a conversation updates its cached state without removing or marking it read", () => {
+  store.clear();
+  const direct = thread({ unread: 2 });
+  const shared = group({ id: direct.id, unread: 1 });
+  store.set(dm.INBOX, list([direct], [shared]));
+  store.set(dm.threadPath(direct.id), { thread: direct, messages: [direct.last] });
+  store.set(dm.groupPath(shared.id), { group: shared, messages: [shared.last] });
+
+  apply({ t: "dm-mute", kind: "thread", id: direct.id, muted: true, counts: { unread: 1, requests: 0 } });
+  expect(store.get(dm.INBOX)).toMatchObject({ items: [{ id: direct.id, unread: 2, muted: true }], groups: [shared] });
+  expect(store.get(dm.threadPath(direct.id))).toMatchObject({ thread: { muted: true }, messages: [direct.last] });
+
+  apply({ t: "dm-mute", kind: "group", id: shared.id, muted: true, counts: { unread: 0, requests: 0 } });
+  expect(store.get(dm.INBOX)).toMatchObject({ groups: [{ id: shared.id, unread: 1, muted: true }] });
+  expect(store.get(dm.groupPath(shared.id))).toMatchObject({ group: { muted: true }, messages: [shared.last] });
+  store.clear();
+});
 
 function list(items: DmThread[], groups: DmGroup[] = []) {
   return { items, groups, counts: { unread: 0, requests: 0 }, policy: "everyone", more: false };

@@ -29,6 +29,8 @@ type Thread = {
   hiCleared: number;
   loUnread: number;
   hiUnread: number;
+  loMuted: boolean;
+  hiMuted: boolean;
 };
 
 type Message = {
@@ -84,6 +86,8 @@ const thread = (overrides: Partial<Thread> = {}): Thread => ({
   hiCleared: 0,
   loUnread: 0,
   hiUnread: 0,
+  loMuted: false,
+  hiMuted: false,
   ...overrides,
 });
 
@@ -461,6 +465,19 @@ test("send delivers a message to an accepted thread and mails the recipient", as
   expect(pushesFor(8)).toEqual(["dm"]);
   expect(state.mails).toEqual([[other, "me", 3, false, "Hello"]]);
   expect(state.events).toEqual(["begin", "commit"]);
+});
+
+test("a muted direct thread still delivers the message with the recipient's mute state", async () => {
+  state.threadOf = thread({ hiMuted: true });
+  const result = await service.send(me, other, "Hello");
+
+  expect(result.thread.muted).toBe(false);
+  expect(state.pushes.find((p) => p.userId === 8)?.event).toMatchObject({
+    t: "dm",
+    thread: { muted: true, unread: 1 },
+    message: { body: "Hello" },
+  });
+  expect(state.mails).toEqual([]);
 });
 
 test("send refuses empty and oversized messages before touching the database", async () => {

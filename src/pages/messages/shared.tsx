@@ -17,13 +17,25 @@ import { locale, t } from "../../i18n";
 import { Button } from "../../kit";
 import { api, date, liveSend, mutate, userUrl } from "../../lib";
 import { BARE_URL } from "../../md";
-import { Avatar } from "../../ui/base";
+import { Avatar, useAction } from "../../ui/base";
+import { updateUnreadCounts } from "../../unread";
 import { UserLabels } from "../../ui/user-labels";
 import { Username } from "../../ui/username";
 import type { BlockResult } from "../../../shared/blocks";
 import { DM_REACTIONS } from "../../../shared/dm";
-import type { DmClientMessage, DmLink, DmLinkPreview, DmUser } from "../../../shared/dm";
-import type { Msg } from "../../dm";
+import type { DmClientMessage, DmLink, DmLinkPreview, DmMute, DmUser } from "../../../shared/dm";
+import { applyDmEvent, type Msg } from "../../dm";
+
+export function useConversationMute(path: string, userId: number) {
+  const action = useAction({ immediate: true });
+  const setMuted = (muted: boolean) =>
+    action.run(async () => {
+      const reply = await api<DmMute>(`${path}/mute`, { body: { muted } });
+      applyDmEvent(reply);
+      updateUnreadCounts(userId, { dm: reply.counts });
+    });
+  return { ...action, setMuted };
+}
 
 const clock = (at: number) => new Date(at * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 const sameDay = (a: number, b: number) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();

@@ -28,6 +28,7 @@ import type {
   DmEvent,
   DmList,
   DmMessage,
+  DmMute,
   DmPolicy,
   DmReacted,
   DmReaction,
@@ -54,6 +55,7 @@ const policyOf = (u: Pick<User, "dmPolicy">): DmPolicy => POLICIES.find((p) => p
 
 const emit = (userId: number, event: DmEvent) => push(userId, event);
 const side = (t: Thread, userId: number): repo.Side => (t.userLo === userId ? "lo" : "hi");
+const mutedFor = (t: Thread, userId: number) => (t.userLo === userId ? t.loMuted : t.hiMuted);
 const otherId = (t: Thread, userId: number) => (t.userLo === userId ? t.userHi : t.userLo);
 const notFound = (): never => fail(404, "conversationNotFound");
 
@@ -217,6 +219,7 @@ function threadDto(t: Thread, userId: number, parts: Parts): DmThread {
     last: parts.last ? messageShape(parts.last) : null,
     at: t.lastAt,
     unread: parts.unread,
+    muted: mutedFor(t, userId),
     seen: pending ? 0 : t.userLo === userId ? t.hiRead : t.loRead,
     left: pending && mine && parts.sent !== undefined ? Math.max(0, DM.REQUEST_CAP - parts.sent) : null,
   };
@@ -333,7 +336,7 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
       message,
       counts: recipientData.counts,
     });
-    void mailMessage(to, from.username, thread.id, thread.status === "request", body);
+    if (!mutedFor(thread, to.id)) void mailMessage(to, from.username, thread.id, thread.status === "request", body);
     void notify(to.id, "message", from.id, { link: `/messages/${thread.id}` }).catch((error) =>
       Sentry.captureException(error, { extra: { threadId: thread.id, messageId: out.message.id } })
     );
@@ -468,6 +471,21 @@ export async function read(me: User, threadId: unknown, upTo: unknown): Promise<
     emit(me.id, { t: "dm-counts", counts });
   }
   return { ok: true, counts };
+}
+
+export async function announceMute(userId: number, kind: DmMute["kind"], id: number, muted: boolean): Promise<DmMute> {
+  const event: DmMute = { t: "dm-mute", kind, id, muted, counts: await dmCounts(userId) };
+  emit(userId, event);
+  return event;
+}
+
+export async function mute(me: User, threadId: unknown, muted: unknown): Promise<DmMute> {
+  if (typeof muted !== "boolean") return fail(400, "invalidBoolean");
+  const id = Number(threadId);
+  if (!Number.isSafeInteger(id) || id <= 0 || id >= 2 ** 31) return notFound();
+  const t = await myThread(id, me.id);
+  if (!(await repo.setMuted(t.id, me.id, side(t, me.id), muted))) return notFound();
+  return announceMute(me.id, "thread", t.id, muted);
 }
 
 export async function accept(me: User, threadId: unknown): Promise<DmAccepted> {

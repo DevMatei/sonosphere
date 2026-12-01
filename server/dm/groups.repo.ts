@@ -54,6 +54,15 @@ const messageColumns = { ...getTableColumns(dmGroupMessages), name: users.userna
 const membership = (groupId: number, userId: number) =>
   and(eq(dmGroupMembers.groupId, groupId), eq(dmGroupMembers.userId, userId));
 
+export async function setMuted(groupId: number, userId: number, muted: boolean): Promise<boolean> {
+  const [row] = await db
+    .update(dmGroupMembers)
+    .set({ muted })
+    .where(membership(groupId, userId))
+    .returning({ id: dmGroupMembers.groupId });
+  return !!row;
+}
+
 export async function lockTx(tx: Tx, groupId: number): Promise<boolean> {
   const rows = await tx.select({ id: dmGroups.id }).from(dmGroups).where(eq(dmGroups.id, groupId)).for("update");
   return rows.length > 0;
@@ -82,7 +91,7 @@ export async function groupFor(id: number, userId: number): Promise<{ group: Gro
 
 export const membersOf = async (
   groupIds: number[]
-): Promise<(DmUser & { groupId: number; unread: number; clearedId: number })[]> =>
+): Promise<(DmUser & { groupId: number; unread: number; clearedId: number; muted: boolean })[]> =>
   withCosmetics(
     await db
       .select({
@@ -90,6 +99,7 @@ export const membersOf = async (
         groupId: dmGroupMembers.groupId,
         unread: dmGroupMembers.unread,
         clearedId: dmGroupMembers.clearedId,
+        muted: dmGroupMembers.muted,
       })
       .from(dmGroupMembers)
       .innerJoin(users, eq(users.id, dmGroupMembers.userId))
@@ -220,24 +230,13 @@ export const messageById = (id: number): Promise<GroupMessage> =>
     .where(eq(dmGroupMessages.id, id))
     .then((rows) => rows[0]);
 
-export async function unreadByGroup(groupIds: number[], userId: number): Promise<Map<number, number>> {
-  const rows = await db
-    .select({ id: dmGroupMembers.groupId, c: dmGroupMembers.unread })
-    .from(dmGroupMembers)
-    .where(and(eq(dmGroupMembers.userId, userId), inArray(dmGroupMembers.groupId, groupIds)));
-  return new Map(rows.map((r) => [r.id, r.c]));
-}
+const notifyingUnread = (userId: number) =>
+  and(eq(dmGroupMembers.userId, userId), gt(dmGroupMembers.unread, 0), eq(dmGroupMembers.muted, false));
 
-export const unreadGroupsCount = (userId: number) =>
-  db.$count(dmGroupMembers, and(eq(dmGroupMembers.userId, userId), gt(dmGroupMembers.unread, 0)));
+export const unreadGroupsCount = (userId: number) => db.$count(dmGroupMembers, notifyingUnread(userId));
 
 export async function unreadGroups(userId: number): Promise<number> {
-  return (
-    await db
-      .select({ c: count() })
-      .from(dmGroupMembers)
-      .where(and(eq(dmGroupMembers.userId, userId), gt(dmGroupMembers.unread, 0)))
-  )[0].c;
+  return (await db.select({ c: count() }).from(dmGroupMembers).where(notifyingUnread(userId)))[0].c;
 }
 
 /** The same count as unreadGroups, for a whole set of viewers in one grouped query. */
@@ -248,7 +247,7 @@ export async function unreadGroupsFor(userIds: number[]): Promise<Map<number, nu
       SELECT g.user_id AS id, count(*) AS c
       FROM ${dmGroupMembers} AS g
       JOIN unnest(${sql.param(userIds)}::int[]) AS v(id) ON v.id = g.user_id
-      WHERE g.unread > 0
+      WHERE g.unread > 0 AND NOT g.muted
       GROUP BY g.user_id
     `)),
   ];

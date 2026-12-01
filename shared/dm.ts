@@ -24,6 +24,7 @@ export type DmThread = {
   last: DmMessage | null;
   at: number;
   unread: number;
+  muted: boolean;
   seen: number;
   left: number | null;
 };
@@ -38,6 +39,7 @@ export type DmGroup = {
   last: DmGroupMessage | null;
   at: number;
   unread: number;
+  muted: boolean;
 };
 
 /** `more` says older conversations exist: ask again with `before` set to the oldest `at` shown. */
@@ -63,6 +65,7 @@ export type DmThreadPage = {
 };
 export type DmSent = { message: DmMessage; thread: DmThread };
 export type DmDone = { ok: true; counts: DmCounts };
+export type DmMute = { t: "dm-mute"; kind: "thread" | "group"; id: number; muted: boolean; counts: DmCounts };
 export type DmAccepted = { thread: DmThread; counts: DmCounts };
 export type DmUnsent = { ok: true };
 export type DmLinkPreview = {
@@ -93,6 +96,7 @@ export type DmEvent =
   | { t: "dm-deleted"; threadId: number; id: number; counts: DmCounts }
   | { t: "dm-read"; threadId: number; seen: number }
   | { t: "dm-counts"; counts: DmCounts }
+  | DmMute
   | { t: "dm-typing"; threadId: number }
   | { t: "dm-react"; threadId: number; id: number; reactions: DmReaction[] }
   | { t: "dm-group-react"; groupId: number; id: number; reactions: DmReaction[] }
@@ -102,6 +106,7 @@ export type DmEvent =
       message: DmGroupMessage;
       counts: DmCounts;
       unread: number;
+      muted: boolean;
       group?: Pick<DmGroup, "id" | "title" | "owner" | "members">;
       toast?: { from: DmUser; name: string };
     }

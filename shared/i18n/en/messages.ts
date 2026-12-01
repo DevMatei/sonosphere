@@ -1,6 +1,9 @@
 export default {
   browserNotificationTitle: "Sonosphere",
   browserNotificationBody: "You have a new message.",
+  muteConversation: "Mute conversation",
+  unmuteConversation: "Unmute conversation",
+  muted: "Muted",
   today: "Today",
   yesterday: "Yesterday",
   justYou: "Just you",

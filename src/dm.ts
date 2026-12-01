@@ -79,6 +79,16 @@ export function applyDmEvent(e: LiveEvent | LocalChange) {
     const { thread } = e;
     place(thread);
     mutate<ThreadReply>(threadPath(thread.id), (d) => ({ ...d, thread }));
+  } else if (e.t === "dm-mute") {
+    const { id, muted } = e;
+    const update = <T extends { id: number; muted: boolean }>(row: T): T => (row.id === id ? { ...row, muted } : row);
+    if (e.kind === "thread") {
+      updateLists(update);
+      mutate<ThreadReply>(threadPath(id), (d) => ({ ...d, thread: update(d.thread) }));
+    } else {
+      mutate<ListReply>(INBOX, (d) => ({ ...d, groups: d.groups.map(update) }));
+      mutate<DmGroupPage>(groupPath(id), (d) => ({ ...d, group: update(d.group) }));
+    }
   } else if (e.t === "dm-deleted") {
     const { id } = e;
     const gone = <M extends Msg | null>(m: M): M =>
@@ -93,7 +103,7 @@ export function applyDmEvent(e: LiveEvent | LocalChange) {
       const details = e.group ?? cached;
       if (!details) return;
       if (cached?.last && cached.last.id > message.id) return { ...cached, ...e.group };
-      return { ...details, last: message, at: message.at, unread: e.unread };
+      return { ...details, last: message, at: message.at, unread: e.unread, muted: e.muted };
     };
     let missing = false;
     mutate<ListReply>(INBOX, (d) => {

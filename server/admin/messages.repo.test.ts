@@ -63,7 +63,7 @@ mock.module("../dm/service", () => ({
 const repo = await import("./messages.repo");
 
 const actor = { id: 1, username: "admin" };
-const threadRow = [4, 9, 10, "active", 9, 100, 200, 0, 0, 0, 0, 0, 0, 0];
+const threadRow = [4, 9, 10, "active", 9, 100, 200, 0, 0, 0, 0, 0, 0, 0, false, false];
 
 beforeEach(() => {
   state.rows = [];
@@ -107,6 +107,8 @@ test("listThreads joins both people and applies user, text and status filters", 
       hiCleared: 0,
       loUnread: 0,
       hiUnread: 0,
+      loMuted: false,
+      hiMuted: false,
     },
   ]);
   expect(result.total).toBe(1);

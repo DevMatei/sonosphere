@@ -50,7 +50,7 @@ export function Hud() {
         user: n.actor.username ? { username: n.actor.username, image: n.actor.image } : null,
         body: <NoticeText n={n} me={me.username} />,
       });
-    } else if (e.t === "dm" && e.message.from !== me.id) {
+    } else if (e.t === "dm" && !e.thread.muted && e.message.from !== me.id) {
       add({
         id: `d${e.message.id}`,
         user: e.thread.user,
