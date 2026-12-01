@@ -14,11 +14,16 @@ TMP="$OUT/.tmp-$STAMP-$LABEL.dump"
 NAME="spin-$STAMP-$LABEL.dump"
 MAX_MB=${BACKUP_S3_MAX_MB:-5000}
 
+# Hourly and pre-deploy containers share this directory and the offsite bucket.
+exec 9>"$OUT/.backup.lock"
+flock -x 9
+trap 'rm -f "$TMP"' EXIT
+trap 'exit 1' HUP INT TERM
+
 # Hourly dumps run beside the live replicas, so trade size for CPU and keep them at idle priority.
 ionice -c2 -n7 nice -n 19 pg_dump --format=custom --compress=1 --no-owner \
   --exclude-table-data=spotify_artist_pics --file="$TMP"
 if ! pg_restore --list "$TMP" > /dev/null; then
-  rm -f "$TMP"
   echo "the dump could not be read back"
   exit 1
 fi
