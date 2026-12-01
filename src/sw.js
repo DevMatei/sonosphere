@@ -7,7 +7,8 @@ const IMAGE_PREFIX = "sonosphere-images-";
 const IMAGE_CACHE = `${IMAGE_PREFIX}v1`;
 const IMAGE_LIMIT = 80;
 const IMAGE_BATCH_MS = 50;
-const IMAGE_EXPIRES = "x-sonosphere-expires";
+const IMAGE_EXPIRES = "x-sonosphere-revalidate-after";
+const IMAGE_MAX_FRESHNESS = 24 * 60 * 60 * 1000;
 const OFFLINE = "/offline";
 let latestLocaleRequest = 0;
 let offlineWrite = Promise.resolve();
@@ -114,12 +115,12 @@ let imageOrder = null;
 
 const imageExpired = (response) => {
   const expires = Number(response.headers.get(IMAGE_EXPIRES)) || 0;
-  return expires > 0 && expires <= Date.now();
+  return expires <= Date.now();
 };
 
 function imageTtl(response) {
   const maxAge = /max-age=(\d+)/i.exec(response.headers.get("Cache-Control") || "");
-  return maxAge ? Number(maxAge[1]) * 1000 : 30 * 24 * 60 * 60 * 1000;
+  return maxAge ? Math.min(Number(maxAge[1]) * 1000, IMAGE_MAX_FRESHNESS) : IMAGE_MAX_FRESHNESS;
 }
 
 function stampedImage(response, expires) {
@@ -128,12 +129,10 @@ function stampedImage(response, expires) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-function touchImage(url) {
+function forgetImage(url) {
   if (!imageOrder) return;
   const at = imageOrder.indexOf(url);
-  if (at < 0) return;
-  imageOrder.splice(at, 1);
-  imageOrder.push(url);
+  if (at >= 0) imageOrder.splice(at, 1);
 }
 
 async function pruneImages(cache) {
@@ -154,8 +153,7 @@ async function flushImages(cache) {
     );
     if (imageOrder) {
       for (const [url] of batch) {
-        const at = imageOrder.indexOf(url);
-        if (at >= 0) imageOrder.splice(at, 1);
+        forgetImage(url);
         imageOrder.push(url);
       }
     }
@@ -180,6 +178,11 @@ async function refreshImage(cache, url) {
   imageRefreshing.add(url);
   try {
     const response = await fetchPublic(url, "no-cache");
+    if (response.status === 404 || response.status === 410) {
+      await cache.delete(url);
+      forgetImage(url);
+      return;
+    }
     if (!response.ok || !isPublicImmutable(response)) return;
     await queueImage(cache, url, response, imageTtl(response));
   } catch {
@@ -195,13 +198,14 @@ function serveImage(event) {
       const cache = await caches.open(IMAGE_CACHE);
       const hit = await cache.match(request.url);
       if (hit) {
-        touchImage(request.url);
-        if (imageExpired(hit)) void refreshImage(cache, request.url);
+        forgetImage(request.url);
+        imageOrder?.push(request.url);
+        if (imageExpired(hit)) event.waitUntil(refreshImage(cache, request.url));
         return hit;
       }
-      const response = await fetchPublic(request.url);
+      const response = await fetchPublic(request.url, "no-cache");
       if (response.ok && isPublicImmutable(response)) {
-        await queueImage(cache, request.url, response.clone(), imageTtl(response));
+        event.waitUntil(queueImage(cache, request.url, response.clone(), imageTtl(response)));
       }
       return response;
     })()
