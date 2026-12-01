@@ -219,10 +219,20 @@ async function modelDue(): Promise<boolean> {
 }
 
 export function startTasteWorker() {
-  const g = globalThis as { __spinTaste?: ReturnType<typeof setTimeout>; __spinModel?: ReturnType<typeof setInterval> };
+  const g = globalThis as {
+    __spinTaste?: ReturnType<typeof setTimeout>;
+    __spinModel?: ReturnType<typeof setInterval>;
+    __spinModelStart?: ReturnType<typeof setTimeout>;
+    __spinTasteGeneration?: symbol;
+  };
+  const generation = Symbol();
+  g.__spinTasteGeneration = generation;
+  const current = () => g.__spinTasteGeneration === generation;
   clearTimeout(g.__spinTaste);
   clearInterval(g.__spinModel);
+  clearTimeout(g.__spinModelStart);
   const tick = async () => {
+    if (!current()) return;
     let more = false;
     try {
       more = (await exclusive("taste", 60_000, () => refreshTaste())) ?? false;
@@ -230,14 +240,15 @@ export function startTasteWorker() {
       log.error("Taste refresh failed", { error: e });
       Sentry.captureException(e);
     }
-    g.__spinTaste = setTimeout(tick, more ? 500 : 60_000);
+    if (current()) g.__spinTaste = setTimeout(tick, more ? 500 : 60_000);
   };
   g.__spinTaste = setTimeout(tick, 2000);
   // the lock outlasts the slowest training run; other processes pick the model up from the database
   const model = async () => {
+    if (!current()) return;
     try {
       await exclusive("taste-model", 30 * 60_000, async () => {
-        if (await modelDue()) await trainModel();
+        if (current() && (await modelDue()) && current()) await trainModel();
       });
     } catch (e) {
       log.error("Taste model refresh failed", { error: e });
@@ -245,5 +256,5 @@ export function startTasteWorker() {
     }
   };
   g.__spinModel = setInterval(model, 5 * 60_000);
-  setTimeout(model, 20_000);
+  g.__spinModelStart = setTimeout(model, 20_000);
 }
