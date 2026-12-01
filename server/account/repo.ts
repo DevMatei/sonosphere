@@ -1,6 +1,7 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, journals, modNotes, sessions, shouts, users } from "../db/schema";
+import { notifyWatched } from "../discord/repo";
 import { digest } from "../util";
 import { countryCode } from "../../shared/countries";
 import { bad, missing, type Viewer } from "../http";
@@ -76,4 +77,5 @@ export async function deleteLockedAccountsTx(tx: Tx, userIds: number[]): Promise
   await tx.delete(modNotes).where(inArray(modNotes.userId, userIds));
   await handOffGroupsForUsersTx(tx, userIds);
   await tx.delete(users).where(inArray(users.id, userIds));
+  for (const id of userIds) await notifyWatched(tx, id);
 }

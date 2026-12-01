@@ -2,6 +2,7 @@ import { and, count, desc, eq, inArray, isNotNull, or, type SQL } from "drizzle-
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Tx } from "../db/client";
 import { dmGroupMessages, dmMessages, reports, users } from "../db/schema";
+import { notifyWatched } from "../discord/repo";
 import { bad } from "../http";
 import { first, now } from "../util";
 import type { User } from "../users/repo";
@@ -153,6 +154,7 @@ async function decideTx(
       if (!author) return bad("authorsAccountNoLongerExists");
       checkCanAct(me, author, "suspend", configured);
       await tx.update(users).set({ suspended: true }).where(eq(users.id, author.id));
+      await notifyWatched(tx, author.id);
       await auditTx(tx, me, {
         action: "user.suspend",
         targetType: "user",

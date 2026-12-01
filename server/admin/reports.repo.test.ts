@@ -50,6 +50,7 @@ const reportRow = (id: number) => [
 
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
+  if (query.includes("pg_notify")) return { rows: [] };
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: state.counts.shift() ?? 0 }] };
   if (query.startsWith('update "reports"')) return { rows: state.updatedRows };
   if (query.includes('from "users"')) return { rows: state.userRows };

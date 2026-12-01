@@ -1,6 +1,7 @@
 import { and, eq, or } from "drizzle-orm";
-import { db, transact, type Conn } from "../../db/client";
+import { db, transact, type Conn, type Tx } from "../../db/client";
 import { oauthAccounts, users } from "../../db/schema";
+import { notifyWatched } from "../../discord/repo";
 import { first, now } from "../../util";
 
 export type Link = typeof oauthAccounts.$inferSelect;
@@ -38,8 +39,19 @@ export const linksOf = (userId: number): Promise<Link[]> =>
   db.select().from(oauthAccounts).where(eq(oauthAccounts.userId, userId));
 
 export type OAuthLink = { provider: string; subject: string; name: string };
-export async function addLink({ provider, subject, name }: OAuthLink, userId: number, conn: Conn = db): Promise<void> {
-  await conn.insert(oauthAccounts).values({ provider, subject, userId, name: name.slice(0, 100), createdAt: now() });
+export async function addLink({ provider, subject, name }: OAuthLink, userId: number, tx?: Tx): Promise<void> {
+  const insert = (conn: Conn) =>
+    conn.insert(oauthAccounts).values({ provider, subject, userId, name: name.slice(0, 100), createdAt: now() });
+  if (provider !== "discord") {
+    await insert(tx ?? db);
+    return;
+  }
+  const linkDiscord = async (tx: Tx) => {
+    await insert(tx);
+    await notifyWatched(tx, userId);
+  };
+  if (tx) await linkDiscord(tx);
+  else await transact(linkDiscord);
 }
 export async function renameLink(provider: string, subject: string, name: string): Promise<void> {
   await db
@@ -62,6 +74,7 @@ export async function unlink(userId: number, provider: string): Promise<"ok" | "
     if (!links.some((link) => link.provider === provider)) return "missing";
     if (!user.passwordHash && links.length === 1) return "last";
     await tx.delete(oauthAccounts).where(and(eq(oauthAccounts.userId, userId), eq(oauthAccounts.provider, provider)));
+    if (provider === "discord") await notifyWatched(tx, userId);
     return "ok";
   });
 }

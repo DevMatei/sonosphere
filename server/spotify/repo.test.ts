@@ -11,6 +11,7 @@ const state = {
 
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
+  if (query.includes("pg_notify")) return { rows: [] };
   return { rows: state.rows };
 });
 
@@ -105,6 +106,7 @@ test("failure state uses the same conditional update", async () => {
 
   expect(await repo.updateLink(link, { broken: "revoked" })).toBe(true);
   expect(state.queries[0]!.params).toEqual(["revoked", link.userId, link.spotifyId, link.createdAt]);
+  expect(state.queries[1]!.params).toEqual(["discord_watched", "7"]);
 });
 
 test("relinking advances the generation even within the same second", async () => {
@@ -114,7 +116,7 @@ test("relinking advances the generation even within the same second", async () =
   const saved = await repo.saveLink({ ...next, createdAt: link.createdAt });
 
   expect(saved).toEqual(next);
-  expect(state.queries).toHaveLength(1);
+  expect(state.queries).toHaveLength(2);
   const [query] = state.queries;
   expect(query!.sql).toContain('on conflict ("user_id") do update');
   expect(query!.sql).toContain("greatest(");

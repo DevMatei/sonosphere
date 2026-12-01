@@ -65,6 +65,8 @@ const state = {
 
 const tx = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
+  if (sql.includes("pg_notify")) return { rows: [] };
+  if (sql.startsWith("select set_config")) return { rows: [] };
   if (sql.startsWith('select "id", "username"') && sql.includes('from "users"'))
     return { rows: state.user ? [userRow(state.user)] : [] };
   if (sql.startsWith('update "users"') && sql.includes("returning"))
@@ -195,8 +197,8 @@ test("deleting a missing account leaves everything alone", async () => {
 test("deleting locked accounts batches each cleanup before deleting users", async () => {
   await repo.deleteLockedAccountsTx(tx as never, [7, 8]);
 
-  const [journalShouts, profileShouts, notes, users] = state.queries;
-  expect(state.queries).toHaveLength(4);
+  const [journalShouts, profileShouts, notes, users, firstNotify, secondNotify] = state.queries;
+  expect(state.queries).toHaveLength(6);
   expect(journalShouts!.sql).toContain('from "journals"');
   expect(journalShouts!.params).toEqual(["journal", 7, 8]);
   expect(profileShouts!.sql).toStartWith('delete from "shouts"');
@@ -206,4 +208,7 @@ test("deleting locked accounts batches each cleanup before deleting users", asyn
   expect(state.handedOff).toEqual([[7, 8]]);
   expect(users!.sql).toStartWith('delete from "users"');
   expect(users!.params).toEqual([7, 8]);
+  expect(firstNotify!.sql).toContain("pg_notify");
+  expect(firstNotify!.params).toEqual(["discord_watched", "7"]);
+  expect(secondNotify!.params).toEqual(["discord_watched", "8"]);
 });

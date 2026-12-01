@@ -8,6 +8,7 @@ const state = {
   queries: [] as Query[],
   discordIds: [] as string[][],
   optins: [] as unknown[][],
+  changed: [] as unknown[][],
   watched: [] as unknown[][],
   sent: [] as unknown[][],
   linked: [] as unknown[][],
@@ -17,6 +18,7 @@ const state = {
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
   if (query.startsWith('select "subject" from "oauth_accounts"')) return { rows: state.discordIds };
+  if (query.includes('returning "user_id"')) return { rows: state.changed };
   if (query.startsWith('select "user_id", "last_play_at", "created_at" from "discord_presence"'))
     return { rows: state.optins };
   if (query.includes('"discord_presence"."user_id"')) return { rows: state.watched };
@@ -26,7 +28,11 @@ const tx = drizzle(async (query, params) => {
   return { rows: [] };
 });
 
-mock.module("../db/client", () => ({ db: tx }));
+mock.module("../db/client", () => ({
+  db: tx,
+  transact: (job: (conn: typeof tx) => Promise<void>) => job(tx),
+  pg: { listen: () => ({ unlisten: async () => {} }) },
+}));
 
 const repo = await import("./repo");
 
@@ -34,6 +40,7 @@ beforeEach(() => {
   state.queries = [];
   state.discordIds = [];
   state.optins = [];
+  state.changed = [];
   state.watched = [];
   state.sent = [];
   state.linked = [];
@@ -52,7 +59,8 @@ test("a linked Discord account is read by provider and user", async () => {
   expect(await repo.discordIdOf(8)).toBeNull();
 });
 
-test("opting in inserts once and opting out deletes the row", async () => {
+test("opting in or out notifies the watcher only when a row changes", async () => {
+  state.changed = [[7]];
   const before = Math.floor(Date.now() / 1000);
   await repo.setOptin(7, true);
   const after = Math.floor(Date.now() / 1000);
@@ -63,11 +71,17 @@ test("opting in inserts once and opting out deletes the row", async () => {
   expect(insert.params[0]).toBe(7);
   expect(insert.params[1]).toBeGreaterThanOrEqual(before);
   expect(insert.params[1]).toBeLessThanOrEqual(after);
+  expect(state.queries[1]).toEqual({ sql: "select pg_notify($1, $2)", params: ["discord_watched", "7"] });
 
   await repo.setOptin(7, false);
-  const remove = state.queries[1]!;
+  const remove = state.queries[2]!;
   expect(remove.sql).toContain('delete from "discord_presence"');
   expect(remove.params).toEqual([7]);
+  expect(state.queries[3]).toEqual(state.queries[1]!);
+
+  state.changed = [];
+  await repo.setOptin(7, false);
+  expect(state.queries).toHaveLength(5);
 });
 
 test("an opt-in row is returned with its last play time, or null when absent", async () => {
@@ -96,6 +110,10 @@ test("watched listeners are filtered to linked accounts in good standing", async
   expect(query.sql).toContain('"users"."banned" =');
   expect(query.sql).toContain('"users"."suspended" =');
   expect(query.params).toEqual(["discord", false, false]);
+
+  await repo.watched([7, 8]);
+  expect(state.queries[1]!.sql).toContain('"discord_presence"."user_id" in (');
+  expect(state.queries[1]!.params).toEqual(["discord", false, false, 7, 8]);
 });
 
 test("existing sent plays are searched around the play start", async () => {

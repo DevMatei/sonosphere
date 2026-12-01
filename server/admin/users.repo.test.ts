@@ -38,6 +38,7 @@ const state = {
 
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
+  if (query.includes("pg_notify")) return { rows: [] };
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: state.counts.shift() ?? 0 }] };
   if (query.includes(') "page" order by')) return { rows: state.rows };
   if (query.includes('from "user_tracks"') && query.includes('group by "user_tracks"."user_id"')) {
@@ -516,8 +517,8 @@ test("suspension and dm muting update only the target account", async () => {
   expect(state.queries[0]!.params).toEqual([true, 9]);
 
   await repo.setDmMuted(9, false);
-  expect(state.queries[1]!.sql).toContain('update "users"');
-  expect(state.queries[1]!.params).toEqual([false, 9]);
+  const muted = state.queries.filter((query) => query.sql.includes('update "users"'));
+  expect(muted.at(-1)!.params).toEqual([false, 9]);
 });
 
 test("banning marks the address, ends sessions and records the audit entry", async () => {
@@ -566,6 +567,6 @@ test("deleting an account closes reports, removes profile content and hands off 
   expect(state.queries.some((query) => query.sql.includes('delete from "shouts"'))).toBe(true);
   expect(state.queries.some((query) => query.sql.includes('delete from "mod_notes"'))).toBe(true);
   expect(state.handOffs).toEqual([[tx, 9]]);
-  expect(state.queries[state.queries.length - 1]!.sql).toContain('delete from "users"');
+  expect(state.queries.some((query) => query.sql.startsWith('delete from "users"'))).toBe(true);
   expect(state.audits).toEqual([[tx, actor, entry]]);
 });

@@ -19,6 +19,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
+import { notifyWatched } from "../discord/repo";
 import { markBan, unmarkBan } from "../auth/ips";
 import {
   apiSessions,
@@ -485,7 +486,10 @@ export async function setVerified(id: number, at: number): Promise<void> {
 }
 
 export async function setSuspended(id: number, suspended: boolean): Promise<void> {
-  await db.update(users).set({ suspended }).where(eq(users.id, id));
+  await transact(async (tx) => {
+    await tx.update(users).set({ suspended }).where(eq(users.id, id));
+    await notifyWatched(tx, id);
+  });
 }
 
 export async function setDmMuted(id: number, dmMuted: boolean): Promise<void> {
@@ -515,6 +519,7 @@ export async function setBanned(
       await tx.update(users).set({ banned: false, bannedAt: null, banReason: "" }).where(eq(users.id, id));
       await unmarkBan(tx, id);
     }
+    await notifyWatched(tx, id);
     await auditTx(tx, actor, entry);
   });
 }
@@ -543,6 +548,7 @@ export async function deleteAccount(actor: Actor, t: User, entry: AuditEntry): P
     await handOffGroupsTx(tx, t.id);
     // everything else cascades; the profile picture goes with the next images sweep
     await tx.delete(users).where(eq(users.id, t.id));
+    await notifyWatched(tx, t.id);
     await auditTx(tx, actor, entry);
   });
 }

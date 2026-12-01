@@ -76,6 +76,7 @@ const state = {
 const tx = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
   if (sql.startsWith("select set_config")) return { rows: [] };
+  if (sql.includes("pg_notify")) return { rows: [] };
   const user = state.users.get(Number(params[0]));
   if (sql.startsWith('select "id", "username"') && sql.includes('"users"."id" = $1'))
     return { rows: user ? [userRow(user)] : [] };

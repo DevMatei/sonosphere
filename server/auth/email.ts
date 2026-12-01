@@ -3,6 +3,7 @@ import { and, asc, eq, gte, inArray, isNull, lt, lte, notLike, or, sql } from "d
 import { UNVERIFIED_DAYS } from "../../shared/auth";
 import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, oauthAccounts, sessions, users } from "../db/schema";
+import { notifyWatched } from "../discord/repo";
 import { recordChange } from "../account/history";
 import { deleteLockedAccountsTx } from "../account/repo";
 import { bad, fail } from "../http";
@@ -159,7 +160,13 @@ export async function resetPassword(token: unknown, passwordHash: string): Promi
     await tx.delete(apiSessions).where(eq(apiSessions.userId, user.id));
     await tx.delete(apiTokens).where(eq(apiTokens.userId, user.id));
     // whoever signed up before the owner proved the address may have left a way back in
-    if (!user.emailVerifiedAt) await tx.delete(oauthAccounts).where(eq(oauthAccounts.userId, user.id));
+    if (!user.emailVerifiedAt) {
+      const links = await tx
+        .delete(oauthAccounts)
+        .where(eq(oauthAccounts.userId, user.id))
+        .returning({ provider: oauthAccounts.provider });
+      if (links.some((link) => link.provider === "discord")) await notifyWatched(tx, user.id);
+    }
     return user;
   });
   await (u.passwordHash ? passwordChanged(u) : passwordSet(u));

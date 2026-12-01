@@ -1,10 +1,28 @@
-import { and, eq, gte, lte, sql } from "drizzle-orm";
-import { db } from "../db/client";
+import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { db, transact, type Tx } from "../db/client";
 import { discordPresence, meta, oauthAccounts, scrobbles, spotifyLinks, users } from "../db/schema";
 import { first, now } from "../util";
 
 export type Optin = typeof discordPresence.$inferSelect;
 export type Watched = { discordId: string; userId: number; spotify: boolean };
+
+const WATCHED_CHANNEL = "discord_watched";
+
+export async function notifyWatched(tx: Tx, userId: number) {
+  await tx.execute(sql`select pg_notify(${WATCHED_CHANNEL}, ${String(userId)})`);
+}
+
+export async function listenWatched(changed: (userId: number) => void, reconnect: () => void) {
+  const { pg } = await import("../db/client");
+  return pg.listen(
+    WATCHED_CHANNEL,
+    (id) => {
+      const userId = Number(id);
+      if (Number.isSafeInteger(userId) && userId > 0) changed(userId);
+    },
+    reconnect
+  );
+}
 
 export async function discordIdOf(userId: number): Promise<string | null> {
   const [row] = await db
@@ -20,11 +38,21 @@ export async function findOptin(userId: number): Promise<Optin | null> {
 }
 
 export async function setOptin(userId: number, on: boolean) {
-  if (!on) await db.delete(discordPresence).where(eq(discordPresence.userId, userId));
-  else await db.insert(discordPresence).values({ userId, createdAt: now() }).onConflictDoNothing();
+  await transact(async (tx) => {
+    const changed = on
+      ? await tx
+          .insert(discordPresence)
+          .values({ userId, createdAt: now() })
+          .onConflictDoNothing()
+          .returning({ userId: discordPresence.userId })
+      : await tx.delete(discordPresence).where(eq(discordPresence.userId, userId)).returning({
+          userId: discordPresence.userId,
+        });
+    if (changed.length) await notifyWatched(tx, userId);
+  });
 }
 
-export async function watched(): Promise<Watched[]> {
+export async function watched(userIds?: number[]): Promise<Watched[]> {
   return db
     .select({
       discordId: oauthAccounts.subject,
@@ -38,7 +66,9 @@ export async function watched(): Promise<Watched[]> {
       and(eq(oauthAccounts.userId, discordPresence.userId), eq(oauthAccounts.provider, "discord"))
     )
     .leftJoin(spotifyLinks, eq(spotifyLinks.userId, discordPresence.userId))
-    .where(and(eq(users.banned, false), eq(users.suspended, false)));
+    .where(
+      and(eq(users.banned, false), eq(users.suspended, false), userIds && inArray(discordPresence.userId, userIds))
+    );
 }
 
 export async function sentAround(userId: number, at: number, within: number) {
