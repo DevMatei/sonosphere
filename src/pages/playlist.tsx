@@ -57,9 +57,10 @@ function PlaylistView({ id }: { id: string }) {
     });
   };
 
-  const removeEntry = (entryId: number) => {
+  const removeEntry = async (entryId: number) => {
+    await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}`, { method: "DELETE" });
     setExtra([]);
-    return api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}`, { method: "DELETE" }).then(q.reload);
+    q.reload();
   };
   // one move at a time, applied locally first so the next click starts from the new order
   const moveEntry = (entryId: number, to: number) =>
@@ -177,7 +178,7 @@ function PlaylistView({ id }: { id: string }) {
                     p.mine
                       ? (r) =>
                           r._np ? null : (
-                            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2 whitespace-nowrap">
                               <Button
                                 kind="link small"
                                 aria-label={t("music.moveUp", { track: r.title })}
@@ -196,10 +197,12 @@ function PlaylistView({ id }: { id: string }) {
                               >
                                 <Ico.MoveDown />
                               </Button>
-                              <Button kind="link small" onClick={() => removeEntry(r.entryId)}>
-                                {t("music.remove")}
-                              </Button>
-                            </span>
+                              <RemoveTrackButton
+                                key={r.entryId}
+                                track={r.title}
+                                remove={() => removeEntry(r.entryId)}
+                              />
+                            </div>
                           )
                       : undefined
                   }
@@ -244,6 +247,23 @@ function PlaylistView({ id }: { id: string }) {
         );
       }}
     </Async>
+  );
+}
+
+function RemoveTrackButton({ track, remove }: { track: string; remove: () => Promise<void> }) {
+  const act = useAction();
+  return (
+    <div className="flex flex-col items-start whitespace-normal">
+      <Button
+        kind="link small"
+        aria-label={t("music.removeTrack", { track })}
+        loading={act.busy}
+        onClick={() => act.run(remove)}
+      >
+        {t("music.remove")}
+      </Button>
+      {act.note}
+    </div>
   );
 }
 import { Username } from "../ui/username";

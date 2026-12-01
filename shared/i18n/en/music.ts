@@ -286,6 +286,7 @@ export default {
   save: "Save",
   cancel: "Cancel",
   remove: "Remove",
+  removeTrack: "Remove {track} from playlist",
   moveUp: "Move {track} up",
   moveDown: "Move {track} down",
   playlistEmpty: "This playlist is empty.",
