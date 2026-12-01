@@ -6,6 +6,8 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
+  useRef,
   useState,
   type ComponentProps,
   type ErrorInfo,
@@ -227,6 +229,7 @@ function Header() {
             </Suspense>
           ) : (
             <>
+              <GuestNavMore />
               <NavLink to="/login">{t("common.logIn")}</NavLink>
               <Link to="/join" className="join">
                 {t("common.join")}
@@ -252,6 +255,52 @@ const searchGo = "order-2 w-11 bg-site-sun text-site-on-sun hover:bg-site-sun-da
 
 const navSearch =
   "inline-flex items-center justify-center size-10 p-0 text-white text-[19px] rounded-[50%] hover:bg-site-bar-hover";
+function GuestNavMore() {
+  const id = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <div
+      className="guest-more"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        close();
+        toggle.current?.focus();
+      }}
+    >
+      <button
+        ref={toggle}
+        type="button"
+        className="guest-more-toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={t("common.moreNavigation")}
+        onClick={() => setOpen(!open)}
+      >
+        <Ico.More />
+      </button>
+      {open && (
+        <ul id={id} className="guest-more-list">
+          <li>
+            <NavLink to="/charts" onClick={close}>
+              {t("common.navCharts")}
+            </NavLink>
+          </li>
+          <li>
+            <NavLink to="/events" onClick={close}>
+              {t("common.navEvents")}
+            </NavLink>
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function NavAvatar({ me }: { me: Me }) {
   const playing = useSelfNowPlaying(me.id);
   return (

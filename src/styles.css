@@ -3335,9 +3335,55 @@
       padding: 0 12px;
     }
   }
+  .guest-more {
+    display: none;
+  }
   @media (max-width: 400px) {
-    .site-nav:has(> a.join) > a[href="/events"] {
+    .site-nav:has(> a.join) > :is(a[href="/charts"], a[href="/events"]) {
       display: none;
+    }
+    .guest-more {
+      display: block;
+      flex: none;
+    }
+    .guest-more-toggle {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      cursor: pointer;
+    }
+    .guest-more-toggle .ico {
+      width: 22px;
+      height: 22px;
+    }
+    .guest-more-list {
+      position: absolute;
+      inset-inline: 0;
+      top: 100%;
+      z-index: 20;
+      margin: 0;
+      padding: 4px 0;
+      list-style: none;
+      background: var(--card);
+      border-bottom: 1px solid var(--line);
+    }
+    .guest-more-list a {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 16px;
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .guest-more-list a:hover,
+    .guest-more-list a.active {
+      background: var(--accent-faint);
+      color: var(--link);
     }
     .site-nav > a:not(.join) {
       padding: 0 7px;
