@@ -112,6 +112,11 @@ test("lists every image with a link to its photo view", () => {
   expect($(".image-gallery .gallery-item").length).toBe(2);
   expect($("a.gallery-tile").first().attr("href")).toBe(`/music/Slowdive/Souvlaki/+images/${first}`);
   expect($(".gallery-main").text()).toBe("Main image");
+  expect(
+    $("a.gallery-tile")
+      .map((_, a) => $(a).attr("aria-label"))
+      .get()
+  ).toEqual(["Image 1 of 2, main image", "Image 2 of 2"]);
   expect($(".gallery-item").first().text()).toContain("Uploaded by edi");
   expect($(".gallery-item").last().find("time").attr("datetime")).toBe("2023-11-14T22:13:20.000Z");
 });

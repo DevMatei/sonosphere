@@ -113,6 +113,8 @@ export default {
   voteUp: "Vote up",
   voteDown: "Vote down",
   viewImage: "View image",
+  imageOf: "Image {position} of {total}",
+  mainImageOf: "Image {position} of {total}, main image",
   uploadedBy: "Uploaded by {name}",
   removeImage: "Remove image",
   removeImageTitle: "Remove this image?",

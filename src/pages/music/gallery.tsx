@@ -60,8 +60,16 @@ export function ImageGallery({ type, id, name, base, onChanged }: Props) {
             </header>
             {g.items.length ? (
               <ul className="image-gallery">
-                {g.items.map((item) => (
-                  <GalleryItem key={item.id} item={item} name={name} base={base} onApply={apply} />
+                {g.items.map((item, i) => (
+                  <GalleryItem
+                    key={item.id}
+                    item={item}
+                    name={name}
+                    base={base}
+                    position={i + 1}
+                    total={g.items.length}
+                    onApply={apply}
+                  />
                 ))}
               </ul>
             ) : (
@@ -152,21 +160,30 @@ function GalleryItem({
   item,
   name,
   base,
+  position,
+  total,
   onApply,
 }: {
   item: GalleryImage;
   name: string;
   base: string;
+  position: number;
+  total: number;
   onApply: (list: GalleryList) => void;
 }) {
   const { me, act, canRemove, vote, remove, dialog } = useGalleryActions(item, name, onApply);
+  const label = t(item.main ? "music.mainImageOf" : "music.imageOf", { position, total });
 
   return (
     <>
       <li className="gallery-item">
-        <Link className="gallery-tile" to={`${base}/+images/${item.image}`} aria-label={t("music.viewImage")}>
+        <Link className="gallery-tile" to={`${base}/+images/${item.image}`} aria-label={label}>
           <ImageWithFallback src={imageUrl(item.image, "small")} alt="" className="gallery-thumb" />
-          {item.main && <span className="gallery-main">{t("music.mainImage")}</span>}
+          {item.main && (
+            <span className="gallery-main" aria-hidden="true">
+              {t("music.mainImage")}
+            </span>
+          )}
         </Link>
         <div className="gallery-votes">
           <VoteButtons item={item} busy={act.busy} canVote={!!me} onVote={vote} />
