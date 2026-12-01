@@ -379,7 +379,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const requestSources = () => {
     if (meRef.current) setRequestedFor(meRef.current.id);
   };
-  const musicAuthRef = useRef<{ key: string; value: MusicAuth } | null>(null);
+  const musicAuthRef = useRef<{ userId: number; pending: Promise<MusicAuth | null> } | null>(null);
   const directOff = useRef(false);
   // videos still to try for this track: some can't be embedded
   const cands = useRef<string[]>([]);
@@ -607,16 +607,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
 
   // Kept for the page, so every track does not ask for it again.
-  const musicAuth = async (): Promise<MusicAuth | null> => {
-    if (!meRef.current) return null;
+  const musicAuth = (): Promise<MusicAuth | null> => {
+    const userId = meRef.current?.id;
+    if (userId === undefined) return Promise.resolve(null);
     const account = owner.current;
-    const key = String(meRef.current.id);
     const cached = musicAuthRef.current;
-    if (cached?.key === key) return cached.value;
-    const value = await api<MusicAuth>("/music/auth").catch(() => null);
-    if (owner.current !== account) return null;
-    if (value) musicAuthRef.current = { key, value };
-    return value;
+    if (cached?.userId === userId) return cached.pending;
+    const pending: Promise<MusicAuth | null> = api<MusicAuth>("/music/auth")
+      .catch(() => null)
+      .then((value) => {
+        if (musicAuthRef.current?.pending !== pending || owner.current !== account || meRef.current?.id !== userId)
+          return null;
+        if (!value) musicAuthRef.current = null;
+        return value;
+      });
+    musicAuthRef.current = { userId, pending };
+    return pending;
   };
 
   const loadMusicAudio = (url: string, at: number): Promise<boolean> =>
