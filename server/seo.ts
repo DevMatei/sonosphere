@@ -150,6 +150,7 @@ type Page = {
   schema?: Record<string, unknown>;
   /** RSS feeds to announce, so readers that don't run scripts can find them. */
   feeds?: { title: string; href: string }[];
+  links?: [href: string, label: string][];
 };
 const missing: Page = {
   title: TITLES.notFound,
@@ -216,11 +217,14 @@ async function lookup(url: URL, resolvedUser?: User | null): Promise<Page> {
     if (second === "_" && third && (!fourth || fourth.toLowerCase() === "+wiki")) {
       const t = await requireTrack(name(first), name(third));
       const album = t.albumTitle;
+      const links: Page["links"] = [[artistUrl(t.artist), t.artist]];
+      if (album !== null) links.push([albumUrl(t.artist, album), album]);
       return {
         title: releaseTitle(t.title, t.artist, !!fourth),
         description: `Discover “${t.title}” by ${t.artist}${album !== null ? ` from ${album}` : ""}. See listening stats, tags, and similar tracks.`,
         path: trackUrl(t.artist, t.title),
         index: !fourth,
+        links,
         image: t.albumImage ?? t.artistImage,
         artwork: t.albumImage ? `Cover art for ${album}` : `Image of ${t.artist}`,
         schema: {
@@ -260,6 +264,7 @@ async function lookup(url: URL, resolvedUser?: User | null): Promise<Page> {
         description: `Explore ${a.title} by ${a.artist}, including its tracklist, listening stats, and community tags.`,
         path: albumPhoto ? `${albumUrl(a.artist, a.title)}/+images/${fourth}` : albumUrl(a.artist, a.title),
         index: !third,
+        links: [[artistUrl(a.artist), a.artist]],
         image: a.imageId ?? a.artistImage,
         artwork: a.imageId ? `Cover art for ${a.title}` : `Image of ${a.artist}`,
         schema: { "@type": "MusicAlbum", name: a.title, byArtist: musicGroup(a.artist) },
@@ -354,7 +359,8 @@ async function lookup(url: URL, resolvedUser?: User | null): Promise<Page> {
     }
     const subpage = second ? USER_TABS[canonicalTab]! : TITLES.profile;
     const labels = featureCatalog("en");
-    const charts = canSeeCharts(user, null) ? (["artists", "albums", "tracks"] as const) : [];
+    const publicCharts = canSeeCharts(user, null);
+    const charts = publicCharts ? (["artists", "albums", "tracks"] as const) : [];
     const kinds = [...(["journal", "recent"] as const), ...charts];
     const feeds = kinds.map((kind) => ({
       title: `${user.username}: ${labels[kind]}`,
@@ -373,6 +379,7 @@ async function lookup(url: URL, resolvedUser?: User | null): Promise<Page> {
       image: user.imageId,
       artwork: `${user.username}’s profile picture`,
       feeds: second ? undefined : feeds,
+      links: !second && publicCharts ? [[`${base}/library`, USER_TABS.library!]] : undefined,
     };
   }
   return unknownRoute;
@@ -407,13 +414,15 @@ export async function pageSeo(url: URL, signedIn: boolean, resolvedUser?: User |
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const catalog = /^\/(?:music|tag)\/[^/]+/i.test(path);
   if (catalog && signedIn) return defaultPage;
+  // Profile links must reflect the current visibility settings.
+  const profile = /^\/user\/[^/]+$/i.test(path);
   const key = pageKey(url);
-  const cached = await cachedPage(key);
+  const cached = profile ? undefined : await cachedPage(key);
   if (cached) return cached;
   try {
     const page = await lookup(url, resolvedUser);
     if (!page.index && page.path && /\/\+wiki\/*$/i.test(url.pathname)) page.sharePath = `${page.path}/+wiki`;
-    if (!page.status) {
+    if (!profile && !page.status) {
       const ttl = pageTtl(key);
       pageSeoCache.set(key, { page, expires: Date.now() + ttl });
       await setJson(SEO_PAGE_PREFIX + key, page, ttl);
@@ -476,11 +485,13 @@ export function seoHead(page: Page, nonce: string): string {
 
 export function seoContent(page: Page): string {
   if (!page.index) return "";
-  const links = [
+  const links: NonNullable<Page["links"]> = [
+    ...(page.links ?? []),
     ["/", "Sonosphere"],
     ["/charts", "Music charts"],
     ["/events", "Concerts and events"],
     ["/developers", "Developer API"],
   ];
-  return `<main class="seo-content"><h1>${escape(page.title)}</h1><p>${escape(page.description)}</p><nav aria-label="Explore Sonosphere">${links.map(([path, name]) => `<p><a href="${path}">${name}</a></p>`).join("")}</nav></main>`;
+  const navigation = links.map(([href, label]) => `<p><a href="${escape(href)}">${escape(label)}</a></p>`).join("");
+  return `<main class="seo-content"><h1>${escape(page.title)}</h1><p>${escape(page.description)}</p><nav aria-label="Explore Sonosphere">${navigation}</nav></main>`;
 }

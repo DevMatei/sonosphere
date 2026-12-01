@@ -204,6 +204,11 @@ test("seoContent renders escaped crawlable content only for indexable pages", ()
   expect(html).toContain('<a href="/charts">Music charts</a>');
 });
 
+test("seoContent escapes related link targets and labels", () => {
+  const html = seoContent(page({ links: [['/search?q=a&sort="new"', "A < B & C"]] }));
+  expect(html).toContain('<a href="/search?q=a&amp;sort=&quot;new&quot;">A &lt; B &amp; C</a>');
+});
+
 test("pageSeo returns indexable landing metadata and normalizes aliases and trailing slashes", async () => {
   const home = await pageSeo(url("/"), false);
   expect(home.title).toBe(TITLES.guestHome);
@@ -315,6 +320,7 @@ test("album and tag pages resolve their titles and metadata", async () => {
   expect(album.path).toBe("/music/Radiohead/OK+Computer");
   expect(album.image).toBe(catalog.album.artistImage);
   expect(album.artwork).toBe("Image of Radiohead");
+  expect(seoContent(album)).toContain('<a href="/music/Radiohead">Radiohead</a>');
   expect(album.schema).toEqual({
     "@type": "MusicAlbum",
     name: "OK Computer",
@@ -329,6 +335,13 @@ test("album and tag pages resolve their titles and metadata", async () => {
   expect(tag.title).toBe(tagTitle("shoegaze"));
   expect(tag.path).toBe("/tag/shoegaze");
   expect(tag.index).toBe(true);
+});
+
+test("track fallback links to its artist and release", async () => {
+  const track = await pageSeo(url("/music/Radiohead/_/Airbag"), false);
+  const html = seoContent(track);
+  expect(html).toContain('<a href="/music/Radiohead">Radiohead</a>');
+  expect(html).toContain('<a href="/music/Radiohead/OK+Computer">OK Computer</a>');
 });
 
 test("track wiki pages expose MusicRecording metadata and share the base track path", async () => {
@@ -377,6 +390,12 @@ test("pageSeo reuses a profile row resolved by the app shell", async () => {
   const profile = await pageSeo(url("/user/Listener"), false, listener);
   expect(profile.title).toBe(userTitle("Listener", ""));
   expect(profile.path).toBe("/user/Listener");
+  expect(seoContent(profile)).toContain('<a href="/user/Listener/library">Music Library</a>');
+
+  for (const settings of [{ privateListening: true }, { hideRecent: true }, { suspended: true }, { banned: true }]) {
+    const restricted = await pageSeo(url("/user/Listener"), false, { ...listener, ...settings });
+    expect(seoContent(restricted)).toBe("");
+  }
 });
 
 test("catalogue metadata is shared between processes for fifteen minutes", async () => {
