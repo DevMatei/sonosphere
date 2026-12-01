@@ -177,6 +177,7 @@ async function scrape(url: string): Promise<Found | null> {
 
 const pictureKey = (id: string) => `dmlink-pic:${id}`;
 const pending = new Map<string, Promise<DmLinkPreview | null>>();
+const pendingPictures = new Map<string, Promise<Uint8Array<ArrayBuffer> | null>>();
 
 async function preview(me: User, url: string): Promise<DmLinkPreview | null> {
   const key = `dmlink:${digest(url)}`;
@@ -215,6 +216,14 @@ export async function linkPicture(id: string): Promise<Uint8Array<ArrayBuffer> |
   const cacheKey = `dmlink-thumb:${id}`;
   const cached = await getJson<{ b: string }>(cacheKey);
   if (cached) return new Uint8Array(Buffer.from(cached.b, "base64"));
+  const running = pendingPictures.get(id);
+  if (running) return running;
+  const job = loadPicture(id, cacheKey).finally(() => pendingPictures.delete(id));
+  pendingPictures.set(id, job);
+  return job;
+}
+
+async function loadPicture(id: string, cacheKey: string): Promise<Uint8Array<ArrayBuffer> | null> {
   const source = await getJson<{ url: string }>(pictureKey(id));
   if (!source) return null;
   const got = await get(source.url, "image/*").catch(() => null);
