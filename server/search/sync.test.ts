@@ -16,7 +16,6 @@ const state = {
   byId: {} as Record<string, Row[]>,
   byArtist: {} as Record<string, Row[]>,
   sweep: {} as Record<string, Row[][]>,
-  listeners: [] as Row[],
   json: new Map<string, unknown>(),
   rejectQueue: false,
   rejectBulk: false,
@@ -42,27 +41,25 @@ const cursor = (pages: Row[][]) => ({
 const unsafe = (text: string, params: unknown[] = []) => {
   state.queries.push({ text, params });
   const kind = text.includes("FROM artists") ? "artists" : text.includes("FROM albums") ? "albums" : "tracks";
-  const rows = text.includes("FROM user_albums")
-    ? state.listeners
-    : text.includes("SELECT max(id)")
-      ? [
-          {
-            albums: Math.max(0, ...(state.byArtist.albums ?? []).map((row) => Number(row.id))),
-            tracks: Math.max(0, ...(state.byArtist.tracks ?? []).map((row) => Number(row.id))),
-          },
-        ]
-      : text.includes("WHERE artist_id")
-        ? (state.byArtist[kind] ?? [])
-            .filter(
-              ({ id, artistId }) =>
-                (params[0] as number[]).includes(Number(artistId)) &&
-                Number(id) > Number(params[1]) &&
-                Number(id) <= Number(params[2])
-            )
-            .slice(0, Number(params[3]))
-        : text.includes("WHERE x.id = ANY")
-          ? (state.byId[kind] ?? []).filter(({ id }) => (params[0] as number[]).includes(Number(id)))
-          : [];
+  const rows = text.includes("SELECT max(id)")
+    ? [
+        {
+          albums: Math.max(0, ...(state.byArtist.albums ?? []).map((row) => Number(row.id))),
+          tracks: Math.max(0, ...(state.byArtist.tracks ?? []).map((row) => Number(row.id))),
+        },
+      ]
+    : text.includes("WHERE artist_id")
+      ? (state.byArtist[kind] ?? [])
+          .filter(
+            ({ id, artistId }) =>
+              (params[0] as number[]).includes(Number(artistId)) &&
+              Number(id) > Number(params[1]) &&
+              Number(id) <= Number(params[2])
+          )
+          .slice(0, Number(params[3]))
+      : text.includes("WHERE x.id = ANY")
+        ? (state.byId[kind] ?? []).filter(({ id }) => (params[0] as number[]).includes(Number(id)))
+        : [];
   const query = Promise.resolve(rows) as Promise<Row[]> & { cursor: () => ReturnType<typeof cursor> };
   query.cursor = () => cursor(state.sweep[kind] ?? []);
   return query;
@@ -173,7 +170,6 @@ beforeEach(() => {
   state.byId = {};
   state.byArtist = {};
   state.sweep = {};
-  state.listeners = [];
   state.json.clear();
   state.rejectQueue = false;
   state.rejectBulk = false;
@@ -272,13 +268,12 @@ test("a later rename starts a fresh scan even while the previous scan is active"
   ]);
 });
 
-test("album listener totals come from one grouped query per batch", async () => {
+test("album documents use the trigger-maintained listener total", async () => {
   state.queue = ["albums:10", "albums:11"];
   state.byId.albums = [
-    { id: 10, name: "First", artist: "Artist", pop: 5 },
+    { id: 10, name: "First", artist: "Artist", pop: 8 },
     { id: 11, name: "Second", artist: "Artist", pop: 2 },
   ];
-  state.listeners = [{ id: 10, n: 3 }];
 
   await flushSearchIndex();
 
@@ -290,9 +285,8 @@ test("album listener totals come from one grouped query per batch", async () => 
   ]);
   const selects = state.queries.filter((query) => query.text.includes("FROM albums x"));
   expect(selects).toHaveLength(1);
-  expect(selects[0]!.text).not.toContain("SELECT count(*)");
-  const counts = state.queries.filter((query) => query.text.includes("FROM user_albums"));
-  expect(counts).toEqual([expect.objectContaining({ params: [[10, 11]] })]);
+  expect(selects[0]!.text).toContain("x.base_listeners + x.local_listeners");
+  expect(state.queries.some((query) => query.text.includes("FROM user_albums"))).toBe(false);
 });
 
 test("track documents use the trigger-maintained listener total", async () => {

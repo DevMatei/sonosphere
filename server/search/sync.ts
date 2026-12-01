@@ -31,7 +31,7 @@ const SELECT: Record<Kind, string> = {
       x.base_listeners + x.local_listeners AS pop
     FROM artists x`,
   albums: `SELECT x.id, x.title AS name, a.name AS artist,
-      x.base_listeners AS pop
+      x.base_listeners + x.local_listeners AS pop
     FROM albums x JOIN artists a ON a.id = x.artist_id`,
   tracks: `SELECT x.id, x.title AS name, a.name AS artist,
       x.base_listeners + x.local_listeners AS pop
@@ -46,24 +46,8 @@ type ChildProgress = Record<ChildKind, { after: number; through: number }>;
 const gdb = globalThis as { __spinSearchPg?: ReturnType<typeof postgres> };
 const indexPg = () => (gdb.__spinSearchPg ??= postgres(databaseUrl, { max: 3, idle_timeout: 60, onnotice: () => {} }));
 
-// One aggregate per page rather than one per album; tracks keep their own trigger-maintained total.
-async function addAlbumListeners(docs: Doc[]) {
-  if (!docs.length) return;
-  const counts = await indexPg().unsafe<{ id: number; n: number }[]>(
-    `SELECT album_id AS id, count(*) AS n FROM user_albums WHERE album_id = ANY($1::int[]) GROUP BY album_id`,
-    [docs.map((d) => d.id)]
-  );
-  const by = new Map(counts.map((c) => [Number(c.id), Number(c.n)]));
-  for (const doc of docs) doc.pop = Number(doc.pop) + (by.get(doc.id) ?? 0);
-}
-
-const withListeners = async (kind: Kind, docs: Doc[]) => {
-  if (kind === "albums") await addAlbumListeners(docs);
-  return docs;
-};
-
-const byIds = async (kind: Kind, ids: number[]) =>
-  withListeners(kind, await indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id = ANY($1::int[])`, [ids]));
+const byIds = (kind: Kind, ids: number[]) =>
+  indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id = ANY($1::int[])`, [ids]);
 
 const PAGE = 5000;
 const SWEEP_PAUSE = 100;
@@ -193,7 +177,7 @@ async function sweep(from?: Partial<Record<Kind, number>>) {
   for (const kind of kinds) {
     const query = indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id >= $1 ORDER BY x.id`, [from?.[kind] ?? 0]);
     for await (const page of query.cursor(PAGE)) {
-      await write({ kind, docs: await withListeners(kind, page), gone: [] });
+      await write({ kind, docs: page, gone: [] });
       await Bun.sleep(SWEEP_PAUSE);
     }
     if (from) continue;

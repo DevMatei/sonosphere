@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { matches } from "../db/dialect";
-import { albums, artists, tags, tracks, userAlbums, users } from "../db/schema";
+import { albums, artists, tags, tracks, users } from "../db/schema";
 import { playcounts, publicCols } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { like } from "../util";
@@ -52,12 +52,11 @@ function catalogBranch(kind: CatalogKind, term: string, where: SQL, tail: SQL): 
   if (kind === "albums")
     return sql`(SELECT 'albums' AS kind, ${albums.id} AS id, ${albums.title} AS title,
       ${artists.name} AS artist, NULL::text AS album, ${albums.imageId} AS image,
-      (${albums.baseListeners} + count(${userAlbums.albumId}))::bigint AS listeners,
+      (${albums.baseListeners} + ${albums.localListeners})::bigint AS listeners,
       NULL::integer AS duration, NULL::bigint AS playcount,
       (${albums.titleNorm} = ${term})::int AS exact, 0::float8 AS sim
       FROM ${albums} JOIN ${artists} ON ${artists.id} = ${albums.artistId}
-      LEFT JOIN ${userAlbums} ON ${userAlbums.albumId} = ${albums.id}
-      WHERE ${where} GROUP BY ${albums.id}, ${artists.id} ${tail})`;
+      WHERE ${where} ${tail})`;
   return sql`(SELECT 'tracks' AS kind, ${tracks.id} AS id, ${tracks.title} AS title,
     ${artists.name} AS artist, ${albums.title} AS album, ${trackImage()} AS image,
     (${tracks.baseListeners} + ${tracks.localListeners})::bigint AS listeners,

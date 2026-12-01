@@ -359,6 +359,7 @@ export const albums = pgTable(
     imageId: text("image_id").references(() => images.id, { onDelete: "set null" }),
     createdAt: integer("created_at").notNull(),
     baseListeners: big("base_listeners").default(0).notNull(),
+    localListeners: big("local_listeners").default(0).notNull(),
     basePlaycount: big("base_playcount").default(0).notNull(),
     // the MusicBrainz release group
     mbid: text(),
