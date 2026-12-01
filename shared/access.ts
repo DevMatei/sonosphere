@@ -48,6 +48,12 @@ export type AccessRole = {
   inherits: number[];
 };
 export type AccessOverview = { roles: AccessRole[]; permissions: Permission[] };
+export type RoleImpact = {
+  added: Permission[];
+  removed: Permission[];
+  affectedUsers: number;
+  inheritingRoles: Pick<AccessRole, "id" | "name">[];
+};
 export type UserAccess = {
   id: number;
   username: string;

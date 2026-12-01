@@ -1,8 +1,42 @@
-import { resolveAccess, type Access } from "../../shared/access";
+import { PERMISSIONS, resolveAccess, type Access, type RoleImpact } from "../../shared/access";
 import type { Conn } from "../db/client";
 import { db } from "../db/client";
 import { sql } from "drizzle-orm";
 import type { AccessRole, PermissionOverride } from "../../shared/access";
+import { roleImpactCandidates } from "./repo";
+
+export async function roleImpact(
+  id: number,
+  before: AccessRole[],
+  after: AccessRole[],
+  conn: Conn
+): Promise<RoleImpact> {
+  const dependents = new Set([id]);
+  for (const parent of dependents) {
+    for (const role of before) if (role.inherits.includes(parent)) dependents.add(role.id);
+  }
+
+  const inheritingRoles = before
+    .filter((r) => r.id !== id && dependents.has(r.id))
+    .map(({ id, name }) => ({ id, name }));
+  const oldPermissions = resolveAccess(before, [id], []).permissions;
+  const newPermissions = resolveAccess(after, [id], []).permissions;
+  const added = PERMISSIONS.filter((p) => newPermissions.includes(p) && !oldPermissions.includes(p));
+  const removed = PERMISSIONS.filter((p) => oldPermissions.includes(p) && !newPermissions.includes(p));
+  const impact = { added, removed, inheritingRoles, affectedUsers: 0 };
+  if (!added.length && !removed.length) return impact;
+
+  const includesDefault = before.some((r) => r.system === "default" && dependents.has(r.id));
+  const candidates = await roleImpactCandidates([...dependents], includesDefault, conn);
+  for (const { assigned, overrides, count } of candidates) {
+    const oldAccess = resolveAccess(before, assigned, overrides).permissions;
+    const newAccess = resolveAccess(after, assigned, overrides).permissions;
+    if (oldAccess.length !== newAccess.length || oldAccess.some((p) => !newAccess.includes(p))) {
+      impact.affectedUsers += count;
+    }
+  }
+  return impact;
+}
 
 export async function accessFor(userId: number, conn?: Conn): Promise<Access> {
   const rows = await (conn ?? db).execute(sql`

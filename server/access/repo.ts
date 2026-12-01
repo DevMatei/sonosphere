@@ -39,6 +39,25 @@ export async function userAccess(userId: number, conn: Conn = db) {
   };
 }
 
+export async function roleImpactCandidates(roleIds: number[], includesDefault: boolean, conn: Conn) {
+  const candidates = includesDefault
+    ? sql`SELECT id AS user_id FROM users`
+    : sql`SELECT DISTINCT user_id FROM access_user_roles WHERE role_id IN (${sql.join(roleIds, sql`, `)})`;
+
+  return conn.execute<{ assigned: number[]; overrides: PermissionOverride[]; count: number }>(sql`
+    WITH candidates AS (${candidates}), access AS (
+      SELECT
+        COALESCE((SELECT jsonb_agg(role_id ORDER BY role_id)
+          FROM access_user_roles WHERE user_id = c.user_id), '[]') AS assigned,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('permission', permission, 'allow', allow) ORDER BY permission)
+          FROM access_user_permissions WHERE user_id = c.user_id), '[]') AS overrides
+      FROM candidates c
+      WHERE NOT EXISTS (SELECT 1 FROM access_owners WHERE user_id = c.user_id)
+    )
+    SELECT assigned, overrides, count(*)::int AS count FROM access GROUP BY assigned, overrides
+  `);
+}
+
 export async function lock(conn: Conn) {
   await conn.execute(sql`SELECT pg_advisory_xact_lock(727005)`);
 }

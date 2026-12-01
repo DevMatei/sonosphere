@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { AccessOverview, UserAccess } from "../../shared/access";
+import type { AccessOverview, RoleImpact, UserAccess } from "../../shared/access";
 
 const url = process.env.ACCESS_TEST_DATABASE_URL;
 let api: typeof import("../api").api;
@@ -172,6 +172,46 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
         )
       ).status
     ).toBe(403);
+  });
+
+  test("role previews use effective access without saving and enforce edit permissions", async () => {
+    const path = `/admin/access/roles/${roleId}/preview`;
+    const draft = { name: "Access reviewer", permissions: ["users.ban"], inherits: [] };
+    expect((await call(path, draft, memberToken)).status).toBe(403);
+    expect((await call(path, draft, ownerToken, "POST", `; act_as=${memberId}`)).status).toBe(403);
+    expect((await call(path, { ...draft, inherits: [roleId] })).status).toBe(400);
+
+    const child = await call("/admin/access/roles", { name: "Senior reviewer" });
+    const { id } = await child.json();
+    await pg`INSERT INTO access_role_parents (role_id, parent_id) VALUES (${id}, ${roleId})`;
+    await pg`INSERT INTO access_user_roles (user_id, role_id) VALUES (${memberId}, ${id})`;
+    try {
+      const response = await call(path, draft);
+      expect(response.status).toBe(200);
+      const impact: RoleImpact = await response.json();
+      expect(impact).toEqual({
+        added: ["users.ban"],
+        removed: ["staff.access", "users.read", "access.manage"],
+        affectedUsers: 1,
+        inheritingRoles: [{ id, name: "Senior reviewer" }],
+      });
+      const user: UserAccess = await (await call("/admin/access/users/accessmember")).json();
+      expect(user.effective).toContain("access.manage");
+      expect(user.effective).not.toContain("users.ban");
+
+      const defaultRole = ((await (await call("/admin/access")).json()) as AccessOverview).roles.find(
+        (role) => role.system === "default"
+      )!;
+      const defaultPath = `/admin/access/roles/${defaultRole.id}/preview`;
+      const defaultEdit = { ...defaultRole, permissions: defaultRole.permissions.filter((p) => p !== "messages.send") };
+      expect((await call(defaultPath, defaultEdit, memberToken)).status).toBe(403);
+      expect((await (await call(defaultPath, defaultEdit)).json()).affectedUsers).toBe(1);
+      await pg`INSERT INTO access_user_permissions (user_id, permission, allow) VALUES (${memberId}, 'messages.send', true)`;
+      expect((await (await call(defaultPath, defaultEdit)).json()).affectedUsers).toBe(0);
+    } finally {
+      await pg`DELETE FROM access_user_permissions WHERE user_id = ${memberId} AND permission = 'messages.send'`;
+      await pg`DELETE FROM access_roles WHERE id = ${id}`;
+    }
   });
 
   test("denials override roles immediately and revocations affect existing sessions", async () => {

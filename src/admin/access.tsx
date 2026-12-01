@@ -6,7 +6,7 @@ import { t as common } from "../i18n";
 import { t } from "./i18n";
 import { permissionLabel } from "./permission-labels";
 import { AccessProvenance } from "./access-provenance";
-import type { AccessOverview, AccessRole, Permission, UserAccess } from "../../shared/access";
+import type { AccessOverview, AccessRole, Permission, RoleImpact, UserAccess } from "../../shared/access";
 
 export function AccessSettings() {
   const q = useApi<AccessOverview>("/admin/access");
@@ -129,8 +129,14 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
   const [name, setName] = useState(role.name);
   const [permissions, setPermissions] = useState(role.permissions);
   const [inherits, setInherits] = useState(role.inherits);
+  const [preview, setPreview] = useState<{ draft: string; impact: RoleImpact }>();
+  const [previewing, setPreviewing] = useState(false);
   const act = useAction({ immediate: true });
   const confirm = useConfirm();
+  const body = { name, permissions, inherits };
+  const draft = JSON.stringify([data.roles, body]);
+  const impact = preview?.draft === draft ? preview.impact : undefined;
+  const url = `/admin/access/roles/${role.id}`;
   return (
     <>
       <form
@@ -138,12 +144,13 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
         onSubmit={(e) => {
           e.preventDefault();
           act.run(async () => {
-            await api(`/admin/access/roles/${role.id}`, { method: "PATCH", body: { name, permissions, inherits } });
+            await api(url, { method: "PATCH", body });
+            setPreview(undefined);
             reload();
           });
         }}
       >
-        <fieldset className="access-fields" disabled={act.busy}>
+        <fieldset className="access-fields" disabled={act.busy} onChange={() => setPreview(undefined)}>
           <div className="access-group">
             <h5>{t("admin.accessRoleDetails")}</h5>
             <label>
@@ -184,7 +191,27 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
             <PermissionChecks permissions={data.permissions} selected={permissions} change={setPermissions} />
           </fieldset>
           <div className="access-actions">
-            <Button type="submit" loading={act.busy} disabled={act.busy || !name.trim()}>
+            <Button
+              type="button"
+              kind="btn ghost"
+              loading={previewing}
+              disabled={act.busy || !name.trim()}
+              onClick={() => {
+                setPreview(undefined);
+                act.run(async () => {
+                  setPreviewing(true);
+                  try {
+                    const impact = await api<RoleImpact>(`${url}/preview`, { body });
+                    setPreview({ draft, impact });
+                  } finally {
+                    setPreviewing(false);
+                  }
+                });
+              }}
+            >
+              {t("admin.accessPreviewImpact")}
+            </Button>
+            <Button type="submit" loading={act.busy && !previewing} disabled={act.busy || !name.trim()}>
               {t("admin.accessSaveRole")}
             </Button>
             {!role.system && (
@@ -197,7 +224,7 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
                     action: t("admin.accessDelete"),
                     danger: true,
                     run: async () => {
-                      await api(`/admin/access/roles/${role.id}`, { method: "DELETE" });
+                      await api(url, { method: "DELETE" });
                       reload();
                     },
                   })
@@ -209,9 +236,28 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
           </div>
         </fieldset>
         {act.note}
+        {impact && <RoleImpactSummary impact={impact} />}
       </form>
       {confirm.dialog}
     </>
+  );
+}
+
+function RoleImpactSummary({ impact }: { impact: RoleImpact }) {
+  return (
+    <section className="access-group" aria-live="polite">
+      <h5>{t("admin.accessImpact")}</h5>
+      <dl>
+        <dt>{t("admin.accessImpactAdded")}</dt>
+        <dd>{impact.added.map(permissionLabel).join(", ") || t("admin.accessImpactNone")}</dd>
+        <dt>{t("admin.accessImpactRemoved")}</dt>
+        <dd>{impact.removed.map(permissionLabel).join(", ") || t("admin.accessImpactNone")}</dd>
+        <dt>{t("admin.accessImpactUsers")}</dt>
+        <dd>{impact.affectedUsers.toLocaleString()}</dd>
+        <dt>{t("admin.accessImpactRoles")}</dt>
+        <dd>{impact.inheritingRoles.map((role) => role.name).join(", ") || t("admin.accessImpactNone")}</dd>
+      </dl>
+    </section>
   );
 }
 
