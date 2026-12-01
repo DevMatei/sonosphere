@@ -69,14 +69,15 @@ function PlaylistView({ id }: { id: string }) {
       await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } });
       const p = q.data!;
       const tracks = [...p.tracks, ...extra];
-      const [moved] = tracks.splice(
-        tracks.findIndex((x) => x.entryId === entryId),
-        1
-      );
+      const from = tracks.findIndex((x) => x.entryId === entryId);
+      if (from < 0) {
+        q.reload();
+        return;
+      }
+      const [moved] = tracks.splice(from, 1);
       tracks.splice(to - 1, 0, moved!);
       setExtra([]);
       q.setData({ ...p, tracks });
-      q.reload();
     });
 
   const loadMore = (p: PlaylistData) =>
