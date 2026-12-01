@@ -21,6 +21,31 @@ const types = () => [
 
 const noMusic = (d: SearchResults) => !d.artists.length && !d.albums.length && !d.tracks.length;
 
+function SearchForm({ term, className }: { term: string; className: string }) {
+  const nav = useNavigate();
+  const [draft, setDraft] = useState(term);
+  useEffect(() => setDraft(term), [term]);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const query = draft.trim();
+    if (query) nav(`/search?q=${encodeURIComponent(query)}`);
+  };
+
+  return (
+    <form className={className} onSubmit={submit} role="search">
+      <SearchField
+        clearable
+        value={draft}
+        onChange={setDraft}
+        label={t("music.searchHeading")}
+        placeholder={t("music.searchPlaceholder")}
+        autoFocus={!term}
+      />
+    </form>
+  );
+}
+
 export function SearchPage() {
   const [sp] = useSearchParams();
   const term = sp.get("q") || "";
@@ -28,33 +53,14 @@ export function SearchPage() {
   const page = type === "all" ? 1 : Number(sp.get("page")) || 1;
   const q = useApi<SearchResults>(term ? `/search${qs({ q: term, type, page })}` : null);
   useTitle(searchTitle(term));
-  const nav = useNavigate();
-  const [box, setBox] = useState(term);
-  useEffect(() => setBox(term), [term]);
-
-  const go = (e: FormEvent) => {
-    e.preventDefault();
-    if (box.trim()) nav(`/search?q=${encodeURIComponent(box.trim())}`);
-  };
-
-  const field = (className: string) => (
-    <form className={className} onSubmit={go} role="search">
-      <SearchField
-        clearable
-        value={box}
-        onChange={setBox}
-        label={t("music.searchHeading")}
-        placeholder={t("music.searchPlaceholder")}
-        autoFocus={!term}
-      />
-    </form>
-  );
 
   if (!term) {
     return (
       <div className="wrap page">
         <h1 className="page-title center">{t("music.searchHeading")}</h1>
-        <div className="max-w-[640px] mx-auto">{field("max-w-[720px] mb-6")}</div>
+        <div className="max-w-[640px] mx-auto">
+          <SearchForm term={term} className="max-w-[720px] mb-6" />
+        </div>
       </div>
     );
   }
@@ -129,7 +135,7 @@ export function SearchPage() {
       <div className="wrap search-page">
         <div className="cols">
           <div className="main">
-            {field("mb-7")}
+            <SearchForm term={term} className="mb-7" />
             <Async q={q}>{results}</Async>
           </div>
           <aside className="side">
