@@ -1,45 +1,28 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pg-proxy";
-import type { Tx } from "../db/client";
 
 type Query = { sql: string; params: unknown[] };
 
 const state = {
-  deleted: [] as unknown[][],
   reactions: [] as unknown[][],
   allowed: true,
   failWrite: false,
   attempts: [] as string[],
   queries: [] as Query[],
-  events: [] as string[],
 };
 
-const tx = drizzle(async (sql, params) => {
+const db = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
   const query = sql.toLowerCase();
-  if (query.startsWith("delete from")) {
+  if (query.startsWith("with")) {
     if (state.failWrite) throw new Error("database is down");
-    return { rows: state.deleted };
+    return { rows: [] };
   }
-  if (query.startsWith("insert into")) return { rows: [] };
   if (query.startsWith("select")) return { rows: state.reactions };
   throw new Error(`Unexpected query: ${sql}`);
 });
 
-mock.module("../db/client", () => ({
-  db: tx,
-  transact: async <T>(fn: (connection: Tx) => Promise<T>): Promise<T> => {
-    state.events.push("begin");
-    try {
-      const result = await fn(tx as unknown as Tx);
-      state.events.push("commit");
-      return result;
-    } catch (error) {
-      state.events.push("rollback");
-      throw error;
-    }
-  },
-}));
+mock.module("../db/client", () => ({ db }));
 mock.module("../kv", () => ({
   attempt: async (key: string) => {
     state.attempts.push(key);
@@ -55,13 +38,11 @@ mock.module("../http", () => ({
 const { checkReaction, reactionsOf, toggle } = await import("./reactions");
 
 beforeEach(() => {
-  state.deleted = [];
   state.reactions = [];
   state.allowed = true;
   state.failWrite = false;
   state.attempts = [];
   state.queries = [];
-  state.events = [];
 });
 
 test("reactionsOf skips the query when there are no messages", async () => {
@@ -116,36 +97,39 @@ test("checkReaction reports a rate limit before returning the emoji", async () =
   expect(state.attempts).toEqual(["dm-react:7"]);
 });
 
-test("toggle removes an existing reaction without inserting another", async () => {
-  state.deleted = [["❤️"]];
-  state.reactions = [];
-
+test("toggle writes in one statement and returns an empty snapshot after the last removal", async () => {
   expect(await toggle("dm", 11, 7, "❤️")).toEqual([]);
 
-  expect(state.events).toEqual(["begin", "commit"]);
   expect(state.queries).toHaveLength(2);
-  expect(state.queries[0]!.sql).toContain('delete from "dm_reactions"');
-  expect(state.queries[0]!.params).toEqual([11, 7, "❤️"]);
-  expect(state.queries[1]!.sql).toContain("select");
+  const [write, read] = state.queries;
+  expect(write!.sql).toContain('delete from "dm_reactions"');
+  expect(write!.sql).toContain('insert into "dm_reactions"');
+  expect(write!.sql).toContain('where not exists (select 1 from "removed_reaction")');
+  expect(write!.sql).toContain("on conflict do nothing");
+  expect(write!.params).toEqual([11, 7, "❤️", 11, 7, "❤️", expect.any(Number)]);
+  expect(read!.sql).toStartWith("select");
 });
 
-test("toggle adds a missing reaction and returns the refreshed list", async () => {
-  state.deleted = [];
-  state.reactions = [[11, 7, "🔥"]];
+test("toggle writes to the group table and returns the full refreshed list", async () => {
+  state.reactions = [
+    [11, 8, "❤️"],
+    [11, 7, "🔥"],
+  ];
 
-  expect(await toggle("group", 11, 7, "🔥")).toEqual([{ emoji: "🔥", users: [7] }]);
+  expect(await toggle("group", 11, 7, "🔥")).toEqual([
+    { emoji: "❤️", users: [8] },
+    { emoji: "🔥", users: [7] },
+  ]);
 
-  expect(state.events).toEqual(["begin", "commit"]);
-  expect(state.queries).toHaveLength(3);
-  expect(state.queries[1]!.sql).toContain('insert into "dm_group_reactions"');
-  expect(state.queries[1]!.sql).toContain("on conflict do nothing");
-  expect(state.queries[1]!.params.slice(0, 3)).toEqual([11, 7, "🔥"]);
-  expect(typeof state.queries[1]!.params[3]).toBe("number");
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[0]!.sql).toContain('delete from "dm_group_reactions"');
+  expect(state.queries[0]!.sql).toContain('insert into "dm_group_reactions"');
+  expect(state.queries[1]!.sql).toContain('from "dm_group_reactions"');
 });
 
-test("toggle rolls back when the write fails", async () => {
+test("toggle does not read a snapshot when the write fails", async () => {
   state.failWrite = true;
 
   await expect(toggle("dm", 11, 7, "❤️")).rejects.toThrow('delete from "dm_reactions"');
-  expect(state.events).toEqual(["begin", "rollback"]);
+  expect(state.queries).toHaveLength(1);
 });
