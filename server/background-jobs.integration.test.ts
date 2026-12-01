@@ -103,18 +103,23 @@ integration("shutdown stops new jobs and retains the lease until the writer sett
   }
 });
 
-integration("the shared queue deduplicates, caps concurrent batches, and pops each member once", async () => {
-  const { setAdd, setTake } = await import("./kv");
-  const key = `regression:${crypto.randomUUID()}`;
-  await setAdd(key, ["a", "a", "b"], 4);
-  await Promise.all([setAdd(key, ["b", "c", "d", "e"], 4), setAdd(key, ["f", "g", "h"], 4)]);
-  const popped = (await Promise.all([setTake(key, 2), setTake(key, 10)])).flat();
-  expect(popped).toHaveLength(4);
-  expect(new Set(popped).size).toBe(4);
-  expect(popped).toContain("a");
-  expect(popped).toContain("b");
-  expect(await setTake(key, 10)).toEqual([]);
-});
+integration(
+  "the shared queue deduplicates, caps concurrent batches, and keeps a claimed batch until acknowledged",
+  async () => {
+    const { setAdd, setClaim, setFinish } = await import("./kv");
+    const key = `regression:${crypto.randomUUID()}`;
+    await setAdd(key, ["a", "a", "b"], 4);
+    await Promise.all([setAdd(key, ["b", "c", "d", "e"], 4), setAdd(key, ["f", "g", "h"], 4)]);
+    const claimed = await setClaim(key, 10);
+    expect(claimed?.members).toHaveLength(4);
+    expect(new Set(claimed?.members).size).toBe(4);
+    expect(claimed?.members).toContain("a");
+    expect(claimed?.members).toContain("b");
+    expect(await setClaim(key, 10)).toEqual(claimed);
+    await setFinish(key, claimed!);
+    expect(await setClaim(key, 10)).toBeNull();
+  }
+);
 
 integration("shared JSON expires and concurrent consumers can take a value only once", async () => {
   const { getJson, setJson, takeJson } = await import("./kv");

@@ -20,6 +20,8 @@ const state = {
   artistRowError: null as Error | null,
   pictureless: [] as { id: number; name: string; spotifyId: string | null }[],
   copyFailing: new Set<string>(),
+  wanted: new Set<string>(),
+  wantedBatch: null as { token: string; members: string[] } | null,
   albumRows: new Map<number, Record<string, unknown>>(),
   trackRows: new Map<number, Record<string, unknown>>(),
   albumByMbid: null as Record<string, unknown> | null,
@@ -147,14 +149,26 @@ mock.module("../kv", () => ({
     }
     return state.kv.get(key) ?? null;
   },
-  setAdd: async (...args: unknown[]) => {
-    record("setAdd", ...args);
+  setAdd: async (key: string, members: string[], cap: number) => {
+    record("setAdd", key, members, cap);
+    if (key === "meta-wanted") for (const m of members) state.wanted.add(m);
   },
   setJson: async (key: string, value: unknown, ttl: number) => {
     state.sets.push({ key, value, ttl });
     state.kv.set(key, value);
   },
-  setTake: async () => [],
+  setClaim: async (key: string, n: number) => {
+    if (state.wantedBatch) return state.wantedBatch;
+    const members = [...state.wanted].slice(0, n);
+    if (!members.length) return null;
+    for (const m of members) state.wanted.delete(m);
+    state.wantedBatch = { token: `t${key}`, members };
+    return state.wantedBatch;
+  },
+  setFinish: async (_key: string, batch: { token: string }) => {
+    if (state.wantedBatch?.token !== batch.token) throw new Error("Set batch changed");
+    state.wantedBatch = null;
+  },
 }));
 mock.module("../realtime", () => ({
   listeningChanged: (...args: unknown[]) => record("listeningChanged", ...args),
@@ -204,7 +218,7 @@ mock.module("./repo", () => ({
   },
   artistRow: async (id: number) => {
     record("artistRow", id);
-    if (state.artistRowError) throw state.artistRowError;
+    if (state.artistRowError && !state.artistRows.has(id)) throw state.artistRowError;
     return (state.artistRows.get(id) ?? null) as never;
   },
   albumRow: async (id: number) => {
@@ -414,6 +428,8 @@ beforeEach(() => {
   state.artistRowError = null;
   state.pictureless = [];
   state.copyFailing = new Set();
+  state.wanted = new Set();
+  state.wantedBatch = null;
   state.albumRows.clear();
   state.trackRows.clear();
   state.albumByMbid = null;
@@ -836,6 +852,32 @@ test("an unexplained lookup failure is retried long before the freshness window 
 
   expect(calls("lookupFailed").map((c) => c.args)).toEqual([["artist", 10, 30 * 86_400]]);
   expect(calls("looked")).toHaveLength(0);
+});
+
+test("wanted work survives an interrupted round and a failed item is requeued with backoff", async () => {
+  state.wanted = new Set(["artist:1", "artist:2"]);
+  state.artistRows.set(1, rows.artist({ id: 1 }));
+  state.artistRowError = new Error("storage hiccup");
+
+  // a worker that died after dequeuing leaves its batch in flight; the next round gets the same keys
+  const { setClaim } = await import("../kv");
+  const lost = await setClaim("meta-wanted", 40);
+  expect(lost?.members).toEqual(["artist:1", "artist:2"]);
+
+  await service.fillAllWanted(Math.floor(Date.now() / 1000) - 30 * 86_400);
+  expect(state.wantedBatch).toBeNull();
+  expect([...state.wanted]).toEqual(["artist:2"]);
+  expect(calls("looked").map((c) => c.args)).toEqual([["artist", 1]]);
+  const failures = state.kv.get("meta-wanted-failures") as Record<string, { attempts: number; at: number }>;
+  expect(failures["artist:2"]!.attempts).toBe(1);
+  expect(failures["artist:2"]!.at).toBeGreaterThan(Date.now());
+
+  // still backing off: requeued without another attempt, and the finished key is not repeated
+  const rowsRead = calls("artistRow").length;
+  await service.fillAllWanted(Math.floor(Date.now() / 1000) - 30 * 86_400);
+  expect(calls("artistRow")).toHaveLength(rowsRead);
+  expect([...state.wanted]).toEqual(["artist:2"]);
+  expect(calls("looked")).toHaveLength(1);
 });
 
 test("catalogue-copy backfill moves past a failing artist and retries it on its own", async () => {

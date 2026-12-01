@@ -530,24 +530,6 @@ export async function setAdd(key: string, members: string[], cap: number): Promi
   }
 }
 
-export async function setTake(key: string, n: number): Promise<string[]> {
-  if (!client) {
-    const set = memSets.get(key);
-    if (!set) return [];
-    const out = [...set].slice(0, n);
-    for (const m of out) set.delete(m);
-    return out;
-  }
-  if (ready) await ready;
-  try {
-    const r = await client.send("SPOP", [PREFIX + "s:" + key, String(n)]);
-    return Array.isArray(r) ? r.map(String) : [];
-  } catch (e) {
-    warn(e);
-    return [];
-  }
-}
-
 type SetBatch<T> = { token: string; members: string[]; progress?: T };
 
 const CLAIM_SET = `

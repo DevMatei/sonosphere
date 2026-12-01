@@ -3,7 +3,7 @@ import { HttpError, type Viewer } from "../http";
 import { hasRoom, offer } from "../images/gallery";
 import { saveImage, saveRemoteArt, saveRemoteImage } from "../images/repo";
 import { convert } from "../images/process";
-import { attempt, exclusive, getJson, setAdd, setJson, setTake } from "../kv";
+import { attempt, exclusive, getJson, setAdd, setClaim, setFinish, setJson } from "../kv";
 import { listeningChanged } from "../realtime";
 import { isStaff } from "../site/roles";
 import { isTransientS3 } from "../storage/retry";
@@ -611,40 +611,54 @@ async function backfill() {
 }
 
 // at most half the time, so the backlog of entries never looked up always moves too
-async function fillAllWanted(due: number) {
+const WANTED_FAILURES = "meta-wanted-failures";
+const WANTED_ATTEMPTS = 5;
+type WantedFailures = Record<string, { attempts: number; at: number }>;
+
+// A claimed batch stays in flight until acknowledged, so a crash hands it to the next round instead of losing it.
+export async function fillAllWanted(due: number) {
   const half = Date.now() + 9_000;
-  const wanted = await setTake(WANTED, 40);
-  const entries = wanted.flatMap((key) => {
+  const claimed = await setClaim(WANTED, 40);
+  if (!claimed) return;
+  const failures = (await getJson<WantedFailures>(WANTED_FAILURES)) ?? {};
+  const entries = claimed.members.flatMap((key) => {
     const [kind, n] = key.split(":");
     const id = Number(n);
     if (!Number.isInteger(id) || id <= 0 || id > 2_147_483_647) return [];
     return [{ key, kind, id }];
   });
-  const batch = await loadWantedRows(entries).catch(async (e) => {
-    await setAdd(WANTED, wanted, 20_000);
-    throw e;
-  });
-  const deferred: string[] = [];
+  const batch = await loadWantedRows(entries);
+  const requeue: string[] = [];
   await inParallel(
     4,
     entries.map(({ key, kind, id }) => async () => {
-      if (Date.now() > half) {
-        deferred.push(key);
+      if (Date.now() > half || (failures[key]?.at ?? 0) > Date.now()) {
+        requeue.push(key);
         return;
       }
-      const onError = quiet(`wanted ${key}`);
-      if (kind === "artist") await fillWantedArtist(id, due).catch(onError);
-      if (kind === "album") {
-        const album = batch.albums.get(id);
-        if (album) await fillWantedAlbum(album, due, batch.names).catch(onError);
-      }
-      if (kind === "track") {
-        const track = batch.tracks.get(id);
-        if (track) await fillWantedTrack(track, due, batch.names, batch.albums).catch(onError);
+      try {
+        if (kind === "artist") await fillWantedArtist(id, due);
+        const album = kind === "album" ? batch.albums.get(id) : undefined;
+        if (album) await fillWantedAlbum(album, due, batch.names);
+        const track = kind === "track" ? batch.tracks.get(id) : undefined;
+        if (track) await fillWantedTrack(track, due, batch.names, batch.albums);
+        delete failures[key];
+      } catch (e) {
+        quiet(`wanted ${key}`)(e);
+        const attempts = (failures[key]?.attempts ?? 0) + 1;
+        if (attempts >= WANTED_ATTEMPTS) {
+          delete failures[key];
+          return;
+        }
+        failures[key] = { attempts, at: Date.now() + 60_000 * 4 ** attempts };
+        requeue.push(key);
       }
     })
   );
-  if (deferred.length) await setAdd(WANTED, deferred, 20_000);
+  const pending = Object.entries(failures).filter(([key]) => requeue.includes(key) || !claimed.members.includes(key));
+  await setJson(WANTED_FAILURES, Object.fromEntries(pending), DAY);
+  await setAdd(WANTED, requeue, 20_000);
+  await setFinish(WANTED, claimed);
 }
 
 async function loadWantedRows(entries: { kind: string; id: number }[]) {
