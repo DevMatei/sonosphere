@@ -386,15 +386,24 @@ export async function longestMemberTx(tx: Tx, groupId: number): Promise<{ id: nu
   return rows[0] ?? null;
 }
 
-// Run before deleting a user: their groups pass to the longest-standing other member, or go if no one is left.
 export async function handOffGroupsTx(tx: Tx, userId: number): Promise<void> {
-  const heir = sql`(SELECT m.user_id FROM ${dmGroupMembers} m WHERE m.group_id = ${dmGroups.id} AND m.user_id <> ${userId}
-    ORDER BY m.joined_at, m.user_id LIMIT 1)`;
+  await handOffGroupsForUsersTx(tx, [userId]);
+}
+
+// Run before deleting users: their groups pass to the longest-standing remaining member.
+export async function handOffGroupsForUsersTx(tx: Tx, userIds: number[]): Promise<void> {
+  const heir = tx
+    .select({ id: dmGroupMembers.userId })
+    .from(dmGroupMembers)
+    .where(and(eq(dmGroupMembers.groupId, dmGroups.id), notInArray(dmGroupMembers.userId, userIds)))
+    .orderBy(asc(dmGroupMembers.joinedAt), asc(dmGroupMembers.userId))
+    .limit(1);
+  const departingOwners = inArray(dmGroups.ownerId, userIds);
   await tx
     .update(dmGroups)
-    .set({ ownerId: sql`coalesce(${heir}, ${dmGroups.ownerId})` })
-    .where(eq(dmGroups.ownerId, userId));
-  await tx.delete(dmGroups).where(eq(dmGroups.ownerId, userId));
+    .set({ ownerId: sql`coalesce((${heir}), ${dmGroups.ownerId})` })
+    .where(departingOwners);
+  await tx.delete(dmGroups).where(departingOwners);
 }
 
 // Also moves the group to the top and marks it read for the sender.

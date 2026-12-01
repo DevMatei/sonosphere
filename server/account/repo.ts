@@ -1,10 +1,10 @@
-import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, journals, modNotes, sessions, shouts, users } from "../db/schema";
 import { digest } from "../util";
 import { countryCode } from "../../shared/countries";
 import { bad, missing, type Viewer } from "../http";
-import { handOffGroupsTx } from "../dm/groups.repo";
+import { handOffGroupsForUsersTx } from "../dm/groups.repo";
 
 type ProfileFields = Partial<
   Pick<
@@ -59,25 +59,21 @@ export async function setPasswordHash(
     await tx.delete(apiTokens).where(eq(apiTokens.userId, userId));
   });
 }
-// Personal data goes by cascade; catalogue contributions stay. `onlyIf` is an extra condition the row must still meet.
-export async function deleteAccount(userId: number, onlyIf?: SQL, timeoutMs?: number): Promise<boolean> {
+export async function deleteAccount(userId: number): Promise<boolean> {
   return db.transaction(async (tx) => {
-    if (timeoutMs !== undefined) {
-      await tx.execute(sql`select set_config('transaction_timeout', ${`${timeoutMs}ms`}, true)`);
-    }
-    const [row] = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.id, userId), onlyIf))
-      .for("update");
+    const [row] = await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
     if (!row) return false;
-    // shouts point at their target by type and id, so they don't cascade; journal ones go while the journals still exist
-    const ownJournals = tx.select({ id: journals.id }).from(journals).where(eq(journals.userId, userId));
-    await tx.delete(shouts).where(and(eq(shouts.targetType, "journal"), inArray(shouts.targetId, ownJournals)));
-    await tx.delete(shouts).where(and(eq(shouts.targetType, "user"), eq(shouts.targetId, userId)));
-    await tx.delete(modNotes).where(eq(modNotes.userId, userId));
-    await handOffGroupsTx(tx, userId);
-    await tx.delete(users).where(eq(users.id, userId));
+    await deleteLockedAccountsTx(tx, [row.id]);
     return true;
   });
+}
+
+// Shouts target profiles and journals by type and id, so they don't cascade.
+export async function deleteLockedAccountsTx(tx: Tx, userIds: number[]): Promise<void> {
+  const ownJournals = tx.select({ id: journals.id }).from(journals).where(inArray(journals.userId, userIds));
+  await tx.delete(shouts).where(and(eq(shouts.targetType, "journal"), inArray(shouts.targetId, ownJournals)));
+  await tx.delete(shouts).where(and(eq(shouts.targetType, "user"), inArray(shouts.targetId, userIds)));
+  await tx.delete(modNotes).where(inArray(modNotes.userId, userIds));
+  await handOffGroupsForUsersTx(tx, userIds);
+  await tx.delete(users).where(inArray(users.id, userIds));
 }

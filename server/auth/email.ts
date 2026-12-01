@@ -4,7 +4,7 @@ import { UNVERIFIED_DAYS } from "../../shared/auth";
 import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, oauthAccounts, sessions, users } from "../db/schema";
 import { recordChange } from "../account/history";
-import { deleteAccount } from "../account/repo";
+import { deleteLockedAccountsTx } from "../account/repo";
 import { bad, fail } from "../http";
 import { userLocale } from "../i18n";
 import { isLocale, type Locale } from "../../shared/i18n/core";
@@ -262,25 +262,27 @@ export async function purgeUnverified(): Promise<void> {
     gte(users.purgeWarnedAt, sql`${users.registeredAt} + ${FINAL_WARNING}`),
     lte(users.purgeWarnedAt, at - DAY)
   );
-  const due = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eligible)
-    .orderBy(asc(users.registeredAt), asc(users.id))
-    .limit(PURGE_BATCH_SIZE);
-  if (!due.length) return;
-
-  log.info("Purging unconfirmed accounts", { count: due.length });
-  let purged = 0;
-  let failed = 0;
-  for (const u of due) {
-    try {
-      if (await deleteAccount(u.id, eligible, PURGE_TIMEOUT_MS)) purged++;
-    } catch (e) {
-      failed++;
-      log.error("Could not purge unconfirmed account", { userId: u.id, error: e });
-      Sentry.captureException(e);
-    }
+  try {
+    const purged = await db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('transaction_timeout', ${`${PURGE_TIMEOUT_MS}ms`}, true)`);
+      const due = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eligible)
+        .orderBy(asc(users.registeredAt), asc(users.id))
+        .limit(PURGE_BATCH_SIZE)
+        .for("update", { skipLocked: true });
+      if (due.length) {
+        await deleteLockedAccountsTx(
+          tx,
+          due.map((u) => u.id)
+        );
+      }
+      return due.length;
+    });
+    if (purged) log.info("Unconfirmed account purge finished", { purged });
+  } catch (e) {
+    log.error("Could not purge unconfirmed accounts", { error: e });
+    Sentry.captureException(e);
   }
-  log.info("Unconfirmed account purge finished", { purged, skipped: due.length - purged - failed, failed });
 }

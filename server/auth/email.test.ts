@@ -64,7 +64,8 @@ const state = {
   emailTaken: false,
   dueUsers: [] as (typeof baseUser)[],
   purgeIds: [] as number[],
-  deleteAccount: async (_id: number) => true,
+  deleteLockedAccounts: async (_ids: number[]) => {},
+  transactions: 0,
   mails: [] as { queue: string; mail: Mail }[],
   wakes: 0,
   changes: [] as unknown[],
@@ -75,6 +76,7 @@ const state = {
 
 const tx = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
+  if (sql.startsWith("select set_config")) return { rows: [] };
   const user = state.users.get(Number(params[0]));
   if (sql.startsWith('select "id", "username"') && sql.includes('"users"."id" = $1'))
     return { rows: user ? [userRow(user)] : [] };
@@ -138,7 +140,10 @@ const tx = drizzle(async (sql, params) => {
 });
 
 Object.defineProperty(tx, "transaction", {
-  value: async (fn: (connection: unknown) => Promise<unknown>) => fn(tx),
+  value: async (fn: (connection: unknown) => Promise<unknown>) => {
+    state.transactions++;
+    return fn(tx);
+  },
 });
 const db = tx;
 
@@ -159,7 +164,10 @@ mock.module("../account/history", () => ({
   },
 }));
 mock.module("../account/repo", () => ({
-  deleteAccount: (id: number) => state.deleteAccount(id),
+  deleteLockedAccountsTx: (connection: unknown, ids: number[]) => {
+    expect(connection).toBe(tx);
+    return state.deleteLockedAccounts(ids);
+  },
 }));
 mock.module("../http", () => ({
   fail: (status: number, key: string) => {
@@ -236,7 +244,8 @@ beforeEach(() => {
   state.emailTaken = false;
   state.dueUsers = [];
   state.purgeIds = [];
-  state.deleteAccount = async () => true;
+  state.deleteLockedAccounts = async () => {};
+  state.transactions = 0;
   state.mails = [];
   state.wakes = 0;
   state.changes = [];
@@ -455,21 +464,48 @@ test("unverified warnings do nothing when nobody is due", async () => {
   expect(state.wakes).toBe(0);
 });
 
-test("the purge deletes due accounts one at a time and survives failures", async () => {
+test("the purge locks eligible accounts and deletes them together in one transaction", async () => {
   state.purgeIds = [7, 8];
-  const deleted: number[] = [];
-  state.deleteAccount = async (id: number) => {
-    deleted.push(id);
-    if (id === 8) throw new Error("locked");
-    return true;
+  const batches: number[][] = [];
+  state.deleteLockedAccounts = async (ids) => {
+    expect(state.transactions).toBe(1);
+    expect(state.queries[1]!.sql).toEndWith("for update skip locked");
+    batches.push(ids);
   };
   await email.purgeUnverified();
-  expect(deleted).toEqual([7, 8]);
-  expect(state.sentry).toHaveLength(1);
+
+  expect(state.transactions).toBe(1);
+  expect(batches).toEqual([[7, 8]]);
+  const [timeout, select] = state.queries;
+  expect(timeout!.sql).toContain("set_config('transaction_timeout'");
+  expect(timeout!.params).toEqual(["15000ms"]);
+  expect(select!.sql).toContain('"users"."email_verified_at" is null');
+  expect(select!.sql).toContain('"users"."is_admin" =');
+  expect(select!.sql).toContain('"users"."email" not like');
+  expect(select!.sql).toContain('"users"."registered_at" <');
+  expect(select!.sql).toContain('"users"."purge_warned_at" >=');
+  expect(select!.sql).toContain('"users"."purge_warned_at" <=');
+  expect(select!.sql).toContain('order by "users"."registered_at" asc, "users"."id" asc limit');
+  expect(select!.params.at(-1)).toBe(10);
+  expect(state.sentry).toEqual([]);
+});
+
+test("a purge failure is reported once for the whole batch", async () => {
+  const failure = new Error("locked");
+  state.purgeIds = [7, 8];
+  state.deleteLockedAccounts = async () => {
+    throw failure;
+  };
+  await email.purgeUnverified();
+
+  expect(state.transactions).toBe(1);
+  expect(state.sentry).toEqual([failure]);
 });
 
 test("the purge stops when no account is due", async () => {
+  const remove = mock(async (_ids: number[]) => {});
+  state.deleteLockedAccounts = remove;
   await email.purgeUnverified();
-  expect(state.purgeIds).toEqual([]);
+  expect(remove).not.toHaveBeenCalled();
   expect(state.sentry).toEqual([]);
 });

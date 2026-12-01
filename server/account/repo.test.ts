@@ -58,14 +58,13 @@ const state = {
   user: { ...baseUser } as typeof baseUser | null,
   updated: { ...baseUser } as typeof baseUser | null,
   deletable: true,
-  handedOff: [] as number[],
+  handedOff: [] as number[][],
   queries: [] as Query[],
   deletes: [] as string[],
 };
 
 const tx = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
-  if (sql.startsWith("select set_config")) return { rows: [] };
   if (sql.startsWith('select "id", "username"') && sql.includes('from "users"'))
     return { rows: state.user ? [userRow(state.user)] : [] };
   if (sql.startsWith('update "users"') && sql.includes("returning"))
@@ -94,8 +93,9 @@ mock.module("../http", () => ({
   },
 }));
 mock.module("../dm/groups.repo", () => ({
-  handOffGroupsTx: async (_tx: unknown, userId: number) => {
-    state.handedOff.push(userId);
+  handOffGroupsForUsersTx: async (_tx: unknown, userIds: number[]) => {
+    state.handedOff.push(userIds);
+    expect(state.deletes.some((sql) => sql.startsWith('delete from "users"'))).toBe(false);
   },
 }));
 
@@ -176,7 +176,8 @@ test("a changed password rejects a stale expected hash", async () => {
 
 test("deleting an account removes its shouts, notes and the account after handing off groups", async () => {
   expect(await repo.deleteAccount(7)).toBe(true);
-  expect(state.handedOff).toEqual([7]);
+  expect(state.queries[0]!.sql).toContain("for update");
+  expect(state.handedOff).toEqual([[7]]);
   expect(state.deletes.some((sql) => sql.startsWith('delete from "shouts"') && sql.includes('"target_type"'))).toBe(
     true
   );
@@ -184,15 +185,25 @@ test("deleting an account removes its shouts, notes and the account after handin
   expect(state.deletes.some((sql) => sql.startsWith('delete from "users"'))).toBe(true);
 });
 
-test("a deletion condition that no longer matches leaves everything alone", async () => {
+test("deleting a missing account leaves everything alone", async () => {
   state.deletable = false;
   expect(await repo.deleteAccount(7)).toBe(false);
   expect(state.handedOff).toEqual([]);
   expect(state.deletes).toEqual([]);
 });
 
-test("a purge sets a transaction timeout in the same transaction", async () => {
-  await repo.deleteAccount(7, undefined, 15_000);
-  expect(state.queries[0]!.sql).toContain("set_config");
-  expect(state.queries[0]!.params).toEqual(["15000ms"]);
+test("deleting locked accounts batches each cleanup before deleting users", async () => {
+  await repo.deleteLockedAccountsTx(tx as never, [7, 8]);
+
+  const [journalShouts, profileShouts, notes, users] = state.queries;
+  expect(state.queries).toHaveLength(4);
+  expect(journalShouts!.sql).toContain('from "journals"');
+  expect(journalShouts!.params).toEqual(["journal", 7, 8]);
+  expect(profileShouts!.sql).toStartWith('delete from "shouts"');
+  expect(profileShouts!.params).toEqual(["user", 7, 8]);
+  expect(notes!.sql).toStartWith('delete from "mod_notes"');
+  expect(notes!.params).toEqual([7, 8]);
+  expect(state.handedOff).toEqual([[7, 8]]);
+  expect(users!.sql).toStartWith('delete from "users"');
+  expect(users!.params).toEqual([7, 8]);
 });

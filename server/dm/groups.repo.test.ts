@@ -496,9 +496,22 @@ test("handOffGroupsTx moves groups to an heir and deletes ones nobody inherited"
   expect(state.queries).toHaveLength(2);
   expect(state.queries[0]!.sql).toContain('update "dm_groups"');
   expect(state.queries[0]!.sql).toContain("coalesce(");
-  expect(state.queries[0]!.params).toEqual([7, 7]);
+  expect(state.queries[0]!.params).toEqual([7, 1, 7]);
   expect(state.queries[1]!.sql).toContain('delete from "dm_groups"');
   expect(state.queries[1]!.params).toEqual([7]);
+});
+
+test("group handoff skips all departing members when choosing the longest-standing heir", async () => {
+  await repo.handOffGroupsForUsersTx(db as never, [7, 8]);
+
+  const [handoff, remove] = state.queries;
+  expect(state.queries).toHaveLength(2);
+  expect(handoff!.sql).toContain('"dm_group_members"."group_id" = "dm_groups"."id"');
+  expect(handoff!.sql).toContain('"dm_group_members"."user_id" not in');
+  expect(handoff!.sql).toContain('order by "dm_group_members"."joined_at" asc, "dm_group_members"."user_id" asc');
+  expect(handoff!.params).toEqual([7, 8, 1, 7, 8]);
+  expect(remove!.sql).toStartWith('delete from "dm_groups"');
+  expect(remove!.params).toEqual([7, 8]);
 });
 
 test("addMessageTx inserts the line, moves the group and marks the sender read", async () => {
