@@ -394,6 +394,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const fallBack = useRef(() => {});
 
   const sp = useRef(newSpotifyLink(me?.id));
+  const spotifyPoll = useRef<SpotifyLink | null>(null);
   const closeSpotify = (owner = meRef.current?.id) => {
     const previous = sp.current;
     const link = newSpotifyLink(owner);
@@ -1007,11 +1008,33 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!state.playing || state.status !== "ready") return;
     const account = owner.current;
+    let active = true;
     const tickSpotify = async () => {
       const link = sp.current;
-      const st = await link.out?.state();
-      if (!st || sp.current !== link || !isTrack(st.track_window.current_track, link.uri)) return;
-      progress.set(st.position / 1000, st.duration / 1000);
+      if (!link.out || spotifyPoll.current === link) return;
+      const token = run.current.token;
+      const uri = link.uri;
+      const previous = progress.get();
+      spotifyPoll.current = link;
+      try {
+        const st = await link.out.state();
+        if (
+          active &&
+          st &&
+          sp.current === link &&
+          run.current.token === token &&
+          ref.current.playing &&
+          ref.current.status === "ready" &&
+          link.uri === uri &&
+          progress.get() === previous &&
+          isTrack(st.track_window.current_track, uri)
+        )
+          progress.set(st.position / 1000, st.duration / 1000);
+      } catch (error) {
+        log.debug("could not sample Spotify playback", { error });
+      } finally {
+        if (spotifyPoll.current === link) spotifyPoll.current = null;
+      }
     };
     const tick = () => {
       if (owner.current !== account) return;
@@ -1019,7 +1042,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const t = s.queue[s.index];
       if (!t) return;
       if (s.spotify) {
-        tickSpotify();
+        void tickSpotify();
         return;
       }
       let length = 0;
@@ -1066,7 +1089,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       progress.set(position, length);
     };
     const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [userId, state.playing, state.status, state.index, state.source]);
 
   const cancelSave = useRef<(() => void) | null>(null);
