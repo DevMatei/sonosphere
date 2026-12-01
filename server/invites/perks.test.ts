@@ -76,15 +76,19 @@ test("grants every cosmetic unlocked by the invite tier", async () => {
   }
 });
 
-test("revokes grants above the current tier and unequips them", async () => {
+test("revokes and unequips multiple grants with one lock per user", async () => {
   state.counts = new Map([[7, 1]]);
   state.rows = [
     [
       [7, "frame.vinyl"],
       [7, "name.halo"],
+      [7, "fx.fireflies"],
     ],
     [],
-    [["name.halo"]],
+    [
+      [7, "name.halo"],
+      [7, "fx.fireflies"],
+    ],
     [],
   ];
 
@@ -92,7 +96,7 @@ test("revokes grants above the current tier and unequips them", async () => {
 
   expect(state.events).toEqual(["seed", "held", "lock-user", "delete-grant", "delete-equipped", "grant"]);
   const deletion = state.queries.find(({ sql }) => sql.startsWith('delete from "user_cosmetics"'))!;
-  expect(deletion.params).toEqual([7, "name.halo"]);
+  expect(deletion.params).toEqual([7, "name.halo", 7, "fx.fireflies"]);
   expect(granted()).toEqual(["frame.vinyl", "scrob.notes"]);
 });
 
@@ -108,7 +112,7 @@ test("does not unequip a grant that disappeared before the delete", async () => 
 
 test("a user with no counted invites keeps no invite grants", async () => {
   state.counts = new Map([[7, 0]]);
-  state.rows = [[[7, "frame.vinyl"]], [], [["frame.vinyl"]], []];
+  state.rows = [[[7, "frame.vinyl"]], [], [[7, "frame.vinyl"]], []];
 
   await syncInviteCosmetics();
 
