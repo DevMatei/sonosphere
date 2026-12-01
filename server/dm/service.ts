@@ -11,6 +11,7 @@ import { mailMessage } from "../notifications/email";
 import { notify } from "../notifications/repo";
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./repo";
+import { messageContext, searchPage } from "./search";
 import { checkReaction, toggle } from "./reactions";
 import { allows } from "../../shared/access";
 import {
@@ -414,6 +415,19 @@ export async function sharesLink(me: User, threadId: unknown, url: string): Prom
   const t = await myThread(threadId, me.id);
   if (t.status !== "active") return false;
   return repo.mentions(t.id, side(t, me.id) === "lo" ? t.loCleared : t.hiCleared, url);
+}
+
+export async function search(me: User, threadId: unknown, query: string, before: number) {
+  const t = await myThread(threadId, me.id);
+  const cleared = side(t, me.id) === "lo" ? t.loCleared : t.hiCleared;
+  return searchPage(query, (pattern, limit) => repo.searchMessages(t.id, cleared, before, pattern, limit));
+}
+
+export async function context(me: User, threadId: unknown, anchor: number) {
+  const t = await myThread(threadId, me.id);
+  const cleared = side(t, me.id) === "lo" ? t.loCleared : t.hiCleared;
+  const result = await messageContext(anchor, (...args) => repo.messagesBetween(t.id, ...args), cleared);
+  return { ...result, messages: result.messages.map((m) => messageShape(m, m.reactions)) };
 }
 
 export async function page(locale: Locale, me: User, threadId: unknown, before: number): Promise<DmThreadPage> {

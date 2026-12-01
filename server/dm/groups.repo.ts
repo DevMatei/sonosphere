@@ -9,10 +9,12 @@ import {
   exists,
   getTableColumns,
   gt,
+  ilike,
   inArray,
   isNotNull,
   isNull,
   lt,
+  lte,
   max,
   ne,
   notExists,
@@ -264,10 +266,20 @@ const topIn = async (conn: Conn, groupId: number): Promise<number> =>
 
 export const topMessageId = (groupId: number): Promise<number> => topIn(db, groupId);
 
-const betweenIds = (groupId: number, afterId: number, beforeId: number) =>
-  and(eq(dmGroupMessages.groupId, groupId), gt(dmGroupMessages.id, afterId), lt(dmGroupMessages.id, beforeId));
+const betweenIds = (groupId: number, afterId: number, beforeId?: number) =>
+  and(
+    eq(dmGroupMessages.groupId, groupId),
+    gt(dmGroupMessages.id, afterId),
+    beforeId === undefined ? undefined : lt(dmGroupMessages.id, beforeId)
+  );
 
-export const messagesBetween = (groupId: number, afterId: number, beforeId: number, limit: number) =>
+export const messagesBetween = (
+  groupId: number,
+  afterId: number,
+  beforeId: number | undefined,
+  limit: number,
+  ascending = false
+) =>
   db
     .select({
       ...messageColumns,
@@ -284,8 +296,42 @@ export const messagesBetween = (groupId: number, afterId: number, beforeId: numb
     .from(dmGroupMessages)
     .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
     .where(betweenIds(groupId, afterId, beforeId))
+    .orderBy(ascending ? asc(dmGroupMessages.id) : desc(dmGroupMessages.id))
+    .limit(limit);
+
+export function searchMessages(groupId: number, viewer: Member, before: number, pattern: string, limit: number) {
+  const blockedSender = db
+    .select({ one: sql`1` })
+    .from(blocks)
+    .where(
+      or(
+        and(eq(blocks.blockerId, viewer.userId), eq(blocks.blockedId, dmGroupMessages.senderId)),
+        and(eq(blocks.blockedId, viewer.userId), eq(blocks.blockerId, dmGroupMessages.senderId))
+      )
+    );
+  return db
+    .select({
+      id: dmGroupMessages.id,
+      from: dmGroupMessages.senderId,
+      body: dmGroupMessages.body,
+      at: dmGroupMessages.createdAt,
+      name: users.username,
+    })
+    .from(dmGroupMessages)
+    .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
+    .where(
+      and(
+        betweenIds(groupId, viewer.clearedId),
+        lte(dmGroupMessages.id, before - 1),
+        isNull(dmGroupMessages.deletedAt),
+        isNull(dmGroupMessages.event),
+        ilike(dmGroupMessages.body, pattern),
+        notExists(blockedSender)
+      )
+    )
     .orderBy(desc(dmGroupMessages.id))
     .limit(limit);
+}
 
 export const mentionedBy = async (groupId: number, afterId: number, url: string): Promise<number[]> =>
   (

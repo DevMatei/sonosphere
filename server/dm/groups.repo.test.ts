@@ -352,6 +352,23 @@ test("messagesBetween pages backwards inside the group bounds", async () => {
   expect(query!.params).toEqual([3, 5, 10, 51]);
 });
 
+test("group search applies the history cutoff and excludes deleted messages, events and blocked senders", async () => {
+  await repo.searchMessages(
+    3,
+    { groupId: 3, userId: 7, joinedAt: 100, readId: 0, clearedId: 5, unread: 0, muted: false },
+    10,
+    "%foo%",
+    26
+  );
+  const query = state.queries[0]!;
+  expect(query.sql).toContain('"dm_group_messages"."group_id" =');
+  expect(query.sql).toContain('"dm_group_messages"."id" >');
+  expect(query.sql).toContain('"dm_group_messages"."deleted_at" is null');
+  expect(query.sql).toContain('"dm_group_messages"."event" is null');
+  expect(query.sql).toContain('not exists (select 1 from "blocks"');
+  expect(query.params).toEqual([3, 5, 9, "%foo%", 7, 7, 26]);
+});
+
 test("mentionedBy returns distinct senders of a link, newest first limited", async () => {
   state.senders = [[7], [8]];
 

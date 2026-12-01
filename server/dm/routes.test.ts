@@ -81,6 +81,8 @@ mock.module("../users/service", () => ({
   },
 }));
 mock.module("./service", () => ({
+  search: record("threadSearch"),
+  context: record("threadContext"),
   list: async (...args: unknown[]) => {
     record("list")(...args);
     return state.list;
@@ -135,6 +137,8 @@ mock.module("./service", () => ({
   },
 }));
 mock.module("./groups", () => ({
+  search: record("groupSearch"),
+  context: record("groupContext"),
   list: async (...args: unknown[]) => {
     record("groups")(...args);
     return state.groups;
@@ -281,6 +285,25 @@ test("a thread page uses the before cursor or the newest boundary", async () => 
   expect(state.calls[0]!.startsWith("page:en:")).toBe(true);
   expect(state.calls[0]!.endsWith(":3:123")).toBe(true);
   expect(state.calls[1]!.endsWith(":3:2147483647")).toBe(true);
+});
+
+test("search and context are scoped to the authenticated viewer and conversation", async () => {
+  await request("/api/dm/thread/3/search?q=hello&before=90");
+  await request("/api/dm/group/5/search?q=hello");
+  await request("/api/dm/thread/3/context/80");
+  await request("/api/dm/group/5/context/81");
+  expect(state.calls).toEqual([
+    "threadSearch:7:3:hello:90",
+    "groupSearch:7:5:hello:2147483648",
+    "threadContext:7:3:80",
+    "groupContext:7:5:81",
+  ]);
+
+  expect((await request("/api/dm/group/5/context/1.5")).status).toBe(400);
+  state.user = null;
+  state.actor = null;
+  expect((await request("/api/dm/thread/3/search?q=hello")).status).toBe(401);
+  expect(state.calls).toHaveLength(4);
 });
 
 test("sending to an existing thread skips the recipient lookup", async () => {

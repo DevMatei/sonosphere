@@ -7,16 +7,20 @@ import { requireUser } from "../users/service";
 import * as dm from "./service";
 import * as groups from "./groups";
 import { linkFor, linkPicture } from "./links";
+import { MESSAGE_END, messageCursor } from "./search";
 import type {
   DmAccepted,
   DmDone,
   DmGroupCandidates,
+  DmGroupMessage,
   DmGroupPage,
   DmGroupSent,
   DmLink,
   DmList,
   DmMute,
+  DmMessageContext,
   DmReacted,
+  DmSearchPage,
   DmSent,
   DmThreadPage,
   DmUnsent,
@@ -52,6 +56,12 @@ router.get<DmWith>("/api/dm/with", async (c) => {
 });
 
 router.get<DmThreadPage>("/api/dm/thread/:id", (c) => dm.page(requestLocale(c.req), need(c), c.params[0], before(c)));
+router.get<DmSearchPage>("/api/dm/thread/:id/search", (c) =>
+  dm.search(need(c), c.params[0], c.q.get("q") ?? "", messageCursor(c.q.get("before"), MESSAGE_END))
+);
+router.get<DmMessageContext>("/api/dm/thread/:id/context/:message", (c) =>
+  dm.context(need(c), c.params[0], messageCursor(c.params[1], 0))
+);
 
 router.post<DmSent>("/api/dm/send", async (c) => {
   const me = confirmed(need(c));
@@ -72,6 +82,12 @@ router.post<DmReacted>("/api/dm/message/:id/react", (c) => dm.react(need(c), c.p
 router.get<DmGroupCandidates>("/api/dm/group/candidates", (c) => groups.candidates(need(c), c.q.get("group")));
 router.post<DmGroupSent>("/api/dm/group", (c) => groups.create(confirmed(need(c)), c.body.title, c.body.users));
 router.get<DmGroupPage>("/api/dm/group/:id", (c) => groups.page(requestLocale(c.req), need(c), c.params[0], before(c)));
+router.get<DmSearchPage>("/api/dm/group/:id/search", (c) =>
+  groups.search(need(c), c.params[0], c.q.get("q") ?? "", messageCursor(c.q.get("before"), MESSAGE_END))
+);
+router.get<DmMessageContext<DmGroupMessage>>("/api/dm/group/:id/context/:message", (c) =>
+  groups.context(need(c), c.params[0], messageCursor(c.params[1], 0))
+);
 router.post<DmGroupSent>("/api/dm/group/:id/send", (c) => groups.send(confirmed(need(c)), c.params[0], c.body.body));
 router.post<DmDone>("/api/dm/group/:id/read", (c) => groups.read(need(c), c.params[0], c.body.upTo));
 router.post<DmMute>("/api/dm/group/:id/mute", (c) => groups.mute(need(c), c.params[0], c.body.muted));

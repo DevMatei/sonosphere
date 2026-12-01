@@ -5870,6 +5870,44 @@
     padding: 16px 18px;
     overscroll-behavior: contain;
   }
+
+  .dm-search {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+  }
+  .dm-search form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .dm-search-results {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-height: 40vh;
+    overflow-y: auto;
+  }
+  .dm-search-results button {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+    padding: 8px;
+    border-top: 1px solid var(--line);
+    text-align: start;
+  }
+  .dm-search-results button:hover,
+  .dm-search-results button:focus-visible {
+    background: var(--panel);
+  }
+  .dm-search-body {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .dm-msgs > [data-message-target] .dm-bubble {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+  }
   .dm-jump.dm-jump {
     align-self: center;
     margin-block: 6px;

@@ -10,9 +10,11 @@ import {
   exists,
   getTableColumns,
   gt,
+  ilike,
   inArray,
   isNull,
   lt,
+  lte,
   max,
   ne,
   or,
@@ -376,8 +378,9 @@ export const topMessageId = async (threadId: number): Promise<number> =>
 export const messagesBetween = (
   threadId: number,
   afterId: number,
-  beforeId: number,
-  limit: number
+  beforeId: number | undefined,
+  limit: number,
+  ascending = false
 ): Promise<(Message & { reactions: DmReaction[] })[]> =>
   db
     .select({
@@ -393,7 +396,29 @@ export const messagesBetween = (
       ), '[]'::json)`,
     })
     .from(dmMessages)
-    .where(and(eq(dmMessages.threadId, threadId), gt(dmMessages.id, afterId), lt(dmMessages.id, beforeId)))
+    .where(
+      and(
+        eq(dmMessages.threadId, threadId),
+        gt(dmMessages.id, afterId),
+        beforeId === undefined ? undefined : lt(dmMessages.id, beforeId)
+      )
+    )
+    .orderBy(ascending ? asc(dmMessages.id) : desc(dmMessages.id))
+    .limit(limit);
+
+export const searchMessages = (threadId: number, cleared: number, before: number, pattern: string, limit: number) =>
+  db
+    .select({ id: dmMessages.id, from: dmMessages.senderId, body: dmMessages.body, at: dmMessages.createdAt })
+    .from(dmMessages)
+    .where(
+      and(
+        eq(dmMessages.threadId, threadId),
+        gt(dmMessages.id, cleared),
+        lte(dmMessages.id, before - 1),
+        isNull(dmMessages.deletedAt),
+        ilike(dmMessages.body, pattern)
+      )
+    )
     .orderBy(desc(dmMessages.id))
     .limit(limit);
 

@@ -476,6 +476,17 @@ test("messagesBetween pages backwards inside the thread bounds", async () => {
   expect(query!.params).toEqual([3, 5, 10, 51]);
 });
 
+test("search matches only live messages inside the cleared and cursor bounds", async () => {
+  await repo.searchMessages(3, 5, 10, "%foo\\%%", 26);
+  const query = state.queries[0]!;
+  expect(query.sql).toContain('"dm_messages"."thread_id" =');
+  expect(query.sql).toContain('"dm_messages"."id" >');
+  expect(query.sql).toContain('"dm_messages"."id" <=');
+  expect(query.sql).toContain('"dm_messages"."deleted_at" is null');
+  expect(query.sql).toContain('"dm_messages"."body" ilike');
+  expect(query.params).toEqual([3, 5, 9, "%foo\\%%", 26]);
+});
+
 test("latestOutsidePage looks from the cursor upward", async () => {
   state.messages = [message(12, 3, 8, "New")];
 

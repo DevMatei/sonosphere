@@ -34,6 +34,7 @@ import {
   useMessagePane,
   useTypingScroll,
 } from "./shared";
+import { ConversationSearch } from "./search";
 
 function typingLine(names: string[]) {
   if (names.length === 1) return t("messages.isTyping", { name: names[0] });
@@ -82,6 +83,7 @@ export function GroupConversation({ id }: { id: number }) {
   const { me } = useAuth();
   const nav = useNavigate();
   const [info, setInfo] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [picked, setPicked] = useState(0);
   const [reporting, setReporting] = useState(0);
   const [reactionState, setReactionState] = useState(new Map<number, "pending" | "failed">());
@@ -91,14 +93,25 @@ export function GroupConversation({ id }: { id: number }) {
   const myId = me!.id;
   const mute = useConversationMute(path, myId);
   const members = g?.members;
-  const { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest } = useMessagePane<
-    DmGroupMessage,
-    DmGroupPage
-  >(path, d, myId);
+  const {
+    scroller,
+    older,
+    olderFailed,
+    loadOlder,
+    lastId,
+    unseen,
+    onScroll,
+    jumpToLatest,
+    shown,
+    target,
+    openContext,
+    updateContext,
+  } = useMessagePane<DmGroupMessage, DmGroupPage>(path, d, myId);
 
   useLive((e) => {
     if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
-    if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
+    if (e.t === "dm-group-deleted" && e.groupId === id) updateContext(e.id, { body: "", deleted: true, reactions: [] });
+    if (e.t === "dm-group-react" && e.groupId === id) updateContext(e.id, { reactions: e.reactions });
   });
 
   const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
@@ -113,7 +126,10 @@ export function GroupConversation({ id }: { id: number }) {
   const unsend = useCallback(
     (messageId: number) =>
       api<DmUnsent>(`/dm/group/message/${messageId}`, { method: "DELETE" })
-        .then(() => applyDmEvent({ t: "dm-group-deleted", groupId: id, id: messageId }))
+        .then(() => {
+          applyDmEvent({ t: "dm-group-deleted", groupId: id, id: messageId });
+          updateContext(messageId, { body: "", deleted: true, reactions: [] });
+        })
         .catch(() => {}),
     [id]
   );
@@ -127,6 +143,7 @@ export function GroupConversation({ id }: { id: number }) {
       try {
         const r = await api<DmReacted>(`/dm/group/message/${messageId}/react`, { body: { emoji } });
         applyDmEvent({ t: "dm-group-react", groupId: id, id: messageId, reactions: r.reactions });
+        updateContext(messageId, { reactions: r.reactions });
       } catch {
         failed = true;
       } finally {
@@ -159,7 +176,7 @@ export function GroupConversation({ id }: { id: number }) {
       </div>
     );
   }
-  if (!d || !g) return null;
+  if (!d || !g || !shown) return null;
   const name = groupName(g, myId);
 
   const send = async (body: string) => {
@@ -183,6 +200,7 @@ export function GroupConversation({ id }: { id: number }) {
           </span>
         </button>
         <DropdownMenu placement="below" alignment="end" hasChevron={false} menuWidth={210} button={moreButton()}>
+          <DropdownMenuItem label={t("messages.searchConversation")} onClick={() => setSearching(true)} />
           <DropdownMenuItem
             label={t(g.muted ? "messages.unmuteConversation" : "messages.muteConversation")}
             isDisabled={mute.busy}
@@ -201,15 +219,15 @@ export function GroupConversation({ id }: { id: number }) {
         </div>
       ) : (
         <div className="dm-scroll" ref={scroller} onScroll={onScroll}>
-          <Older more={d.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
-          {!d.more && (
+          <Older more={shown.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
+          {!shown.more && (
             <p className="dm-start muted small">
               {g.title ? t("messages.startOfGroup", { title: g.title }) : t("messages.startOfThisGroup")}
             </p>
           )}
           <ol className="dm-msgs">
-            {d.messages.map((m, i) => {
-              const prev = d.messages[i - 1];
+            {shown.messages.map((m, i) => {
+              const prev = shown.messages[i - 1];
               if (m.event) {
                 return (
                   <li key={m.id} className="dm-event">
@@ -222,7 +240,13 @@ export function GroupConversation({ id }: { id: number }) {
               const joined = prev && !prev.event && prev.from === m.from && m.at - prev.at < 300;
               const reaction = reactionState.get(m.id);
               return (
-                <li key={m.id} className={`${mine ? "mine" : "theirs"}${joined ? " joined" : ""}`}>
+                <li
+                  key={m.id}
+                  data-message-id={m.id}
+                  data-message-target={target === m.id || undefined}
+                  tabIndex={target === m.id ? -1 : undefined}
+                  className={`${mine ? "mine" : "theirs"}${joined ? " joined" : ""}`}
+                >
                   <DayDivider prev={prev} at={m.at} />
                   {!mine && !joined && (
                     <span className="dm-sender muted small">
@@ -258,10 +282,10 @@ export function GroupConversation({ id }: { id: number }) {
               );
             })}
           </ol>
-          <GroupTyping id={id} scroller={scroller} />
+          {!target && <GroupTyping id={id} scroller={scroller} />}
         </div>
       )}
-      {!info && <JumpToLatest show={unseen} onJump={jumpToLatest} />}
+      {!info && <JumpToLatest show={!!target || unseen} context={!!target} onJump={jumpToLatest} />}
       {d.can ? (
         <Activity mode={info ? "hidden" : "visible"}>
           <Composer
@@ -274,6 +298,17 @@ export function GroupConversation({ id }: { id: number }) {
         </Activity>
       ) : (
         !info && <p className="dm-closed muted">{d.why}</p>
+      )}
+      {searching && (
+        <ConversationSearch
+          path={path}
+          who={who}
+          onJump={async (messageId, signal) => {
+            await openContext(messageId, signal);
+            if (!signal.aborted) setInfo(false);
+          }}
+          onClose={() => setSearching(false)}
+        />
       )}
       {reporting > 0 && <ReportButton type="group" id={reporting} open onClose={() => setReporting(0)} />}
     </>

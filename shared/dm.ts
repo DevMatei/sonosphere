@@ -89,6 +89,10 @@ export type DmGroupPage = {
 };
 export type DmGroupSent = { group: DmGroup; message: DmGroupMessage };
 export type DmGroupCandidates = { users: DmUser[]; size: number };
+export const DM_SEARCH_MAX = 200;
+export type DmSearchHit = Pick<DmMessage, "id" | "from" | "body" | "at"> & { name?: string };
+export type DmSearchPage = { hits: DmSearchHit[]; more: boolean };
+export type DmMessageContext<M extends DmMessage = DmMessage> = { messages: M[]; more: boolean };
 
 export type DmEvent =
   | { t: "dm"; thread: DmThread; message: DmMessage; counts: DmCounts; accepted?: boolean }

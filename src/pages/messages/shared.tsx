@@ -23,7 +23,7 @@ import { UserLabels } from "../../ui/user-labels";
 import { Username } from "../../ui/username";
 import type { BlockResult } from "../../../shared/blocks";
 import { DM_REACTIONS } from "../../../shared/dm";
-import type { DmClientMessage, DmLink, DmLinkPreview, DmMute, DmUser } from "../../../shared/dm";
+import type { DmClientMessage, DmLink, DmLinkPreview, DmMessageContext, DmMute, DmUser } from "../../../shared/dm";
 import { applyDmEvent, type Msg } from "../../dm";
 
 export function useConversationMute(path: string, userId: number) {
@@ -191,11 +191,7 @@ type Paged<M> = { messages: M[]; more: boolean };
 // Stick to the newest message, but hold the view still when earlier messages are prepended.
 const nearBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
 
-export function useMessagePane<M extends { id: number; from: number }, T extends Paged<M>>(
-  path: string,
-  data: T | null,
-  myId: number
-) {
+export function useMessagePane<M extends Msg, T extends Paged<M>>(path: string, data: T | null, myId: number) {
   const scroller = useRef<HTMLDivElement>(null);
   const keep = useRef<number | null>(null);
   const pinned = useRef(true);
@@ -203,25 +199,44 @@ export function useMessagePane<M extends { id: number; from: number }, T extends
   const [older, setOlder] = useState(false);
   const [olderFailed, setOlderFailed] = useState(false);
   const [unseen, setUnseen] = useState(false);
+  const [context, setContext] = useState<(DmMessageContext<M> & { anchor: { id: number } }) | null>(null);
+  const contextChanges = useRef(new Set<Map<number, Partial<Msg>>>());
+  const anchor = context?.anchor;
+  const target = anchor?.id ?? 0;
+  const shown = context ?? data;
   const last = data?.messages.at(-1);
   const lastId = last?.id ?? 0;
-  const firstId = data?.messages[0]?.id ?? 0;
+  const firstId = shown?.messages[0]?.id ?? 0;
 
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const arrived = seenLast.current !== 0 && lastId !== seenLast.current;
-    seenLast.current = lastId;
     if (keep.current != null) {
       el.scrollTop = el.scrollHeight - keep.current;
       keep.current = null;
-    } else if (!arrived || pinned.current || last?.from === myId) {
-      el.scrollTop = el.scrollHeight;
-      setUnseen(false);
-    } else {
-      setUnseen(true);
+    } else if (!target) {
+      const arrived = seenLast.current !== 0 && lastId !== seenLast.current;
+      if (!arrived || pinned.current || last?.from === myId) {
+        el.scrollTop = el.scrollHeight;
+        setUnseen(false);
+      } else {
+        setUnseen(true);
+      }
     }
-  }, [lastId, firstId]);
+    seenLast.current = lastId;
+  }, [lastId, firstId, target]);
+
+  useLayoutEffect(() => {
+    if (!anchor) return;
+    const frame = requestAnimationFrame(() => {
+      const el = scroller.current;
+      if (!el) return;
+      const message = el.querySelector<HTMLElement>(`[data-message-id="${anchor.id}"]`);
+      message?.focus({ preventScroll: true });
+      message?.scrollIntoView?.({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [anchor]);
 
   const onScroll = () => {
     const el = scroller.current;
@@ -231,6 +246,11 @@ export function useMessagePane<M extends { id: number; from: number }, T extends
   };
 
   const jumpToLatest = () => {
+    if (context) {
+      setContext(null);
+      keep.current = null;
+      seenLast.current = 0;
+    }
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
     setUnseen(false);
@@ -240,10 +260,21 @@ export function useMessagePane<M extends { id: number; from: number }, T extends
     if (older) return;
     setOlder(true);
     setOlderFailed(false);
+    const changes = new Map<number, Partial<Msg>>();
+    if (context) contextChanges.current.add(changes);
     try {
       const r = await api<T>(`${path}?before=${firstId}`);
       const el = scroller.current;
-      if (el) keep.current = el.scrollHeight - el.scrollTop;
+      if (context) {
+        setContext((current) => {
+          if (current?.anchor !== context.anchor || current.messages[0]?.id !== firstId) return current;
+          if (el && r.messages.length) keep.current = el.scrollHeight - el.scrollTop;
+          const earlier = r.messages.map((m) => ({ ...m, ...changes.get(m.id) }));
+          return { ...current, messages: [...earlier, ...current.messages], more: r.more };
+        });
+        return;
+      }
+      if (el && r.messages.length) keep.current = el.scrollHeight - el.scrollTop;
       mutate<T>(path, (x) => {
         const earlier = r.messages.filter((m) => !x.messages.some((y) => y.id === m.id));
         return { ...x, messages: [...earlier, ...x.messages], more: r.more };
@@ -251,11 +282,53 @@ export function useMessagePane<M extends { id: number; from: number }, T extends
     } catch {
       setOlderFailed(true);
     } finally {
+      contextChanges.current.delete(changes);
       setOlder(false);
     }
   };
 
-  return { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest };
+  const openContext = async (id: number, signal: AbortSignal) => {
+    const changes = new Map<number, Partial<Msg>>();
+    contextChanges.current.add(changes);
+    try {
+      const page = await api<DmMessageContext<M>>(`${path}/context/${id}`, { signal });
+      if (signal.aborted) return;
+      if (changes.get(id)?.deleted) throw new Error(t("messages.searchMessageUnavailable"));
+      keep.current = null;
+      setOlderFailed(false);
+      const messages = page.messages.map((m) => ({ ...m, ...changes.get(m.id) }));
+      setContext({ ...page, messages, anchor: { id } });
+    } finally {
+      contextChanges.current.delete(changes);
+    }
+  };
+
+  const updateContext = (id: number, change: Partial<Msg>) => {
+    for (const changes of contextChanges.current) {
+      const previous = changes.get(id);
+      if (!previous?.deleted) changes.set(id, { ...previous, ...change });
+    }
+    setContext((page) =>
+      page?.messages.some((m) => m.id === id)
+        ? { ...page, messages: page.messages.map((m) => (m.id === id ? { ...m, ...change } : m)) }
+        : page
+    );
+  };
+
+  return {
+    scroller,
+    older,
+    olderFailed,
+    loadOlder,
+    lastId,
+    unseen,
+    onScroll,
+    jumpToLatest,
+    shown,
+    target,
+    openContext,
+    updateContext,
+  };
 }
 
 export function useTypingScroll(scroller: RefObject<HTMLDivElement | null>, count: number) {
@@ -512,11 +585,11 @@ export const DayDivider = ({ prev, at }: { prev: Msg | undefined; at: number }) 
     </div>
   ) : null;
 
-export function JumpToLatest({ show, onJump }: { show: boolean; onJump: () => void }) {
+export function JumpToLatest({ show, onJump, context }: { show: boolean; onJump: () => void; context?: boolean }) {
   if (!show) return null;
   return (
     <Button kind="btn small dm-jump" type="button" onClick={onJump}>
-      {t("messages.newMessagesBelow")}
+      {t(context ? "messages.backToLatest" : "messages.newMessagesBelow")}
     </Button>
   );
 }

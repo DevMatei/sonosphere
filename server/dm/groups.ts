@@ -25,6 +25,7 @@ import {
 } from "./service";
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./groups.repo";
+import { messageContext, searchPage } from "./search";
 import { checkReaction, toggle } from "./reactions";
 import { atomically, connection, followersAmong, lockSender, seenUpTo } from "./repo";
 import type { Group, GroupMessage, Member } from "./groups.repo";
@@ -258,14 +259,31 @@ export async function sharesLink(me: User, groupId: unknown, url: string): Promi
   return senders.some((id) => !blocked.has(id));
 }
 
+export async function search(me: User, groupId: unknown, query: string, before: number) {
+  const { group, member } = await mine(groupId, me.id);
+  return searchPage(query, (pattern, limit) => repo.searchMessages(group.id, member, before, pattern, limit));
+}
+
+async function visibleMessages<M extends { senderId: number; event: string | null }>(userId: number, rows: M[]) {
+  const blocked = await blockedAmong([userId], [...new Set(rows.map((m) => m.senderId))]);
+  return rows.filter((m) => m.event || !blocked.has(m.senderId));
+}
+
+export async function context(me: User, groupId: unknown, anchor: number) {
+  const { group, member } = await mine(groupId, me.id);
+  const result = await messageContext(
+    anchor,
+    (...args) => repo.messagesBetween(group.id, ...args),
+    member.clearedId,
+    (rows) => visibleMessages(me.id, rows)
+  );
+  return { ...result, messages: result.messages.map((m) => messageShape(m, m.reactions)) };
+}
+
 export async function page(locale: Locale, me: User, groupId: unknown, before: number): Promise<DmGroupPage> {
   const { group, member } = await mine(groupId, me.id);
   const messages = repo.messagesBetween(group.id, member.clearedId, before, 51).then(async (rows) => {
-    const blocked = await blockedAmong([me.id], [...new Set(rows.map((m) => m.senderId))]);
-    const shown = rows
-      .slice(0, 50)
-      .reverse()
-      .filter((m) => m.event || !blocked.has(m.senderId));
+    const shown = await visibleMessages(me.id, rows.slice(0, 50).reverse());
     return { shown, more: rows.length > 50 };
   });
   const [[summary], { shown, more }] = await Promise.all([shapeAll([group], me.id), messages]);

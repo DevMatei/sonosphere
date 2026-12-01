@@ -34,6 +34,7 @@ import {
   useMessagePane,
   useTypingScroll,
 } from "./shared";
+import { ConversationSearch } from "./search";
 
 function DirectTyping({
   id,
@@ -70,6 +71,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
   const { me } = useAuth();
   const nav = useNavigate();
   const [picked, setPicked] = useState(0);
+  const [searching, setSearching] = useState(false);
   const [reporting, setReporting] = useState(0);
   const [blockedIncoming, setBlockedIncoming] = useState(false);
   const requestAction = useAction();
@@ -78,19 +80,37 @@ export function Conversation({ id, back }: { id: number; back: string }) {
   const myId = me!.id;
   const mute = useConversationMute(threadPath(id), myId);
   const username = thread?.user.username ?? "";
-  const { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest } = useMessagePane(
-    threadPath(id),
-    d,
-    myId
-  );
+  const {
+    scroller,
+    older,
+    olderFailed,
+    loadOlder,
+    lastId,
+    unseen,
+    onScroll,
+    jumpToLatest,
+    shown,
+    target,
+    openContext,
+    updateContext,
+  } = useMessagePane(threadPath(id), d, myId);
   const counted = (r: { counts: DmCounts }) => updateUnreadCounts(myId, { dm: r.counts });
   const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
   const who = useCallback((uid: number) => (uid === myId ? t("messages.you") : username), [myId, username]);
 
+  useLive((event) => {
+    if (event.t === "dm-deleted" && event.threadId === id)
+      updateContext(event.id, { body: "", deleted: true, reactions: [] });
+    if (event.t === "dm-react" && event.threadId === id) updateContext(event.id, { reactions: event.reactions });
+  });
+
   const unsend = useCallback(
     (messageId: number) =>
       api<DmUnsent>(`/dm/message/${messageId}`, { method: "DELETE" })
-        .then(() => applyDmEvent({ t: "dm-deleted", threadId: id, id: messageId }))
+        .then(() => {
+          applyDmEvent({ t: "dm-deleted", threadId: id, id: messageId });
+          updateContext(messageId, { body: "", deleted: true, reactions: [] });
+        })
         .catch(() => {}),
     [id]
   );
@@ -98,7 +118,10 @@ export function Conversation({ id, back }: { id: number; back: string }) {
   const react = useCallback(
     (messageId: number, emoji: string) =>
       api<DmReacted>(`/dm/message/${messageId}/react`, { body: { emoji } })
-        .then((r) => applyDmEvent({ t: "dm-react", threadId: id, id: messageId, reactions: r.reactions }))
+        .then((r) => {
+          applyDmEvent({ t: "dm-react", threadId: id, id: messageId, reactions: r.reactions });
+          updateContext(messageId, { reactions: r.reactions });
+        })
         .catch(() => {}),
     [id]
   );
@@ -121,7 +144,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
       </div>
     );
   }
-  if (!d || !thread) return null;
+  if (!d || !thread || !shown) return null;
   const other = thread.user;
 
   const send = async (body: string) => {
@@ -258,6 +281,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
             isDisabled={mute.busy}
             onClick={() => mute.setMuted(!thread.muted)}
           />
+          <DropdownMenuItem label={t("messages.searchConversation")} onClick={() => setSearching(true)} />
           <DropdownMenuItem label={t("messages.viewProfile")} href={userUrl(other.username)} />
           {lastTheirs && (
             <DropdownMenuItem
@@ -275,17 +299,23 @@ export function Conversation({ id, back }: { id: number; back: string }) {
         </DropdownMenu>
       </Head>
       <div className="dm-scroll" ref={scroller} onScroll={onScroll}>
-        <Older more={d.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
-        {!d.more && (
+        <Older more={shown.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
+        {!shown.more && (
           <p className="dm-start muted small">{tx("messages.startWith", { name: <Username user={other} /> })}</p>
         )}
         <ol className="dm-msgs">
-          {d.messages.map((m, i) => {
-            const prev = d.messages[i - 1];
+          {shown.messages.map((m, i) => {
+            const prev = shown.messages[i - 1];
             const mine = m.from === me!.id;
             const joined = prev && prev.from === m.from && m.at - prev.at < 300;
             return (
-              <li key={m.id} className={`${mine ? "mine" : "theirs"}${joined ? " joined" : ""}`}>
+              <li
+                key={m.id}
+                data-message-id={m.id}
+                data-message-target={target === m.id || undefined}
+                tabIndex={target === m.id ? -1 : undefined}
+                className={`${mine ? "mine" : "theirs"}${joined ? " joined" : ""}`}
+              >
                 <DayDivider prev={prev} at={m.at} />
                 <Bubble
                   m={m}
@@ -308,12 +338,15 @@ export function Conversation({ id, back }: { id: number; back: string }) {
             );
           })}
         </ol>
-        <DirectTyping id={id} myId={myId} other={other} scroller={scroller} />
+        {!target && <DirectTyping id={id} myId={myId} other={other} scroller={scroller} />}
       </div>
       {requestAction.note}
       {mute.note}
-      <JumpToLatest show={unseen} onJump={jumpToLatest} />
+      <JumpToLatest show={!!target || unseen} context={!!target} onJump={jumpToLatest} />
       {footer}
+      {searching && (
+        <ConversationSearch path={threadPath(id)} who={who} onJump={openContext} onClose={() => setSearching(false)} />
+      )}
       {reporting > 0 && <ReportButton type="dm" id={reporting} open onClose={() => setReporting(0)} />}
     </>
   );
