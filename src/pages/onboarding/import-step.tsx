@@ -181,9 +181,12 @@ function ImportForm({
   };
   return (
     <form className="ob-import" onSubmit={submit}>
-      <span className="ob-eyebrow">{t("onboarding.fromLastfm")}</span>
+      <label className="ob-eyebrow" htmlFor="onboarding-lastfm-username">
+        {t("onboarding.lastfmUsername")}
+      </label>
       <div className="ob-import-row">
         <Input
+          id="onboarding-lastfm-username"
           value={user}
           onChange={(e) => setUser(e.target.value)}
           placeholder={t("onboarding.lastfmUsername")}
