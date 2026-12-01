@@ -26,21 +26,57 @@ test("renders check options with their title, hint and state", () => {
   );
   const input = $("input[type=checkbox]");
   expect(input.attr("aria-label")).toBe("Alerts");
+  expect(input.attr("aria-describedby")).toBe($(".check .muted.small").attr("id"));
+  expect(input.attr("aria-describedby")).toBeTruthy();
   expect(input.attr("checked")).toBeDefined();
   expect(input.attr("aria-disabled")).toBe("true");
   expect($(".check b").text()).toBe("Alerts");
   expect($(".check .muted.small").text()).toBe("Only when someone mentions you");
 });
 
+test("gives each checkbox its own hint", () => {
+  const $ = render(
+    <>
+      <CheckOption checked={false} title="Alerts" onChange={() => {}}>
+        Mentions only
+      </CheckOption>
+      <CheckOption checked={false} title="Messages" onChange={() => {}}>
+        Friends only
+      </CheckOption>
+    </>
+  );
+  const hints = $("input[type=checkbox]")
+    .toArray()
+    .map((input) => $(input).attr("aria-describedby"));
+  expect(hints.every(Boolean)).toBe(true);
+  expect(new Set(hints).size).toBe(2);
+  expect(
+    $("[id]")
+      .filter((_, hint) => $(hint).attr("id") === hints[0])
+      .text()
+  ).toBe("Mentions only");
+  expect(
+    $("[id]")
+      .filter((_, hint) => $(hint).attr("id") === hints[1])
+      .text()
+  ).toBe("Friends only");
+});
+
 test("forwards the checkbox value to onChange", () => {
   const onChange = mock();
-  const element = CheckOption({
-    checked: false,
-    title: "Alerts",
-    onChange,
-    children: "Hint",
-  }) as ReactElement<{ children: [ReactElement<{ onChange: (e: ChangeEvent<HTMLInputElement>) => void }>] }>;
-  element.props.children[0].props.onChange({ target: { checked: true } } as ChangeEvent<HTMLInputElement>);
+  let change: ((e: ChangeEvent<HTMLInputElement>) => void) | undefined;
+  function Probe() {
+    const element = CheckOption({
+      checked: false,
+      title: "Alerts",
+      onChange,
+      children: "Hint",
+    }) as ReactElement<{ children: [ReactElement<{ onChange: (e: ChangeEvent<HTMLInputElement>) => void }>] }>;
+    change = element.props.children[0].props.onChange;
+    return element;
+  }
+  render(<Probe />);
+  change!({ target: { checked: true } } as ChangeEvent<HTMLInputElement>);
   expect(onChange).toHaveBeenCalledWith(true);
 });
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Input } from "../../kit";
 import { api, useAuth } from "../../lib";
 import { t } from "../../i18n";
@@ -31,11 +31,13 @@ export function CheckOption({
   title: string;
   children: ReactNode;
 }) {
+  const hintId = useId();
   return (
     <label className="check">
       <Input
         type="checkbox"
         aria-label={title}
+        aria-describedby={hintId}
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
@@ -43,7 +45,9 @@ export function CheckOption({
       <span>
         <b>{title}</b>
         <br />
-        <span className="muted small">{children}</span>
+        <span id={hintId} className="muted small">
+          {children}
+        </span>
       </span>
     </label>
   );

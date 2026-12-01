@@ -3,6 +3,7 @@ import { load } from "cheerio";
 import type { Me } from "../../lib";
 import { AuthContext } from "../../lib";
 import * as lib from "../../lib";
+import * as base from "../../ui/base";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { t } from "../../i18n";
@@ -11,6 +12,9 @@ import { makeMe } from "../test-fixtures";
 const responses = new Map<string, unknown>();
 const failures = new Map<string, Error>();
 const actualLib = { ...lib };
+const actualBase = { ...base };
+const rowActions = new Map<number, ReturnType<typeof base.useAction>>();
+let actionIndex = 0;
 const useApi = <T,>(path: string | null) => ({
   data: (path ? (responses.get(path) ?? null) : null) as T | null,
   error: (path ? (failures.get(path) ?? null) : null) as (Error & { status?: number }) | null,
@@ -20,13 +24,19 @@ const useApi = <T,>(path: string | null) => ({
 });
 
 mock.module("../../lib", () => ({ ...actualLib, useApi }));
+mock.module("../../ui/base", () => ({
+  ...actualBase,
+  useAction: () => rowActions.get(actionIndex++) ?? actualBase.useAction(),
+}));
 afterAll(() => {
   mock.module("../../lib", () => actualLib);
+  mock.module("../../ui/base", () => actualBase);
 });
 
 const { PrivacySettings } = await import("./privacy");
 
 function render(me: Me = makeMe()) {
+  actionIndex = 0;
   return load(
     renderToStaticMarkup(
       <AuthContext.Provider value={{ me, setMe: () => {}, refresh: () => {} }}>
@@ -43,6 +53,7 @@ const checkbox = ($: ReturnType<typeof load>, title: string) => $("input[type=ch
 beforeEach(() => {
   responses.clear();
   failures.clear();
+  rowActions.clear();
 });
 
 test("maps the privacy toggles to the current account", () => {
@@ -60,6 +71,22 @@ test("locks hidden recents while private listening is on", () => {
   expect(hidden.attr("checked")).toBeDefined();
   expect(hidden.attr("aria-disabled")).toBe("true");
   expect(checkbox($, t("settings.privateListening")).attr("checked")).toBeDefined();
+});
+
+test("associates each privacy checkbox with its hint", () => {
+  const $ = render();
+  const options = [
+    ["settings.hideRecent", "settings.hideRecentHint"],
+    ["settings.privateListening", "settings.privateListeningHint"],
+    ["settings.shoutsEnabled", "settings.shoutsEnabledHint"],
+  ] as const;
+  for (const [title, hint] of options) {
+    const hintId = checkbox($, t(title)).attr("aria-describedby");
+    expect(hintId).toBeTruthy();
+    const description = $("[id]").filter((_, element) => $(element).attr("id") === hintId);
+    expect(description.length).toBe(1);
+    expect(description.text()).toBe(t(hint));
+  }
 });
 
 test("says when nothing is blocked", () => {
@@ -96,4 +123,33 @@ test("surfaces a failed blocked-users request", () => {
   expect($(".state.error").text()).toContain(t("common.somethingWrong"));
   expect($(".state.error").text()).toContain("Nope");
   expect($("body").text()).not.toContain(t("settings.noBlocks"));
+});
+
+test("keeps pending and error feedback on the affected unblock row", () => {
+  responses.set("/blocks", {
+    items: ["pending", "failed", "idle"].map((username, id) => ({
+      id,
+      username,
+      realname: null,
+      country: null,
+      image: null,
+      blockedAt: 1700000000,
+    })),
+  });
+  rowActions.set(1, { busy: true, error: "", note: null, run: async () => {} });
+  rowActions.set(2, {
+    busy: false,
+    error: "Could not unblock",
+    note: <p role="alert">Could not unblock</p>,
+    run: async () => {},
+  });
+
+  const $ = render();
+  const rows = $(".userlist > li");
+  expect(rows.eq(0).find("button").is("[disabled], [aria-disabled='true']")).toBe(true);
+  expect(rows.eq(0).find('[role="alert"]').length).toBe(0);
+  expect(rows.eq(1).find("button").is("[disabled], [aria-disabled='true']")).toBe(false);
+  expect(rows.eq(1).find('[role="alert"]').text()).toBe("Could not unblock");
+  expect(rows.eq(2).find("button").is("[disabled], [aria-disabled='true']")).toBe(false);
+  expect(rows.eq(2).find('[role="alert"]').length).toBe(0);
 });
