@@ -33,6 +33,33 @@ import type { UserRecent } from "../../../shared/users";
 const GuestHero = lazy(() => import("./home-hero"));
 const Leaderboard = lazy(() => import("./leaderboard").then((m) => ({ default: m.Leaderboard })));
 
+function HomeLeaderboard() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      setShown(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      setShown(true);
+      observer.disconnect();
+    });
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="min-h-px">
+      {shown && (
+        <Suspense fallback={null}>
+          <Leaderboard />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
 const WELCOME_KEY = "spin:welcome";
 const log = logger("home");
 
@@ -294,9 +321,7 @@ function HomeContent({ name }: { name?: string }) {
                 <Section title={week ? t("music.albumsOnTheRise") : t("music.topAlbums")} more="/charts?kind=albums">
                   <Grid kind="album" items={d.trendingAlbums} />
                 </Section>
-                <Suspense fallback={null}>
-                  <Leaderboard />
-                </Suspense>
+                <HomeLeaderboard />
               </div>
               <aside className="side">
                 {name && <PlayRows />}
