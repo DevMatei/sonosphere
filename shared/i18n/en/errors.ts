@@ -143,6 +143,7 @@ export default {
   albumNotFound: "Album not found",
   trackNotFound: "Track not found",
   invalidItemType: "Invalid item type",
+  invalidInboxFilter: "Invalid inbox filter",
   itemNotFound: "Item not found",
   songLinksTemporarilyUnavailable: "Song links are temporarily unavailable.",
   changelogUnavailablePleaseTryAgain: "Changelog is unavailable. Please try again later.",

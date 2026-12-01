@@ -51,6 +51,14 @@ export function NoticeText({ n, me }: { n: Notification; me: string }) {
     );
   }
   if (n.type === "follow") return <span>{tx("messages.notifyFollow", { actor })}</span>;
+  if (n.type === "message") {
+    const link = text(n.data.link);
+    return (
+      <span>
+        {tx("messages.notifyMessage", { actor })} {link && <Link to={link}>{t("messages.openConversation")}</Link>}
+      </span>
+    );
+  }
   // a reply on a catalogue page, event, playlist or picture carries a link to where it was posted
   if (text(n.data.link)) {
     return (

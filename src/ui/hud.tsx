@@ -41,7 +41,7 @@ export function Hud() {
     if (!me?.notifyPopups) return;
     if (e.t === "notification") {
       const n = e.notification;
-      if (!n.actor.username || pathname === "/inbox") return;
+      if (!n.actor.username || n.type === "message" || pathname === "/inbox") return;
       add({
         id: `n${n.id}`,
         user: { username: n.actor.username, image: n.actor.image },

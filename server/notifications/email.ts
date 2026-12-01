@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, notInArray, notLike, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, ne, notInArray, notLike, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { notifications, users } from "../db/schema";
@@ -204,6 +204,7 @@ async function buildDigest(u: User, since: number, until: number, dm: UnreadMess
   const off = [...muted(u)];
   const unread = and(
     eq(notifications.userId, u.id),
+    ne(notifications.type, "message"),
     gt(notifications.createdAt, since),
     lte(notifications.createdAt, until),
     eq(notifications.read, false),

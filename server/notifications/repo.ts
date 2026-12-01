@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import * as Sentry from "@sentry/bun";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
@@ -8,7 +8,7 @@ import { mailNotice } from "./email";
 import { cosmeticsFor, appearanceCols, styleCols, userAppearance } from "../users/appearance";
 import { unreadCount } from "../auth/repo";
 import { push } from "../realtime";
-import type { Notification, NotificationEvent } from "../../shared/notifications";
+import type { InboxFilter, Notification, NotificationEvent } from "../../shared/notifications";
 import type { UserAppearance } from "../../shared/username-fonts";
 
 // Replies name the wall's or journal's owner by id, so links follow renames instead of an alias that can lapse.
@@ -64,7 +64,7 @@ async function deliverNotice(added: typeof notifications.$inferSelect, data: Rec
     unread: await unreadCount(userId),
   };
   push(userId, event);
-  void mailNotice(userId, type, notice.username, notice.owner, data);
+  if (type !== "message") void mailNotice(userId, type, notice.username, notice.owner, data);
 }
 
 export const notifiedSince = async (userId: number, type: string, actorId: number, since: number): Promise<boolean> =>
@@ -118,10 +118,12 @@ const rows = () =>
 export async function latestFor(
   userId: number,
   limit: number,
-  offset: number
+  offset: number,
+  filter: InboxFilter = "all"
 ): Promise<{ items: NotificationRow[]; total: number }> {
+  const where = and(eq(notifications.userId, userId), inboxCondition(filter));
   const list = await rows()
-    .where(eq(notifications.userId, userId))
+    .where(where)
     .orderBy(desc(notifications.createdAt), desc(notifications.id))
     .limit(limit)
     .offset(offset);
@@ -131,10 +133,14 @@ export async function latestFor(
     ...row,
     cosmetics: row.actorId === null ? [] : (equipped.get(row.actorId) ?? []),
   }));
-  return { items, total: list[0]?.total ?? (offset === 0 ? 0 : await countFor(userId)) };
+  return { items, total: list[0]?.total ?? (offset === 0 ? 0 : await db.$count(notifications, where)) };
 }
 
-export const countFor = (userId: number): Promise<number> => db.$count(notifications, eq(notifications.userId, userId));
+function inboxCondition(filter: InboxFilter) {
+  if (filter === "unread") return eq(notifications.read, false);
+  if (filter === "messages") return eq(notifications.type, "message");
+  if (filter === "activity") return ne(notifications.type, "message");
+}
 
 function details(json: string): Record<string, unknown> {
   try {
@@ -163,4 +169,17 @@ export async function markRead(userId: number, ids: number[]): Promise<void> {
     .update(notifications)
     .set({ read: true })
     .where(and(eq(notifications.userId, userId), inArray(notifications.id, ids)));
+}
+
+export async function markAllRead(userId: number, filter: InboxFilter): Promise<void> {
+  await db
+    .update(notifications)
+    .set({ read: true })
+    .where(
+      and(
+        eq(notifications.userId, userId),
+        eq(notifications.read, false),
+        inboxCondition(filter === "unread" ? "all" : filter)
+      )
+    );
 }

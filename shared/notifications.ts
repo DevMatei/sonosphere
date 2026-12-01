@@ -1,4 +1,7 @@
 import type { Paging } from "./users";
+export const INBOX_FILTERS = ["all", "unread", "messages", "activity"] as const;
+export type InboxFilter = (typeof INBOX_FILTERS)[number];
+export const isInboxFilter = (value: unknown): value is InboxFilter => INBOX_FILTERS.some((filter) => filter === value);
 export type Notification = {
   id: number;
   type: string;

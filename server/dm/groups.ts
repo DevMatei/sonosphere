@@ -7,6 +7,7 @@ import { push, pushMany } from "../realtime";
 import { blockedAmong, blockedEither, findById, findByIds, type User } from "../users/repo";
 import { inParallel, now } from "../util";
 import { mailMessage } from "../notifications/email";
+import { notify } from "../notifications/repo";
 import {
   announceRemoved,
   canPost,
@@ -293,7 +294,12 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
     return repo.addMessageTx(tx, group.id, me.id, body, null, t);
   });
   const [{ message, to }, summary] = await Promise.all([announce(group.id, id), shapeFor(group.id, me.id)]);
-  void findByIds(to.filter((r) => r.id !== me.id).map((r) => r.id))
+  const recipients = to.filter((r) => r.id !== me.id).map((r) => r.id);
+  void inParallel(
+    MAIL_CONCURRENCY,
+    recipients.map((userId) => () => notify(userId, "message", me.id, { link: `/messages/g/${group.id}` }))
+  ).catch((error) => Sentry.captureException(error, { extra: { groupId: group.id, messageId: id } }));
+  void findByIds(recipients)
     .then((people) =>
       inParallel(
         MAIL_CONCURRENCY,

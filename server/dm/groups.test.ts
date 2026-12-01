@@ -159,6 +159,7 @@ mock.module("../realtime", () => ({
     state.many.push({ userIds: [...userIds], event });
   },
 }));
+mock.module("../notifications/repo", () => ({ notify: async () => {} }));
 mock.module("../notifications/email", () => ({
   mailMessage: async (...args: unknown[]) => {
     state.mails.push(args);

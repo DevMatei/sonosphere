@@ -55,3 +55,15 @@ test("shows the API error instead of an inbox", () => {
   expect($(".state.error").text()).toContain("common.somethingWrong");
   expect($(".state.error").text()).toContain("offline");
 });
+
+test("requests the selected filter and links to the first page of other filters", () => {
+  setAuth({ username: "owner" });
+  setApi((path) => {
+    expect(path).toBe("/notifications?page=2&filter=messages");
+    return page([]);
+  });
+  const $ = renderPage(<Inbox />, { route: "/inbox?filter=messages&page=2", path: "/inbox" });
+  expect($("nav [aria-current='page']").text()).toBe("messages.title");
+  expect($("nav a[href='/inbox?filter=activity']").text()).toBe("messages.inboxActivity");
+  expect($(".state.empty").text()).toBe("messages.inboxEmptyMessages");
+});

@@ -3,13 +3,17 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 
 const state = {
   queries: [] as string[],
+  params: [] as unknown[][],
   mail: undefined as Promise<void> | undefined,
   enrichment: undefined as Promise<void> | undefined,
 };
 
-const db = drizzle(async (sql) => {
+const db = drizzle(async (sql, params) => {
   state.queries.push(sql);
+  state.params.push(params);
   if (sql.startsWith('insert into "notifications"')) return { rows: [[1, 7, "follow", 8, null, "{}", false, 100]] };
+  if (sql.startsWith('update "notifications"')) return { rows: [] };
+  if (sql.startsWith("select count(*)")) return { rows: [{ count: 3 }] };
   if (sql.startsWith("select ")) {
     await state.enrichment;
     return { rows: [] };
@@ -22,7 +26,7 @@ mock.module("../realtime", () => ({ push: () => {} }));
 mock.module("./email", () => ({ mailNotice: () => (state.mail ??= new Promise(() => {})) }));
 mock.module("../auth/repo", () => ({ unreadCount: async () => 0 }));
 
-const { shape, notify } = await import("./repo");
+const { latestFor, markAllRead, shape, notify } = await import("./repo");
 
 const row = {
   id: 1,
@@ -49,6 +53,34 @@ test("shape tolerates malformed data", () => {
   expect(shape({ ...row, data: "null", owner: "bob" }).data).toEqual({ owner: "bob" });
 });
 
+test.each([
+  ["unread", '"notifications"."read" =', false],
+  ["messages", '"notifications"."type" =', "message"],
+  ["activity", '"notifications"."type" <>', "message"],
+] as const)("%s filters rows before pagination and filters the empty-page count", async (filter, condition, value) => {
+  const start = state.queries.length;
+  expect(await latestFor(7, 2, 4, filter)).toEqual({ items: [], total: 3 });
+  const [list, count] = state.queries.slice(start);
+  expect(list).toContain(`where ("notifications"."user_id" = $1 and ${condition} $2) order by`);
+  expect(list).toContain("limit $3 offset $4");
+  expect(count).toContain(`where ("notifications"."user_id" = $1 and ${condition} $2)`);
+  expect(state.params.slice(start)).toEqual([
+    [7, value, 2, 4],
+    [7, value],
+  ]);
+});
+
+test.each([
+  ["messages", '"notifications"."type" ='],
+  ["activity", '"notifications"."type" <>'],
+] as const)("mark all read respects the %s scope and owner", async (filter, condition) => {
+  await markAllRead(7, filter);
+  expect(state.queries.at(-1)).toContain(
+    `where ("notifications"."user_id" = $2 and "notifications"."read" = $3 and ${condition} $4)`
+  );
+  expect(state.params.at(-1)).toEqual([true, 7, false, "message"]);
+});
+
 test("notify persists the notification without waiting for enrichment or mail", async () => {
   state.mail = new Promise(() => {});
   state.enrichment = new Promise(() => {});
@@ -57,5 +89,5 @@ test("notify persists the notification without waiting for enrichment or mail", 
     Bun.sleep(100).then(() => "waited"),
   ]);
   expect(result).toBe("sent");
-  expect(state.queries[0]?.startsWith('insert into "notifications"')).toBe(true);
+  expect(state.queries.some((sql) => sql.startsWith('insert into "notifications"'))).toBe(true);
 });

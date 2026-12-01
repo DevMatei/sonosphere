@@ -1,12 +1,14 @@
 // A message to someone who doesn't follow you starts a request: capped, link-free, with no read receipts, and
 // declining it is silent. Messages are not end-to-end encrypted; staff reads are audited.
 import { fail, HttpError } from "../http";
+import * as Sentry from "@sentry/bun";
 import { tr } from "../i18n";
 import type { Locale } from "../../shared/i18n/core";
 import { push } from "../realtime";
 import { blockedEither, findById, hasBlocked, type User } from "../users/repo";
 import { now } from "../util";
 import { mailMessage } from "../notifications/email";
+import { notify } from "../notifications/repo";
 import { onProbation, PROBATION } from "../trust/service";
 import * as repo from "./repo";
 import { checkReaction, toggle } from "./reactions";
@@ -332,6 +334,9 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
       counts: recipientData.counts,
     });
     void mailMessage(to, from.username, thread.id, thread.status === "request", body);
+    void notify(to.id, "message", from.id, { link: `/messages/${thread.id}` }).catch((error) =>
+      Sentry.captureException(error, { extra: { threadId: thread.id, messageId: out.message.id } })
+    );
   }
   emit(from.id, { t: "dm", thread: senderThread, message, counts: counts.get(from.id)!, accepted });
   return { message, thread: senderThread };
