@@ -3880,7 +3880,7 @@
     position: relative;
   }
   .dp .dp-day.out {
-    color: light-dark(#a3a3a3, #5e648f);
+    color: var(--muted);
   }
   .dp .dp-day:hover:not(:disabled):not(.sel) {
     background: var(--panel);
