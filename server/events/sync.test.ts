@@ -31,16 +31,7 @@ const db = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
   const query = sql.toLowerCase();
   if (query.startsWith("delete")) return { rows: [] };
-  if (query.includes('max("id")') && query.includes('from "artists"')) return { rows: [[state.known.length || null]] };
-  if (query.includes('select "id", "mbid" from "artists"')) {
-    const [after, through, limit] = params as number[];
-    return {
-      rows: state.known
-        .map((mbid, i) => [i + 1, mbid])
-        .filter(([id]) => Number(id) > after! && Number(id) <= through!)
-        .slice(0, limit),
-    };
-  }
+  if (query.startsWith('select "mbid" from "artists"')) return { rows: state.known.map((mbid) => [mbid]) };
   if (query.includes('select "artists"."id", "artists"."name" from "user_artists"'))
     return { rows: state.nextArtist ?? [] };
   if (query.includes("inner join") && query.includes('"source_id"')) return { rows: state.theirs };
@@ -191,7 +182,7 @@ test("the daily sync reads upcoming events and records the run", async () => {
   expect(state.wants).toEqual([{ kind: "artist", ids: [] }]);
 });
 
-test("past events are only fetched for artists we already know", async () => {
+test("past events are only fetched for the most listened-to local artists", async () => {
   state.known = ["mbid-7"];
   startEventSync();
 
@@ -199,6 +190,7 @@ test("past events are only fetched for artists we already know", async () => {
 
   expect(state.mbCalls).toHaveLength(2);
   expect(state.mbCalls[1]!.only).toEqual(["mbid-7"]);
+  expect(state.queries.some((q) => q.sql.includes('order by "artists"."local_listeners" desc'))).toBe(true);
 });
 
 test("a network failure in the daily sync is quiet", async () => {
