@@ -26,6 +26,7 @@ function PersonRow({ user, onPick }: { user: DmUser; onPick: (u: DmUser) => void
 
 function FoundPeople({ term, skip, onPick }: { term: string; skip: Set<number>; onPick: (u: DmUser) => void }) {
   const q = useApi<SearchResults>(`/search${qs({ q: term, type: "users" })}`);
+  if (q.loading) return null;
   const users = (q.data?.users ?? []).filter((u) => !skip.has(u.id));
   return users.map((u) => <PersonRow key={u.id} user={u} onPick={onPick} />);
 }
@@ -59,13 +60,14 @@ export function Compose() {
   const stranger = picked.find((u) => !contacts.has(u.id));
   const full = picked.length >= d.size - 1;
   const skip = new Set([me!.id, ...picked.map((u) => u.id)]);
-  const needle = term.toLowerCase();
+  const search = find.trim();
+  const needle = search.toLowerCase();
   const local = d.users.filter(
     (u) =>
       !skip.has(u.id) &&
       (!needle || u.username.toLowerCase().includes(needle) || u.realname.toLowerCase().includes(needle))
   );
-  const searchAll = !!term && !picked.length;
+  const searchAll = !!search && !picked.length;
 
   const pick = (u: DmUser) => {
     setPicked((list) => [...list, u]);
@@ -177,7 +179,7 @@ export function Compose() {
             {local.map((u) => (
               <PersonRow key={u.id} user={u} onPick={pick} />
             ))}
-            {searchAll && (
+            {searchAll && term === search && (
               <Suspense fallback={null}>
                 <FoundPeople term={term} skip={new Set([...skip, ...local.map((u) => u.id)])} onPick={pick} />
               </Suspense>
@@ -185,7 +187,7 @@ export function Compose() {
           </ul>
         )}
         {needle && !searchAll && !local.length && (
-          <p className="muted small">{t("messages.noMatch", { query: term })}</p>
+          <p className="muted small">{t("messages.noMatch", { query: search })}</p>
         )}
       </div>
     </>
