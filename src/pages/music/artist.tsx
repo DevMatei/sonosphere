@@ -21,7 +21,7 @@ import {
   userUrl,
   useTitle,
 } from "../../lib";
-import { Art, Async, DateRange, Empty, Pager, Section, Tabs, Pane, useRange } from "../../ui/base";
+import { Art, Async, DateRange, Empty, ErrorBox, Pager, Section, Tabs, Pane, useRange } from "../../ui/base";
 import { EventList } from "../../ui/events";
 import { Grid, TrackList, UserList } from "../../ui/lists";
 import { MoreMenu } from "../../ui/more-menu";
@@ -274,7 +274,8 @@ function ArtistTopTracks({ name, base, initial }: { name: string; base: string; 
   );
 
   let body;
-  if (!overall && q.loading) body = <Spinner page />;
+  if (!overall && q.error) body = <ErrorBox error={q.error} onRetry={q.reload} />;
+  else if (!overall && q.loading) body = <Spinner page />;
   else if (items.length) body = <TrackList items={items} rank={1} count="listeners" showArtist={false} />;
   else body = <Empty>{t("music.noArtistScrobbles", { name })}</Empty>;
 
