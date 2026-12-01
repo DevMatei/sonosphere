@@ -1513,10 +1513,69 @@ export async function recordScrobbles(
   );
 }
 
-/** Oldest first. `tzMin` is the reader's offset from UTC in minutes. */
+/** Nonempty buckets, oldest first (or by hour of day). */
 export async function series(s: Scope, bucket: Bucket, clock: string | number = 0): Promise<SeriesPoint[]> {
   const k = timeBucket(scrobbles.playedAt, bucket, clock).as("k");
-  return db.select({ k, c: count() }).from(scrobbles).where(within(s)).groupBy(sql`1`).orderBy(sql`1`);
+  const grouped = db
+    .select({ k, c: count().as("c") })
+    .from(scrobbles)
+    .where(within(s))
+    .groupBy(sql`1`);
+  const { from, to } = s;
+  if ((bucket !== "day" && bucket !== "month") || !from || !to || to >= FOREVER || !s.userId) {
+    return grouped.orderBy(sql`1`);
+  }
+  if (from >= to) return [];
+
+  const step = bucket === "day" ? "1 day" : "1 month";
+  const format = bucket === "day" ? "YYYY-MM-DD" : "YYYY-MM";
+  const utc = (seconds: number) => sql`to_timestamp(${seconds}) AT TIME ZONE 'UTC'`;
+  const first = typeof clock === "string" ? sql`${utc(from)} - interval '1 day'` : utc(from + clock);
+  const last = typeof clock === "string" ? sql`${utc(to - 1)} + interval '1 day'` : utc(to - 1 + clock);
+  const start =
+    typeof clock === "string"
+      ? sql`boundary AT TIME ZONE ${clock}`
+      : sql`(boundary - ${clock}::int * interval '1 second') AT TIME ZONE 'UTC'`;
+  // If a clock change can move a boundary, a bucket may start twice or not at all.
+  const safe =
+    typeof clock === "string"
+      ? sql`NOT EXISTS (
+          SELECT 1 FROM starts
+          CROSS JOIN LATERAL (
+            SELECT abs(EXTRACT(EPOCH FROM (
+              ((utc + interval '25 hours') AT TIME ZONE ${clock})
+              - ((utc - interval '25 hours') AT TIME ZONE ${clock}) - interval '50 hours'
+            ))) * interval '1 second' AS shift
+          ) offsets
+          WHERE ((utc + shift) AT TIME ZONE ${clock})
+              - ((utc - shift - interval '1 second') AT TIME ZONE ${clock})
+              <> 2 * shift + interval '1 second'
+        )`
+      : sql`true`;
+  const filter = within(s, sql`${scrobbles.playedAt} >= ranges.start_at`, sql`${scrobbles.playedAt} < ranges.end_at`);
+  return db.execute<SeriesPoint>(sql`
+    WITH starts AS MATERIALIZED (
+      SELECT boundary, ${start} AS utc
+      FROM generate_series(
+        date_trunc(${bucket}, ${first}),
+        date_trunc(${bucket}, ${last}) + ${step}::interval,
+        ${step}::interval
+      ) AS boundaries(boundary)
+    ), ranges AS (
+      SELECT to_char(boundary, ${format}) AS k, extract(epoch FROM utc)::bigint AS start_at,
+        lead(extract(epoch FROM utc)::bigint) OVER (ORDER BY boundary) AS end_at
+      FROM starts
+    ), fast AS (SELECT ${safe} AS enabled)
+    SELECT k, c FROM ranges
+    CROSS JOIN LATERAL (
+      SELECT count(*) AS c FROM ${scrobbles} WHERE ${filter}
+    ) AS counts
+    WHERE (SELECT enabled FROM fast) AND c > 0
+    UNION ALL
+    SELECT k, c FROM (${grouped}) AS grouped
+    WHERE NOT (SELECT enabled FROM fast)
+    ORDER BY k
+  `);
 }
 
 export async function streakSummary(userId: number, clock: string | number) {
