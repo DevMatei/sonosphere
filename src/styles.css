@@ -5087,6 +5087,19 @@
       inset 0 1px 3px var(--inset),
       0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   }
+  @media (forced-colors: active) {
+    .astryx-text-input:focus-within,
+    .astryx-text-area:focus-within,
+    .astryx-selector:focus-within,
+    .native-input:focus,
+    .search-field:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+    .search-field .astryx-text-input:focus-within {
+      outline: 0;
+    }
+  }
   .search-field .astryx-text-input.astryx-text-input {
     border: 0;
     box-shadow: none;
