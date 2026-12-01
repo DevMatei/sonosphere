@@ -675,10 +675,18 @@ async function fillUnlooked(until: number, due: number) {
 
 async function inParallel(n: number, jobs: (() => Promise<void>)[]) {
   let next = 0;
+  let failure: { reason: unknown } | undefined;
   const worker = async () => {
-    while (next < jobs.length) await jobs[next++]!();
+    while (!failure && next < jobs.length) {
+      try {
+        await jobs[next++]!();
+      } catch (reason) {
+        failure ??= { reason };
+      }
+    }
   };
   await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker));
+  if (failure) throw failure.reason;
 }
 
 type AlbumRow = NonNullable<Awaited<ReturnType<typeof repo.albumRow>>>;
