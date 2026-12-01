@@ -21,17 +21,19 @@ let script: Promise<Turnstile> | null = null;
 const loadTurnstile = () =>
   (script ??= new Promise<Turnstile>((ok, no) => {
     const s = document.createElement("script");
+    const fail = (message: string) => {
+      script = null;
+      s.remove();
+      no(new Error(message));
+    };
     s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
     s.async = true;
     s.onload = () => {
       const turnstile = (window as unknown as { turnstile?: Turnstile }).turnstile;
       if (turnstile) ok(turnstile);
-      else no(new Error("no turnstile"));
+      else fail("no turnstile");
     };
-    s.onerror = () => {
-      script = null;
-      no(new Error("Turnstile did not load"));
-    };
+    s.onerror = () => fail("Turnstile did not load");
     document.head.append(s);
   }));
 
@@ -69,11 +71,13 @@ function HumanCheck({
   onClose: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let gone = false;
     let widget: { t: Turnstile; id: string } | null = null;
+    setState("loading");
     loadTurnstile().then(
       (turnstile) => {
         if (gone || !box.current) return;
@@ -84,26 +88,37 @@ function HumanCheck({
           size: "flexible",
           theme: theme === "dark" || theme === "light" ? theme : "auto",
           callback: onToken,
-          "error-callback": () => setFailed(true),
+          "error-callback": () => setState("failed"),
         });
         widget = { t: turnstile, id };
+        setState("ready");
       },
-      () => setFailed(true)
+      () => {
+        if (!gone) setState("failed");
+      }
     );
     return () => {
       gone = true;
       if (widget) widget.t.remove(widget.id);
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <Modal title={t("auth.robotRequired")} onClose={onClose} width={380}>
       <div className="turnstile human-check">
         <div ref={box} />
-        {failed && (
-          <p className="form-error" role="alert">
-            {t("auth.robotFailed")}
-          </p>
+        <p role="status" className="muted small" hidden={state !== "loading"}>
+          {state === "loading" ? t("auth.robotLoading") : ""}
+        </p>
+        {state === "failed" && (
+          <>
+            <p className="form-error" role="alert">
+              {t("auth.robotLoadFailed")}
+            </p>
+            <Button kind="btn ghost small" type="button" onClick={() => setAttempt(attempt + 1)}>
+              {t("common.tryAgain")}
+            </Button>
+          </>
         )}
       </div>
     </Modal>

@@ -12,6 +12,8 @@ export default {
   continueWith: "Continue with {provider}",
   or: "or",
   robotFailed: "The robot check could not load. Refresh the page and try again.",
+  robotLoading: "Loading the human check...",
+  robotLoadFailed: "The human check could not load.",
   robotRequired: "Complete the check that you are not a robot",
   agreement: "By creating an account you agree to the {terms} and {privacy}, and confirm you are at least 13.",
   termsLink: "Terms of Service",
