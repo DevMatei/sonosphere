@@ -57,11 +57,22 @@ export async function saveToken(hash: string, inviterId: number, expiresAt: numb
   await db.insert(inviteTokens).values({ hash, inviterId, expiresAt });
 }
 
+const validToken = (hash: string, inviterId: number, at: number) =>
+  and(eq(inviteTokens.hash, hash), eq(inviteTokens.inviterId, inviterId), gt(inviteTokens.expiresAt, at));
+
+export async function hasToken(hash: string, inviterId: number, at = now()): Promise<boolean> {
+  const [token] = await db
+    .select({ hash: inviteTokens.hash })
+    .from(inviteTokens)
+    .where(validToken(hash, inviterId, at));
+  return !!token;
+}
+
 export async function consumeToken(hash: string, inviterId: number, userId: number, at: number): Promise<void> {
   await transact(async (tx) => {
     const [token] = await tx
       .delete(inviteTokens)
-      .where(and(eq(inviteTokens.hash, hash), eq(inviteTokens.inviterId, inviterId), gt(inviteTokens.expiresAt, at)))
+      .where(validToken(hash, inviterId, at))
       .returning({ inviterId: inviteTokens.inviterId });
     if (!token || inviterId === userId) return;
     const [inviter] = await tx.select({ banned: users.banned }).from(users).where(eq(users.id, inviterId));

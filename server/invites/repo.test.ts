@@ -42,7 +42,7 @@ mock.module("../users/appearance", () => ({
   },
 }));
 
-const { consumeToken, inviteCount, inviteCounts, inviterNames, leaders, saveToken } = await import("./repo");
+const { consumeToken, hasToken, inviteCount, inviteCounts, inviterNames, leaders, saveToken } = await import("./repo");
 
 beforeEach(() => {
   state.queries = [];
@@ -61,6 +61,20 @@ test("saving an invite token clears expired tokens first", async () => {
   expect(cleanup!.params).toHaveLength(1);
   expect(insert!.sql).toContain('insert into "invite_tokens"');
   expect(insert!.params).toEqual(["hash", 7, 2_000]);
+});
+
+test("checking for a reusable token is read-only and requires a matching unexpired row", async () => {
+  state.rows = [[["hash"]]];
+
+  expect(await hasToken("hash", 5, 1_700_000_000)).toBe(true);
+  expect(await hasToken("hash", 5, 1_700_000_000)).toBe(false);
+  expect(state.queries).toHaveLength(2);
+  const [query] = state.queries;
+  expect(query!.sql).toStartWith('select "hash" from "invite_tokens"');
+  expect(query!.sql).toContain('"hash" =');
+  expect(query!.sql).toContain('"inviter_id" =');
+  expect(query!.sql).toContain('"expires_at" >');
+  expect(query!.params).toEqual(["hash", 5, 1_700_000_000]);
 });
 
 test("consuming a token records the invite once", async () => {

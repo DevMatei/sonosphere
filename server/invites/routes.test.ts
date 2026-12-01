@@ -22,6 +22,7 @@ const state = {
   madeTokens: [] as number[],
   readTokens: [] as string[],
   readToken: null as { inviterId: number; hash: string } | null,
+  activeToken: true,
 };
 
 mock.module("../auth/session", () => ({
@@ -64,6 +65,10 @@ mock.module("./repo", () => ({
   },
   saveToken: async (...args: unknown[]) => {
     state.savedTokens.push(args);
+  },
+  hasToken: async (hash: string, inviterId: number) => {
+    state.readTokens.push(`active:${hash}:${inviterId}`);
+    return state.activeToken;
   },
   consumeToken: async (...args: unknown[]) => {
     state.consumed.push(args);
@@ -110,6 +115,7 @@ beforeEach(() => {
   state.madeTokens = [];
   state.readTokens = [];
   state.readToken = null;
+  state.activeToken = true;
 });
 
 test("builds an invite link from the site address and encoded username", () => {
@@ -165,6 +171,40 @@ test("an anonymous visitor receives a one-time invite cookie", async () => {
   expect(response.headers.get("set-cookie")).toBe(
     "invite=token-value; Path=/api; HttpOnly; SameSite=Lax; Max-Age=1000; Secure"
   );
+});
+
+test("revisiting the same invite reuses the active cookie without extending it", async () => {
+  state.user = null;
+  state.actor = null;
+
+  const first = await request("/api/invites/member");
+  const existing = first.headers.get("set-cookie")!.split(";")[0]!;
+  state.readToken = { inviterId: 7, hash: "token-hash" };
+  const second = await request("/api/invites/member", "GET", undefined, existing);
+
+  expect(second.status).toBe(200);
+  expect(second.headers.get("set-cookie")).toBeNull();
+  expect(state.readTokens).toContain("active:token-hash:7");
+  expect(state.madeTokens).toEqual([7]);
+  expect(state.savedTokens).toEqual([["token-hash", 7, 123]]);
+});
+
+test.each([
+  { reason: "unreadable or expired", token: null, checked: false },
+  { reason: "for another inviter", token: { inviterId: 5, hash: "old-hash" }, checked: false },
+  { reason: "missing from active tokens", token: { inviterId: 7, hash: "old-hash" }, checked: true },
+])("replaces a cookie that is $reason", async ({ token, checked }) => {
+  state.user = null;
+  state.actor = null;
+  state.readToken = token;
+  state.activeToken = false;
+
+  const response = await request("/api/invites/member", "GET", undefined, "invite=old-token");
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("set-cookie")).toStartWith("invite=token-value;");
+  expect(state.readTokens.includes("active:old-hash:7")).toBe(checked);
+  expect(state.savedTokens).toEqual([["token-hash", 7, 123]]);
 });
 
 test("a signed-in visitor can view an inviter without receiving a cookie", async () => {
