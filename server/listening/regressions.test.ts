@@ -7,8 +7,10 @@ import {
   importChunks,
   importFeedback,
   importJobs,
+  listeningSuspicion,
   lovedTracks,
   sessions,
+  suspicionQueue,
   userAlbums,
   userArtists,
   users,
@@ -228,6 +230,33 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: first.length + 1 });
     expect((await tallies(user.id)).track.map((r) => r.plays)).toEqual([first.length + 1]);
   }, 65_000);
+
+  test("suspicion scoring that fails after the commit is retried and counts each play once", async () => {
+    const { drainSuspicion } = await import("./suspicion");
+    const user = await listener("suspicion");
+    const plays = Array.from({ length: 6 }, (_, i) => ({ ...song, duration: 240, timestamp: AT + i * 5 }));
+    const check = `suspicion_fail_${runId}`;
+    await pg.unsafe(`ALTER TABLE listening_suspicion ADD CONSTRAINT ${check} CHECK (user_id <> ${user.id})`);
+    try {
+      await service.scrobbleMany(user.id, plays, "web");
+      await service.scrobbleMany(user.id, plays, "web");
+    } finally {
+      await pg.unsafe(`ALTER TABLE listening_suspicion DROP CONSTRAINT ${check}`);
+    }
+    const queued = await db.select().from(suspicionQueue).where(eq(suspicionQueue.userId, user.id));
+    expect(queued).toHaveLength(6);
+    expect(queued.every((q) => q.attempts === 1 && q.nextAt > now())).toBe(true);
+
+    await db.update(suspicionQueue).set({ nextAt: 0 }).where(eq(suspicionQueue.userId, user.id));
+    await drainSuspicion();
+    const [scored] = await db.select().from(listeningSuspicion).where(eq(listeningSuspicion.userId, user.id));
+    expect(scored!.score).toBeGreaterThan(0);
+    expect(await db.select().from(suspicionQueue).where(eq(suspicionQueue.userId, user.id))).toEqual([]);
+
+    await drainSuspicion();
+    const [again] = await db.select().from(listeningSuspicion).where(eq(listeningSuspicion.userId, user.id));
+    expect(again!.score).toBe(scored!.score);
+  });
 
   test("a superseded import worker cannot commit after a new owner takes the lease", async () => {
     const { takeFence } = await import("../leases");

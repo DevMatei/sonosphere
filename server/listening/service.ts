@@ -15,7 +15,7 @@ import * as mbdb from "../metadata/mbdb";
 import { coverNowPlaying } from "../metadata/service";
 import * as repo from "./repo";
 import { listeningChanged } from "../realtime";
-import { weigh } from "./suspicion";
+import { scoreQueued } from "./suspicion";
 import type { ImportRow } from "../../shared/imports";
 import {
   type Blasts,
@@ -201,12 +201,7 @@ export async function scrobbleMany(
   const plays = checked.filter((c): c is TrackNames & { playedAt: number } => "playedAt" in c);
   const filed = await repo.recordScrobbles(userId, plays, source, checkpoint, run);
   if (announce && filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
-  if (source !== "import") {
-    await weigh(
-      userId,
-      filed.flatMap((r, j) => (r.inserted ? [{ id: r.id!, playedAt: plays[j]!.playedAt }] : []))
-    );
-  }
+  if (source !== "import" && filed.some((r) => r.inserted)) await scoreQueued(userId);
   let i = 0;
   return checked.map((c) => {
     if (!("playedAt" in c)) return c;

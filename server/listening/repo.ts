@@ -32,6 +32,7 @@ import {
   meta,
   nowPlaying as playing,
   scrobbles,
+  suspicionQueue,
   taggings,
   tags,
   tracks,
@@ -1456,6 +1457,13 @@ export async function recordScrobbles(
         ON CONFLICT DO NOTHING
         RETURNING id, track_id AS "trackId", played_at AS "playedAt"
       `);
+      // Imports keep whatever timing the old service had, so they are never scored.
+      if (source !== "import" && rows.length) {
+        await tx
+          .insert(suspicionQueue)
+          .values(rows.map((row) => ({ scrobbleId: row.id, userId, playedAt: row.playedAt })))
+          .onConflictDoNothing();
+      }
       const inserted = new Map(rows.map((row) => [`${row.trackId}:${row.playedAt}`, row.id]));
       const out: Filed[] = plays.map((play, i) => {
         const ref = refs[i]!;

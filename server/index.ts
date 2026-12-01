@@ -32,6 +32,7 @@ import { syncInviteCosmetics } from "./invites/perks";
 import { startPresence } from "./presence/service";
 import { startEventSync } from "./events/sync";
 import { startImports } from "./listening/imports";
+import { startSuspicion } from "./listening/suspicion";
 import { startRelayDrain } from "./listenbrainz/mirrors";
 import { startMetadata } from "./metadata/service";
 import { searchJobs, startSearchSync } from "./search/sync";
@@ -87,6 +88,7 @@ if (!preflight) {
   startSearchSync();
   startEventSync();
   startImports();
+  startSuspicion();
   startRelayDrain();
 }
 

@@ -1733,3 +1733,18 @@ export const listeningSuspicion = pgTable("listening_suspicion", {
   target: text(),
   updatedAt: integer("updated_at").notNull(),
 });
+
+// Plays written in the same transaction as their scrobble, so a crash before scoring cannot skip them.
+export const suspicionQueue = pgTable(
+  "suspicion_queue",
+  {
+    scrobbleId: integer("scrobble_id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    playedAt: integer("played_at").notNull(),
+    attempts: integer().default(0).notNull(),
+    nextAt: integer("next_at").default(0).notNull(),
+  },
+  (table) => [index("suspicion_queue_due").on(table.nextAt, table.userId)]
+);
