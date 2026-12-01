@@ -412,6 +412,7 @@ export async function runImportRound() {
   const deferred: number[] = [];
   const msPerRow = new Map<number, number>();
   const progress: Progress = new Map();
+  let worked = false;
   try {
     do {
       const jobs = (
@@ -430,10 +431,11 @@ export async function runImportRound() {
         const p = progress.get(j.id);
         return p ? { ...j, ...p } : j;
       });
-      if (!jobs.length) return;
+      if (!jobs.length) return worked;
       const started = performance.now();
       const budget = Math.min(SLICE_MS, until - started);
-      if (budget <= 0) return;
+      if (budget <= 0) return true;
+      worked = true;
 
       // Wait for every step before releasing the round lease, even if a progress write fails.
       const results = await Promise.allSettled(
@@ -456,18 +458,28 @@ export async function runImportRound() {
   } finally {
     for (const [id, p] of progress) await advance(id, p);
   }
+  return worked;
 }
 
 export function startImports() {
-  const g = globalThis as { __spinImports?: ReturnType<typeof setInterval> };
+  const g = globalThis as {
+    __spinImports?: ReturnType<typeof setTimeout>;
+    __spinImportTick?: () => Promise<void>;
+  };
   clearInterval(g.__spinImports);
-  // a round can take a while; the lock keeps rounds from overlapping, across processes too
-  g.__spinImports = setInterval(() => {
-    exclusive("imports", 5 * 60_000, runImportRound).catch((e) => {
+  const tick = async () => {
+    let delay = 10_000;
+    try {
+      if (await exclusive("imports", 5 * 60_000, runImportRound)) delay = 2000;
+    } catch (e) {
       log.error("Import round failed", { error: e });
       Sentry.captureException(e);
-    });
-  }, 2000);
+    } finally {
+      if (g.__spinImportTick === tick) g.__spinImports = setTimeout(tick, delay);
+    }
+  };
+  g.__spinImportTick = tick;
+  g.__spinImports = setTimeout(tick, 2000);
 }
 
 export const router = new Router();
