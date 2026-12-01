@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
 import { albums, albumTracks, artists, recordingMbids, scrobbles, tracks } from "../db/schema";
 import { firstCredits } from "../metadata/mbdb";
@@ -16,20 +16,60 @@ type Plan = { artistId: number; name: string; mbid: string | null; keep: string;
  * plays are of keeps the bare name; the tracks of each other one are to move to an artist of their own.
  */
 export async function plans(): Promise<Plan[]> {
-  const links = await db
-    .select({
-      recording: recordingMbids.mbid,
-      trackId: tracks.id,
-      artistId: artists.id,
-      name: artists.name,
-      nameNorm: artists.nameNorm,
-      mbid: artists.mbid,
-    })
-    .from(recordingMbids)
-    .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
-    .where(eq(artists.disambig, ""));
-  const credits = await firstCredits(links.map((l) => l.recording));
+  const found: Plan[] = [];
+  const size = 128;
+  let after = 0;
+  for (;;) {
+    const candidates = db
+      .select({ id: artists.id })
+      .from(artists)
+      .where(
+        and(
+          gt(artists.id, after),
+          eq(artists.disambig, ""),
+          exists(
+            db
+              .select({ id: tracks.id })
+              .from(tracks)
+              .innerJoin(recordingMbids, eq(recordingMbids.trackId, tracks.id))
+              .where(eq(tracks.artistId, artists.id))
+          )
+        )
+      )
+      .orderBy(asc(artists.id))
+      .limit(size);
+    const links = await db
+      .select({
+        recording: recordingMbids.mbid,
+        trackId: tracks.id,
+        artistId: artists.id,
+        name: artists.name,
+        nameNorm: artists.nameNorm,
+        mbid: artists.mbid,
+      })
+      .from(recordingMbids)
+      .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .where(inArray(artists.id, candidates))
+      .orderBy(asc(artists.id), asc(tracks.id), asc(recordingMbids.mbid));
+    if (!links.length) return found;
+    found.push(...(await planPage(links)));
+    if (new Set(links.map((link) => link.artistId)).size < size) return found;
+    after = links.at(-1)!.artistId;
+  }
+}
+
+type RecordingLink = {
+  recording: string;
+  trackId: number;
+  artistId: number;
+  name: string;
+  nameNorm: string;
+  mbid: string | null;
+};
+
+async function planPage(links: RecordingLink[]): Promise<Plan[]> {
+  const credits = await firstCredits([...new Set(links.map((l) => l.recording))]);
 
   // a credit under another name ("Metallica & Lou Reed") is a different artist entry, not one of this name
   const heard = new Map<number, Set<string>>();
