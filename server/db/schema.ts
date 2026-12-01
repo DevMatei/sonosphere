@@ -1327,6 +1327,8 @@ export const dmThreads = pgTable(
   (table) => [
     index("dm_threads_hi").on(table.userHi, table.lastAt),
     index("dm_threads_lo").on(table.userLo, table.lastAt),
+    index("dm_threads_request_hi").on(table.userHi, table.lastAt).where(sql`${table.status} = 'request'`),
+    index("dm_threads_request_lo").on(table.userLo, table.lastAt).where(sql`${table.status} = 'request'`),
     index("dm_threads_requester").on(table.requesterId, table.createdAt),
     unique().on(table.userLo, table.userHi),
   ]

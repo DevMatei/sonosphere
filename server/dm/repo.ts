@@ -154,7 +154,7 @@ export function listThreads(
 ): Promise<Thread[]> {
   const which =
     box === "requests"
-      ? and(eq(dmThreads.status, "request"), ne(dmThreads.requesterId, userId))
+      ? and(sql`${dmThreads.status} = 'request'`, ne(dmThreads.requesterId, userId))
       : or(eq(dmThreads.status, "active"), eq(dmThreads.requesterId, userId));
   return db
     .select()
