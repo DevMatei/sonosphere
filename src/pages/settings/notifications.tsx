@@ -22,7 +22,7 @@ const EMAIL_KIND_LABELS: Record<EmailKind, MessageKey> = {
 
 export function NotificationSettings() {
   const { me } = useAuth();
-  const { act, save } = useSaveProfile();
+  const { act, save } = useSaveProfile({ immediate: true });
   const off = me!.emailNotify === "off";
   const muted = new Set(me!.emailMuted);
   const toggle = (k: string, on: boolean) => {
@@ -36,6 +36,7 @@ export function NotificationSettings() {
           <CheckOption
             title={t("settings.notifyPopups")}
             checked={me!.notifyPopups}
+            disabled={act.busy}
             onChange={(notifyPopups) => save({ notifyPopups })}
           >
             {t("settings.notifyPopupsHint")}
@@ -57,6 +58,7 @@ export function NotificationSettings() {
             <Select
               label={t("settings.emailFrequency")}
               value={me!.emailNotify}
+              disabled={act.busy}
               onChange={(v) => save({ emailNotify: v })}
               options={EMAIL_MODES.map(([v]) => [v, t(EMAIL_MODE_LABELS[v])])}
             />
@@ -72,7 +74,7 @@ export function NotificationSettings() {
               <Input
                 type="checkbox"
                 checked={!off && !muted.has(k)}
-                disabled={off}
+                disabled={off || act.busy}
                 onChange={(e) => toggle(k, e.target.checked)}
               />{" "}
               {t(EMAIL_KIND_LABELS[k])}

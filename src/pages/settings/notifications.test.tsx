@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import type { Me } from "../../lib";
 import { AuthContext } from "../../lib";
@@ -6,7 +6,21 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { t } from "../../i18n";
 import { makeMe } from "../test-fixtures";
-import { NotificationSettings } from "./notifications";
+const base = await import("../../ui/base");
+let busy = false;
+const useAction = mock((_options?: { immediate?: boolean }) => ({
+  busy,
+  note: null,
+  error: "",
+  run: async () => {},
+}));
+mock.module("../../ui/base", () => ({ ...base, useAction }));
+const { NotificationSettings } = await import("./notifications");
+
+afterEach(() => {
+  busy = false;
+  useAction.mockClear();
+});
 
 function render(me: Me) {
   return load(
@@ -53,4 +67,22 @@ test("sends unconfirmed accounts to the account tab", () => {
   expect($("body").text()).toContain("waiting@example.com");
   expect($("a[href='/settings/account']").text()).toBe(t("settings.tabAccount"));
   expect($(".section h2").first().text()).toBe(t("settings.onScreenAlerts"));
+});
+
+test("immediately blocks every preference control while a save is pending", () => {
+  busy = true;
+  const $ = render(makeMe({ emailNotify: "daily" }));
+  expect(useAction).toHaveBeenCalledWith({ immediate: true });
+  const controls = $("input[type=checkbox], button[role=combobox]");
+  expect(controls.length).toBe(6);
+  controls.each((_, el) => {
+    expect($(el).attr("aria-disabled")).toBe("true");
+  });
+});
+
+test("enables all preferences again after a save finishes", () => {
+  const $ = render(makeMe({ emailNotify: "daily" }));
+  $("input[type=checkbox], button[role=combobox]").each((_, el) => {
+    expect($(el).attr("aria-disabled")).not.toBe("true");
+  });
 });

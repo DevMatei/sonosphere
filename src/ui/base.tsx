@@ -209,7 +209,7 @@ export function Pager({ total, limit }: { total: number; limit: number }) {
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function useAction() {
+export function useAction({ immediate = false }: { immediate?: boolean } = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -217,8 +217,9 @@ export function useAction() {
   const run = async (fn: () => Promise<string | void>) => {
     if (lock.current) return;
     lock.current = true;
+    if (immediate) setBusy(true);
     // only a request slow enough to notice puts a spinner in its button
-    const slow = setTimeout(() => setBusy(true), 150);
+    const slow = immediate ? undefined : setTimeout(() => setBusy(true), 150);
     try {
       const msg = (await fn()) || "";
       setError("");

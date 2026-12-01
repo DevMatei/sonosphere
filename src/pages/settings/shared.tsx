@@ -6,9 +6,9 @@ import { useAction } from "../../ui/base";
 import { PasswordToConfirm } from "../../ui/totp";
 import type { ProfileEdit, ProfileSaved } from "../../../shared/account";
 
-export function useSaveProfile() {
+export function useSaveProfile(options?: { immediate?: boolean }) {
   const { setMe } = useAuth();
-  const act = useAction();
+  const act = useAction(options);
   const save = (body: ProfileEdit) =>
     act.run(async () => {
       const r = await api<ProfileSaved>("/me", { method: "PATCH", body });
