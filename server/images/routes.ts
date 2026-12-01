@@ -101,10 +101,11 @@ function remember(key: string, pic: CachedPicture): CachedPicture {
   }
   cache.set(key, pic);
   cached += pic.data.length;
+  if (cached <= CACHE_BYTES) return pic;
   for (const [k, v] of cache) {
-    if (cached <= CACHE_BYTES) break;
     cache.delete(k);
     cached -= v.data.length;
+    if (cached <= CACHE_BYTES) break;
   }
   return pic;
 }
