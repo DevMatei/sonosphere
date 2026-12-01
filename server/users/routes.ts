@@ -107,8 +107,11 @@ router.get<UserLoved>("/api/user/loved", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q);
   if (!canSeeCharts(u, c.user)) return { items: [], total: 0, hidden: true, ...pg };
-  const items = wantCovers(await repo.lovedTracksOf(u.id, c.user?.id, pg.limit, pg.offset), (r) => r.id);
-  return { items, total: await repo.lovedCount(u.id), ...pg };
+  const [rows, total] = await Promise.all([
+    repo.lovedTracksOf(u.id, c.user?.id, pg.limit, pg.offset),
+    repo.lovedCount(u.id),
+  ]);
+  return { items: wantCovers(rows, (r) => r.id), total, ...pg };
 });
 
 router.get<People>("/api/user/following", async (c) => {
