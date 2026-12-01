@@ -311,15 +311,24 @@ export function UserDetail() {
                   {role === "admin" && <ManageUserLabels name={u.username} />}
                   {role === "admin" && <ManageUsernames key={u.username} name={u.username} onChange={q.reload} />}
                   <Section title={t("admin.internalNotes")}>
-                    <p className="muted small">{t("admin.onlyStaffSee")}</p>
+                    <p id="internal-note-description" className="muted small">
+                      {t("admin.onlyStaffSee")}
+                    </p>
                     <form className={NOTE_FORM} onSubmit={addNote}>
-                      <Textarea
-                        rows={2}
-                        value={noteText}
-                        onChange={(e) => setNoteText(e.target.value)}
-                        placeholder={t("admin.addNotePlaceholder")}
-                        maxLength={2000}
-                      />
+                      <div className="field-block flex-1 min-w-0">
+                        <label className="field-label" htmlFor="internal-note">
+                          {t("admin.addNotePlaceholder")}
+                        </label>
+                        <Textarea
+                          id="internal-note"
+                          aria-label={t("admin.addNotePlaceholder")}
+                          aria-describedby="internal-note-description"
+                          rows={2}
+                          value={noteText}
+                          onChange={(e) => setNoteText(e.target.value)}
+                          maxLength={2000}
+                        />
+                      </div>
                       <Button kind="btn small" disabled={!noteText.trim()}>
                         {t("admin.addNote")}
                       </Button>
