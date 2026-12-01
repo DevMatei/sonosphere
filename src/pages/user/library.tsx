@@ -1,5 +1,5 @@
 import { Username } from "../../ui/username";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input } from "../../kit";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { api, artistUrl, date, invalidateAll, enc, num, qs, useApi, userUrl } from "../../lib";
@@ -98,6 +98,82 @@ function summary(d: UserRecent | UserTop, kind: string) {
   return `${total} · ${t("user.scrobbleCount", { count: d.counts.playcount })}`;
 }
 
+const filterFields = [
+  ["artist", "music.artist"],
+  ["album", "player.album"],
+  ["albumArtist", "user.libraryAlbumArtist"],
+  ["source", "user.librarySource"],
+] as const;
+
+function LibraryFilters() {
+  const [sp] = useSearchParams();
+  const values = filterFields.map(([key]) => sp.get(key) ?? "");
+  return <LibraryFilterForm key={JSON.stringify(values)} values={values} />;
+}
+
+function LibraryFilterForm({ values }: { values: string[] }) {
+  const [sp, setSp] = useSearchParams();
+  const [draft, setDraft] = useState(values);
+  const active = values.some(Boolean);
+  const sourceList = "library-sources";
+
+  const apply = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const next = new URLSearchParams(sp);
+    for (const [i, [key]] of filterFields.entries()) {
+      const value = draft[i]?.trim();
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    if (!next.has("album")) next.delete("albumArtist");
+    next.delete("page");
+    next.delete("before");
+    setSp(next);
+  };
+
+  const clear = () => {
+    const next = new URLSearchParams(sp);
+    for (const [key] of filterFields) next.delete(key);
+    next.delete("page");
+    next.delete("before");
+    setSp(next);
+  };
+
+  return (
+    <form className="library-filters" onSubmit={apply}>
+      {filterFields.map(([key, label], i) => (
+        <div className="library-filter-field" key={key}>
+          <span>{t(label)}</span>
+          <Input
+            name={key}
+            aria-label={t(label)}
+            value={draft[i]}
+            onChange={(e) => {
+              const value = e.target.value;
+              setDraft((current) => current.map((previous, index) => (index === i ? value : previous)));
+            }}
+            maxLength={255}
+            list={key === "source" ? sourceList : undefined}
+          />
+        </div>
+      ))}
+      <datalist id={sourceList}>
+        {["web", "spotify", "discord", "import", "relay", "lb:ListenBrainz"].map((source) => (
+          <option value={source} key={source} />
+        ))}
+      </datalist>
+      <Button kind="btn ghost small" type="submit">
+        {t("user.applyLibraryFilters")}
+      </Button>
+      {active && (
+        <Button kind="link small" type="button" onClick={clear}>
+          {t("user.clear")}
+        </Button>
+      )}
+    </form>
+  );
+}
+
 export function Library({ name, mine }: { name: string; mine: boolean }) {
   const kind = useParams().kind || "scrobbles";
   const { hash, state } = useLocation();
@@ -108,7 +184,11 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
   const before = kind === "scrobbles" ? sp.get("before") : null;
   const page = Math.max(1, Math.floor(Number(sp.get("page"))) || 1);
   const range = useRange();
-  const params = { name, page, limit: 50, ...range };
+  const artist = sp.get("artist");
+  const album = sp.get("album");
+  const albumArtist = sp.get("albumArtist");
+  const source = sp.get("source");
+  const params = { name, page, limit: 50, ...range, artist, album, albumArtist, source };
   const q = useApi<UserRecent | UserTop>(
     kind === "scrobbles"
       ? `/user/recent${qs({ ...params, scrobble: linkedScrobble, before })}`
@@ -154,6 +234,10 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
     range.period,
     range.from,
     range.to,
+    artist,
+    album,
+    albumArtist,
+    source,
     selectedScrobble,
     linkedScrobble,
     stopPicking,
@@ -308,6 +392,7 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
         </nav>
         {!linkedScrobble && <DateRange />}
       </div>
+      {!linkedScrobble && !(q.data && "hidden" in q.data) && <LibraryFilters />}
       <Async q={q}>
         {(d) => {
           const label = summary(d, kind);

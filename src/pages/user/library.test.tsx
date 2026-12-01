@@ -78,6 +78,30 @@ test("hides scrobble selection controls from other viewers", () => {
   expect($("tr#scrobble-7 .scrobble-menu-trigger").length).toBe(1);
 });
 
+test("restores library filters from a link and carries them across tabs without the cursor", () => {
+  const requests: string[] = [];
+  setApi((path) => {
+    requests.push(path);
+    return recentPage();
+  });
+  const query = "artist=Cocteau+Twins&album=Treasure&albumArtist=Cocteau+Twins&source=import&to=2026-12-01";
+  const $ = renderPage(<Library name="alice" mine />, { route: `/user/alice/library?${query}&before=10,7` });
+  expect($("input[name=artist]").val()).toBe("Cocteau Twins");
+  expect($("input[name=album]").val()).toBe("Treasure");
+  expect($("input[name=source]").val()).toBe("import");
+  expect($("nav.tabs.sub a").last().attr("href")).toBe(`/user/alice/library/tracks?${query}`);
+  const recent = requests.find((path) => path.startsWith("/user/recent"));
+  const params = new URL(recent!, "https://sonosphere.test").searchParams;
+  expect(Object.fromEntries(params)).toMatchObject({
+    artist: "Cocteau Twins",
+    album: "Treasure",
+    albumArtist: "Cocteau Twins",
+    source: "import",
+    before: "10,7",
+    to: String(new Date(2026, 11, 2).getTime() / 1000),
+  });
+});
+
 test("filters rows for the artist tab and links into the artist library", () => {
   useLibraryData(recentPage(), topPage([artist, { id: 9, title: "Not an artist" }]));
   const $ = renderPage(<Library name="alice" mine={false} />, {

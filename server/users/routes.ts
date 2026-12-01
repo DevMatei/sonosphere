@@ -1,8 +1,8 @@
-import { requireArtist, requireTag } from "../catalog/service";
+import { requireAlbum, requireArtist, requireTag } from "../catalog/service";
 import { zoneFrom } from "../time";
 import { confirmed, need } from "../guards";
 import { bad, fail, int, missing, oneOf, paging, Router } from "../http";
-import { coarse, range } from "../listening/period";
+import { coarse, FOREVER, range } from "../listening/period";
 import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
 import { notifiedSince, notify } from "../notifications/repo";
@@ -26,7 +26,7 @@ import type {
   UserTop,
 } from "../../shared/users";
 import { limit } from "../trust/service";
-import { now } from "../util";
+import { clean, now } from "../util";
 import { wantCovers } from "../metadata/wanted";
 
 export const router = new Router();
@@ -37,6 +37,22 @@ const REFOLLOW_QUIET = 30 * 86400;
 const KINDS = ["artists", "albums", "tracks"] as const;
 const MAX_LIBRARY_OFFSET = 10_000;
 const positiveId = (n: number | null): n is number => n !== null && n > 0 && n <= 2147483647;
+
+async function libraryFilters(q: URLSearchParams): Promise<listening.Scope> {
+  const artist = clean(q.get("artist"));
+  const album = clean(q.get("album"));
+  const albumArtist = clean(q.get("albumArtist"));
+  const [artistRow, albumRow] = await Promise.all([
+    artist ? requireArtist(artist) : null,
+    album && albumArtist ? requireAlbum(albumArtist, album) : null,
+  ]);
+  return {
+    artistId: artistRow?.id,
+    albumId: albumRow?.id,
+    albumTitle: albumRow ? undefined : album || undefined,
+    source: clean(q.get("source")) || undefined,
+  };
+}
 
 router.get<Profile | ProfileCore>("/api/user", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
@@ -62,8 +78,8 @@ router.get<UserRecent>("/api/user/recent", async (c) => {
     return { ...plays, nowPlaying: null, shareable, ...pg };
   }
   const [from, to] = range(c.q);
-  const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id };
-  if (c.q.get("artist")) scope.artistId = (await requireArtist(c.q.get("artist"))).id;
+  const filters = await libraryFilters(c.q);
+  const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id, ...filters };
   const cursor = c.q.get("before");
   if (cursor !== null) {
     const match = /^(-?\d{1,10}),(\d{1,10})$/.exec(cursor);
@@ -76,9 +92,10 @@ router.get<UserRecent>("/api/user/recent", async (c) => {
     return { ...plays, nowPlaying: null, shareable, limit: pg.limit, page: 1, offset: 0 };
   }
   if (pg.offset > MAX_LIBRARY_OFFSET) return { items: [], nowPlaying: null, ...pg };
+  const showNowPlaying = pg.page === 1 && !from && to === FOREVER && !Object.values(filters).some(Boolean);
   const [plays, nowPlaying] = await Promise.all([
     listening.recentPage(scope, pg.limit, pg.offset),
-    pg.page === 1 && !from ? listening.nowPlaying(u.id, c.user?.id) : null,
+    showNowPlaying ? listening.nowPlaying(u.id, c.user?.id) : null,
   ]);
   return { ...plays, nowPlaying, shareable, ...pg };
 });
@@ -90,8 +107,7 @@ router.get<UserTop>("/api/user/top", async (c) => {
   if (!canSeeCharts(u, c.user)) return { items: [], total: 0, hidden: true, ...pg };
   if (pg.offset > MAX_LIBRARY_OFFSET) return { items: [], more: false, ...pg };
   const [from, to] = canSee(u, c.user) ? range(c.q) : coarse(range(c.q));
-  const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id };
-  if (c.q.get("artist")) scope.artistId = (await requireArtist(c.q.get("artist"))).id;
+  const scope: listening.Scope = { userId: u.id, from, to, viewerId: c.user?.id, ...(await libraryFilters(c.q)) };
   const [chart, counts] = await Promise.all([
     listening.topPage(kind, scope, pg.limit, pg.offset, pg.page === 1),
     pg.page === 1 ? listening.counts(scope) : undefined,

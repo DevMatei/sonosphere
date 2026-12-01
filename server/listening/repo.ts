@@ -85,6 +85,8 @@ export type Scope = {
   userId?: number;
   artistId?: number;
   albumId?: number;
+  albumTitle?: string;
+  source?: string;
   trackId?: number;
   artistIds?: number[];
   /** Site-wide charts: only plays by artists carrying this tag. */
@@ -136,6 +138,14 @@ function within(s: Scope, ...more: SQL[]): SQL | undefined {
   if (s.userId) c.push(eq(scrobbles.userId, s.userId));
   if (s.artistId) c.push(playsBy([s.artistId]));
   if (s.albumId) c.push(eq(scrobbles.albumId, s.albumId));
+  if (s.albumTitle) {
+    const matching = db
+      .select({ id: albums.id })
+      .from(albums)
+      .where(eq(albums.titleNorm, norm(s.albumTitle)));
+    c.push(inArray(scrobbles.albumId, matching));
+  }
+  if (s.source) c.push(eq(scrobbles.source, s.source));
   if (s.trackId) c.push(eq(scrobbles.trackId, s.trackId));
   if (s.artistIds) c.push(playsBy(s.artistIds));
   if (s.tagArtist)
@@ -175,9 +185,12 @@ const heardBy = countDistinct(scrobbles.userId).as("listeners");
 const ranked = (s: Scope) => (s.global ? [desc(heardBy), desc(played)] : [desc(played), desc(heardBy)]);
 
 // site-wide all-time rankings start from the catalogue so imported base totals count alongside local scrobbles
-const wholeSite = (s: Scope) => !!s.global && !s.userId && !s.albumId && !s.trackId && allTime(s);
+const usesPlayFilters = (s: Scope) => !!s.albumTitle || !!s.source;
+const wholeSite = (s: Scope) =>
+  !!s.global && !s.userId && !s.albumId && !s.trackId && !usesPlayFilters(s) && allTime(s);
 // one listener's all-time ranking comes straight from the running totals
-const oneListener = (s: Scope) => !!s.userId && !s.albumId && !s.trackId && !s.artistIds && allTime(s);
+const oneListener = (s: Scope) =>
+  !!s.userId && !s.albumId && !s.trackId && !s.artistIds && !usesPlayFilters(s) && allTime(s);
 
 function albumTallies(s: Scope) {
   const ids = s.artistId ? [s.artistId] : s.artistIds;
@@ -631,7 +644,7 @@ type Counted = Counts & { basePlaycount?: number; baseListeners?: number };
 
 /** Imported base totals ride along in the counter statement instead of taking a query of their own. */
 function baseTotals(s: Scope, knownBase?: { l: number; p: number }): SQL {
-  if (s.userId || s.artistIds || !allTime(s)) return sql``;
+  if (s.userId || s.artistIds || usesPlayFilters(s) || !allTime(s)) return sql``;
   if (knownBase) return sql`, ${knownBase.p}::int AS "basePlaycount", ${knownBase.l}::int AS "baseListeners"`;
   const columns = (table: typeof artists | typeof albums | typeof tracks, id: number) =>
     sql`, (SELECT ${table.basePlaycount} FROM ${table} WHERE id = ${id})::int AS "basePlaycount",
@@ -693,7 +706,7 @@ async function tallied(s: Scope, artistId: number, knownBase?: { l: number; p: n
 }
 
 export function playcount(s: Scope): Promise<number> {
-  if (allTime(s) && !s.albumId && !s.trackId && !s.artistIds && !s.tagArtist) {
+  if (allTime(s) && !s.albumId && !s.trackId && !s.artistIds && !s.tagArtist && !usesPlayFilters(s)) {
     const plays = sql<number>`COALESCE(SUM(plays), 0)`;
     if (s.userId && s.artistId)
       return total(
@@ -709,7 +722,7 @@ export function playcount(s: Scope): Promise<number> {
 }
 
 export async function counts(s: Scope, knownBase?: { l: number; p: number }): Promise<Counts> {
-  if ((s.userId || s.artistId) && !s.albumId && !s.trackId && !s.artistIds && allTime(s)) {
+  if ((s.userId || s.artistId) && !s.albumId && !s.trackId && !s.artistIds && !usesPlayFilters(s) && allTime(s)) {
     if (!s.artistId) return listenerCounts(s.userId!);
     return tallied(s, s.artistId, knownBase);
   }
@@ -783,18 +796,18 @@ const RECENT_TOTALS_MAX = 500;
 const minuteBucket = (t?: number) => (t ? t - (t % 60) : 0);
 
 const recentTotalKey = (s: Scope) =>
-  [
+  JSON.stringify([
     s.userId,
     s.artistId,
     s.albumId,
     s.trackId,
     s.artistIds?.join(","),
     s.tagArtist,
+    s.albumTitle && norm(s.albumTitle),
+    s.source,
     minuteBucket(s.from),
     minuteBucket(s.to),
-  ]
-    .map((v) => v ?? 0)
-    .join(":");
+  ]);
 
 function rememberRecent(key: string, entry: { total: Promise<number>; until: number }) {
   recentTotals.delete(key);
@@ -829,7 +842,7 @@ function cachedRecentTotal(key: string, count_: PromiseLike<{ c: number }[]>): P
 
 export function recentTotal(s: Scope): Promise<number> {
   const userId = s.userId;
-  const mine = userId && !s.artistId && !s.albumId && !s.trackId && !s.artistIds && allTime(s);
+  const mine = userId && !s.artistId && !s.albumId && !s.trackId && !s.artistIds && !usesPlayFilters(s) && allTime(s);
   return mine
     ? cachedRecentTotal(
         lifetimeRecentKey(userId),

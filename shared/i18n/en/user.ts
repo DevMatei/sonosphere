@@ -76,6 +76,9 @@ export default {
   topTracks: "Top tracks",
   topTags: "Top tags",
   library: "Library",
+  libraryAlbumArtist: "Album artist",
+  librarySource: "Source",
+  applyLibraryFilters: "Apply filters",
   scrobbleCount: { one: "{count} scrobble", other: "{count} scrobbles" },
   artistHistoryLink: {
     one: "{plays} scrobble of {artist}, open listening history",
