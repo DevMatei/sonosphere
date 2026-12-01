@@ -395,7 +395,10 @@ async function step(j: StepJob, size: number, progress: Progress) {
     const error =
       e instanceof LastfmError ? e.message : "Something went wrong partway through. What was imported so far stays.";
     progress.delete(j.id);
-    await advance(j.id, { status: "failed", error });
+    await importTransact(async (tx) => {
+      const [failed] = await advance(j.id, { status: "failed", error }, tx).returning({ id: importJobs.id });
+      if (failed) await tx.delete(importChunks).where(eq(importChunks.jobId, failed.id));
+    });
     return 0;
   }
 }
