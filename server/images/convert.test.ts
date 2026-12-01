@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { decodeImageFrame } from "./frame";
 
 const SCRIPT = join(import.meta.dir, "convert.ts");
 
@@ -16,12 +17,12 @@ async function run(input: Uint8Array, ...args: string[]) {
     stdout: "pipe",
     stderr: "pipe",
   });
-  const [text, error, code] = await Promise.all([
-    new Response(child.stdout).text(),
+  const [bytes, error, code] = await Promise.all([
+    new Response(child.stdout).arrayBuffer(),
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  return { code, error, result: JSON.parse(text) as Record<string, unknown> };
+  return { code, error, result: decodeImageFrame(Buffer.from(bytes)) };
 }
 
 test("the conversion command returns two WebP pictures and their dimensions", async () => {
@@ -32,8 +33,8 @@ test("the conversion command returns two WebP pictures and their dimensions", as
   expect(code).toBe(0);
   expect(result.width).toBe(6);
   expect(result.height).toBe(3);
-  const large = Buffer.from(result.large as string, "base64");
-  const small = Buffer.from(result.small as string, "base64");
+  const large = Buffer.from(result.large!);
+  const small = Buffer.from(result.small!);
   expect(large.toString("ascii", 0, 4)).toBe("RIFF");
   expect(large.toString("ascii", 8, 12)).toBe("WEBP");
   expect(small.toString("ascii", 0, 4)).toBe("RIFF");
@@ -48,7 +49,7 @@ test("the preview command emits only the same small derivative", async () => {
 
   expect(code).toBe(0);
   expect(result).toEqual({ small: full.small });
-  const small = Buffer.from(result.small as string, "base64");
+  const small = result.small!;
   expect(await new Bun.Image(small).metadata()).toMatchObject({ width: 300, height: 200 });
 }, 30_000);
 

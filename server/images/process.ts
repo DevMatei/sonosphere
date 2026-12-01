@@ -2,9 +2,9 @@ import { join } from "node:path";
 import { fail } from "../http";
 import type { ErrorKey } from "../i18n";
 import { IMAGE_EDGES } from "../../shared/images";
+import { decodeImageFrame, MAX_IMAGE_FRAME_BYTES, type ImageFrame } from "./frame";
 
 export type Converted = { width: number; height: number; large: Uint8Array; small: Uint8Array };
-type ChildResult = { error?: string; width?: number; height?: number; large?: string; small?: string; valid?: boolean };
 
 export function sniff(b: Uint8Array): "jpeg" | "png" | "webp" | "gif" | null {
   const at = (i: number, ...v: number[]) => v.every((x, j) => b[i + j] === x);
@@ -46,7 +46,7 @@ async function slot<T>(job: () => Promise<T>): Promise<T> {
 }
 
 // Decoders are a classic way in for malicious files, so decoding runs in a separate process with no environment.
-async function runChild(input: Uint8Array, mode: "full" | "preview" | "validate-gif"): Promise<ChildResult> {
+async function runChild(input: Uint8Array, mode: "full" | "preview" | "validate-gif"): Promise<ImageFrame> {
   const cmd = [process.execPath, "--no-env-file", SCRIPT];
   if (mode !== "full") cmd.push(`--${mode}`);
   const child = Bun.spawn(cmd, {
@@ -57,41 +57,50 @@ async function runChild(input: Uint8Array, mode: "full" | "preview" | "validate-
     timeout: TIME_LIMIT_MS,
     killSignal: "SIGKILL",
   });
-  const [text, err, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0 || !text) {
+  const output = async () => {
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    for await (const chunk of child.stdout) {
+      bytes += chunk.byteLength;
+      if (bytes > MAX_IMAGE_FRAME_BYTES) {
+        child.kill("SIGKILL");
+        return null;
+      }
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, bytes);
+  };
+  const [data, err, code] = await Promise.all([output(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0 || !data?.length) {
     console.error("image conversion failed:", code, err.trim().slice(0, 300));
-    fail(500, PROCESSING_FAILED);
+    return fail(500, PROCESSING_FAILED);
   }
-  return JSON.parse(text);
+  try {
+    return decodeImageFrame(data);
+  } catch {
+    return fail(500, PROCESSING_FAILED);
+  }
 }
 
-const isWebp = (base64: unknown): base64 is string =>
-  typeof base64 === "string" && sniff(Buffer.from(base64.slice(0, 24), "base64")) === "webp";
+const isWebp = (data: Uint8Array | undefined): data is Uint8Array => !!data && sniff(data) === "webp";
 const isEdge = (n: number | undefined): n is number =>
   n !== undefined && Number.isInteger(n) && n > 0 && n <= IMAGE_EDGES.large;
 
-async function processImage(
-  input: Uint8Array,
-  preview: boolean
-): Promise<Omit<ChildResult, "small"> & { small: Buffer }> {
+async function processImage(input: Uint8Array, preview: boolean): Promise<ImageFrame & { small: Uint8Array }> {
   if (!sniff(input)) fail(400, "uploadPngJpegWebpGif");
   const out = await slot(() => runChild(input, preview ? "preview" : "full"));
   if (out.error) fail(400, REASONS[out.error] ?? "fileNotAnImage");
-  if (!isWebp(out.small)) fail(500, PROCESSING_FAILED);
-  return { ...out, small: Buffer.from(out.small as string, "base64") };
+  if (!isWebp(out.small)) return fail(500, PROCESSING_FAILED);
+  return { ...out, small: out.small };
 }
 
 export async function convert(input: Uint8Array): Promise<Converted> {
   const out = await processImage(input, false);
-  if (!isEdge(out.width) || !isEdge(out.height) || !isWebp(out.large)) fail(500, PROCESSING_FAILED);
+  if (!isEdge(out.width) || !isEdge(out.height) || !isWebp(out.large)) return fail(500, PROCESSING_FAILED);
   return {
-    width: out.width as number,
-    height: out.height as number,
-    large: Buffer.from(out.large as string, "base64"),
+    width: out.width,
+    height: out.height,
+    large: out.large,
     small: out.small,
   };
 }
