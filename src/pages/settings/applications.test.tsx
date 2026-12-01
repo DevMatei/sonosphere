@@ -64,6 +64,24 @@ test("shows the empty session and API account states", () => {
   expect($("ul.api-apps .api-app b").text()).toBe("settings.newApiAccount");
 });
 
+test("opens targeted Spotify setup and offers a return to onboarding Connect", () => {
+  useApplicationsData();
+  const $ = renderPage(<AppSettings />, { route: "/settings/applications?from=onboarding#spotify" });
+  expect($("#spotify").hasClass("open")).toBe(true);
+  expect($("#spotify .service-head").attr("aria-expanded")).toBe("true");
+  expect($("#spotify .service-body").length).toBe(1);
+  expect($("a[href='/welcome?step=connect']").text()).toContain("onboarding.connectTitle");
+  expect($(".card.service").eq(0).hasClass("open")).toBe(false);
+});
+
+test("targets scrobbler setup without opening Spotify or showing an unrelated onboarding return", () => {
+  useApplicationsData();
+  const $ = renderPage(<AppSettings />, { route: "/settings/applications#scrobblers" });
+  expect($("#scrobblers .copy-value").length).toBe(2);
+  expect($("#spotify").hasClass("open")).toBe(false);
+  expect($("a[href='/welcome?step=connect']").length).toBe(0);
+});
+
 test("opens Spotify from its callback outcome and shows disabled streaming", () => {
   setApi((path) => {
     if (path.startsWith("/apps")) return { sessions: [], items: [] };

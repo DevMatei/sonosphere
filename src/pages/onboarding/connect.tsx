@@ -20,7 +20,7 @@ export default function Connect({ onNext }: { onNext: () => void }) {
             }
             title="Spotify"
             sub={t("onboarding.spotifyBody")}
-            to="/settings/applications"
+            to="/settings/applications?from=onboarding#spotify"
           />
         </Rise>
         <Rise i={2}>
@@ -32,7 +32,7 @@ export default function Connect({ onNext }: { onNext: () => void }) {
             }
             title={t("onboarding.anyScrobblerTitle")}
             sub={t("onboarding.anyScrobblerBody")}
-            to="/settings/applications"
+            to="/settings/applications?from=onboarding#scrobblers"
           />
         </Rise>
       </div>

@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { Button, Input, Select, useConfirm } from "../../kit";
 import { CopyField, selectContents } from "../../ui/copy-field";
 import { ago, api, copyText, date, useApi, type Ok } from "../../lib";
@@ -350,6 +350,7 @@ function MusicServerSettings() {
 }
 
 function SpotifySettings() {
+  const { hash } = useLocation();
   const [cardRef, visible] = useVisible<HTMLDivElement>("spotify");
   const q = useApi<SpotifyStatus>(visible ? "/spotify" : null);
   const act = useAction();
@@ -451,7 +452,14 @@ function SpotifySettings() {
   }
 
   return (
-    <Service cardRef={cardRef} name="Spotify" blurb={t("settings.spotifyBlurb")} badge={badge} open={!!outcome}>
+    <Service
+      id="spotify"
+      cardRef={cardRef}
+      name="Spotify"
+      blurb={t("settings.spotifyBlurb")}
+      badge={badge}
+      open={!!outcome || hash === "#spotify"}
+    >
       <Async q={q}>
         {(d) =>
           !d.enabled ? (
@@ -719,6 +727,7 @@ function DiscordSettings() {
 }
 
 function Service({
+  id,
   cardRef,
   name,
   blurb,
@@ -726,6 +735,7 @@ function Service({
   open,
   children,
 }: {
+  id?: string;
   cardRef?: Ref<HTMLDivElement>;
   name: string;
   blurb: string;
@@ -734,8 +744,11 @@ function Service({
   children: ReactNode;
 }) {
   const [shown, setShown] = useState(open);
+  useEffect(() => {
+    if (open) setShown(true);
+  }, [open]);
   return (
-    <div ref={cardRef} className={`card service${shown ? " open" : ""}`}>
+    <div id={id} ref={cardRef} className={`card service${shown ? " open" : ""}`}>
       <button type="button" className="service-head" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
         <span className="service-name">
           <b>{name}</b>
@@ -860,6 +873,7 @@ const ApiAppsList = memo(function ApiAppsList({
 });
 
 export function AppSettings() {
+  const [params] = useSearchParams();
   const [appsRef, visible] = useVisible<HTMLElement>("apps");
   const q = useApi<Apps>(visible ? "/apps" : null);
   const c = useConfirm();
@@ -892,6 +906,11 @@ export function AppSettings() {
   return (
     <>
       {c.dialog}
+      {params.get("from") === "onboarding" && (
+        <p>
+          <Link to="/welcome?step=connect">{t("onboarding.connectTitle")}</Link>
+        </p>
+      )}
       <Section title={t("settings.streamingServices")}>
         <div className="services">
           <MusicServerSettings />
@@ -900,7 +919,7 @@ export function AppSettings() {
         </div>
       </Section>
       <Section title={t("settings.connectedApplications")} sectionRef={appsRef}>
-        <div className="connect-card">
+        <div id="scrobblers" className="connect-card">
           <p>{t("settings.customServerIntro")}</p>
           <div className="connect-method">
             <CopyField label={t("settings.lastfmServerUrl")} value={`${window.location.origin}/2.0/`} />

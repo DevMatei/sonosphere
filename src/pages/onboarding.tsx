@@ -1,5 +1,5 @@
 import { lazy, Suspense, useLayoutEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { t } from "../i18n";
 import { TITLES, useAuth, useTitle } from "../lib";
 import { Stage, type Step } from "./onboarding/parts";
@@ -42,7 +42,8 @@ export function Onboarding() {
   const { me } = useAuth();
   useTitle(TITLES.welcome);
   const top = useHeaderBottom();
-  const [step, setStep] = useState<Step>("hello");
+  const [params] = useSearchParams();
+  const [step, setStep] = useState<Step>(params.get("step") === "connect" ? "connect" : "hello");
   const [route, setRoute] = useState<"import" | "new">("new");
   const [leaving, setLeaving] = useState(false);
   const order = ORDER[route];

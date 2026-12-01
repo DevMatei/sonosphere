@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { t } from "../../i18n";
 import Connect from "./connect";
 
-test("points both scrobbling routes at the applications settings", () => {
+test("points each scrobbling route at its applications section with an onboarding return", () => {
   const $ = load(
     renderToStaticMarkup(
       <MemoryRouter>
@@ -19,7 +19,7 @@ test("points both scrobbling routes at the applications settings", () => {
     $("a.ob-card")
       .map((_, el) => $(el).attr("href"))
       .get()
-  ).toEqual(["/settings/applications", "/settings/applications"]);
+  ).toEqual(["/settings/applications?from=onboarding#spotify", "/settings/applications?from=onboarding#scrobblers"]);
   expect($(".ob-card-text b").first().text()).toBe("Spotify");
   expect($(".ob-card-text b").last().text()).toBe(t("onboarding.anyScrobblerTitle"));
   expect($("button.ob-card").length).toBe(0);
