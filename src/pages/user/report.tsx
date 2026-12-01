@@ -227,22 +227,46 @@ export function Report({ name, type }: { name: string; type: ReportTab }) {
     <>
       <div className="toolbar">
         <nav className="tabs sub">
-          <Link className={type === "week" ? "active" : ""} to={`${base}/week`}>
+          <Link
+            aria-current={type === "week" ? "page" : undefined}
+            className={type === "week" ? "active" : ""}
+            to={`${base}/week`}
+          >
             {t("user.weekly")}
           </Link>
-          <Link className={type === "month" ? "active" : ""} to={`${base}/month`}>
+          <Link
+            aria-current={type === "month" ? "page" : undefined}
+            className={type === "month" ? "active" : ""}
+            to={`${base}/month`}
+          >
             {t("user.monthly")}
           </Link>
-          <Link className={type === "year" ? "active" : ""} to={`${base}/year`}>
+          <Link
+            aria-current={type === "year" ? "page" : undefined}
+            className={type === "year" ? "active" : ""}
+            to={`${base}/year`}
+          >
             {t("user.yearly")}
           </Link>
-          <Link className={type === "all" ? "active" : ""} to={`${base}/all`}>
+          <Link
+            aria-current={type === "all" ? "page" : undefined}
+            className={type === "all" ? "active" : ""}
+            to={`${base}/all`}
+          >
             {t("common.allTime")}
           </Link>
-          <Link className={type === "stats" ? "active" : ""} to={`${base}/stats`}>
+          <Link
+            aria-current={type === "stats" ? "page" : undefined}
+            className={type === "stats" ? "active" : ""}
+            to={`${base}/stats`}
+          >
             {t("user.stats")}
           </Link>
-          <Link className={type === "blasts" ? "active" : ""} to={`${base}/blasts`}>
+          <Link
+            aria-current={type === "blasts" ? "page" : undefined}
+            className={type === "blasts" ? "active" : ""}
+            to={`${base}/blasts`}
+          >
             {t("user.blastsFromThePast")}
           </Link>
         </nav>
