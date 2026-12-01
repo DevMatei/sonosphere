@@ -30,6 +30,7 @@ import { createRoot } from "react-dom/client";
 import { PageMetadata } from "./page-metadata";
 import { isSettingsTab, settingsTabs } from "./pages/settings/tabs";
 import { setUnreadViewer, updateUnreadCounts, useUnread } from "./unread";
+import { captureEarlyErrors, captureRenderError, scheduleReporting } from "./reporting";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
 import {
   BrowserRouter,
@@ -880,6 +881,7 @@ const pages = createRoutesFromElements(
 );
 
 function Pages() {
+  useEffect(scheduleReporting, []);
   return useRoutes(pages);
 }
 
@@ -979,12 +981,6 @@ function App() {
   const [sessionError, setSessionError] = useState(false);
   const pageTheme = usePageTheme();
   const themePref = me?.theme ?? pageTheme;
-  useEffect(() => {
-    void import("./sentry").catch((e) => {
-      log.debug("could not load error reporting", { error: e });
-    });
-  }, []);
-
   // Wait for the session check, or a signed-in reload would forget the remembered theme.
   useEffect(() => {
     if (ready) applyTheme(themePref);
@@ -1117,11 +1113,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }> {
       recoverAsset();
       return;
     }
-    void import("./sentry")
-      .then(({ reportRenderError }) => reportRenderError(error, info))
-      .catch((e) => {
-        log.warn("could not report render error", { error: e });
-      });
+    captureRenderError(error, info);
   }
 
   render() {
@@ -1152,6 +1144,7 @@ if (!g.__spinAssetRecoveryListening) {
     true
   );
 }
+captureEarlyErrors();
 registerPwa();
 // The guest shell can paint on its own. Wait for the app layout styles before replacing it.
 const stylesheet = document.querySelector<HTMLLinkElement>("#app-styles");

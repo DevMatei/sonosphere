@@ -2,11 +2,16 @@ import * as Sentry from "@sentry/react";
 import { useEffect, type ErrorInfo } from "react";
 import { useLocation, useNavigationType, createRoutesFromChildren, matchRoutes } from "react-router-dom";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
+import { dsn, reportingEnabled, tunnel } from "./reporting";
 
 export function reportRenderError(error: unknown, info: ErrorInfo) {
   Sentry.captureReactException(error, info, {
     mechanism: { handled: true, type: "auto.function.react.error_boundary" },
   });
+}
+
+export function reportEarlyError(error: unknown) {
+  Sentry.captureException(error);
 }
 
 // the build defines SENTRY_RELEASE; the dev bundler only defines NODE_ENV
@@ -25,15 +30,11 @@ function sampleReplay() {
 
 // The entry point runs again during Bun HMR; Replay must retain its existing client.
 if (!Sentry.getClient()) {
-  const dsn = import.meta.env?.VITE_SENTRY_DSN;
-  // local builds run in production mode too; only the live site reports
-  const deployed = location.hostname === "sonosphere.fm";
-  const enabled = import.meta.env?.VITE_SENTRY_DISABLED !== "1" && (deployed || !!dsn);
-  const replaySampled = enabled && sampleReplay();
+  const replaySampled = reportingEnabled && sampleReplay();
   Sentry.init({
-    dsn: dsn ?? (deployed ? "https://871bed67ac8e4f45ad7eaa2c78c19646@rustrak.edideaur.works/2" : undefined),
-    tunnel: dsn ? undefined : "/api/diag",
-    enabled,
+    dsn,
+    tunnel,
+    enabled: reportingEnabled,
     environment: import.meta.env?.VITE_SENTRY_ENVIRONMENT || process.env.NODE_ENV || "development",
     release,
     integrations: [
