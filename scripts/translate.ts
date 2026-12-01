@@ -223,21 +223,27 @@ async function main() {
   for (const [path, text] of pruned) await Bun.write(path, text);
 
   const byFile = new Map<string, Map<string, Entry>>();
+  const incomplete = new Set<string>();
   for (const job of jobs) {
     const path = `${DIR}/${job.locale}/${job.ns}.ts`;
+    const translated = done.get(job);
+    if (translated === undefined) {
+      incomplete.add(`${path}:${job.key}`);
+      continue;
+    }
     const entries = byFile.get(path) ?? new Map<string, Entry>();
     byFile.set(path, entries);
     if (!job.form) {
-      if (done.has(job)) entries.set(job.key, done.get(job)!);
+      entries.set(job.key, translated);
       continue;
     }
     const plural = (entries.get(job.key) ?? {}) as Record<string, string>;
     entries.set(job.key, plural);
-    if (done.has(job)) plural[job.form] = done.get(job)!;
+    plural[job.form] = translated;
   }
 
   for (const [path, entries] of byFile) {
-    const complete = [...entries].filter(([, v]) => typeof v === "string" || "other" in v);
+    const complete = [...entries].filter(([key]) => !incomplete.has(`${path}:${key}`));
     if (!complete.length) continue;
     const text = await Bun.file(path).text();
     const end = text.lastIndexOf("\n} satisfies");
