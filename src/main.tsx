@@ -243,7 +243,8 @@ const searchForm = "flex items-center gap-0 h-[54px]";
 const searchInput =
   "flex-1 min-w-0 h-[38px] bg-site-card text-site-ink border-none outline-none [font-family:inherit] " +
   "[line-height:inherit] text-[16px] font-normal px-3.5 max-[700px]:px-3 [box-shadow:inset_0_1px_3px_rgba(23,21,15,.22)] " +
-  "placeholder:text-site-muted";
+  "placeholder:text-site-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 " +
+  "focus-visible:outline-site-sun";
 const searchButton = "flex-none grid place-items-center h-[38px] border-none cursor-pointer [&_svg]:size-[18px]";
 const searchClose =
   "order-3 w-10 ms-1.5 bg-transparent text-white opacity-80 hover:opacity-100 focus-visible:opacity-100";
