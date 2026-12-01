@@ -309,6 +309,19 @@ export function invalidate(path: string) {
   else dropCached(path);
 }
 
+export function invalidateProfile(username: string) {
+  const name = username.toLowerCase();
+  for (const path of cache.keys()) {
+    const [endpoint, query] = path.split("?", 2);
+    if (
+      endpoint === "/me" ||
+      ((endpoint === "/user" || endpoint === "/user/appearance") &&
+        new URLSearchParams(query).get("name")?.toLowerCase() === name)
+    )
+      invalidate(path);
+  }
+}
+
 /** Read a cached GET. `T` is the reply type from shared/. */
 export function useApi<T>(path: string | null) {
   const shown = useDeferredValue(path);

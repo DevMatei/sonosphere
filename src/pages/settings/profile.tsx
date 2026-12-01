@@ -8,7 +8,7 @@ import { ImageWithFallback } from "../../ui/image";
 import { ImageCropper } from "../../ui/image-cropper";
 import { YourInvites } from "../invites";
 import type { InviteMine } from "../../../shared/invites";
-import { api, imageUrl, invalidateAll, useApi, useAuth, type Ok } from "../../lib";
+import { api, imageUrl, invalidateAll, invalidateProfile, useApi, useAuth, type Ok } from "../../lib";
 import type { ProfileSaved } from "../../../shared/account";
 import type { ImageSaved } from "../../../shared/images";
 import { t } from "../../i18n";
@@ -62,7 +62,7 @@ export function ProfileSettings() {
     act.run(async () => {
       const r = await api<ProfileSaved>("/me", { method: "PATCH", body: f });
       setMe(r.user);
-      invalidateAll();
+      invalidateProfile(r.user.username);
       return t("settings.profileSaved");
     });
   };
