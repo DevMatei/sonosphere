@@ -15,6 +15,45 @@ const tooltipPlace = (i: number, count: number) => {
   return "left-1/2 -translate-x-1/2";
 };
 
+function Bar({
+  point,
+  max,
+  index,
+  count,
+  unit,
+}: {
+  point: { label: string; value: number; tip?: string };
+  max: number;
+  index: number;
+  count: number;
+  unit: string;
+}) {
+  const [hover, setHover] = useState(false);
+  return (
+    <div
+      className={`${col} ${hover ? "bg-site-panel" : ""}`}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      tabIndex={0}
+      aria-label={t("music.barValue", { label: point.tip || point.label, value: num(point.value), unit })}
+    >
+      <div
+        className={`${bar} ${hover ? "bg-site-accent-dark" : "bg-site-accent"}`}
+        style={{ height: `${(point.value / max) * 100}%` }}
+      />
+      {hover && (
+        <div className={`${tooltip} ${tooltipPlace(index, count)}`}>
+          {tx("music.barTooltip", { value: <b>{num(point.value)}</b>, unit })}
+          <br />
+          <span className="text-(--edge) text-[12px]">{point.tip || point.label}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function BarChart({
   data,
   height = 160,
@@ -26,7 +65,6 @@ export function BarChart({
   unit?: string;
   every?: number;
 }) {
-  const [hover, setHover] = useState<number | null>(null);
   const max = useMemo(() => data.reduce((max, point) => Math.max(max, point.value), 1), [data]);
   const labels = useMemo(
     () =>
@@ -38,33 +76,13 @@ export function BarChart({
     [data, every]
   );
   return (
-    <figure dir="ltr" className="m-0 mb-2 relative" onMouseLeave={() => setHover(null)}>
+    <figure dir="ltr" className="m-0 mb-2 relative">
       <div className="text-[11px] text-site-muted [border-bottom:1px_dashed_var(--line)] text-right leading-[1.5]">
         {num(max)}
       </div>
       <div className="flex items-stretch gap-0.5 border-b border-b-(--edge)" style={{ height }}>
         {data.map((d, i) => (
-          <div
-            key={i}
-            className={`${col} ${hover === i ? "bg-site-panel" : ""}`}
-            onMouseEnter={() => setHover(i)}
-            onFocus={() => setHover(i)}
-            onBlur={() => setHover(null)}
-            tabIndex={0}
-            aria-label={t("music.barValue", { label: d.tip || d.label, value: num(d.value), unit })}
-          >
-            <div
-              className={`${bar} ${hover === i ? "bg-site-accent-dark" : "bg-site-accent"}`}
-              style={{ height: `${(d.value / max) * 100}%` }}
-            />
-            {hover === i && (
-              <div className={`${tooltip} ${tooltipPlace(i, data.length)}`}>
-                {tx("music.barTooltip", { value: <b>{num(d.value)}</b>, unit })}
-                <br />
-                <span className="text-(--edge) text-[12px]">{d.tip || d.label}</span>
-              </div>
-            )}
-          </div>
+          <Bar key={i} point={d} max={max} index={i} count={data.length} unit={unit} />
         ))}
       </div>
       <div className="flex gap-0.5 text-[11px] text-site-muted pt-[3px]">{labels}</div>

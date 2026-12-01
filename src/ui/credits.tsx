@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { artistUrl, qs, useApi } from "../lib";
 import { t } from "../i18n";
@@ -37,15 +37,45 @@ export function GuestCredits({ guests }: { guests?: string[] }) {
   );
 }
 
-export function Credits({
-  kind,
-  artist,
-  title = "",
-}: {
+type CreditsProps = {
   kind: "artist" | "album" | "track";
   artist: string;
   title?: string;
-}) {
+};
+
+export function Credits({ kind, artist, title = "" }: CreditsProps) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) {
+      setShown(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        setShown(true);
+        observer.disconnect();
+      },
+      { rootMargin: "300px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <>
+      <span ref={ref} aria-hidden="true" />
+      {shown && (
+        <Suspense fallback={null}>
+          <CreditList kind={kind} artist={artist} title={title} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+function CreditList({ kind, artist, title = "" }: CreditsProps) {
   const q = useApi<CreditsData>(`/credits${qs({ kind, artist, title })}`);
   if (!q.data?.items.length) return null;
   return (

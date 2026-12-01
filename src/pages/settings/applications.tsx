@@ -4,10 +4,12 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type FormEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button, Input, Select, useConfirm } from "../../kit";
@@ -42,6 +44,33 @@ import { Async, Section, useAction } from "../../ui/base";
 import { CheckOption } from "./shared";
 
 const clock = (at: number) => new Date(at * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+
+// The tab mounts every panel, but their status is only needed once the card can be seen. The set lives outside the
+// component so a panel that suspends while loading comes back still visible instead of observing again.
+const seenCards = new Set<string>();
+
+function useVisible<T extends HTMLElement>(key: string) {
+  const ref = useRef<T>(null);
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const visible = seenCards.has(key) || typeof IntersectionObserver === "undefined";
+  useEffect(() => {
+    if (visible) return;
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        seenCards.add(key);
+        bump();
+        observer.disconnect();
+      },
+      { rootMargin: "200px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [key, visible]);
+  return [ref, visible] as const;
+}
 
 // What /api/spotify/callback reports back in ?spotify=.
 const SPOTIFY_OUTCOME: Record<string, { ok: boolean; text: MessageKey }> = {
@@ -173,7 +202,8 @@ const MUSIC_KINDS: [MusicKind, MessageKey][] = [
 ];
 
 function MusicServerSettings() {
-  const q = useApi<MusicStatus>("/music");
+  const [cardRef, visible] = useVisible<HTMLDivElement>("music");
+  const q = useApi<MusicStatus>(visible ? "/music" : null);
   const act = useAction();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<MusicConnectBody>({
@@ -218,7 +248,13 @@ function MusicServerSettings() {
     );
 
   return (
-    <Service name={t("settings.musicServerTitle")} blurb={t("settings.musicServerBlurb")} badge={badge} open={false}>
+    <Service
+      cardRef={cardRef}
+      name={t("settings.musicServerTitle")}
+      blurb={t("settings.musicServerBlurb")}
+      badge={badge}
+      open={false}
+    >
       <Async q={q}>
         {(d) =>
           d.connected && !editing ? (
@@ -314,7 +350,8 @@ function MusicServerSettings() {
 }
 
 function SpotifySettings() {
-  const q = useApi<SpotifyStatus>("/spotify");
+  const [cardRef, visible] = useVisible<HTMLDivElement>("spotify");
+  const q = useApi<SpotifyStatus>(visible ? "/spotify" : null);
   const act = useAction();
   const [sp, setSp] = useSearchParams();
   const [redo, setRedo] = useState(false);
@@ -409,7 +446,7 @@ function SpotifySettings() {
   }
 
   return (
-    <Service name="Spotify" blurb={t("settings.spotifyBlurb")} badge={badge} open={!!outcome}>
+    <Service cardRef={cardRef} name="Spotify" blurb={t("settings.spotifyBlurb")} badge={badge} open={!!outcome}>
       <Async q={q}>
         {(d) =>
           !d.enabled ? (
@@ -462,8 +499,9 @@ const PRESENCE_OUTCOME: Record<string, { ok: boolean; text: MessageKey }> = {
 };
 
 function DiscordSettings() {
-  const q = useApi<DiscordStatus>("/discord");
-  const p = useApi<PresenceStatus>("/discord/presence");
+  const [cardRef, visible] = useVisible<HTMLDivElement>("discord");
+  const q = useApi<DiscordStatus>(visible ? "/discord" : null);
+  const p = useApi<PresenceStatus>(visible ? "/discord/presence" : null);
   const act = useAction();
   const pact = useAction();
   const [sp, setSp] = useSearchParams();
@@ -657,7 +695,7 @@ function DiscordSettings() {
   }
 
   return (
-    <Service name="Discord" blurb={t("settings.discordBlurb")} badge={badge} open={!!outcome}>
+    <Service cardRef={cardRef} name="Discord" blurb={t("settings.discordBlurb")} badge={badge} open={!!outcome}>
       <Async q={q}>
         {(d) =>
           !d.enabled ? (
@@ -676,12 +714,14 @@ function DiscordSettings() {
 }
 
 function Service({
+  cardRef,
   name,
   blurb,
   badge,
   open,
   children,
 }: {
+  cardRef?: Ref<HTMLDivElement>;
   name: string;
   blurb: string;
   badge: ReactNode;
@@ -690,7 +730,7 @@ function Service({
 }) {
   const [shown, setShown] = useState(open);
   return (
-    <div className={`card service${shown ? " open" : ""}`}>
+    <div ref={cardRef} className={`card service${shown ? " open" : ""}`}>
       <button type="button" className="service-head" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
         <span className="service-name">
           <b>{name}</b>
@@ -804,7 +844,8 @@ const ApiAppsList = memo(function ApiAppsList({
 });
 
 export function AppSettings() {
-  const q = useApi<Apps>("/apps");
+  const [appsRef, visible] = useVisible<HTMLElement>("apps");
+  const q = useApi<Apps>(visible ? "/apps" : null);
   const c = useConfirm();
   const [adding, setAdding] = useState(false);
   const reload = useRef(q.reload);
@@ -842,7 +883,7 @@ export function AppSettings() {
           <DiscordSettings />
         </div>
       </Section>
-      <Section title={t("settings.connectedApplications")}>
+      <Section title={t("settings.connectedApplications")} sectionRef={appsRef}>
         <div className="connect-card">
           <p>{t("settings.customServerIntro")}</p>
           <div className="connect-method">

@@ -1,5 +1,5 @@
 import { Ico } from "../../icons";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { t } from "../../i18n";
 import { artistUrl, date, imageUrl, num, short, trackUrl, useApi, useAuth } from "../../lib";
@@ -26,34 +26,43 @@ type MusicHeroProps = {
   children?: ReactNode;
 };
 
-function average(img: HTMLImageElement, sx: number, width: number) {
+const luminance = ([r, g, b]: [number, number, number]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+
+// One 8x8 downsample gives both the edge strip that the hero background continues and the whole-picture
+// brightness that decides the veil, so the cover is rasterized once.
+function tintAndShade(img: HTMLImageElement) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 8;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  ctx.drawImage(img, sx, 0, width, img.naturalHeight, 0, 0, 8, 8);
+  ctx.drawImage(img, 0, 0, 8, 8);
   const px = ctx.getImageData(0, 0, 8, 8).data;
-  const sum = [0, 0, 0];
-  for (let i = 0; i < px.length; i += 4) {
-    sum[0] += px[i];
-    sum[1] += px[i + 1];
-    sum[2] += px[i + 2];
+  const all = [0, 0, 0];
+  const edge = [0, 0, 0];
+  const edgeCols = document.dir === "rtl" ? [6, 7] : [0, 1];
+  let edgeCount = 0;
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      const i = (y * 8 + x) * 4;
+      all[0] += px[i];
+      all[1] += px[i + 1];
+      all[2] += px[i + 2];
+      if (edgeCols.includes(x)) {
+        edge[0] += px[i];
+        edge[1] += px[i + 1];
+        edge[2] += px[i + 2];
+        edgeCount++;
+      }
+    }
   }
-  return sum.map((v) => Math.round(v / (px.length / 4))) as [number, number, number];
+  const whole = all.map((v) => Math.round(v / 64)) as [number, number, number];
+  const strip = edge.map((v) => Math.round(v / edgeCount)) as [number, number, number];
+  // Brighter edges get a weaker mix so white hero text keeps its contrast.
+  const mix = Math.round(40 - 15 * luminance(strip));
+  return {
+    color: `color-mix(in oklab, rgb(${strip.join(" ")}) ${mix}%, var(--panel))`,
+    shade: Math.max(0, luminance(whole) - 0.3),
+  };
 }
-
-const luminance = ([r, g, b]: [number, number, number]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-
-// Averages the strip of the picture where it fades out, so the hero background continues its colours.
-// Brighter edges get a weaker mix so white hero text keeps its contrast.
-function fadeEdgeTint(img: HTMLImageElement) {
-  const strip = img.naturalWidth / 4;
-  const rgb = average(img, document.dir === "rtl" ? img.naturalWidth - strip : 0, strip);
-  const mix = Math.round(40 - 15 * luminance(rgb));
-  return `color-mix(in oklab, rgb(${rgb.join(" ")}) ${mix}%, var(--panel))`;
-}
-
-// bright pictures get a dark veil so the white text over them stays readable
-const shadeFor = (img: HTMLImageElement) => Math.max(0, luminance(average(img, 0, img.naturalWidth)) - 0.3);
 
 const MHERO =
   "hero bg-site-panel transition-[background-color] duration-500 p-0 min-h-[300px] flex flex-col max-[700px]:min-h-0";
@@ -87,7 +96,7 @@ export function MusicHero({
           src={imageUrl(image)}
           alt=""
           loading="eager"
-          onLoad={(img) => setTint({ image, color: fadeEdgeTint(img), shade: shadeFor(img) })}
+          onLoad={(img) => setTint({ image, ...tintAndShade(img) })}
         />
       ) : null}
       {imageHref && image ? (
@@ -239,6 +248,38 @@ const TRENDING_ITEM =
   "grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 items-baseline text-site-ink hover:text-site-link [&:hover>strong]:underline [&>.art]:col-span-full [&>.art]:mb-2";
 
 export function TrendingBand() {
+  const ref = useRef<HTMLDivElement>(null);
+  // Without an observer (server render, older browser) the band is the only content, so show it at once.
+  const [shown, setShown] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) {
+      setShown(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        setShown(true);
+        observer.disconnect();
+      },
+      { rootMargin: "400px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref}>
+      {shown && (
+        <Suspense fallback={null}>
+          <TrendingList />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+function TrendingList() {
   const q = useApi<Charts>("/charts?kind=tracks&limit=6");
   // Every item is a track with kind=tracks; the filter narrows the type.
   const items = (q.data?.items ?? []).filter((item) => "duration" in item);
