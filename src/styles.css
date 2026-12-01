@@ -9935,7 +9935,7 @@ html[data-profile-shell="custom"] :focus-visible {
   .photo-nav {
     position: absolute;
     top: 50%;
-    transform: translateY(-50%);
+    translate: 0 -50%;
     z-index: 1;
     display: grid;
     place-items: center;
