@@ -90,9 +90,8 @@ async function refreshArtist(id: number) {
   await repo.saveSimilar(id, scored.slice(0, KEEP));
 }
 
-async function refreshUser(id: number, expired: () => boolean): Promise<boolean> {
+async function refreshUser(id: number): Promise<void> {
   const mine = await repo.topWeights(id, SEED_ARTISTS);
-  if (expired()) return false;
   const listeners = await repo.topListeners(
     mine.map((a) => a.artist),
     SEED_LISTENERS
@@ -100,7 +99,6 @@ async function refreshUser(id: number, expired: () => boolean): Promise<boolean>
   // rough pass: who else listens most to what this user listens to most
   const rough = new Map<number, number>();
   for (const a of mine) {
-    if (expired()) return false;
     for (const l of listeners.get(a.artist) ?? []) {
       if (l.user !== id) rough.set(l.user, (rough.get(l.user) ?? 0) + a.w * l.w);
     }
@@ -109,10 +107,9 @@ async function refreshUser(id: number, expired: () => boolean): Promise<boolean>
     .sort((a, b) => b[1] - a[1])
     .slice(0, SHORTLIST)
     .map((e) => e[0]);
-  if (expired()) return false;
   if (!shortlist.length) {
     await repo.saveNeighbours(id, []);
-    return true;
+    return;
   }
   const [dots, norms] = await Promise.all([
     repo.userOverlap(id, shortlist, DEPTH),
@@ -128,9 +125,7 @@ async function refreshUser(id: number, expired: () => boolean): Promise<boolean>
     if (score > MIN_NEIGHBOUR) scored.push({ id: u, score });
   }
   scored.sort((a, b) => b.score - a.score || a.id - b.id);
-  if (expired()) return false;
   await repo.saveNeighbours(id, scored.slice(0, NEIGHBOURS));
-  return true;
 }
 
 // the scrobble id the queue has already been filled up to, per process
@@ -148,27 +143,16 @@ export async function refreshTaste(budgetMs = 200): Promise<boolean> {
     moreChanges = await repo.queueChanged(deadline - performance.now());
     if (!moreChanges) queuedMark = mark;
   }
-  if (expired()) return true;
-  for (;;) {
-    const batch = await repo.due(50);
-    if (!batch.length) return moreChanges;
-    // norms first, so items in the batch are compared using each other's fresh figures
-    await repo.refreshNorms(
-      "artist",
-      batch.filter((b) => b.kind === "artist").map((b) => b.id)
-    );
-    await repo.refreshNorms(
-      "user",
-      batch.filter((b) => b.kind === "user").map((b) => b.id)
-    );
-    for (const item of batch) {
-      if (expired()) return true;
-      if (item.kind === "artist") await refreshArtist(item.id);
-      else if (!(await refreshUser(item.id, expired))) return true;
-      await repo.done(item.kind, item.id);
-      if (expired()) return true;
-    }
+  while (!expired()) {
+    // Only lease the item we can start. A started item finishes even if its first query uses the soft round budget.
+    const [item] = await repo.due(1);
+    if (!item) return moreChanges;
+    await repo.refreshNorms(item.kind, [item.id]);
+    if (item.kind === "artist") await refreshArtist(item.id);
+    else await refreshUser(item.id);
+    await repo.done(item.kind, item.id);
   }
+  return true;
 }
 
 const RETRAIN_MIN = 30 * 60;
