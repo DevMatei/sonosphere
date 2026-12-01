@@ -362,6 +362,22 @@ export async function neighbourRows(userId: number, limit: number) {
     .limit(limit);
 }
 
+export async function neighbourScore(userId: number, neighbourId: number): Promise<number | null> {
+  const [row] = await db
+    .select({ score: userNeighbours.score })
+    .from(userNeighbours)
+    .innerJoin(users, eq(users.id, userNeighbours.neighbourId))
+    .where(
+      and(
+        eq(userNeighbours.userId, userId),
+        eq(userNeighbours.neighbourId, neighbourId),
+        eq(users.privateListening, false),
+        eq(users.banned, false)
+      )
+    );
+  return row?.score ?? null;
+}
+
 type SharedArtist = { name: string; image: string | null; weight: number };
 
 export async function sharedArtistsByNeighbour(userId: number, neighbourIds: number[], limit: number) {
