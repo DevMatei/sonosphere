@@ -190,6 +190,15 @@ async function knownArtists(userId: number): Promise<Set<number>> {
   return new Set(ids);
 }
 
+async function recentSeeds(userId: number) {
+  const key = `rec-seeds:${userId}`;
+  const cached = await getJson<Awaited<ReturnType<typeof repo.recentWeights>>>(key);
+  if (cached) return cached;
+  const recent = await repo.recentWeights(userId, now() - 180 * DAY, 45 * DAY, 5000);
+  await setJson(key, recent, RANKED_FOR);
+  return recent;
+}
+
 async function rankArtists(userId: number, limit: number, fb: Feedback): Promise<Ranked> {
   const key = `recs:${userId}:${limit}:${fb.stamp}`;
   const cached = await getJson<Ranked>(key);
@@ -202,7 +211,7 @@ async function rankArtists(userId: number, limit: number, fb: Feedback): Promise
 async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<Ranked> {
   const [mine, recent, known] = await Promise.all([
     repo.topLibraryArtists(userId, ALL_TIME_SEED_CANDIDATES),
-    repo.recentWeights(userId, now() - 180 * DAY, 45 * DAY, 5000),
+    recentSeeds(userId),
     knownArtists(userId),
   ]);
   if (!mine.length) return { recommendations: [], seeds: [] };
