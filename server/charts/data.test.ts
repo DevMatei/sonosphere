@@ -111,6 +111,7 @@ const req = (over: Partial<ChartRequest> = {}): ChartRequest => ({
 
 const album = (over: Record<string, unknown> = {}) => ({
   id: unique(),
+  artistId: unique(),
   artist: `Artist ${unique()}`,
   title: "Album",
   image: "cover",
@@ -261,10 +262,9 @@ test("release filters look all time and report which release filter fell short",
 });
 
 test("hiding singles removes albums by title and reports the shortage", async () => {
-  const first = album({ artist: "Singles Artist", title: "Song 2" });
-  const second = album({ artist: "Singles Artist", title: "Parklife" });
+  const first = album({ artist: "Singles Artist", artistId: 99, title: "Song 2" });
+  const second = album({ artist: "Singles Artist", artistId: 99, title: "Parklife" });
   state.albums = [first, second];
-  state.artistRows.set("singles artist", { id: 99, imageId: null });
   state.singles = new Map([[99, ["Song 2", "Parklife"]]]);
 
   const found = await gather(req({ hideSingles: true }), state.viewer);
@@ -274,14 +274,9 @@ test("hiding singles removes albums by title and reports the shortage", async ()
 });
 
 test("genre filters match normalised tags and scan filtered pages", async () => {
-  const post = album({ artist: "Mogwai" });
-  const pop = album({ artist: "Pop Artist" });
-  state.albums = [post, pop, album({ artist: "Other" })];
-  state.artistRows = new Map([
-    ["mogwai", { id: 11, imageId: null }],
-    ["pop artist", { id: 12, imageId: null }],
-    ["other", { id: 13, imageId: null }],
-  ]);
+  const post = album({ artist: "Mogwai", artistId: 11 });
+  const pop = album({ artist: "Pop Artist", artistId: 12 });
+  state.albums = [post, pop, album({ artist: "Other", artistId: 13 })];
   state.tags = new Map([
     [11, ["Post Rock"]],
     [12, ["Pop"]],
@@ -294,18 +289,15 @@ test("genre filters match normalised tags and scan filtered pages", async () => 
   expect(state.calls).toContain("tags:artist:11,12,13:8");
 });
 
-test("genre filters resolve artist metadata once across the whole scan", async () => {
-  const albums = Array.from({ length: 2501 }, (_, i) => album({ artist: `Scan Artist ${i}` }));
+test("genre filters reuse artist IDs from album rows across the whole scan", async () => {
+  const albums = Array.from({ length: 2501 }, (_, i) => album({ artist: `Scan Artist ${i}`, artistId: 5000 + i }));
   state.albums = albums;
-  state.artistRows = new Map(
-    albums.map((row, i) => [String(row.artist).trim().toLowerCase(), { id: 5000 + i, imageId: null }])
-  );
   state.tags = new Map([[5000, ["Post Rock"]]]);
 
   const found = await gather(req({ genres: ["post-rock"], width: 1 }), state.viewer);
 
   expect(found.status).toBe("Ok");
-  expect(state.calls.filter((call) => call.startsWith("find:"))).toHaveLength(1);
+  expect(state.calls.filter((call) => call.startsWith("find:"))).toHaveLength(0);
   expect(state.calls.filter((call) => call.startsWith("tags:artist:"))).toHaveLength(1);
   const scans = state.calls.filter((call) => call.startsWith("albums:"));
   expect(scans).toHaveLength(5);

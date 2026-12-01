@@ -19,6 +19,7 @@ export type ChartItem = {
 };
 
 export type Gathered = { status: "Ok"; items: ChartItem[] } | Exclude<ChartReply, { status: "Ok" }>;
+type ChartRow = ChartItem & { artistId: number };
 
 const PAGE = 200;
 // filtered charts read fewer, larger pages: one wave of at most PREFETCH queries
@@ -161,11 +162,12 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   const scope: listening.Scope = { userId: user.id, from, to, viewerId: viewer.id };
   if (artistFilter) scope.artistId = (await requireArtist(artistFilter)).id;
 
-  const loadPage = async (offset: number, size: number): Promise<ChartItem[]> => {
+  const loadPage = async (offset: number, size: number): Promise<ChartRow[]> => {
     if (albums) {
       const rows = await listening.topAlbumsWithoutTotal(scope, size, offset);
       return rows.map((row) => ({
         id: row.id,
+        artistId: row.artistId,
         artist: row.artist,
         album: row.title,
         image: row.image,
@@ -177,6 +179,7 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     const rows = await listening.topArtistsWithoutTotal(scope, size, offset);
     return rows.map((row) => ({
       id: row.id,
+      artistId: row.id,
       artist: row.name,
       album: null,
       image: row.image,
@@ -186,17 +189,12 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     }));
   };
 
-  const artistIdOf = (item: ChartItem, found: Map<string, ArtistName | null> | null) => {
-    if (!albums) return item.id;
-    return found?.get(norm(item.artist))?.id;
-  };
-
   // how many survived each filter, to say which one left the chart short
   const left = { all: 0, genres: 0, released: 0 };
   const rowsIn = (pages: ChartItem[][]) => pages.reduce((total, page) => total + page.length, 0);
 
-  const scan = async (limit: number, size: number): Promise<ChartItem[][]> => {
-    const pages: ChartItem[][] = [];
+  const scan = async (limit: number, size: number): Promise<ChartRow[][]> => {
+    const pages: ChartRow[][] = [];
     let scanned = 0;
     while (scanned < limit) {
       const count = Math.min(PREFETCH, Math.ceil((limit - scanned) / size));
@@ -212,12 +210,11 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   };
 
   // Resolve every filter's metadata once for the whole scan, not once per batch.
-  const applyFilters = async (pages: ChartItem[][]): Promise<ChartItem[][]> => {
+  const applyFilters = async (pages: ChartRow[][]): Promise<ChartRow[][]> => {
     const all = pages.flat();
     left.all = all.length;
     const dateRows = year || decade ? releaseDates(all.map((item) => item.id)) : null;
-    const found = albums && (genres.length || singles) ? await artistsFor(all.map((item) => item.artist)) : null;
-    const ids = all.map((item) => artistIdOf(item, found)).filter((id): id is number => id !== undefined);
+    const ids = [...new Set(all.map((item) => item.artistId))];
     const [tags, dates, titles] = await Promise.all([
       genres.length ? tagsFor(ids) : null,
       dateRows,
@@ -227,10 +224,9 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     let kept = pages;
     if (genres.length) {
       kept = kept.map((page) =>
-        page.filter((item) => {
-          const id = artistIdOf(item, found);
-          return id !== undefined && (tags!.get(id) ?? []).some((tag) => genres.some((genre) => tag.includes(genre)));
-        })
+        page.filter((item) =>
+          (tags!.get(item.artistId) ?? []).some((tag) => genres.some((genre) => tag.includes(genre)))
+        )
       );
     }
     left.genres = rowsIn(kept);
@@ -246,12 +242,7 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     }
     left.released = rowsIn(kept);
     if (singles) {
-      kept = kept.map((page) =>
-        page.filter((item) => {
-          const id = found?.get(norm(item.artist))?.id;
-          return id === undefined || titles!.get(id)?.has(norm(item.album)) !== true;
-        })
-      );
+      kept = kept.map((page) => page.filter((item) => titles!.get(item.artistId)?.has(norm(item.album)) !== true));
     }
     return kept;
   };
@@ -287,5 +278,5 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     item.censored = !nsfw;
   }
 
-  return { status: "Ok", items: taken };
+  return { status: "Ok", items: taken.map(({ artistId: _, ...item }) => item) };
 }

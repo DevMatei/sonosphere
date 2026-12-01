@@ -328,12 +328,14 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true
   };
 }
 
-async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<TopAlbum>> {
+type AlbumWithArtist = TopAlbum & { artistId: number };
+
+async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<AlbumWithArtist>> {
   if (wholeSite(s)) {
     const x = tallies("albums", s);
     const c = catalogued(albums, (ids) => inArray(albums.artistId, ids), x, s, directly(s, "album"));
     const items = db
-      .select({ ...albumCols, playcount: c.playcount, listeners: c.listeners })
+      .select({ ...albumCols, artistId: albums.artistId, playcount: c.playcount, listeners: c.listeners })
       .from(albums)
       .innerJoin(artists, eq(artists.id, albums.artistId))
       .leftJoin(x, eq(x.k, albums.id))
@@ -354,7 +356,7 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true)
     const userId = s.userId ?? 0;
     const w = and(eq(userAlbums.userId, userId), s.artistId ? eq(albums.artistId, s.artistId) : undefined);
     const items = db
-      .select({ ...albumCols, playcount: userAlbums.plays, listeners: sql<number>`1` })
+      .select({ ...albumCols, artistId: albums.artistId, playcount: userAlbums.plays, listeners: sql<number>`1` })
       .from(userAlbums)
       .innerJoin(albums, eq(albums.id, userAlbums.albumId))
       .innerJoin(artists, eq(artists.id, albums.artistId))
@@ -375,7 +377,7 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true)
   }
   const w = within(s, isNotNull(scrobbles.albumId));
   const items = db
-    .select({ ...albumCols, playcount: played, listeners: heardBy })
+    .select({ ...albumCols, artistId: albums.artistId, playcount: played, listeners: heardBy })
     .from(scrobbles)
     .innerJoin(albums, eq(albums.id, scrobbles.albumId))
     .innerJoin(artists, eq(artists.id, albums.artistId))
@@ -2330,16 +2332,16 @@ export async function topArtistsWithoutTotal(s: Scope, limit = 50, offset = 0): 
   return items;
 }
 
-export async function topAlbumsWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<TopAlbum[]> {
+export async function topAlbumsWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<AlbumWithArtist[]> {
   const { items } = await topAlbumsRows(s, limit, offset, false);
   wantBare("album", items, (r) => r.id);
   return items;
 }
 
 export async function topAlbums(s: Scope, limit = 50, offset = 0): Promise<TopList<TopAlbum>> {
-  const r = await topAlbumsRows(s, limit, offset);
-  wantBare("album", r.items, (r) => r.id);
-  return r;
+  const { items, total } = await topAlbumsRows(s, limit, offset);
+  wantBare("album", items, (r) => r.id);
+  return { items: items.map(({ artistId: _, ...album }) => album), total };
 }
 
 /** Each artist's best albums in one pass, ranked and cut per artist. */
