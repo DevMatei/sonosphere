@@ -30,21 +30,23 @@ export async function listThreads(
     f.pattern === null ? undefined : or(matches(lo.usernameNorm, f.pattern), matches(hi.usernameNorm, f.pattern)),
     f.status === null ? undefined : eq(dmThreads.status, f.status)
   );
-  const rows = await db
-    .select({ thread: dmThreads })
-    .from(dmThreads)
-    .leftJoin(lo, eq(lo.id, dmThreads.userLo))
-    .leftJoin(hi, eq(hi.id, dmThreads.userHi))
-    .where(where)
-    .orderBy(desc(dmThreads.lastAt), desc(dmThreads.id))
-    .limit(limit)
-    .offset(offset);
-  const total = await db
-    .select({ c: count() })
-    .from(dmThreads)
-    .leftJoin(lo, eq(lo.id, dmThreads.userLo))
-    .leftJoin(hi, eq(hi.id, dmThreads.userHi))
-    .where(where);
+  const [rows, total] = await Promise.all([
+    db
+      .select({ thread: dmThreads })
+      .from(dmThreads)
+      .leftJoin(lo, eq(lo.id, dmThreads.userLo))
+      .leftJoin(hi, eq(hi.id, dmThreads.userHi))
+      .where(where)
+      .orderBy(desc(dmThreads.lastAt), desc(dmThreads.id))
+      .limit(limit)
+      .offset(offset),
+    db
+      .select({ c: count() })
+      .from(dmThreads)
+      .leftJoin(lo, eq(lo.id, dmThreads.userLo))
+      .leftJoin(hi, eq(hi.id, dmThreads.userHi))
+      .where(where),
+  ]);
   return { rows: rows.map((r) => r.thread), total: total[0]?.c ?? 0 };
 }
 
