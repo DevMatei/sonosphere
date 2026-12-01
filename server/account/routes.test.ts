@@ -252,9 +252,10 @@ test("username status and changes require a signed-in account", async () => {
   expect(await (await request("/api/me/username")).json()).toEqual(state.status);
   expect(state.calls).toEqual(["status:7"]);
 
+  state.updatedUser = { ...member, username: "NewName" };
   const changed = await request("/api/me/username", "POST", { username: "newname" });
-  expect(await changed.json()).toEqual({ user: state.meUser });
-  expect(state.calls).toEqual(["status:7", "change:7:7:newname:false", "me:7:7"]);
+  expect(await changed.json()).toEqual({ id: 7, username: "NewName" });
+  expect(state.calls).toEqual(["status:7", "change:7:7:newname:false"]);
   expect(state.profiles).toEqual([7]);
 
   state.user = null;
@@ -273,15 +274,17 @@ test("a username change needs a confirmed, unsuspended account", async () => {
 
   state.user = member;
   state.actor = admin;
-  await request("/api/me/username", "POST", { username: "newname" });
-  expect(state.calls).toContain("change:7:1:newname:false");
+  state.updatedUser = { ...member, username: "newname" };
+  const response = await request("/api/me/username", "POST", { username: "newname" });
+  expect(await response.json()).toEqual({ id: 7, username: "newname" });
+  expect(state.calls).toEqual(["change:7:1:newname:false"]);
 });
 
 test("undoing a username change marks it as an undo", async () => {
   state.updatedUser = { ...member, username: "oldname" };
   const response = await request("/api/me/username/undo", "POST", {});
-  expect(await response.json()).toEqual({ user: state.meUser });
-  expect(state.calls).toContain("change:7:7:undefined:true");
+  expect(await response.json()).toEqual({ id: 7, username: "oldname" });
+  expect(state.calls).toEqual(["change:7:7:undefined:true"]);
   expect(state.profiles).toEqual([7]);
 });
 

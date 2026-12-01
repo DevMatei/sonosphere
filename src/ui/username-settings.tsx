@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { UsernameStatus } from "../../shared/account";
-import type { MeResponse } from "../../shared/auth";
+import type { UsernameChanged, UsernameStatus } from "../../shared/account";
 import { Button, Input } from "../kit";
 import { t, tx } from "../i18n";
 import { api, dateTime, invalidateAll, useApi, useAuth } from "../lib";
@@ -18,12 +17,12 @@ export function UsernameSettings() {
   }, []);
   const change = (undo = false) =>
     action.run(async () => {
-      const result = await api<MeResponse>(undo ? "/me/username/undo" : "/me/username", {
+      const result = await api<UsernameChanged>(undo ? "/me/username/undo" : "/me/username", {
         body: undo ? {} : { username },
       });
       invalidateAll();
-      setMe(result.user);
-      setUsername(result.user!.username);
+      setMe((current) => (current?.id === result.id ? { ...current, username: result.username } : current));
+      setUsername(result.username);
       return undo ? t("settings.usernameRestored") : t("settings.usernameChanged");
     });
   const submit = (event: FormEvent) => {

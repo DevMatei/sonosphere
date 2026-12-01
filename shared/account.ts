@@ -26,6 +26,7 @@ export type ProfileEdit = {
 };
 export type ProfileSaved = Session;
 export type ScrobblesCleared = { deleted: number };
+export type UsernameChanged = { id: number; username: string };
 export type UsernameStatus = {
   username: string;
   changeAfter: number;

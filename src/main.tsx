@@ -12,6 +12,7 @@ import {
   type FocusEvent,
   type FormEvent,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import { Theme } from "@astryxdesign/core/theme";
 import { LinkProvider } from "@astryxdesign/core/Link";
@@ -892,11 +893,12 @@ function App() {
   }, [themePref, ready]);
 
   // API responses depend on the viewer, so a change of viewer refetches everything.
-  const setMe = useCallback((m: Me | null) => {
+  const setMe = useCallback((value: SetStateAction<Me | null>) => {
     setMeRaw((prev) => {
+      const next = typeof value === "function" ? value(prev ?? null) : value;
       const previousId = prev === undefined ? boot?.user?.id : prev?.id;
-      if (previousId !== m?.id || (prev && prev.username !== m?.username)) invalidateAll();
-      return m;
+      if (previousId !== next?.id || (prev && prev.username !== next?.username)) invalidateAll();
+      return next;
     });
   }, []);
   const updateUnread = useCallback((userId: number, unread: number) => {

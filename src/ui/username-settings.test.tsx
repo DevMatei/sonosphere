@@ -2,7 +2,9 @@ import { afterAll, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
+import type { ComponentProps } from "react";
 import * as lib from "../lib";
+import * as kit from "../kit";
 import type { ApiError } from "../lib";
 import type { UsernameStatus } from "../../shared/account";
 import type { Me } from "../../shared/auth";
@@ -11,15 +13,26 @@ type Query = { data: UsernameStatus | null; error: ApiError | null; loading: boo
 let query: Query = { data: null, error: null, loading: false };
 
 const me = {
+  id: 7,
   username: "alice",
   usernameFont: "default",
   cosmetics: [],
 } as unknown as Me;
 const setMe = mock();
+const api = mock(async () => ({ id: me.id, username: "oldname" }));
+let undoClick: ComponentProps<typeof kit.Button>["onClick"];
 
+const Button = kit.Button;
+mock.module("../kit", () => ({
+  ...kit,
+  Button: (props: ComponentProps<typeof Button>) => {
+    if (props.children === "Undo username change") undoClick = props.onClick;
+    return <Button {...props} />;
+  },
+}));
 mock.module("../lib", () => ({
   ...lib,
-  api: mock(async () => ({ user: me })),
+  api,
   dateTime: () => "1 Dec 2026, 09:00",
   invalidateAll: mock(),
   useApi: () => ({ ...query, reload: () => {}, setData: () => {} }),
@@ -97,6 +110,24 @@ test("offers undo while the previous username is still reserved", () => {
   expect($("form").text()).toContain("1 Dec 2026, 09:00");
   const undo = $("form button").filter((_, button) => $(button).text() === "Undo username change");
   expect(undo.length).toBe(1);
+});
+
+test("undo merges the returned username into the latest state for the matching account", async () => {
+  query = {
+    data: status({ undo: { username: "oldname", expiresAt: Math.floor(Date.now() / 1000) + 3600 } }),
+    error: null,
+    loading: false,
+  };
+  render();
+  await undoClick!({} as Parameters<NonNullable<typeof undoClick>>[0]);
+  expect(api).toHaveBeenCalledWith("/me/username/undo", { body: {} });
+
+  const update = setMe.mock.lastCall![0] as (current: Me | null) => Me | null;
+  const latest = { ...me, unread: 2, dm: { unread: 3, requests: 1 }, impersonating: { by: "admin" } };
+  expect(update(latest)).toEqual({ ...latest, username: "oldname" });
+  const other = { ...latest, id: 8, username: "bob" };
+  expect(update(other)).toBe(other);
+  expect(update(null)).toBeNull();
 });
 
 test("an expired undo is not offered", () => {

@@ -8,7 +8,7 @@ import { db, transact } from "../db/client";
 import { confirmed, need, owner, poster } from "../guards";
 import { recordChange } from "./history";
 import { changeUsername, usernameStatus } from "./usernames";
-import type { UsernameStatus } from "../../shared/account";
+import type { UsernameChanged, UsernameStatus } from "../../shared/account";
 import { countryName } from "../../shared/countries";
 import { isLocale } from "../../shared/i18n/core";
 import { profileLinks } from "../../shared/profile-links";
@@ -33,20 +33,20 @@ export const router = new Router();
 
 router.get<UsernameStatus>("/api/me/username", (c) => usernameStatus(need(c)));
 
-router.post<MeResponse>("/api/me/username", async (c) => {
+router.post<UsernameChanged>("/api/me/username", async (c) => {
   const user = confirmed(poster(c));
   await throttle(`username-change:${user.id}`, 20, 3600);
   const updated = await changeUsername(user.id, c.actor ?? user, c.body.username);
   listeningProfileChanged(user.id);
-  return { user: await me(updated, c.actor?.id === user.id ? updated : c.actor) };
+  return { id: updated.id, username: updated.username };
 });
 
-router.post<MeResponse>("/api/me/username/undo", async (c) => {
+router.post<UsernameChanged>("/api/me/username/undo", async (c) => {
   const user = confirmed(poster(c));
   await throttle(`username-change:${user.id}`, 20, 3600);
   const updated = await changeUsername(user.id, c.actor ?? user, undefined, true);
   listeningProfileChanged(user.id);
-  return { user: await me(updated, c.actor?.id === user.id ? updated : c.actor) };
+  return { id: updated.id, username: updated.username };
 });
 
 router.patch<ProfileSaved>("/api/me", async (c) => {

@@ -7,6 +7,8 @@ import {
   useEffect,
   useReducer,
   useRef,
+  type Dispatch,
+  type SetStateAction,
   useSyncExternalStore,
 } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
@@ -380,7 +382,7 @@ export function useApi<T>(path: string | null) {
 
 type Auth = {
   me: Me | null;
-  setMe: (m: Me | null) => void;
+  setMe: Dispatch<SetStateAction<Me | null>>;
   updateUnread?: (userId: number, unread: number) => void;
   refresh: () => void;
 };
