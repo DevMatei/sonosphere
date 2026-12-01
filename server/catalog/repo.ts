@@ -197,27 +197,21 @@ async function heard(artistId: number, mbid: string): Promise<boolean | null> {
     .limit(1);
   if (conflict?.mbid === mbid) return false;
 
-  const batchSize = 2000;
-  let after: string | undefined;
-  // The catalog and MusicBrainz use separate database connections.
-  while (true) {
-    const recordings: { mbid: string }[] = await db
-      .select({ mbid: recordingMbids.mbid })
-      .from(recordingMbids)
-      .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
-      .where(and(eq(tracks.artistId, artistId), after === undefined ? undefined : gt(recordingMbids.mbid, after)))
-      .orderBy(asc(recordingMbids.mbid))
-      .limit(batchSize);
-    if (!recordings.length) break;
-
-    const confirmed = await creditsAny(
-      recordings.map((r) => r.mbid),
-      mbid
-    ).catch(() => null);
-    if (confirmed !== false) return confirmed;
-    if (recordings.length < batchSize) break;
-    after = recordings[recordings.length - 1]!.mbid;
-  }
+  const cap = 10_000;
+  const recordings = await db
+    .select({ mbid: recordingMbids.mbid })
+    .from(recordingMbids)
+    .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
+    .where(eq(tracks.artistId, artistId))
+    .orderBy(asc(recordingMbids.mbid))
+    .limit(cap + 1);
+  const confirmed = await creditsAny(
+    recordings.slice(0, cap).map((r) => r.mbid),
+    mbid
+  ).catch(() => null);
+  if (confirmed !== false) return confirmed;
+  // An incomplete sample cannot justify replacing the stored artist MBID.
+  if (recordings.length > cap) return null;
   await db
     .insert(artistMbidConflicts)
     .values({ artistId, mbid })
