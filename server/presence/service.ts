@@ -33,7 +33,6 @@ const HEARTBEAT_EVERY = 15 * 60_000;
 const KEEPALIVE_MAX_AGE = (SESSION_LIFE - HEARTBEAT_EVERY - 60_000) / 1000;
 const SYNC_DEBOUNCE = 1500;
 const SYNC_LEASE = 30_000;
-const DEADLINE_SWEEP_EVERY = 250;
 const MAX_RETRIES = 3;
 const REFRESH_BUFFER = 3600;
 const APP_NAME = "Sonosphere";
@@ -65,6 +64,8 @@ const pendingSyncs = new Map<number, PendingSync>();
 const expiries = new Map<number, number>();
 const chains = new Map<number, Promise<void>>();
 let syncingDuringSweep: Set<number> | undefined;
+let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+let nextDeadline = Infinity;
 
 function notify(userId: number) {
   publish("presence", JSON.stringify({ userId })).catch((e) =>
@@ -86,7 +87,9 @@ onListeningChange((userId) => {
 });
 
 function schedule(userId: number) {
-  pendingSyncs.set(userId, { at: performance.now() + SYNC_DEBOUNCE, keepAlive: false });
+  const at = performance.now() + SYNC_DEBOUNCE;
+  pendingSyncs.set(userId, { at, keepAlive: false });
+  wakeAt(at);
 }
 
 function scheduleCooldown(userId: number, retryAfter: number, keepAlive: boolean) {
@@ -94,29 +97,50 @@ function scheduleCooldown(userId: number, retryAfter: number, keepAlive: boolean
   const pending = pendingSyncs.get(userId);
   if (pending && pending.at <= at) return;
   pendingSyncs.set(userId, { at, keepAlive });
+  wakeAt(at);
 }
 
 function scheduleExpiry(userId: number, endAt: number) {
   const remaining = endAt * 1000 - Date.now();
   if (active && remaining > 0) {
-    expiries.set(userId, performance.now() + remaining);
+    const at = performance.now() + remaining;
+    expiries.set(userId, at);
+    wakeAt(at);
     return;
   }
   expiries.delete(userId);
 }
 
+function wakeAt(at: number) {
+  if (!active || at >= nextDeadline) return;
+  clearTimeout(deadlineTimer);
+  nextDeadline = at;
+  const delay = Math.max(0, Math.min(2_147_483_647, Math.ceil(at - performance.now())));
+  deadlineTimer = setTimeout(sweepDeadlines, delay);
+}
+
 function sweepDeadlines() {
+  deadlineTimer = undefined;
+  nextDeadline = Infinity;
   const time = performance.now();
+  let earliest = Infinity;
   for (const [userId, pending] of pendingSyncs) {
-    if (pending.at > time) continue;
+    if (pending.at > time) {
+      earliest = Math.min(earliest, pending.at);
+      continue;
+    }
     pendingSyncs.delete(userId);
     enqueue(userId, () => sync(userId, pending.keepAlive));
   }
   for (const [userId, deadline] of expiries) {
-    if (deadline > time) continue;
+    if (deadline > time) {
+      earliest = Math.min(earliest, deadline);
+      continue;
+    }
     expiries.delete(userId);
     enqueue(userId, () => sync(userId));
   }
+  wakeAt(earliest);
 }
 
 // one API conversation per listener at a time, so a heartbeat cannot overwrite a fresher sync;
@@ -457,7 +481,6 @@ async function hold() {
   g.__spinPresenceStop = stop;
   active = true;
   const beat = setInterval(() => sweep(true, run), HEARTBEAT_EVERY);
-  const deadlines = setInterval(sweepDeadlines, DEADLINE_SWEEP_EVERY);
   const held = (async () => {
     try {
       // resume whatever is playing right away, without waiting for the next play event
@@ -469,7 +492,9 @@ async function hold() {
     } finally {
       active = false;
       clearInterval(beat);
-      clearInterval(deadlines);
+      clearTimeout(deadlineTimer);
+      deadlineTimer = undefined;
+      nextDeadline = Infinity;
       pendingSyncs.clear();
       expiries.clear();
       running = false;
