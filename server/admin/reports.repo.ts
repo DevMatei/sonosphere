@@ -7,7 +7,14 @@ import { first, now } from "../util";
 import type { User } from "../users/repo";
 import { getJson, setJson } from "../kv";
 import { checkCanAct } from "./common";
-import { closeReportsTx, removeContentTx, reportTargetTx, snapshotOf } from "../moderation/repo";
+import {
+  closeReportsTx,
+  removeContentTx,
+  reportTargetKey as targetKey,
+  reportTargets,
+  reportTargetTx,
+  snapshotOf,
+} from "../moderation/repo";
 import { type AuditEntry, auditManyTx, auditTx } from "../site/audit";
 import { announceRemoved } from "../dm/service";
 import type { Removed } from "../dm/repo";
@@ -213,7 +220,6 @@ export async function resolve(
 }
 
 type Target = Pick<ReportRow, "targetType" | "targetId">;
-const targetKey = (r: Target) => `${r.targetType}:${r.targetId}`;
 const openTargets = (targets: Iterable<Target>) => {
   const matches = Array.from(targets, (r) =>
     and(eq(reports.targetType, r.targetType), eq(reports.targetId, r.targetId))
@@ -248,15 +254,7 @@ export async function dismissAll(me: User, ids: number[], why: string): Promise<
     }
     if (!targets.size) return 0;
 
-    const details = [];
-    for (const r of targets.values()) {
-      details.push({ r, target: await reportTargetTx(tx, r.targetType, r.targetId) });
-    }
-    const authorIds = details.flatMap(({ target }) => (target?.authorId ? [target.authorId] : []));
-    const authors = authorIds.length
-      ? await tx.select({ id: users.id }).from(users).where(inArray(users.id, authorIds))
-      : [];
-    const existingAuthors = new Set(authors.map(({ id }) => id));
+    const { live, authors } = await reportTargets(targets.values(), tx);
 
     const closed = await tx
       .update(reports)
@@ -272,10 +270,11 @@ export async function dismissAll(me: User, ids: number[], why: string): Promise<
     await auditManyTx(
       tx,
       me,
-      details.map(({ r, target }) => {
+      [...targets].map(([key, r]) => {
+        const target = live.get(key) ?? null;
         const authorId = target?.authorId ?? null;
-        const subjectId = authorId && existingAuthors.has(authorId) ? authorId : null;
-        return reportAudit(r, "dismiss", why, counts.get(targetKey(r)) ?? 0, target, subjectId);
+        const subjectId = authorId && authors.has(authorId) ? authorId : null;
+        return reportAudit(r, "dismiss", why, counts.get(key) ?? 0, target, subjectId);
       })
     );
     return closed.length;
