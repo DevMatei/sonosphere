@@ -57,6 +57,12 @@ export default {
   importCancelled: "The import from {what} was cancelled.",
   importCancelledAfter: "The import from {what} was cancelled after {items}.",
   uploadPending: "An upload is pending. Keep its tab open, or cancel it to start over.",
+  uploadReady: "The upload from {what} is complete. Resume to start importing.",
+  uploadRestartFile:
+    "The upload from {what} is incomplete. If it's no longer uploading in another tab, cancel it and choose the file again.",
+  uploadRestartLastfm:
+    "The upload from {what} is incomplete. If it's no longer uploading in another tab, cancel it and start a new Last.fm import.",
+  resumeImport: "Resume import",
   cancelImport: "Cancel import",
   matching: "Matching {what} to the catalogue…",
   waitingToStart: "Waiting to start importing {what}…",

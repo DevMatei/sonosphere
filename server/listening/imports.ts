@@ -540,8 +540,14 @@ export function startImports() {
 
 export const router = new Router();
 
+async function uploadComplete(job: Pick<ImportJob, "id" | "total">) {
+  const [have] = await db.select({ c: count() }).from(importChunks).where(eq(importChunks.jobId, job.id));
+  return (have?.c ?? 0) >= Math.ceil(job.total / IMPORT_CHUNK);
+}
+
 router.get<ImportState>("/api/import", async (c) => {
   const j = await latest(need(c).id);
+  if (j?.status === "uploading") return { job: shown(j), uploadReady: await uploadComplete(j) };
   return { job: j ? shown(j) : null };
 });
 
@@ -603,8 +609,7 @@ router.post<{ ok: true }>(
 router.post<ImportState>("/api/import/:id/start", async (c) => {
   const j = await ownJob(need(c).id, c.params[0]);
   if (j.status !== "uploading") return { job: shown(j) };
-  const [have] = await db.select({ c: count() }).from(importChunks).where(eq(importChunks.jobId, j.id));
-  if ((have?.c ?? 0) < Math.ceil(j.total / IMPORT_CHUNK)) bad("fileNotFullyUploaded");
+  if (!(await uploadComplete(j))) bad("fileNotFullyUploaded");
   const [started] = await db
     .update(importJobs)
     .set({ status: "queued", updatedAt: now() })

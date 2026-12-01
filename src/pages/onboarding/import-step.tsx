@@ -7,13 +7,13 @@ import { Button, Input } from "../../kit";
 import { importLastfm } from "../../lastfm-import";
 import { api, num } from "../../lib";
 import { useAction } from "../../ui/base";
-import { active, ImportReading, useImportJob } from "../import";
+import { active, ImportReading, ImportUploadRecovery, useImportJob } from "../import";
 import { Rise, Stage } from "./parts";
 
 type Transfer = { label: string; done: number; total: number };
 
 function useImporter(onStart: () => void) {
-  const [job, setJob, statusNote] = useImportJob();
+  const [job, setJob, statusNote, uploadReady, reloadJob] = useImportJob();
   const [transfer, setTransfer] = useState<Transfer | null>(null);
   const [parsing, setParsing] = useState(false);
   const [selection, setSelection] = useState<{ name: string; preview: ImportPreview } | null>(null);
@@ -48,6 +48,9 @@ function useImporter(onStart: () => void) {
           begin(next);
         });
         setJob(result.job);
+      } catch (error) {
+        reloadJob();
+        throw error;
       } finally {
         setTransfer(null);
       }
@@ -74,6 +77,9 @@ function useImporter(onStart: () => void) {
         await upload(selection.preview);
         fileImport.clear();
         setSelection(null);
+      } catch (error) {
+        reloadJob();
+        throw error;
       } finally {
         setTransfer(null);
         confirming.current = false;
@@ -84,24 +90,30 @@ function useImporter(onStart: () => void) {
   const upload = async ({ kind, total }: ImportPreview) => {
     const { job: created } = await api<ImportState>("/import", { body: { kind, total } });
     setJob(created);
-    try {
-      for (let n = 0; n * IMPORT_CHUNK < total; n++) {
-        const end = (n + 1) * IMPORT_CHUNK;
-        const rows = await fileImport.chunk(n);
-        await api(`/import/${created!.id}/chunk`, { body: { n, rows } });
-        setTransfer({ label: t("onboarding.uploading"), done: Math.min(end, total), total });
-      }
-      const result = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
-      setJob(result.job);
-    } catch (error) {
-      await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
-        .then((r) => setJob(r.job))
-        .catch(() => setJob(created));
-      throw error;
+    for (let n = 0; n * IMPORT_CHUNK < total; n++) {
+      const end = (n + 1) * IMPORT_CHUNK;
+      const rows = await fileImport.chunk(n);
+      await api(`/import/${created!.id}/chunk`, { body: { n, rows } });
+      setTransfer({ label: t("onboarding.uploading"), done: Math.min(end, total), total });
     }
+    const result = await api<ImportState>(`/import/${created!.id}/start`, { body: {} });
+    setJob(result.job);
   };
 
-  return { job, statusNote, transfer, busy, parsing, selection, action, fromLastfm, fromFile, confirmFile };
+  return {
+    job,
+    setJob,
+    uploadReady,
+    statusNote,
+    transfer,
+    busy,
+    parsing,
+    selection,
+    action,
+    fromLastfm,
+    fromFile,
+    confirmFile,
+  };
 }
 
 function ImportStatus({
@@ -289,7 +301,19 @@ export default function ImportStep({
   onNext: () => void;
 }) {
   const importer = useImporter(onStart);
+  const recovery = importer.job?.status === "uploading" && !importer.action.busy && (
+    <ImportUploadRecovery job={importer.job} ready={importer.uploadReady} onChange={importer.setJob} />
+  );
   if (!visible) {
+    if (recovery) {
+      return (
+        <>
+          {recovery}
+          {importer.statusNote}
+          {importer.action.note}
+        </>
+      );
+    }
     return <ImportStatus job={importer.job} transfer={importer.transfer} error={importer.action.error} />;
   }
   return (
@@ -312,6 +336,7 @@ export default function ImportStep({
         {importer.parsing && <ImportReading />}
         {importer.statusNote}
         {importer.action.note}
+        {recovery}
       </Rise>
       <Rise i={3} className="ob-actions">
         <Button kind="btn outline-invert" type="button" onClick={onNext} disabled={importer.action.busy}>

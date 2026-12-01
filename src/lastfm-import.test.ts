@@ -158,3 +158,23 @@ test("downloads ahead of a slow upload with one waiting chunk and starts only af
   expect(chunks).toEqual([0, 1, 2]);
   expect(started).toBe(true);
 });
+
+test("preserves the staged upload if Last.fm import finalization fails", async () => {
+  fetchMock = fixture([
+    Response.json({
+      lovedtracks: {
+        "@attr": { page: "1", total: "1", totalPages: "1" },
+        track: { artist: "Band", name: "Song", date: { uts: "1700000000" } },
+      },
+    }),
+    Response.json({ job: { id: 9 } }),
+    Response.json({}),
+    new Response(null, { status: 503 }),
+  ]);
+  await expect(importLastfm("listener", "loved", signal(), ignoreProgress)).rejects.toThrow();
+  expect(fetchMock.mock.calls.slice(1).map(([path]) => path)).toEqual([
+    "/api/import",
+    "/api/import/9/chunk",
+    "/api/import/9/start",
+  ]);
+});

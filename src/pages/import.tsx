@@ -3,7 +3,7 @@ import { SPOTIFY_MIN_SECONDS, type ImportPreview } from "../../shared/import-wor
 import { IMPORT_CHUNK, type ImportJob, type ImportRow, type ImportState } from "../../shared/imports";
 import { Spinner } from "../icons";
 import { Button, Input, Select } from "../kit";
-import { importLastfm, type LastfmKind } from "../lastfm-import";
+import { CANCEL_LASTFM_DOWNLOAD, importLastfm, type LastfmKind } from "../lastfm-import";
 import { api, dateTime, num, TITLES, useTitle } from "../lib";
 import { t, tx } from "../i18n";
 import { Section, useAction } from "../ui/base";
@@ -14,6 +14,7 @@ export const active = (j: ImportJob | null | undefined) => !!j && ["uploading", 
 // Polls every two seconds while an import is running on the server.
 export function useImportJob() {
   const [job, setShown] = useState<ImportJob | null | undefined>(undefined);
+  const [readyId, setReadyId] = useState<number>();
   const [failed, setFailed] = useState(false);
   const seq = useRef(0);
   const polling = useRef(false);
@@ -21,6 +22,7 @@ export function useImportJob() {
   const setJob = (next: ImportJob | null) => {
     seq.current++;
     setShown(next);
+    setReadyId(undefined);
     setFailed(false);
   };
   const load = () => {
@@ -32,6 +34,7 @@ export function useImportJob() {
         (r) => {
           if (n !== seq.current) return;
           setShown(r.job);
+          setReadyId(r.uploadReady ? r.job?.id : undefined);
           setFailed(false);
         },
         () => {
@@ -58,7 +61,7 @@ export function useImportJob() {
       </Button>
     </p>
   ) : null;
-  return [job, setJob, note] as const;
+  return [job, setJob, note, readyId === job?.id && readyId !== undefined, load] as const;
 }
 
 function importSource(job: ImportJob) {
@@ -149,6 +152,44 @@ async function uploadChunks(
   }
 }
 
+export function ImportUploadRecovery({
+  job,
+  ready,
+  onChange,
+}: {
+  job: ImportJob;
+  ready: boolean;
+  onChange: (job: ImportJob | null) => void;
+}) {
+  const action = useAction({ immediate: true });
+  const recover = (resume: boolean) =>
+    action.run(async () => {
+      const result = resume
+        ? await api<ImportState>(`/import/${job.id}/start`, { body: {} })
+        : await api<ImportState>(`/import/${job.id}`, { method: "DELETE" });
+      onChange(result.job);
+    });
+  const message = ready
+    ? "player.uploadReady"
+    : job.lastfmUser
+      ? "player.uploadRestartLastfm"
+      : "player.uploadRestartFile";
+  return (
+    <div className="import-progress">
+      <p role="status">{t(message, { what: importSource(job) })}</p>
+      {ready && (
+        <Button kind="btn small" type="button" disabled={action.busy} onClick={() => recover(true)}>
+          {t("player.resumeImport")}
+        </Button>
+      )}{" "}
+      <Button kind="btn ghost small" type="button" disabled={action.busy} onClick={() => recover(false)}>
+        {t("player.cancelImport")}
+      </Button>
+      {action.note}
+    </div>
+  );
+}
+
 function ImportProgress({ job, onCancel }: { job: ImportJob; onCancel: () => void }) {
   const what = importSource(job);
   const pct = job.total ? Math.min(100, Math.round((job.done / job.total) * 100)) : 0;
@@ -227,7 +268,7 @@ function ImportProgress({ job, onCancel }: { job: ImportJob; onCancel: () => voi
 
 export function ImportPage() {
   useTitle(TITLES.import);
-  const [job, setJob, statusNote] = useImportJob();
+  const [job, setJob, statusNote, uploadReady, reloadJob] = useImportJob();
   const [username, setUsername] = useState("");
   const [kind, setKind] = useState<LastfmKind>("both");
   const [download, setDownload] = useState<{ done: number; total: number } | null>(null);
@@ -272,6 +313,7 @@ export function ImportPage() {
         });
         setJob(result.job);
       } catch (error) {
+        reloadJob();
         if (!aborter.signal.aborted) throw error;
       } finally {
         controller.current = null;
@@ -305,19 +347,21 @@ export function ImportPage() {
     if (!parsed || busy || upload.current) return;
     const aborter = new AbortController();
     const { signal } = aborter;
+    setProgress("");
     setUploading(true);
     const done = imp
       .run(async () => {
         const { total } = parsed;
-        const { job: created } = await api<ImportState>("/import", { body: { kind: what, total } });
-        upload.current!.id = created!.id;
-        setJob(created);
         try {
-          await uploadChunks(`/import/${created!.id}/chunk`, total, fileImport.chunk, signal, (done) => {
+          const { job: created } = await api<ImportState>("/import", { body: { kind: what, total } });
+          if (!created) throw new Error(t("player.uploadFailed"));
+          upload.current!.id = created.id;
+          setJob(created);
+          await uploadChunks(`/import/${created.id}/chunk`, total, fileImport.chunk, signal, (done) => {
             setProgress(t("player.uploadingOf", { done: num(done), total: num(total) }));
           });
           signal.throwIfAborted();
-          const started = await api<ImportState>(`/import/${created!.id}/start`, { body: {}, signal });
+          const started = await api<ImportState>(`/import/${created.id}/start`, { body: {}, signal });
           signal.throwIfAborted();
           setJob(started.job);
           fileImport.clear();
@@ -326,14 +370,12 @@ export function ImportPage() {
           if (fileInput.current) fileInput.current.value = "";
         } catch (error) {
           if (signal.aborted) return;
+          reloadJob();
           if (error instanceof ImportReadError) {
             setParsed(null);
             setProgress("");
             if (fileInput.current) fileInput.current.value = "";
           }
-          await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
-            .then((r) => setJob(r.job))
-            .catch(() => setJob(created));
           throw error;
         }
       })
@@ -350,21 +392,26 @@ export function ImportPage() {
         <h1 className="page-title">{t("player.importTitle")}</h1>
         <div className="import-status">
           {statusNote}
-          {job && !download && (
-            <ImportProgress
-              job={job}
-              onCancel={() =>
-                cancel.run(async () => {
-                  const pending = upload.current;
-                  if (pending?.id === job.id) {
-                    pending.controller.abort();
-                    await pending.done;
-                  }
-                  const result = await api<ImportState>(`/import/${job.id}`, { method: "DELETE" });
-                  setJob(result.job);
-                })
-              }
-            />
+          {job?.status === "uploading" && !uploading && !download ? (
+            <ImportUploadRecovery job={job} ready={uploadReady} onChange={setJob} />
+          ) : (
+            job &&
+            !download && (
+              <ImportProgress
+                job={job}
+                onCancel={() =>
+                  cancel.run(async () => {
+                    const pending = upload.current;
+                    if (pending?.id === job.id) {
+                      pending.controller.abort();
+                      await pending.done;
+                    }
+                    const result = await api<ImportState>(`/import/${job.id}`, { method: "DELETE" });
+                    setJob(result.job);
+                  })
+                }
+              />
+            )
           )}
           {cancel.note}
         </div>
@@ -413,7 +460,11 @@ export function ImportPage() {
                     max={download.total}
                   />
                 )}
-                <Button kind="btn ghost small" type="button" onClick={() => controller.current?.abort()}>
+                <Button
+                  kind="btn ghost small"
+                  type="button"
+                  onClick={() => controller.current?.abort(CANCEL_LASTFM_DOWNLOAD)}
+                >
                   {t("player.cancelDownload")}
                 </Button>
               </div>

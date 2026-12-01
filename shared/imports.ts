@@ -21,6 +21,6 @@ export type ImportJob = {
   createdAt: number;
   updatedAt: number;
 };
-export type ImportState = { job: ImportJob | null };
+export type ImportState = { job: ImportJob | null; uploadReady?: boolean };
 export const IMPORT_MAX = 3_000_000;
 export const IMPORT_CHUNK = 1_000;

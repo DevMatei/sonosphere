@@ -3,6 +3,7 @@ import { api, num } from "./lib";
 import { t } from "./i18n";
 
 export type LastfmKind = "both" | "scrobbles" | "loved";
+export const CANCEL_LASTFM_DOWNLOAD = Symbol("cancel Last.fm download");
 type Row = { artist: string; track: string; album: string; timestamp?: number };
 type Text = string | { "#text"?: string; name?: string };
 type Track = {
@@ -152,10 +153,11 @@ export async function importLastfm(
   } catch (error) {
     transfer.abort(error);
     await uploading?.catch(() => {});
-    // Allow a new attempt without waiting for an incomplete upload to expire.
-    const current = await api<ImportState>("/import").catch(() => null);
-    if (current?.job?.id === job.id && current.job.status === "uploading")
-      await api(`/import/${job.id}`, { method: "DELETE" }).catch(() => {});
+    if (signal.reason === CANCEL_LASTFM_DOWNLOAD) {
+      const current = await api<ImportState>("/import").catch(() => null);
+      if (current?.job?.id === job.id && current.job.status === "uploading")
+        await api(`/import/${job.id}`, { method: "DELETE" }).catch(() => {});
+    }
     throw error;
   } finally {
     signal.removeEventListener("abort", stop);
