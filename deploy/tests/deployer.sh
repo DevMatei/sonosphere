@@ -19,6 +19,8 @@ case "$*" in
   *ls-remote*sonosphere-fm/sonosphere*) printf '%s\trefs/heads/main\n' "${main_head:-candidate}";;
   *ls-remote*) ;;
   'rev-parse --verify docs^') echo candidate;;
+  *'ls-tree '*deploy/deployer) echo fixture-tree;;
+  *'hash-object --stdin') cat >/dev/null; echo fixture-deployer;;
   'diff --quiet --no-renames candidate docs -- '*) [ "$scenario" = docs_only ];;
   *'log -1'*) echo 'candidate: fixture';;
   *diff*) [ "$scenario" = no_migrations ];;
@@ -61,6 +63,11 @@ case "$*" in
       touch "$fixture/reload_failed"
       exit 1
     fi;;
+  'compose '*'build -q --build-arg DEPLOYER_REVISION=fixture-deployer deployer')
+    if [ "$scenario" = deployer_retry ] && [ ! -e "$fixture/deployer_failed" ]; then
+      touch "$fixture/deployer_failed"
+      exit 1
+    fi;;
   'tag sonosphere:candidate sonosphere:live') echo candidate > "$fixture/live";;
   'tag previous-image sonosphere:live') echo previous-image > "$fixture/live";;
   'run -d --rm '*sonosphere-deployer*'up -d deployer')
@@ -80,17 +87,21 @@ run_poll() {
   test "$status" = "$1"
 }
 
-for scenario in backup_failure preflight_failure unhealthy_replica unwritable_marker wrong_marker same_sha no_migrations migrations docs_only pending_release post_reload_failure; do
+for scenario in backup_failure preflight_failure unhealthy_replica unwritable_marker wrong_marker same_sha no_migrations migrations docs_only pending_release post_reload_failure deployer_retry; do
   export scenario
   export main_head=candidate
+  unset DEPLOYER_REVISION
   echo "Deploy fixture: $scenario"
   : > "$fixture/calls"
   echo previous-image > "$fixture/live"
   rm -f "$fixture/source/"{deployed,deploy.deployed} "$fixture/source/state/"{deploy.failed,deploy.retry,deploy.attempts}
   rm -f "$fixture/source/state/"post.*
+  rm -f "$fixture/source/state/"deployer.*
   case "$scenario" in
     docs_only|pending_release) main_head=docs;;
-    same_sha) echo candidate > "$fixture/source/deployed";;
+    same_sha)
+      echo candidate > "$fixture/source/deployed"
+      export DEPLOYER_REVISION=fixture-deployer;;
     no_migrations|migrations) echo previous > "$fixture/source/deployed";;
     wrong_marker) echo candidate > "$fixture/source/deploy.deployed";;
     unwritable_marker) mkdir "$fixture/source/deployed";;
@@ -130,10 +141,11 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       no_call 'up -d deployer';;
     wrong_marker)
       test "$(cat "$fixture/source/deployed")" = candidate
-      assert_call 'build -q deployer'
+      assert_call 'build -q --build-arg DEPLOYER_REVISION=fixture-deployer deployer'
       assert_call 'run -d --rm -v /run/user/1001/docker.sock:/var/run/docker.sock'
       assert_call 'up -d deployer'
       : > "$fixture/calls"
+      export DEPLOYER_REVISION=fixture-deployer
       run_poll 0
       test ! -s "$fixture/calls";;
     same_sha) test ! -s "$fixture/calls";;
@@ -169,6 +181,22 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       no_call 'pull -q'
       no_call '/deploy/backup.sh deploy'
       test ! -e "$fixture/source/state/post.pending";;
+    deployer_retry)
+      test "$(cat "$fixture/source/deployed")" = candidate
+      test "$(cat "$fixture/source/state/deployer.failed")" = fixture-deployer
+      no_call 'up -d deployer'
+      echo 0 > "$fixture/source/state/deployer.retry"
+      : > "$fixture/calls"
+      run_poll 0
+      assert_call 'up -d deployer'
+      no_call 'pull -q'
+      test "$(cat "$fixture/source/state/deployer.attempts")" = 2
+      : > "$fixture/calls"
+      export DEPLOYER_REVISION=fixture-deployer
+      run_poll 0
+      test "$(cat "$fixture/source/deployer.deployed")" = fixture-deployer
+      test ! -e "$fixture/source/state/deployer.failed"
+      test ! -s "$fixture/calls";;
   esac
   case "$scenario" in
     backup_failure|preflight_failure|unhealthy_replica)

@@ -284,10 +284,27 @@ deploy() {
   notify 5763719 "Deployed $what in $(( $(date +%s) - started ))s"
   retire
   post_release "$head"
-  # A container can't replace itself, so a throwaway one does it.
-  $COMPOSE build -q deployer && docker run -d --rm -v /run/user/1001/docker.sock:/var/run/docker.sock -v $A:$A \
-    sonosphere-deployer $COMPOSE up -d deployer > /dev/null
 }
+
+upgrade_deployer() (
+  [ -n "$1" ] || return 0
+  files=$(git -C "$SRC" ls-tree "$1" -- compose.yaml deploy/deployer) || return 1
+  [ -n "$files" ] || return 1
+  revision=$(printf '%s\n' "$files" | git -C "$SRC" hash-object --stdin) || return 1
+  [ "$revision" != "${DEPLOYER_REVISION:-}" ] || return 0
+  waiting_to_retry deployer "$revision" && return 0
+  # Only the replacement can confirm startup and clear these retries.
+  mark_failed deployer "$revision"
+  if ! {
+    git -C "$SRC" checkout -q --detach "$1" &&
+      $COMPOSE build -q --build-arg "DEPLOYER_REVISION=$revision" deployer &&
+      docker run -d --rm -v /run/user/1001/docker.sock:/var/run/docker.sock -v "$A:$A" \
+        sonosphere-deployer $COMPOSE up -d deployer
+  } > "$STATE/deployer.log" 2>&1; then
+    cat "$STATE/deployer.log"
+    notify 15548997 "Deployer upgrade failed" "$STATE/deployer.log"
+  fi
+)
 
 deploy_bot() {
   head=$1
@@ -347,6 +364,9 @@ release_candidate() (
 )
 
 rmdir "$A/data/database-restart.handled" 2>/dev/null || true
+if [ -n "${DEPLOYER_REVISION:-}" ]; then
+  mark_deployed deployer "$DEPLOYER_REVISION"
+fi
 while true; do
   pause=10
   restart_database_if_requested
@@ -369,7 +389,9 @@ while true; do
       [ $(( $(date +%s) - waiting_since )) -lt 300 ] && pause=1
     fi
   fi
-  post_release "$(cat "$A/deployed" 2>/dev/null)"
+  live=$(cat "$A/deployed" 2>/dev/null)
+  post_release "$live"
+  upgrade_deployer "$live"
   bot=$(git ls-remote "$BOT_REPO" refs/heads/main | cut -f1)
   if [ -s $A/bot.env ] && [ -n "$bot" ] && [ "$bot" != "$(cat $A/bot.deployed 2>/dev/null)" ] && ! waiting_to_retry bot "$bot"; then
     deploy_bot "$bot"
