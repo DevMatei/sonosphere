@@ -103,6 +103,7 @@ type Connection = {
   closed?: boolean;
 };
 const connections = new Map<number, Set<Connection>>();
+const connectionsByIp = new Map<string, number>();
 const socketConnections = new Map<ServerWebSocket<SocketData>, Connection>();
 
 function errorResponse(error: unknown) {
@@ -139,9 +140,7 @@ async function requestUser(req: Request): Promise<User> {
 }
 
 function checkCapacity(ip: string) {
-  let count = 0;
-  for (const set of connections.values()) for (const c of set) if (c.ip === ip) count++;
-  if (count >= MAX_PER_IP) throw new HttpError(429, "tooManyLiveConnections", 30);
+  if ((connectionsByIp.get(ip) ?? 0) >= MAX_PER_IP) throw new HttpError(429, "tooManyLiveConnections", 30);
 }
 
 function originOf(req: Request) {
@@ -174,8 +173,11 @@ function remove(c: Connection) {
   if (c.closed) return;
   c.closed = true;
   const set = connections.get(c.userId);
-  set?.delete(c);
-  if (!set?.size) connections.delete(c.userId);
+  if (!set?.delete(c)) return;
+  if (!set.size) connections.delete(c.userId);
+  const count = connectionsByIp.get(c.ip) ?? 0;
+  if (count <= 1) connectionsByIp.delete(c.ip);
+  else connectionsByIp.set(c.ip, count - 1);
 }
 
 function attach(c: Connection) {
@@ -183,6 +185,7 @@ function attach(c: Connection) {
   const set = connections.get(c.userId) ?? new Set<Connection>();
   set.add(c);
   connections.set(c.userId, set);
+  connectionsByIp.set(c.ip, (connectionsByIp.get(c.ip) ?? 0) + 1);
   void refresh(c);
 }
 
