@@ -654,13 +654,14 @@ test("startPresence follows the chosen activity type and custom status", async (
   state.playing = [
     row(701, { activityType: "playing" }, playing({ trackId: 71 })),
     row(702, { activityType: "watching" }, playing({ trackId: 72 })),
-    row(703, { activityType: "custom", customStatus: "vibing" }, playing({ trackId: 73 })),
-    row(704, { activityType: "custom", customStatus: "" }, playing({ trackId: 74 })),
+    row(703, { activityType: "scrobbling" }, playing({ trackId: 73 })),
+    row(704, { activityType: "custom", customStatus: "vibing" }, playing({ trackId: 74 })),
+    row(705, { activityType: "custom", customStatus: "" }, playing({ trackId: 75 })),
   ];
-  state.done = () => state.creates.length >= 4;
+  state.done = () => state.creates.length >= 5;
 
   service.startPresence();
-  await waitFor(() => state.creates.length >= 4);
+  await waitFor(() => state.creates.length >= 5);
   await finishHold();
 
   const activities = state.creates.map(({ activity }) => activity);
@@ -668,11 +669,14 @@ test("startPresence follows the chosen activity type and custom status", async (
   expect(playingActivity).toMatchObject({ name: "Sonosphere", details: "Song", state: "Artist" });
   const watchingActivity = activities.find((activity) => activity.type === 3)!;
   expect(watchingActivity).toMatchObject({ name: "Sonosphere", details: "Song", state: "Artist" });
-  const customActivity = activities.find((activity) => activity.type === 4)!;
-  expect(customActivity).toMatchObject({ name: "Custom Status", state: "vibing" });
-  expect(customActivity.details).toBeUndefined();
-  expect(customActivity.timestamps).toBeUndefined();
-  const fallbackActivity = activities.filter((activity) => activity.type === 4).find((a) => a.state === "Sonosphere")!;
+  const scrobblingActivity = activities.find((activity) => activity.state === "Scrobbling to Sonosphere")!;
+  expect(scrobblingActivity).toMatchObject({ type: 4, name: "Custom Status", details: "Song" });
+  expect(scrobblingActivity.assets).toMatchObject({ large_image: `${SITE}/api/image/cover` });
+  const customActivity = activities.find((activity) => activity.state === "vibing")!;
+  expect(customActivity).toMatchObject({ type: 4, name: "Custom Status", details: "Song" });
+  expect(customActivity.assets).toMatchObject({ large_image: `${SITE}/api/image/cover`, small_image: "asset-id" });
+  expect(customActivity.timestamps).toMatchObject({ start: String((T - 30) * 1000) });
+  const fallbackActivity = activities.find((activity) => activity.type === 4 && activity.state === "Sonosphere")!;
   expect(fallbackActivity).toBeDefined();
 });
 

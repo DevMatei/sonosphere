@@ -315,6 +315,7 @@ export default {
   presenceActivityListening: "Listening",
   presenceActivityPlaying: "Playing",
   presenceActivityWatching: "Watching",
+  presenceActivityScrobbling: "Scrobbling to Sonosphere",
   presenceActivityCustom: "Custom status",
   presenceCustomStatus: "Custom status text",
   presenceCustomStatusPlaceholder: "What you're doing",

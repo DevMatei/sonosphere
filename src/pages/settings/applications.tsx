@@ -507,6 +507,7 @@ const PRESENCE_ACTIVITY_LABELS: Record<PresenceActivityType, MessageKey> = {
   listening: "settings.presenceActivityListening",
   playing: "settings.presenceActivityPlaying",
   watching: "settings.presenceActivityWatching",
+  scrobbling: "settings.presenceActivityScrobbling",
   custom: "settings.presenceActivityCustom",
 };
 
@@ -644,67 +645,64 @@ function DiscordSettings() {
                     }}
                   />
                 </label>
-                {link.activityType === "custom" ? (
+                {link.activityType === "custom" && (
                   <CustomStatusField
                     value={link.customStatus}
                     disabled={pact.busy}
                     onSave={(customStatus) => savePresence({ customStatus })}
                   />
-                ) : (
-                  <>
-                    <label>
-                      {t("settings.presenceDetails")}
-                      <Select
-                        label={t("settings.presenceDetails")}
-                        value={link.details}
-                        disabled={pact.busy}
-                        options={PRESENCE_DETAILS.map((v) => [v, t(PRESENCE_DETAIL_LABELS[v])])}
-                        onChange={(v) => {
-                          const details = PRESENCE_DETAILS.find((option) => option === v);
-                          if (details) savePresence({ details });
-                        }}
-                      />
-                    </label>
-                    {link.details === "trackArtist" && (
-                      <label>
-                        {t("settings.presenceLayout")}
-                        <Select
-                          label={t("settings.presenceLayout")}
-                          value={link.layout}
-                          disabled={pact.busy}
-                          options={PRESENCE_LAYOUTS.map((v) => [v, t(PRESENCE_LAYOUT_LABELS[v])])}
-                          onChange={(v) => {
-                            const layout = PRESENCE_LAYOUTS.find((option) => option === v);
-                            if (layout) savePresence({ layout });
-                          }}
-                        />
-                      </label>
-                    )}
-                    <label>
-                      {t("settings.presenceImage")}
-                      <Select
-                        label={t("settings.presenceImage")}
-                        value={link.image}
-                        disabled={pact.busy}
-                        onChange={(v) => {
-                          if (v === "album" || v === "logo") savePresence({ image: v });
-                        }}
-                        options={[
-                          ["album", t("settings.presenceImageAlbum")],
-                          ["logo", t("settings.presenceImageLogo")],
-                        ]}
-                      />
-                    </label>
-                    <CheckOption
-                      title={t("settings.presenceBranding")}
-                      checked={link.branding}
-                      disabled={pact.busy}
-                      onChange={(branding) => savePresence({ branding })}
-                    >
-                      {t("settings.presenceBrandingHint")}
-                    </CheckOption>
-                  </>
                 )}
+                <label>
+                  {t("settings.presenceDetails")}
+                  <Select
+                    label={t("settings.presenceDetails")}
+                    value={link.details}
+                    disabled={pact.busy}
+                    options={PRESENCE_DETAILS.map((v) => [v, t(PRESENCE_DETAIL_LABELS[v])])}
+                    onChange={(v) => {
+                      const details = PRESENCE_DETAILS.find((option) => option === v);
+                      if (details) savePresence({ details });
+                    }}
+                  />
+                </label>
+                {link.details === "trackArtist" && (
+                  <label>
+                    {t("settings.presenceLayout")}
+                    <Select
+                      label={t("settings.presenceLayout")}
+                      value={link.layout}
+                      disabled={pact.busy}
+                      options={PRESENCE_LAYOUTS.map((v) => [v, t(PRESENCE_LAYOUT_LABELS[v])])}
+                      onChange={(v) => {
+                        const layout = PRESENCE_LAYOUTS.find((option) => option === v);
+                        if (layout) savePresence({ layout });
+                      }}
+                    />
+                  </label>
+                )}
+                <label>
+                  {t("settings.presenceImage")}
+                  <Select
+                    label={t("settings.presenceImage")}
+                    value={link.image}
+                    disabled={pact.busy}
+                    onChange={(v) => {
+                      if (v === "album" || v === "logo") savePresence({ image: v });
+                    }}
+                    options={[
+                      ["album", t("settings.presenceImageAlbum")],
+                      ["logo", t("settings.presenceImageLogo")],
+                    ]}
+                  />
+                </label>
+                <CheckOption
+                  title={t("settings.presenceBranding")}
+                  checked={link.branding}
+                  disabled={pact.busy}
+                  onChange={(branding) => savePresence({ branding })}
+                >
+                  {t("settings.presenceBrandingHint")}
+                </CheckOption>
               </>
             )}
             <div className="row">

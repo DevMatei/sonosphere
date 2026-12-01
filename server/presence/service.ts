@@ -209,26 +209,24 @@ function logoImage(): Promise<string> {
 
 const activityText = (s: string, max = TEXT_LIMIT) => s.slice(0, max).toWellFormed();
 
-const ACTIVITY_TYPES = { listening: 2, playing: 0, watching: 3 } as const;
+const ACTIVITY_TYPES: Record<PresencePreferences["activityType"], number> = {
+  listening: 2,
+  playing: 0,
+  watching: 3,
+  scrobbling: 4,
+  custom: 4,
+};
 
 async function activityOf(
   p: repo.PlayingLink["playing"],
   startedAt: number,
   prefs: PresencePreferences
 ): Promise<api.Activity> {
-  if (prefs.activityType === "custom") {
-    return {
-      type: 4,
-      name: "Custom Status",
-      application_id: api.CLIENT_ID,
-      platform: "desktop",
-      state: activityText(prefs.customStatus.trim() || APP_NAME),
-    };
-  }
+  const custom = prefs.activityType === "custom" || prefs.activityType === "scrobbling";
 
   const a: api.Activity = {
     type: ACTIVITY_TYPES[prefs.activityType],
-    name: APP_NAME,
+    name: custom ? "Custom Status" : APP_NAME,
     application_id: api.CLIENT_ID,
     platform: "desktop",
     timestamps: {
@@ -237,7 +235,12 @@ async function activityOf(
     },
   };
 
-  if (prefs.details === "artist") a.details = activityText(p.artist);
+  if (custom) {
+    a.details = prefs.details === "artist" ? activityText(p.artist) : activityText(p.title);
+    a.state = activityText(
+      prefs.activityType === "scrobbling" ? "Scrobbling to Sonosphere" : prefs.customStatus.trim() || APP_NAME
+    );
+  } else if (prefs.details === "artist") a.details = activityText(p.artist);
   else if (prefs.details === "track") a.details = activityText(p.title);
   else if (prefs.layout === "inline") {
     const separator = " · ";
