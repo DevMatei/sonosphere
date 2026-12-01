@@ -160,4 +160,5 @@ export default {
   editPost: "Rediģējiet savu ierakstu",
   saveEdit: "Saglabāt",
   earlierFailed: "Neizdevās ielādēt iepriekšējās ziņas.",
+  newMessagesBelow: "Jaunās ziņas zemāk",
 } satisfies Translation<typeof en>;

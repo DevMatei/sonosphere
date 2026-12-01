@@ -167,4 +167,5 @@ export default {
   editPost: "Відредагувати свій допис",
   saveEdit: "Зберегти",
   earlierFailed: "Не вдалося завантажити попередні повідомлення.",
+  newMessagesBelow: "Нові повідомлення нижче",
 } satisfies Translation<typeof en>;

@@ -146,4 +146,5 @@ export default {
   editPost: "编辑您的帖子",
   saveEdit: "保存",
   earlierFailed: "无法加载之前的消息。",
+  newMessagesBelow: "新消息如下",
 } satisfies Translation<typeof en>;

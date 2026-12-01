@@ -157,4 +157,5 @@ export default {
   editPost: "Edite sua postagem",
   saveEdit: "Salvar",
   earlierFailed: "Não foi possível carregar as mensagens anteriores.",
+  newMessagesBelow: "Novas mensagens abaixo",
 } satisfies Translation<typeof en>;

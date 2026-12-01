@@ -159,4 +159,5 @@ export default {
   editPost: "Edit postingan Anda",
   saveEdit: "Simpan",
   earlierFailed: "Tidak dapat memuat pesan-pesan sebelumnya.",
+  newMessagesBelow: "Pesan baru di bawah ini",
 } satisfies Translation<typeof en>;

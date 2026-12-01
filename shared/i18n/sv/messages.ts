@@ -157,4 +157,5 @@ export default {
   editPost: "Redigera ditt inlägg",
   saveEdit: "Spara",
   earlierFailed: "Det gick inte att ladda tidigare meddelanden.",
+  newMessagesBelow: "Nya meddelanden nedan",
 } satisfies Translation<typeof en>;
