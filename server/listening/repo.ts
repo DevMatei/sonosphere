@@ -37,6 +37,7 @@ import {
   trackArtists,
   userAlbums,
   userArtists,
+  userLastScrobbles,
   userTracks,
   users,
 } from "../db/schema";
@@ -986,10 +987,6 @@ export type FriendPlay =
 export async function friendPlays(userIds: number[]): Promise<Map<number, FriendPlay>> {
   const out = new Map<number, FriendPlay>();
   if (!userIds.length) return out;
-  const followed = sql.join(
-    userIds.map((id) => sql`(${id}::int)`),
-    sql`, `
-  );
   const [current, recent] = await Promise.all([
     db
       .select({ userId: playing.userId, ...playSummary })
@@ -997,20 +994,12 @@ export async function friendPlays(userIds: number[]): Promise<Map<number, Friend
       .innerJoin(tracks, eq(tracks.id, playing.trackId))
       .innerJoin(artists, eq(artists.id, tracks.artistId))
       .where(and(inArray(playing.userId, userIds), gt(playing.expiresAt, now()))),
-    db.execute<{ userId: number; title: string; artist: string; playedAt: number }>(sql`
-      SELECT f.user_id AS "userId", track.title AS "title", artist.name AS "artist",
-             play.played_at AS "playedAt"
-      FROM (VALUES ${followed}) AS f(user_id)
-      JOIN LATERAL (
-        SELECT s.track_id, s.played_at
-        FROM ${scrobbles} s
-        WHERE s.user_id = f.user_id
-        ORDER BY s.played_at DESC, s.id DESC
-        LIMIT 1
-      ) play ON true
-      JOIN ${tracks} track ON track.id = play.track_id
-      JOIN ${artists} artist ON artist.id = track.artist_id
-    `),
+    db
+      .select({ userId: userLastScrobbles.userId, ...playSummary, playedAt: userLastScrobbles.playedAt })
+      .from(userLastScrobbles)
+      .innerJoin(tracks, eq(tracks.id, userLastScrobbles.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .where(inArray(userLastScrobbles.userId, userIds)),
   ]);
   for (const { userId, ...track } of recent) out.set(userId, { track, nowPlaying: false });
   for (const { userId, ...track } of current) out.set(userId, { track, nowPlaying: true });
