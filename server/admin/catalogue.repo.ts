@@ -371,20 +371,33 @@ async function mergeTracksTx(tx: Tx, moves: ItemMove[]) {
   `);
 
   await tx.execute(sql`
-    UPDATE ${scrobbles} play SET track_id = move.target, artist_id = d.artist_id
-    FROM ${pairs} JOIN ${tracks} d ON d.id = move.target
-    WHERE play.track_id = move.source AND NOT EXISTS (
+    MERGE INTO ${scrobbles} AS play
+    USING (
+      SELECT move.source, move.target, d.artist_id
+      FROM ${pairs} JOIN ${tracks} d ON d.id = move.target
+    ) AS move ON play.track_id = move.source
+    WHEN MATCHED AND EXISTS (
       SELECT 1 FROM ${scrobbles} AS saved
       WHERE saved.track_id = move.target AND saved.user_id = play.user_id AND saved.played_at = play.played_at
-    )
+    ) THEN DELETE
+    WHEN MATCHED THEN UPDATE SET track_id = move.target, artist_id = move.artist_id
   `);
-  await tx.execute(sql`DELETE FROM ${scrobbles} play USING ${pairs} WHERE play.track_id = move.source`);
 
   await moveRefsTx(tx, pairs, lovedTracks.trackId, undefined, [lovedTracks.userId]);
   await moveRefsTx(tx, pairs, albumTracks.trackId, undefined, [albumTracks.albumId]);
-  for (const column of [playlistTracks.trackId, recordingMbids.trackId, obsessions.trackId, nowPlaying.trackId]) {
-    await moveRefsTx(tx, pairs, column);
-  }
+  await tx.execute(sql`
+    WITH move AS (SELECT * FROM ${pairs}),
+    moved_playlists AS (
+      UPDATE ${playlistTracks} ref SET track_id = move.target FROM move WHERE ref.track_id = move.source
+    ),
+    moved_recordings AS (
+      UPDATE ${recordingMbids} ref SET track_id = move.target FROM move WHERE ref.track_id = move.source
+    ),
+    moved_obsessions AS (
+      UPDATE ${obsessions} ref SET track_id = move.target FROM move WHERE ref.track_id = move.source
+    )
+    UPDATE ${nowPlaying} ref SET track_id = move.target FROM move WHERE ref.track_id = move.source
+  `);
   await moveItemRefsTx(tx, "track", pairs);
   await tx.execute(sql`
     UPDATE ${tracks} d SET
