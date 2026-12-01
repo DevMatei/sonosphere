@@ -106,7 +106,9 @@ const connections = new Map<number, Set<Connection>>();
 const connectionsByIp = new Map<string, number>();
 const socketConnections = new Map<ServerWebSocket<SocketData>, Connection>();
 const SNAPSHOT_MS = 15_000;
-const snapshots = new Map<number, { expiresAt: number; value: ReturnType<typeof loadSnapshot> }>();
+const MAX_SNAPSHOT_ORIGINS = 8;
+type StreamSnapshot = { loaded: Awaited<ReturnType<typeof loadSnapshot>>; byOrigin: Map<string, string> };
+const snapshots = new Map<number, { expiresAt: number; value: Promise<StreamSnapshot> }>();
 const identities = new Map<number, { expiresAt: number; user: Promise<User> }>();
 
 function errorResponse(error: unknown) {
@@ -170,7 +172,9 @@ function streamSnapshot(userId: number) {
   const at = Date.now();
   const cached = snapshots.get(userId);
   if (cached && cached.expiresAt > at) return cached.value;
-  const value = streamUser(userId).then(loadSnapshot);
+  const value = streamUser(userId)
+    .then(loadSnapshot)
+    .then((loaded) => ({ loaded, byOrigin: new Map<string, string>() }));
   snapshots.set(userId, { value, expiresAt: at + SNAPSHOT_MS });
   return value;
 }
@@ -225,9 +229,13 @@ async function refresh(c: Connection) {
   }
   c.busy = true;
   try {
-    const loaded = await streamSnapshot(c.userId);
-    const text = JSON.stringify(snapshot(loaded, c.origin));
+    const { loaded, byOrigin } = await streamSnapshot(c.userId);
     if (c.dirty) return;
+    let text = byOrigin.get(c.origin);
+    if (text === undefined) {
+      text = JSON.stringify(snapshot(loaded, c.origin));
+      if (byOrigin.size < MAX_SNAPSHOT_ORIGINS) byOrigin.set(c.origin, text);
+    }
     if (!c.closed && text !== c.last) {
       c.send(text, "nowplaying");
       c.last = text;
