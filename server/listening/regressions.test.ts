@@ -219,6 +219,30 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect((await tallies(user.id)).track.map((r) => r.plays)).toEqual([first.length + 1]);
   }, 65_000);
 
+  test("rolls back file import data when its progress checkpoint fails", async () => {
+    const user = await listener("checkpoint");
+    const [job] = await db
+      .insert(importJobs)
+      .values({ userId: user.id, kind: "scrobbles", status: "queued", total: 1, createdAt: now(), updatedAt: now() })
+      .returning({ id: importJobs.id });
+    await db.insert(importChunks).values({ jobId: job!.id, n: 0, rows: [{ ...song, timestamp: AT }] });
+    const check = `import_checkpoint_${runId}`;
+    await pg.unsafe(`ALTER TABLE import_jobs ADD CONSTRAINT ${check} CHECK (id <> ${job!.id} OR done = 0)`);
+    try {
+      await runImportRound();
+      expect(await repo.recentTotal({ userId: user.id })).toBe(0);
+      const [pending] = await db.select().from(importJobs).where(eq(importJobs.id, job!.id));
+      expect(pending).toMatchObject({ cursor: 0, done: 0, accepted: 0, failures: 1 });
+    } finally {
+      await pg.unsafe(`ALTER TABLE import_jobs DROP CONSTRAINT ${check}`);
+    }
+    await runImportRound();
+    expect(await repo.recentTotal({ userId: user.id })).toBe(1);
+    expect(await json(await user.request("/api/import"))).toMatchObject({
+      job: { status: "done", done: 1, accepted: 1 },
+    });
+  });
+
   test("fails an incomplete staged import instead of proceeding to loved tracks", async () => {
     const user = await listener("missing-chunk");
     await db.insert(importJobs).values({

@@ -176,7 +176,8 @@ export async function scrobbleMany(
   source = "web",
   locale: Locale = "en",
   checkpoint?: Parameters<typeof repo.recordScrobbles>[3],
-  run: typeof transactRetry = transactRetry
+  run: typeof transactRetry = transactRetry,
+  announce = true
 ): Promise<ScrobbleResult[]> {
   const refused = (key: ErrorKey, trackId?: number) => ({
     accepted: false as const,
@@ -199,7 +200,7 @@ export async function scrobbleMany(
   });
   const plays = checked.filter((c): c is TrackNames & { playedAt: number } => "playedAt" in c);
   const filed = await repo.recordScrobbles(userId, plays, source, checkpoint, run);
-  if (filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
+  if (announce && filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
   if (source !== "import") {
     await weigh(
       userId,
@@ -479,31 +480,34 @@ export async function importLoved(userId: number, list: unknown[], tx?: Tx): Pro
 export async function importListenBrainz(
   userId: number,
   rows: ImportRow[],
-  run: typeof transactRetry = transactRetry
+  tx: Tx
 ): Promise<{ accepted: number; latest: number }> {
   const plays = rows.filter((r) => !r.score);
   let accepted = 0;
   let latest = 0;
   if (plays.length) {
-    const results = await scrobbleMany(userId, plays, "import", "en", undefined, run);
+    const results = await scrobbleMany(userId, plays, "import", "en", undefined, (write) => write(tx), false);
     const pairs: { mbid: string; trackId: number }[] = [];
     for (const [i, r] of results.entries()) {
       const play = plays[i]!;
       if (r.accepted) latest = Math.max(latest, play.timestamp ?? 0);
       if (r.trackId && play.recordingMbid) pairs.push({ mbid: play.recordingMbid, trackId: r.trackId });
     }
-    await saveRecordingMbids(pairs);
+    await saveRecordingMbids(pairs, tx);
     accepted += results.filter((r) => r.accepted).length;
   }
   // Feedback names only a recording MBID, so a love can only be restored when that recording was imported above.
   // A -1 score is a dislike; there is nowhere to store it, so it is left out.
   const loves = rows.filter((r) => r.score === 1 && r.recordingMbid);
-  if (loves.length) accepted += await importFeedback(userId, loves);
+  if (loves.length) accepted += await importFeedback(userId, loves, tx);
   return { accepted, latest };
 }
 
-async function importFeedback(userId: number, rows: ImportRow[]): Promise<number> {
-  const found = await tracksOfRecordings(rows.map((r) => r.recordingMbid!));
+async function importFeedback(userId: number, rows: ImportRow[], tx: Tx): Promise<number> {
+  const found = await tracksOfRecordings(
+    rows.map((r) => r.recordingMbid!),
+    tx
+  );
   const entries: { trackId: number; lovedAt: number }[] = [];
   for (const r of rows) {
     const trackId = found.get(r.recordingMbid!);
@@ -511,5 +515,5 @@ async function importFeedback(userId: number, rows: ImportRow[]): Promise<number
     const ts = Math.floor(Number(r.timestamp));
     entries.push({ trackId, lovedAt: ts > OLDEST && ts <= now() ? ts : now() });
   }
-  return entries.length ? repo.loveTracksByIds(userId, entries) : 0;
+  return entries.length ? repo.loveTracksByIds(userId, entries, tx) : 0;
 }

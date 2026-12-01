@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, gte, inArray, lt, max, min, sql, type SQL } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, type Conn } from "../db/client";
 import { albums, artists, listenImports, lovedTracks, recordingMbids, scrobbles, tracks, users } from "../db/schema";
 import { like, norm } from "../util";
 
@@ -84,8 +84,8 @@ export async function scrobbleAt(userId: number, trackId: number, playedAt: numb
   return r?.id ?? null;
 }
 
-export async function saveRecordingMbids(pairs: { mbid: string; trackId: number }[]): Promise<void> {
-  if (pairs.length) await db.insert(recordingMbids).values(pairs).onConflictDoNothing();
+export async function saveRecordingMbids(pairs: { mbid: string; trackId: number }[], conn: Conn = db): Promise<void> {
+  if (pairs.length) await conn.insert(recordingMbids).values(pairs).onConflictDoNothing();
 }
 
 export async function trackOfRecording(mbid: string): Promise<number | null> {
@@ -105,9 +105,9 @@ export async function recordingsOf(trackIds: number[]): Promise<Map<number, stri
   return new Map(rows.map((r) => [r.trackId, r.mbid]));
 }
 
-export async function tracksOfRecordings(mbids: string[]): Promise<Map<string, number>> {
+export async function tracksOfRecordings(mbids: string[], conn: Conn = db): Promise<Map<string, number>> {
   if (!mbids.length) return new Map();
-  const rows = await db
+  const rows = await conn
     .select({ mbid: recordingMbids.mbid, trackId: recordingMbids.trackId })
     .from(recordingMbids)
     .where(inArray(recordingMbids.mbid, [...new Set(mbids)]));
@@ -218,8 +218,8 @@ export async function setLatestImport(userId: number, service: string, ts: numbe
 }
 
 /** Moves an import cursor forward; a reply from an older run can never move it back. */
-export async function advanceLatestImport(userId: number, service: string, ts: number): Promise<void> {
-  await db
+export async function advanceLatestImport(userId: number, service: string, ts: number, conn: Conn = db): Promise<void> {
+  await conn
     .insert(listenImports)
     .values({ userId, service, ts })
     .onConflictDoUpdate({
