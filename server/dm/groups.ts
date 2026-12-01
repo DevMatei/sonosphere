@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/bun";
 import { fail, HttpError } from "../http";
 import { tr } from "../i18n";
 import type { Locale } from "../../shared/i18n/core";
@@ -291,11 +292,14 @@ export async function send(me: User, groupId: unknown, rawBody: unknown): Promis
     return repo.addMessageTx(tx, group.id, me.id, body, null, t);
   });
   const [{ message, to }, summary] = await Promise.all([announce(group.id, id), shapeFor(group.id, me.id)]);
-  const people = await findByIds(to.filter((r) => r.id !== me.id).map((r) => r.id));
-  await inParallel(
-    MAIL_CONCURRENCY,
-    people.map((person) => () => mailMessage(person, me.username, `g${group.id}`, false, body))
-  );
+  void findByIds(to.filter((r) => r.id !== me.id).map((r) => r.id))
+    .then((people) =>
+      inParallel(
+        MAIL_CONCURRENCY,
+        people.map((person) => () => mailMessage(person, me.username, `g${group.id}`, false, body))
+      )
+    )
+    .catch((error) => Sentry.captureException(error, { extra: { groupId: group.id, messageId: id } }));
   return { group: summary, message };
 }
 
