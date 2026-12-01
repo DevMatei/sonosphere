@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
-import { db, importDb, importTransact, importTransactRetry, transact, type Conn } from "../db/client";
-import { importChunks, importFeedback, importJobs, lovedTracks, recordingMbids } from "../db/schema";
+import { db, importDb, importTransact, importTransactRetry, transact, type Conn, type Tx } from "../db/client";
+import { importChunks, importFeedback, importJobs, importReceipts, lovedTracks, recordingMbids } from "../db/schema";
 import { need } from "../guards";
 import { bad, fail, int, missing, Router, throttle } from "../http";
 import { attempt, type Lease, LeaseLost } from "../kv";
@@ -11,6 +11,14 @@ import { clean, now, UUID } from "../util";
 import { listeningChanged } from "../realtime";
 import * as Sentry from "@sentry/bun";
 import { importListenBrainz, importLoveTime, importLoved, scrobbleMany } from "./service";
+import {
+  importReceiptRoutes,
+  REJECTED_LIMIT,
+  saveImportReceipt,
+  saveOutcomes,
+  scrobbleOutcome,
+  type ImportOutcome,
+} from "./import-receipts";
 import {
   IMPORT_CHUNK,
   IMPORT_MAX,
@@ -102,7 +110,11 @@ async function ownJob(userId: number, raw: string | undefined) {
   return j ?? missing("importNotFound");
 }
 
-async function startJob(userId: number, values: Pick<Job, "kind" | "status" | "total"> & Partial<Job>) {
+async function startJob(
+  userId: number,
+  values: Pick<Job, "kind" | "status" | "total"> & Partial<Job>,
+  source: "spotify" | null
+) {
   await throttle(`import:${userId}`, 10, 86_400, "tooManyImportsToday");
   return transact(async (tx) => {
     // two uploads at once must not both see no import running
@@ -114,6 +126,7 @@ async function startJob(userId: number, values: Pick<Job, "kind" | "status" | "t
       .insert(importJobs)
       .values({ userId, ...values, createdAt: t, updatedAt: t })
       .returning(statusColumns);
+    await tx.insert(importReceipts).values({ jobId: job!.id, source });
     return job!;
   });
 }
@@ -133,7 +146,6 @@ function readRow(v: unknown): Row | null {
   }
   const artist = clean(r.artist);
   const track = clean(r.track);
-  if (!artist || !track) return null;
   return {
     artist,
     track,
@@ -265,11 +277,12 @@ async function lastfmStep(j: StepJob, roundEnds: number) {
         total = Math.min(IMPORT_MAX, Number(p?.["@attr"]?.total) || total);
       }
       for (const t of tracks) {
+        const timestamp = Number(t.date?.uts);
         rows.push({
-          artist: text(t.artist),
-          track: t.name ?? "",
-          album: text(t.album),
-          timestamp: Number(t.date?.uts),
+          artist: clean(text(t.artist)),
+          track: clean(t.name),
+          album: clean(text(t.album)),
+          ...(Number.isSafeInteger(timestamp) && timestamp > 0 && { timestamp }),
         });
       }
       pages = pageCount;
@@ -294,44 +307,99 @@ async function lastfmStep(j: StepJob, roundEnds: number) {
       cursor: last ? 0 : cursor,
       phase: last ? "loved" : "scrobbles",
     };
+    const dated = rows.filter((row) => row.timestamp !== undefined);
     await scrobbleMany(
       j.userId,
-      rows,
+      dated,
       "import",
       "en",
-      (tx, accepted) => checkpointImport(j, { ...next, accepted: j.accepted + accepted }, tx),
+      async (tx, accepted, results) => {
+        await checkpointImport(j, { ...next, accepted: j.accepted + accepted }, tx);
+        let i = 0;
+        await saveOutcomes(
+          tx,
+          j.id,
+          rows.map((row) =>
+            row.timestamp === undefined
+              ? { row, outcome: "rejected", reason: "Artist, track and timestamp are required." }
+              : scrobbleOutcome(row, results[i++]!)
+          )
+        );
+      },
       importTransactRetry
     );
   } else {
     await importTransact(async (tx) => {
       await checkpointImport(j, last ? { status: "done" } : { cursor, pages }, tx);
-      if (rows.length) await importLoved(j.userId, rows, tx);
+      if (rows.length) await saveImportReceipt(tx, j.id, ...(await importLovedReceipt(j, rows, tx)));
     });
   }
+}
+
+async function importLovedReceipt(j: StepJob, rows: Row[], tx: Tx) {
+  const valid = rows.filter((row) => clean(row.artist) && clean(row.track));
+  const rejected = rows
+    .filter((row) => !clean(row.artist) || !clean(row.track))
+    .map((row) => ({
+      row,
+      reason: "Artist and track are required.",
+    }));
+  const added = await importLoved(j.userId, valid, tx);
+  const dates = valid.map((row) => row.timestamp).filter((ts): ts is number => !!ts && importLoveTime(ts) === ts);
+  return [
+    { added, duplicates: valid.length - added, rejected: rejected.length },
+    rejected,
+    dates.length ? Math.min(...dates) : null,
+    dates.length ? Math.max(...dates) : null,
+  ] as const;
 }
 
 async function finishFile(j: StepJob) {
   await importTransact(async (tx) => {
     await checkpointImport(j, j.thenLoved ? { phase: "loved", cursor: 0 } : { status: "done" }, tx);
     if (j.kind !== "listenbrainz") return;
-    const [result] = await tx.execute<{ count: number }>(sql`
-      WITH added AS (
-        INSERT INTO ${lovedTracks} (user_id, track_id, created_at)
-        SELECT ${j.userId}, ${recordingMbids.trackId}, min(${importFeedback.lovedAt})
+    const [result] = await tx.execute<{ added: number; matched: number; rejected: number }>(sql`
+      WITH feedback AS (
+        SELECT ${recordingMbids.trackId} AS track_id, ${importFeedback.lovedAt} AS loved_at
         FROM ${importFeedback}
-        JOIN ${recordingMbids} ON ${recordingMbids.mbid} = ${importFeedback.mbid}
+        LEFT JOIN ${recordingMbids} ON ${recordingMbids.mbid} = ${importFeedback.mbid}
         WHERE ${importFeedback.jobId} = ${j.id}
-        GROUP BY ${recordingMbids.trackId}
+      ), added AS (
+        INSERT INTO ${lovedTracks} (user_id, track_id, created_at)
+        SELECT ${j.userId}, track_id, min(loved_at)
+        FROM feedback WHERE track_id IS NOT NULL GROUP BY track_id
         ON CONFLICT DO NOTHING
         RETURNING 1
       )
-      SELECT count(*)::int AS count FROM added
+      SELECT (SELECT count(*)::int FROM added) AS added,
+        count(track_id)::int AS matched, count(*) FILTER (WHERE track_id IS NULL)::int AS rejected
+      FROM feedback
     `);
-    if (result?.count)
+    if (result?.added)
       await tx
         .update(importJobs)
-        .set({ accepted: j.accepted + result.count })
+        .set({ accepted: j.accepted + result.added })
         .where(eq(importJobs.id, j.id));
+    if (result) {
+      const unresolved = result.rejected
+        ? await tx
+            .select({ mbid: importFeedback.mbid })
+            .from(importFeedback)
+            .leftJoin(recordingMbids, eq(recordingMbids.mbid, importFeedback.mbid))
+            .where(and(eq(importFeedback.jobId, j.id), isNull(recordingMbids.mbid)))
+            .orderBy(importFeedback.mbid)
+            .limit(REJECTED_LIMIT)
+        : [];
+      await saveImportReceipt(
+        tx,
+        j.id,
+        { added: result.added, duplicates: result.matched - result.added, rejected: result.rejected },
+        unresolved.map(({ mbid }) => ({
+          row: { artist: "", track: "", album: "", recordingMbid: mbid, score: 1 },
+          reason: "The recording could not be matched to a track.",
+        }))
+      );
+    }
     await tx.delete(importFeedback).where(eq(importFeedback.jobId, j.id));
   });
 }
@@ -366,20 +434,36 @@ async function fileStep(j: StepJob, size: number) {
   const changed = await importTransactRetry(async (tx) => {
     let accepted = 0;
     let latest = 0;
+    let recordReceipt: () => Promise<void>;
     if (j.kind === "loved") {
-      accepted = await importLoved(j.userId, slice, tx);
+      const receipt = await importLovedReceipt(j, slice, tx);
+      accepted = receipt[0].added;
+      recordReceipt = () => saveImportReceipt(tx, j.id, ...receipt);
     } else {
       const dated = slice.filter(
         (r) => !r.score && r.timestamp !== undefined && Number.isSafeInteger(r.timestamp) && r.timestamp > 0
       );
+      let outcomes: ImportOutcome[];
       if (j.kind === "listenbrainz") {
         const result = await importListenBrainz(j.userId, dated, tx);
         accepted = result.accepted;
         latest = result.latest;
+        outcomes = dated.map((row, i) => scrobbleOutcome(row, result.results[i]!));
       } else {
         const results = await scrobbleMany(j.userId, dated, "import", "en", undefined, (write) => write(tx), false);
         accepted = results.filter((r) => r.accepted).length;
+        outcomes = dated.map((row, i) => scrobbleOutcome(row, results[i]!));
       }
+      const submitted = new Set(dated);
+      for (const row of slice) {
+        if (submitted.has(row) || (j.kind === "listenbrainz" && row.score === 1 && row.recordingMbid)) continue;
+        outcomes.push({
+          row,
+          outcome: "rejected",
+          reason: row.score ? "Unsupported feedback." : "Artist, track and timestamp are required.",
+        });
+      }
+      recordReceipt = () => saveOutcomes(tx, j.id, outcomes);
     }
     if (latest) await advanceLatestImport(j.userId, "listenbrainz", latest, tx);
     await checkpointImport(
@@ -392,11 +476,19 @@ async function fileStep(j: StepJob, size: number) {
       },
       tx
     );
+    await recordReceipt();
     if (j.kind === "listenbrainz") {
       const feedback = slice.flatMap(({ score, recordingMbid: mbid, timestamp }) =>
         score === 1 && mbid ? [{ jobId: j.id, mbid, lovedAt: importLoveTime(timestamp) }] : []
       );
-      if (feedback.length) await tx.insert(importFeedback).values(feedback).onConflictDoNothing();
+      if (feedback.length) {
+        const inserted = await tx
+          .insert(importFeedback)
+          .values(feedback)
+          .onConflictDoNothing()
+          .returning({ mbid: importFeedback.mbid });
+        await saveImportReceipt(tx, j.id, { added: 0, duplicates: feedback.length - inserted.length, rejected: 0 });
+      }
     }
     if (end) await tx.delete(importChunks).where(thisChunk);
     return j.kind === "listenbrainz" ? latest > 0 : j.kind !== "loved" && accepted > 0;
@@ -538,7 +630,7 @@ export function startImports() {
   g.__spinImports = setTimeout(tick, 2000);
 }
 
-export const router = new Router();
+export const router = new Router().include(importReceiptRoutes);
 
 async function uploadComplete(job: Pick<ImportJob, "id" | "total">) {
   const [have] = await db.select({ c: count() }).from(importChunks).where(eq(importChunks.jobId, job.id));
@@ -562,7 +654,10 @@ router.post<ImportState>("/api/import", async (c) => {
   if (total === null || total < 1) bad("nothingImport");
   if (total! > IMPORT_MAX) bad("importTooBig", { count: IMPORT_MAX });
   const thenLoved = c.body.thenLoved === true && kind === "scrobbles" && lastfmUser !== null;
-  return { job: shown(await startJob(u.id, { kind, status: "uploading", total: total!, lastfmUser, thenLoved })) };
+  const source = kind === "scrobbles" && !lastfmUser && c.body.source === "spotify" ? "spotify" : null;
+  return {
+    job: shown(await startJob(u.id, { kind, status: "uploading", total: total!, lastfmUser, thenLoved }, source)),
+  };
 });
 
 router.post<{ ok: true }>(

@@ -8,6 +8,7 @@ import { api, dateTime, num, TITLES, useTitle } from "../lib";
 import { t, tx } from "../i18n";
 import { Section, useAction } from "../ui/base";
 import { ImportReadError, useImportFile } from "../use-import-file";
+import { ImportHistorySection, importSource } from "./import-history";
 
 export const active = (j: ImportJob | null | undefined) => !!j && ["uploading", "queued", "running"].includes(j.status);
 
@@ -62,13 +63,6 @@ export function useImportJob() {
     </p>
   ) : null;
   return [job, setJob, note, readyId === job?.id && readyId !== undefined, load] as const;
-}
-
-function importSource(job: ImportJob) {
-  if (job.lastfmUser) return t("player.sourceLastfm", { user: job.lastfmUser });
-  if (job.kind === "listenbrainz") return t("player.sourceListenBrainz");
-  if (job.kind === "loved") return t("player.sourceLoved");
-  return t("player.sourceFile");
 }
 
 const countOf = (loved: boolean, count: number) => t(loved ? "player.lovedCount" : "player.scrobbleCount", { count });
@@ -353,7 +347,9 @@ export function ImportPage() {
       .run(async () => {
         const { total } = parsed;
         try {
-          const { job: created } = await api<ImportState>("/import", { body: { kind: what, total } });
+          const { job: created } = await api<ImportState>("/import", {
+            body: { kind: what, total, ...(parsed.spotify && { source: "spotify" }) },
+          });
           if (!created) throw new Error(t("player.uploadFailed"));
           upload.current!.id = created.id;
           setJob(created);
@@ -550,6 +546,7 @@ export function ImportPage() {
             </div>
           )}
         </Section>
+        <ImportHistorySection job={job} />
       </div>
     </div>
   );

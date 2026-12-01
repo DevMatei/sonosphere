@@ -175,13 +175,16 @@ export async function scrobbleMany(
   inputs: ScrobbleInput[],
   source = "web",
   locale: Locale = "en",
-  checkpoint?: Parameters<typeof repo.recordScrobbles>[3],
+  checkpoint?: (tx: Tx, accepted: number, results: ScrobbleResult[]) => Promise<void>,
   run: typeof transactRetry = transactRetry,
   announce = true
 ): Promise<ScrobbleResult[]> {
   const { mayListen } = await import("../access/service");
-  if (!(await mayListen(userId)))
-    return inputs.map(() => ({ accepted: false, reason: tr(locale, "errors.permissionDenied") }));
+  if (!(await mayListen(userId))) {
+    const results = inputs.map(() => ({ accepted: false as const, reason: tr(locale, "errors.permissionDenied") }));
+    if (checkpoint) await run((tx) => checkpoint(tx, 0, results));
+    return results;
+  }
   const refused = (key: ErrorKey, trackId?: number) => ({
     accepted: false as const,
     reason: tr(locale, `errors.${key}`),
@@ -202,16 +205,30 @@ export async function scrobbleMany(
     checked[p.index] = n ? { ...n, playedAt: p.playedAt } : refused("artistTrackRequired");
   });
   const plays = checked.filter((c): c is TrackNames & { playedAt: number } => "playedAt" in c);
-  const filed = await repo.recordScrobbles(userId, plays, source, checkpoint, run);
+  const resultsOf = (filed: { inserted: boolean; id: number | null } & TrackRef) => {
+    if (!filed.inserted) return refused("duplicateScrobble", filed.trackId);
+    return {
+      accepted: true as const,
+      id: filed.id!,
+      artistId: filed.artistId,
+      trackId: filed.trackId,
+      albumId: filed.albumId,
+    };
+  };
+  const inInputOrder = (filed: Parameters<typeof resultsOf>[0][]) => {
+    let i = 0;
+    return checked.map((c) => ("playedAt" in c ? resultsOf(filed[i++]!) : c));
+  };
+  const filed = await repo.recordScrobbles(
+    userId,
+    plays,
+    source,
+    checkpoint && ((tx, accepted, rows) => checkpoint(tx, accepted, inInputOrder(rows))),
+    run
+  );
   if (announce && filed.some((r) => r.inserted)) listeningChanged(userId, "scrobbles");
   if (source !== "import" && filed.some((r) => r.inserted)) await scoreQueued(userId);
-  let i = 0;
-  return checked.map((c) => {
-    if (!("playedAt" in c)) return c;
-    const r = filed[i++]!;
-    if (!r.inserted) return refused("duplicateScrobble", r.trackId);
-    return { accepted: true as const, id: r.id!, artistId: r.artistId, trackId: r.trackId, albumId: r.albumId };
-  });
+  return inInputOrder(filed);
 }
 
 /** False when artist or track is missing. */
@@ -482,11 +499,10 @@ export async function importListenBrainz(
   userId: number,
   plays: ImportRow[],
   tx: Tx
-): Promise<{ accepted: number; latest: number }> {
-  let accepted = 0;
+): Promise<{ accepted: number; latest: number; results: ScrobbleResult[] }> {
   let latest = 0;
-  if (plays.length) {
-    const results = await scrobbleMany(userId, plays, "import", "en", undefined, (write) => write(tx), false);
+  const results = await scrobbleMany(userId, plays, "import", "en", undefined, (write) => write(tx), false);
+  if (results.length) {
     const pairs: { mbid: string; trackId: number }[] = [];
     for (const [i, r] of results.entries()) {
       const play = plays[i]!;
@@ -494,9 +510,8 @@ export async function importListenBrainz(
       if (r.trackId && play.recordingMbid) pairs.push({ mbid: play.recordingMbid, trackId: r.trackId });
     }
     await saveRecordingMbids(pairs, tx);
-    accepted += results.filter((r) => r.accepted).length;
   }
-  return { accepted, latest };
+  return { accepted: results.filter((r) => r.accepted).length, latest, results };
 }
 
 export function importLoveTime(timestamp: unknown) {

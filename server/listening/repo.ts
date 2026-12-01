@@ -1429,14 +1429,14 @@ export async function recordScrobbles(
   userId: number,
   plays: NewScrobble[],
   source: string,
-  checkpoint?: (tx: Tx, accepted: number) => Promise<void>,
+  checkpoint?: (tx: Tx, accepted: number, filed: Filed[]) => Promise<void>,
   run: typeof transactRetry = transactRetry
 ): Promise<Filed[]> {
   if (!plays.length && !checkpoint) return [];
   return withArtistEvidence((evidence) =>
     run(async (tx) => {
       if (!plays.length) {
-        await checkpoint?.(tx, 0);
+        await checkpoint?.(tx, 0, []);
         return [];
       }
       await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${SCROBBLE_CHANGE_LOCK})`);
@@ -1490,7 +1490,7 @@ export async function recordScrobbles(
       });
       // Scrobblers may file a play halfway through it, so recording it must not clear now-playing. The row's TTL
       // (or an explicit stop from the player) owns cleanup.
-      await checkpoint?.(tx, out.filter((r) => r.inserted).length);
+      await checkpoint?.(tx, out.filter((r) => r.inserted).length, out);
       return out;
     })
   );

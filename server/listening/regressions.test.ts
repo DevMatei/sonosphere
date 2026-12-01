@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { IMPORT_CHUNK, type ImportState } from "../../shared/imports";
+import { IMPORT_CHUNK, type ImportHistory, type ImportRejection, type ImportState } from "../../shared/imports";
 import { parseImportFile } from "../../src/file-import";
 import {
   importChunks,
@@ -198,7 +198,7 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     const last = { ...song, timestamp: AT + IMPORT_CHUNK };
     const tail = [{}, song, { ...song, timestamp: "invalid" }, { ...song, timestamp: 0.5 }, last];
     const total = first.length + tail.length;
-    const { job } = await json<ImportState>(await user.request("/api/import", "POST", { total }));
+    const { job } = await json<ImportState>(await user.request("/api/import", "POST", { total, source: "spotify" }));
     const path = `/api/import/${job!.id}`;
     await json(await user.request(`${path}/chunk`, "POST", { n: 0, rows: first }));
     await json(await user.request(`${path}/chunk`, "POST", { n: 0, rows: first }));
@@ -226,6 +226,27 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect(await json(await user.request("/api/import"))).toMatchObject({
       job: { status: "done", done: total, accepted: first.length + 1 - replay.length },
     });
+    expect(await json<ImportHistory>(await user.request("/api/import/history"))).toMatchObject({
+      receipts: [
+        {
+          id: job!.id,
+          source: "spotify",
+          added: 1,
+          duplicates: replay.length,
+          rejected: 4,
+          from: AT,
+          to: last.timestamp,
+          downloadable: 4,
+        },
+      ],
+      next: null,
+    });
+    const download = await user.request(`${path}/rejected`);
+    expect(download.headers.get("content-disposition")).toContain("attachment");
+    expect(await json<ImportRejection[]>(download)).toHaveLength(4);
+    const other = await listener("other-import");
+    expect(await json<ImportHistory>(await other.request("/api/import/history"))).toEqual({ receipts: [], next: null });
+    await json(await other.request(`${path}/rejected`), 404);
     expect(await db.select().from(importChunks).where(eq(importChunks.jobId, job!.id))).toEqual([]);
     expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: first.length + 1 });
     expect((await tallies(user.id)).track.map((r) => r.plays)).toEqual([first.length + 1]);

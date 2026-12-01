@@ -15,7 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { PresenceActivityType, PresenceDetails, PresenceImage, PresenceLayout } from "../../shared/discord";
-import type { ImportRow } from "../../shared/imports";
+import type { ImportRejection, ImportRow } from "../../shared/imports";
 import type { UsernameFont } from "../../shared/username-fonts";
 import { imageTextRefs } from "./image-refs";
 
@@ -1740,6 +1740,19 @@ export const importJobs = pgTable(
   },
   (table) => [index("import_jobs_user").on(table.userId, table.createdAt), index("import_jobs_status").on(table.status)]
 );
+
+export const importReceipts = pgTable("import_receipts", {
+  jobId: integer("job_id")
+    .primaryKey()
+    .references(() => importJobs.id, { onDelete: "cascade" }),
+  source: text(),
+  added: integer().default(0).notNull(),
+  duplicates: integer().default(0).notNull(),
+  rejected: integer().default(0).notNull(),
+  from: integer("date_from"),
+  to: integer("date_to"),
+  rejectedRows: jsonb("rejected_rows").$type<ImportRejection[]>().default([]).notNull(),
+});
 
 export const importChunks = pgTable(
   "import_chunks",

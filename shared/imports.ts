@@ -22,5 +22,16 @@ export type ImportJob = {
   updatedAt: number;
 };
 export type ImportState = { job: ImportJob | null; uploadReady?: boolean };
+export type ImportRejection = { row: ImportRow; reason: string };
+export type ImportReceipt = Pick<ImportJob, "id" | "kind" | "status" | "lastfmUser" | "createdAt"> & {
+  source: "spotify" | null;
+  added: number;
+  duplicates: number | null;
+  rejected: number | null;
+  from: number | null;
+  to: number | null;
+  downloadable: number;
+};
+export type ImportHistory = { receipts: ImportReceipt[]; next: number | null };
 export const IMPORT_MAX = 3_000_000;
 export const IMPORT_CHUNK = 1_000;
