@@ -165,7 +165,8 @@ apply_migrations() {
 # them after the release is announced.
 replace_services() {
   old=$($COMPOSE ps -q app)
-  if ! $COMPOSE up -d --wait --no-deps --no-recreate --scale app=$(($(echo $old | wc -w) + 2)) app; then
+  # Allow two minutes for readiness, then remove the new replicas and let ship restore the live tag.
+  if ! $COMPOSE up -d --wait --wait-timeout 120 --no-deps --no-recreate --scale app=$(($(echo $old | wc -w) + 2)) app; then
     $COMPOSE ps -aq app | grep -vxF "$old" | xargs -r docker rm -f > /dev/null
     return 1
   fi
