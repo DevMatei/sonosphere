@@ -104,11 +104,11 @@ const modules = {
     "messages"
   ),
   messages: translatedPage(() => import("./pages/messages"), "messages", "settings", "auth"),
-  events: translatedPage(() => import("./pages/events"), "events"),
+  events: translatedPage(() => import("./pages/events"), "events", "settings"),
   event: translatedPage(() => import("./pages/event-detail"), "events", "music", "messages"),
   eventAdd: translatedPage(() => import("./pages/event-add"), "events"),
   eventEdit: translatedPage(() => import("./pages/event-edit"), "events"),
-  playlist: translatedPage(() => import("./pages/playlist"), "music", "messages"),
+  playlist: translatedPage(() => import("./pages/playlist"), "music", "messages", "playlists"),
   auth: translatedPage(() => import("./pages/auth"), "auth", "settings"),
   settings: translatedPage(() => import("./pages/settings"), "settings", "onboarding", "auth", "music"),
   inbox: translatedPage(() => import("./pages/inbox"), "messages"),

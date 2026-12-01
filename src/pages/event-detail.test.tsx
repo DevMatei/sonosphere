@@ -73,7 +73,7 @@ test("renders the event, lineup, attendees and attendance buttons", () => {
   const $ = render();
   expect(paths).toContain("/event/9");
   expect($("h1").text()).toBe("Slowdive live");
-  expect($(".hero-sub").text()).toContain("Paradise, Paris, FR");
+  expect($(".hero-sub").text()).toContain("Paradise · Paris, FR");
   expect($(".stats").text()).toContain("12");
   expect($(".stats").text()).toContain("4");
   expect(

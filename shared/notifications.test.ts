@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { EMAIL_KINDS, EMAIL_MODES } from "./notifications";
 
 test("lists every notification kind with a unique key and label", () => {
-  expect(EMAIL_KINDS.map(([kind]) => kind)).toEqual(["follow", "shout", "comment", "message"]);
+  expect(EMAIL_KINDS.map(([kind]) => kind)).toEqual(["follow", "shout", "comment", "message", "eventChange"]);
   for (const [kind, label] of EMAIL_KINDS) {
-    expect(kind).toMatch(/^[a-z]+$/);
+    expect(kind).toMatch(/^[a-z][a-zA-Z]*$/);
     expect(label.trim().length).toBeGreaterThan(0);
   }
 });

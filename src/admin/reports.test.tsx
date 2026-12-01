@@ -46,6 +46,7 @@ mock.module("../lib", () => ({
   trackUrl: () => "",
   tagUrl: () => "",
   invalidateAll: () => {},
+  invalidateMatching: () => {},
 }));
 
 const { Reports } = await import("./reports");
