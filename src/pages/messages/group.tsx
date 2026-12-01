@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { Activity, useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { Ico } from "../../icons";
@@ -218,8 +218,8 @@ export function GroupConversation({ id }: { id: number }) {
           <GroupTyping id={id} scroller={scroller} />
         </div>
       )}
-      {!info &&
-        (d.can ? (
+      {d.can ? (
+        <Activity mode={info ? "hidden" : "visible"}>
           <Composer
             key={id}
             onSend={send}
@@ -227,9 +227,10 @@ export function GroupConversation({ id }: { id: number }) {
             typing={{ t: "typing", group: id }}
             placeholder={t("messages.messageTo", { name })}
           />
-        ) : (
-          <p className="dm-closed muted">{d.why}</p>
-        ))}
+        </Activity>
+      ) : (
+        !info && <p className="dm-closed muted">{d.why}</p>
+      )}
       {reporting > 0 && <ReportButton type="group" id={reporting} open onClose={() => setReporting(0)} />}
     </>
   );
