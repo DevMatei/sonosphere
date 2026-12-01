@@ -18,16 +18,30 @@ try {
 } catch (e) {
   console.debug("api reference: could not read the saved theme", e);
 }
+const failed = () => {
+  document.getElementById("reference").hidden = true;
+  document.getElementById("reference-failed").hidden = false;
+};
 document.addEventListener("DOMContentLoaded", () => {
-  Scalar.createApiReference("#reference", {
-    url: "${OPENAPI_PATH}",
-    forceDarkModeState: root.dataset.scheme,
-    documentDownloadType: "direct",
-    showDeveloperTools: "never",
-    agent: { disabled: true },
-    persistAuth: false,
-    customFetch: (input, init) => fetch(input, { ...init, credentials: "omit" }),
-  });
+  document.getElementById("reference-retry").addEventListener("click", () => location.reload());
+  if (typeof Scalar === "undefined") return failed();
+  fetch("${OPENAPI_PATH}", { credentials: "omit" })
+    .then((response) => {
+      if (!response.ok) throw new Error("spec " + response.status);
+      Scalar.createApiReference("#reference", {
+        url: "${OPENAPI_PATH}",
+        forceDarkModeState: root.dataset.scheme,
+        documentDownloadType: "direct",
+        showDeveloperTools: "never",
+        agent: { disabled: true },
+        persistAuth: false,
+        customFetch: (input, init) => fetch(input, { ...init, credentials: "omit" }),
+      });
+    })
+    .catch((e) => {
+      console.error("api reference: could not load", e);
+      failed();
+    });
 }, { once: true });`;
 const scriptHash = new Bun.CryptoHasher("sha256").update(init).digest("base64");
 const policy = [
@@ -55,9 +69,14 @@ const page = `<!doctype html>
     <header class="scalar-site-header" data-scalar-scroll-header>
       <a href="/" class="scalar-site-brand">Sonosphere</a>
       <a href="/developers">${dev.developers}</a>
+      <a href="${OPENAPI_PATH}">openapi.json</a>
     </header>
     <div id="reference"></div>
-    <noscript><a href="${OPENAPI_PATH}">openapi.json</a></noscript>
+    <div id="reference-failed" class="reference-failed" role="alert" hidden>
+      <p>${dev.referenceFailed}</p>
+      <p><a href="${OPENAPI_PATH}">openapi.json</a> · <a href="/developers">${dev.apiDocumentation}</a></p>
+      <button id="reference-retry" type="button">${dev.tryAgain}</button>
+    </div>
   </body>
 </html>`;
 
