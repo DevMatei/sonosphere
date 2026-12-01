@@ -5,10 +5,16 @@ import { clean, now, rid } from "../util";
 import * as repo from "./repo";
 import { createSession } from "../compat/repo";
 import type { AppAuthorized, AppInfo, AppOk, Apps, ListenToken } from "../../shared/apps";
+import { SESSION_LABEL_MAX } from "../../shared/apps";
 
 export const router = new Router();
 
 const TOKEN_LIFE = 3600;
+
+function sessionLabel(value: unknown): string {
+  if (typeof value !== "string" || value.trim().length > SESSION_LABEL_MAX) bad("invalidSessionLabel");
+  return clean(value, SESSION_LABEL_MAX);
+}
 
 // Native apps may use their own scheme (myapp://...); script-running and local-file schemes are refused.
 function callbackUrl(raw: unknown): string {
@@ -82,6 +88,15 @@ router.post<AppOk>("/api/apps/revoke", async (c) => {
   return { ok: true };
 });
 
+router.patch<{ label: string }>("/api/apps/sessions/label", async (c) => {
+  const u = owner(c);
+  const { key, label } = c.body;
+  if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key)) return missing("tokenNotFound");
+  const value = sessionLabel(label);
+  if (!(await repo.labelSession(key, u.id, value))) missing("tokenNotFound");
+  return { label: value };
+});
+
 router.get<AppInfo>(
   "/api/apps/lookup",
   async (c) => (await repo.appByKey(c.q.get("api_key") ?? "")) ?? missing("applicationNotFound")
@@ -118,19 +133,21 @@ router.post<AppAuthorized>("/api/apps/authorize", async (c) => {
 // for ListenBrainz-compatible players (served at /1/); shown once, and listed with the connected applications
 router.post<ListenToken>("/api/apps/listen-token", async (c) => {
   const u = confirmed(owner(c));
+  const label = sessionLabel(c.body.label === undefined ? "" : c.body.label);
   await throttle(`listen-token:${u.id}`, 10, 86_400, "tooManyTokensToday");
   await checkTurnstile(c.body.turnstile, ipOf(c.req), "listentoken");
   const token = crypto.randomUUID();
-  await createSession(token, (await repo.appIdByKey("listenbrainz"))!, u.id);
+  await createSession(token, (await repo.appIdByKey("listenbrainz"))!, u.id, label);
   return { token };
 });
 
 // a link to set as a player's Last.fm server, passing calls on to Last.fm and copying scrobbles here
 router.post<ListenToken>("/api/apps/relay-token", async (c) => {
   const u = confirmed(owner(c));
+  const label = sessionLabel(c.body.label === undefined ? "" : c.body.label);
   await throttle(`listen-token:${u.id}`, 10, 86_400, "tooManyTokensToday");
   await checkTurnstile(c.body.turnstile, ipOf(c.req), "listentoken");
   const token = crypto.randomUUID();
-  await createSession(token, (await repo.appIdByKey("relay"))!, u.id);
+  await createSession(token, (await repo.appIdByKey("relay"))!, u.id, label);
   return { token };
 });

@@ -6799,7 +6799,18 @@
   .connected-apps .grow {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .connected-apps form {
+    width: 100%;
+    margin-top: 8px;
+  }
+  .new-token > label {
+    display: grid;
+    gap: 4px;
   }
   .new-app {
     align-items: stretch;

@@ -6,7 +6,9 @@ installBrowserStubs();
 const { AppSettings } = await import("./applications");
 
 const apps: Apps = {
-  sessions: [{ key: "session-key", app: "Pano Scrobbler", createdAt: 1_700_000_000, lastUsedAt: 1_700_100_000 }],
+  sessions: [
+    { key: "session-key", app: "Pano Scrobbler", label: "Phone", createdAt: 1_700_000_000, lastUsedAt: 1_700_100_000 },
+  ],
   items: [
     {
       id: 2,
@@ -43,6 +45,7 @@ test("renders connected services, sessions and API accounts", () => {
   expect($(".copy-value").first().text()).toContain("https://sonosphere.test/2.0/");
   expect($(".copy-value").eq(1).text()).toContain("https://sonosphere.test");
   expect($("ul.connected-apps li").length).toBe(1);
+  expect($("ul.connected-apps b").text()).toBe("Phone");
   expect($("ul.connected-apps").text()).toContain("Pano Scrobbler");
   expect($("ul.connected-apps").text()).toContain("settings.sessionDates");
   expect($("ul.api-apps .api-app b").first().text()).toBe("My app");
@@ -53,6 +56,13 @@ test("renders connected services, sessions and API accounts", () => {
   expect($("ul.api-apps input[aria-label='settings.callbackUrl']").val()).toBe("https://example.com/callback");
   expect($("button").filter((_, b) => $(b).text() === "settings.createListenToken").length).toBe(1);
   expect($("summary").filter((_, s) => $(s).text() === "settings.relayTitle").length).toBe(1);
+});
+
+test("unlabeled, unused sessions show the application name and never-used state", () => {
+  useApplicationsData({ items: [], sessions: [{ ...apps.sessions[0]!, label: "", lastUsedAt: null }] });
+  const $ = renderPage(<AppSettings />, { route: "/settings/applications" });
+  expect($("ul.connected-apps b").text()).toBe("Pano Scrobbler");
+  expect($("ul.connected-apps").text()).toContain("settings.sessionNeverUsed");
 });
 
 test("shows the empty session and API account states", () => {

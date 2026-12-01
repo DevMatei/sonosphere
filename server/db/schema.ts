@@ -1135,6 +1135,7 @@ export const apiSessions = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     createdAt: integer("created_at").notNull(),
     lastUsedAt: integer("last_used_at").default(0).notNull(),
+    label: text().default("").notNull(),
   },
   (table) => [index("api_sessions_user").on(table.userId), index("api_sessions_last_used_at_idx").on(table.lastUsedAt)]
 );

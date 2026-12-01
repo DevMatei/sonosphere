@@ -15,7 +15,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { Button, Input, Select, useConfirm } from "../../kit";
 import { CopyField, selectContents } from "../../ui/copy-field";
 import { ago, api, copyText, date, num, useApi, type Ok } from "../../lib";
-import type { ApiApp, AppOk, Apps, ListenToken } from "../../../shared/apps";
+import { SESSION_LABEL_MAX, type ApiApp, type AppOk, type Apps, type ListenToken } from "../../../shared/apps";
 import type { RelayDelivery } from "../../../shared/relay";
 import { useTurnstile } from "../../ui/turnstile";
 import { oauthStart } from "../../ui/oauth";
@@ -819,16 +819,59 @@ function ConnectedSession({
   onRevoke: (key: string) => Promise<void>;
 }) {
   const act = useAction();
+  const [label, setLabel] = useState<string | null>(null);
+  const [savedLabel, setSavedLabel] = useState<string | null>(null);
+  const displayLabel = savedLabel ?? session.label;
+  const rename = (e: FormEvent) => {
+    e.preventDefault();
+    if (label === null) return;
+    act.run(async () => {
+      const { label: saved } = await api<{ label: string }>("/apps/sessions/label", {
+        method: "PATCH",
+        body: { key: session.key, label },
+      });
+      setSavedLabel(saved);
+      setLabel(null);
+    });
+  };
   return (
     <li>
       <div className="grow">
-        <b>{session.app}</b>
+        <b>{displayLabel || session.app}</b>
+        {displayLabel && <span className="muted small">{session.app}</span>}
         <span className="muted small">
-          {t("settings.sessionDates", { created: date(session.createdAt), used: date(session.lastUsedAt) })}
+          {session.lastUsedAt
+            ? t("settings.sessionDates", { created: date(session.createdAt), used: date(session.lastUsedAt) })
+            : t("settings.sessionNeverUsed", { created: date(session.createdAt) })}
         </span>
+        {label === null ? (
+          <Button type="button" kind="btn ghost small" disabled={act.busy} onClick={() => setLabel(displayLabel ?? "")}>
+            {t("settings.editSessionLabel")}
+          </Button>
+        ) : (
+          <form className="form" onSubmit={rename}>
+            <label>
+              {t("settings.sessionLabel")}
+              <Input value={label} maxLength={SESSION_LABEL_MAX} onChange={(e) => setLabel(e.target.value)} />
+            </label>
+            <div>
+              <Button kind="btn small" loading={act.busy}>
+                {t("settings.save")}
+              </Button>
+              <Button type="button" kind="btn ghost small" disabled={act.busy} onClick={() => setLabel(null)}>
+                {t("common.cancel")}
+              </Button>
+            </div>
+          </form>
+        )}
         {act.note}
       </div>
-      <Button kind="btn ghost small" loading={act.busy} onClick={() => act.run(() => onRevoke(session.key))}>
+      <Button
+        kind="btn ghost small"
+        disabled={label !== null}
+        loading={label === null && act.busy}
+        onClick={() => act.run(() => onRevoke(session.key))}
+      >
         {t("settings.disconnect")}
       </Button>
     </li>
@@ -1014,11 +1057,12 @@ function NewToken({ onCreated }: { onCreated: () => void }) {
   const act = useAction();
   const robot = useTurnstile("listentoken");
   const [token, setToken] = useState("");
+  const [label, setLabel] = useState("");
 
   const create = () =>
     act.run(async () => {
       const turnstile = await robot.check();
-      setToken((await api<ListenToken>("/apps/listen-token", { body: { turnstile } })).token);
+      setToken((await api<ListenToken>("/apps/listen-token", { body: { turnstile, label } })).token);
       onCreated();
     });
 
@@ -1032,6 +1076,7 @@ function NewToken({ onCreated }: { onCreated: () => void }) {
   }
   return (
     <div className="new-token">
+      <TokenLabel value={label} onChange={setLabel} />
       {robot.view}
       {act.note}
       <Button kind="btn small" loading={act.busy} onClick={create}>
@@ -1100,11 +1145,12 @@ function RelayLink({ onCreated }: { onCreated: () => void }) {
   const act = useAction();
   const robot = useTurnstile("listentoken");
   const [token, setToken] = useState("");
+  const [label, setLabel] = useState("");
 
   const create = () =>
     act.run(async () => {
       const turnstile = await robot.check();
-      const { token } = await api<ListenToken>("/apps/relay-token", { body: { turnstile } });
+      const { token } = await api<ListenToken>("/apps/relay-token", { body: { turnstile, label } });
       setToken(token);
       onCreated();
     });
@@ -1122,12 +1168,22 @@ function RelayLink({ onCreated }: { onCreated: () => void }) {
   }
   return (
     <div className="new-token">
+      <TokenLabel value={label} onChange={setLabel} />
       {robot.view}
       {act.note}
       <Button kind="btn small" loading={act.busy} onClick={create}>
         {t("settings.createRelayLink")}
       </Button>
     </div>
+  );
+}
+
+function TokenLabel({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <label>
+      {t("settings.sessionLabelOptional")}
+      <Input value={value} maxLength={SESSION_LABEL_MAX} onChange={(e) => onChange(e.target.value)} />
+    </label>
   );
 }
 

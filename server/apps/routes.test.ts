@@ -1,6 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import type { Viewer } from "../http";
 import type { AppInfo } from "../../shared/apps";
+import { digest } from "../util";
 
 const member = {
   id: 7,
@@ -12,6 +13,7 @@ const member = {
   isAdmin: false,
 } as Viewer;
 const admin = { ...member, id: 1, username: "admin", role: "admin", isAdmin: true } as Viewer;
+const sessionId = digest("session-key");
 
 const state = {
   user: member as Viewer | null,
@@ -39,8 +41,8 @@ mock.module("../kv", () => ({
 }));
 mock.module("../auth/turnstile", () => ({ checkTurnstile: async () => {} }));
 mock.module("../compat/repo", () => ({
-  createSession: async (token: string, appId: number, userId: number) => {
-    state.calls.push(`session:${token}:${appId}:${userId}`);
+  createSession: async (token: string, appId: number, userId: number, label: string) => {
+    state.calls.push(`session:${digest(token)}:${appId}:${userId}:${label}`);
   },
 }));
 mock.module("../presence/service", () => ({
@@ -69,6 +71,10 @@ mock.module("./repo", () => ({
   },
   revokeSession: async (key: string, userId: number) => {
     state.calls.push(`revoke:${key}:${userId}`);
+  },
+  labelSession: async (key: string, userId: number, label: string) => {
+    state.calls.push(`label:${key}:${userId}:${label}`);
+    return key === sessionId && userId === member.id;
   },
   appByKey: async (apiKey: string) => {
     state.calls.push(`lookup:${apiKey}`);
@@ -114,6 +120,7 @@ const protectedRoutes = [
   { method: "PATCH", path: "/api/apps/3", body: { callbackUrl: "https://example.com/callback" } },
   { method: "DELETE", path: "/api/apps/3" },
   { method: "POST", path: "/api/apps/revoke", body: { key: "session-key" } },
+  { method: "PATCH", path: "/api/apps/sessions/label", body: { key: sessionId, label: "Phone" } },
   { method: "POST", path: "/api/apps/authorize", body: { api_key: "app-key" } },
   { method: "POST", path: "/api/apps/listen-token" },
   { method: "POST", path: "/api/apps/relay-token" },
@@ -137,6 +144,36 @@ test("the account owner can list application credentials and sessions", async ()
   });
   expect(state.calls).toEqual(["apps:7", "sessions:7"]);
 });
+
+test("the owner can set and clear a session label", async () => {
+  state.actor = member;
+  for (const label of [" Phone ", ""]) {
+    const response = await request("/api/apps/sessions/label", "PATCH", { key: sessionId, label });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ label: label.trim() });
+  }
+  expect(state.calls).toEqual([`label:${sessionId}:7:Phone`, `label:${sessionId}:7:`]);
+});
+
+test("session label changes reject secrets and invalid labels", async () => {
+  state.actor = member;
+  const path = "/api/apps/sessions/label";
+  expect((await request(path, "PATCH", { key: "session-key", label: "Phone" })).status).toBe(404);
+  expect((await request(path, "PATCH", { key: sessionId, label: true })).status).toBe(400);
+  expect((await request(path, "PATCH", { key: sessionId, label: "a".repeat(61) })).status).toBe(400);
+  expect(state.calls).toEqual([]);
+});
+
+for (const kind of ["listen", "relay"]) {
+  test(`the owner can create a labeled ${kind} token`, async () => {
+    state.actor = member;
+    const response = await request(`/api/apps/${kind}-token`, "POST", { label: " Phone " });
+    expect(response.status).toBe(200);
+    const { token } = await response.json();
+    expect(token).toBeString();
+    expect(state.calls).toEqual([`session:${digest(token)}:3:7:Phone`]);
+  });
+}
 
 test("the account owner can delete an app and revoke its session", async () => {
   state.actor = member;

@@ -396,6 +396,10 @@ export default {
   sessionDates: "Connected {created}, last used {used}",
   appAuthorizationNote:
     "These apps are authorized. A listed authorization does not confirm that scrobbles are arriving.",
+  sessionNeverUsed: "Connected {created}, never used",
+  sessionLabel: "Connection label",
+  sessionLabelOptional: "Connection label (optional)",
+  editSessionLabel: "Edit label",
   noSessions: "No applications can scrobble to your account yet.",
   apiAccounts: "Your API accounts",
   apiDocs: "API docs",

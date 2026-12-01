@@ -49,8 +49,7 @@ test("appByKey caches a known application by key", async () => {
 });
 
 test("sessionUser loads the user with the session and touches a stale session", async () => {
-  const stale = Math.floor(Date.now() / 1000) - 100_000;
-  state.rows = [[[...userRow({ id: 7, username: "alice" }), stale]], []];
+  state.rows = [[[...userRow({ id: 7, username: "alice" }), 0]], []];
 
   expect((await repo.sessionUser("touch-key", 3))?.user.id).toBe(7);
   await tick();
@@ -60,7 +59,8 @@ test("sessionUser loads the user with the session and touches a stale session", 
   expect(lookup!.sql).toContain('inner join "users"');
   expect(lookup!.params[0]).toBe(digest("touch-key"));
   expect(typeof lookup!.params[1]).toBe("number");
-  expect(lookup!.params[2]).toBe(3);
+  expect(lookup!.sql).toContain('"api_sessions"."created_at" >');
+  expect(lookup!.params.at(-2)).toBe(3);
   expect(touch!.sql).toContain('update "api_sessions"');
   expect(touch!.params[1]).toBe(digest("touch-key"));
 });
@@ -92,13 +92,13 @@ test("sessionUserStatus reads only the link owner's id and ban flag", async () =
   expect(await repo.sessionUserStatus("status-key", 3)).toEqual({ id: 7, banned: true });
   await tick();
 
-  const [lookup, touch] = state.queries;
+  const [lookup] = state.queries;
   expect(lookup!.sql).toContain('"users"."id"');
   expect(lookup!.sql).toContain('"users"."banned"');
   expect(lookup!.sql).not.toContain('"users"."about"');
   expect(lookup!.params[0]).toBe(digest("status-key"));
-  expect(lookup!.params[2]).toBe(3);
-  expect(touch!.sql).toContain('update "api_sessions"');
+  expect(lookup!.params.at(-2)).toBe(3);
+  expect(state.queries).toHaveLength(1);
 });
 
 test("sessionUser returns null when no active session matches", async () => {
@@ -114,16 +114,17 @@ test("sessionUserByAppKey joins sessions to applications and users", async () =>
   expect(query!.sql).toContain('inner join "api_apps"');
   expect(query!.sql).toContain('inner join "users"');
   expect(query!.params[0]).toBe(digest("session-key"));
-  expect(query!.params[2]).toBe("relay-key");
+  expect(query!.params.at(-2)).toBe("relay-key");
 });
 
-test("createSession stores only digests and timestamps", async () => {
-  await repo.createSession("session-key", 3, 7);
+test("createSession stores a digest and label without marking the session as used", async () => {
+  await repo.createSession("session-key", 3, 7, "Kitchen");
 
   const [query] = state.queries;
   expect(query!.sql).toContain('insert into "api_sessions"');
   expect(query!.params.slice(0, 3)).toEqual([digest("session-key"), 3, 7]);
-  expect(query!.params[3]).toBe(query!.params[4]);
+  expect(typeof query!.params[3]).toBe("number");
+  expect(query!.params[4]).toBe("Kitchen");
 });
 
 test("createToken stores only the digest with its application", async () => {

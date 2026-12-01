@@ -1,4 +1,4 @@
-import { and, count, countDistinct, desc, eq, getTableColumns, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, getTableColumns, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db, type Conn } from "../db/client";
 import { matches } from "../db/dialect";
@@ -49,7 +49,13 @@ export async function appByKey(apiKey: string): Promise<App | null> {
 const DAY = 86400;
 const IDLE = 365 * DAY;
 
-const activeSession = (key: string) => and(eq(apiSessions.key, key), gt(apiSessions.lastUsedAt, now() - IDLE));
+const activeSession = (key: string) => {
+  const cutoff = now() - IDLE;
+  return and(
+    eq(apiSessions.key, key),
+    or(gt(apiSessions.lastUsedAt, cutoff), and(eq(apiSessions.lastUsedAt, 0), gt(apiSessions.createdAt, cutoff)))
+  );
+};
 
 const touched = new Map<string, number>();
 const TOUCHED_MAX = 10_000;
@@ -65,7 +71,7 @@ function touchSession(key: string, lastUsedAt: number): void {
   const retry = () => touched.delete(key);
   db.update(apiSessions)
     .set({ lastUsedAt: at })
-    .where(eq(apiSessions.key, key))
+    .where(and(eq(apiSessions.key, key), lt(apiSessions.lastUsedAt, at)))
     .then(
       () => undefined,
       (error) => {
@@ -87,7 +93,7 @@ export async function sessionUser(key: string, appId: number): Promise<{ user: U
       .limit(1)
   );
   if (!row) return null;
-  touchSession(k, row.lastUsedAt);
+  if (!row.user.banned) touchSession(k, row.lastUsedAt);
   return row;
 }
 
@@ -103,7 +109,7 @@ export async function sessionUserStatus(key: string, appId: number): Promise<{ i
       .limit(1)
   );
   if (!row) return null;
-  touchSession(k, row.lastUsedAt);
+  if (!row.banned) touchSession(k, row.lastUsedAt);
   return { id: row.id, banned: row.banned };
 }
 
@@ -119,12 +125,12 @@ export async function sessionUserByAppKey(key: string, appKey: string): Promise<
       .limit(1)
   );
   if (!row) return null;
-  touchSession(k, row.lastUsedAt);
+  if (!row.user.banned) touchSession(k, row.lastUsedAt);
   return row.user;
 }
 
-export async function createSession(key: string, appId: number, userId: number): Promise<void> {
-  await db.insert(apiSessions).values({ key: digest(key), appId, userId, createdAt: now(), lastUsedAt: now() });
+export async function createSession(key: string, appId: number, userId: number, label = ""): Promise<void> {
+  await db.insert(apiSessions).values({ key: digest(key), appId, userId, createdAt: now(), label });
 }
 
 export async function createToken(token: string, appId: number): Promise<void> {
@@ -472,5 +478,10 @@ export async function geoTopTracks(
 // Desktop sign-in tokens are valid for an hour; app sessions expire after a year idle.
 export async function dropStaleTokens(conn: Conn = db): Promise<void> {
   await conn.delete(apiTokens).where(lt(apiTokens.createdAt, now() - 3600));
-  await conn.delete(apiSessions).where(lt(apiSessions.lastUsedAt, now() - IDLE));
+  const cutoff = now() - IDLE;
+  await conn
+    .delete(apiSessions)
+    .where(
+      and(lt(apiSessions.lastUsedAt, cutoff), or(gt(apiSessions.lastUsedAt, 0), lt(apiSessions.createdAt, cutoff)))
+    );
 }

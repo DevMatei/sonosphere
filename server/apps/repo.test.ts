@@ -46,15 +46,24 @@ test("appsOf lists only the owner's applications, newest first", async () => {
 });
 
 test("sessionsOf joins the application name and scopes sessions to the owner", async () => {
-  state.rows = [[["digest", "Player", 10, 20]]];
+  state.rows = [[["digest", "Player", "Kitchen", 10, null]]];
 
-  expect(await repo.sessionsOf(7)).toEqual([{ key: "digest", app: "Player", createdAt: 10, lastUsedAt: 20 }]);
+  expect(await repo.sessionsOf(7)).toEqual([
+    { key: "digest", app: "Player", label: "Kitchen", createdAt: 10, lastUsedAt: null },
+  ]);
 
   const [query] = state.queries;
   expect(query!.sql).toContain('from "api_sessions"');
   expect(query!.sql).toContain('inner join "api_apps"');
   expect(query!.sql).toContain('"api_sessions"."user_id" =');
   expect(query!.params).toEqual([7]);
+});
+
+test("labelSession matches both the digest and the owner", async () => {
+  state.rows = [[["digest"]]];
+  expect(await repo.labelSession("digest", 7, "Kitchen")).toBe(true);
+  expect(state.queries[0]!.params).toEqual(["Kitchen", "digest", 7]);
+  expect(await repo.labelSession("digest", 8, "Kitchen")).toBe(false);
 });
 
 test("createApp stores the credentials and creation time", async () => {

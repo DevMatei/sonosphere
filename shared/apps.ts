@@ -7,7 +7,8 @@ export type ApiApp = {
   callbackUrl: string;
   createdAt: number;
 };
-export type ApiSession = { key: string; app: string; createdAt: number; lastUsedAt: number };
+export const SESSION_LABEL_MAX = 60;
+export type ApiSession = { key: string; app: string; label: string; createdAt: number; lastUsedAt: number | null };
 export type Apps = { items: ApiApp[]; sessions: ApiSession[] };
 export type AppInfo = { name: string; description: string; owner: string; callbackUrl: string };
 export type AppAuthorized = { token: string; redirect: string | null };

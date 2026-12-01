@@ -24,8 +24,9 @@ export const sessionsOf = (userId: number): Promise<ApiSession[]> =>
     .select({
       key: apiSessions.key,
       app: apiApps.name,
+      label: apiSessions.label,
       createdAt: apiSessions.createdAt,
-      lastUsedAt: apiSessions.lastUsedAt,
+      lastUsedAt: sql<number | null>`nullif(${apiSessions.lastUsedAt}, 0)`,
     })
     .from(apiSessions)
     .innerJoin(apiApps, eq(apiApps.id, apiSessions.appId))
@@ -54,6 +55,15 @@ export async function setCallback(id: number, userId: number, callbackUrl: strin
 // `key` is the id sessionsOf gave out: the stored digest, never the key itself.
 export async function revokeSession(key: string, userId: number): Promise<void> {
   await db.delete(apiSessions).where(and(eq(apiSessions.key, key), eq(apiSessions.userId, userId)));
+}
+
+export async function labelSession(key: string, userId: number, label: string): Promise<boolean> {
+  const rows = await db
+    .update(apiSessions)
+    .set({ label })
+    .where(and(eq(apiSessions.key, key), eq(apiSessions.userId, userId)))
+    .returning({ key: apiSessions.key });
+  return rows.length > 0;
 }
 
 export const appByKey = (apiKey: string): Promise<AppInfo | null> =>

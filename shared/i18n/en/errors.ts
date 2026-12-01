@@ -110,6 +110,7 @@ export default {
   applicationNotFound: "Application not found",
   unregisteredRedirect: "This sign-in link sends you to a site the application didn't register",
   tokenNotFound: "Token (it may have expired) not found",
+  invalidSessionLabel: "Enter a label of up to 60 characters",
   applicationDidntSayWhereSend: "This application didn't say where to send you back to",
   tooManyTokensToday: "You can create up to 10 tokens a day.",
   credentialsChangedTryAgain: "Your credentials changed. Try again.",
