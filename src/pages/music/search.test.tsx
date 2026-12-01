@@ -108,6 +108,8 @@ test("narrowing to one kind shows tags, listeners and paging", () => {
   const $ = render("/search?q=slowdive&type=artists");
   expect(paths).toContain("/search?q=slowdive&type=artists&page=1");
   expect($(".tabs .active").text()).toBe("Artists");
+  expect($(".tabs [aria-pressed='true']").text()).toBe("Artists");
+  expect($(".tabs [aria-pressed='false']").length).toBe(5);
   expect(
     $(".main h2")
       .map((_, h) => $(h).text())

@@ -121,7 +121,7 @@ export function SearchPage() {
       </div>
       <TopTabs>
         {types().map(([k, l]) => (
-          <Button key={k} kind={k === type ? "active" : ""} onClick={() => setType(k)}>
+          <Button key={k} kind={k === type ? "active" : ""} aria-pressed={k === type} onClick={() => setType(k)}>
             {l}
           </Button>
         ))}
