@@ -39,6 +39,11 @@ export default {
   accessHelp:
     "Everyone inherits the Default role. Roles add permissions from their inherited roles. Direct user denials override role grants. Existing safety checks still apply.",
   accessRoleName: "Role name",
+  accessRoleDirectory: "Roles",
+  accessRoleDetails: "Role details",
+  accessBuiltInRole: "Built-in role",
+  accessCustomRole: "Custom role",
+  accessSaveRole: "Save role",
   accessCreate: "Create role",
   accessUser: "User access",
   accessUsername: "Username",

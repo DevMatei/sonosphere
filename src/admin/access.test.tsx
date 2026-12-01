@@ -28,9 +28,15 @@ const { AccessSettings } = await import("./access");
 test("access controls show role inheritance and permissions with protected built-in deletion", () => {
   const $ = load(renderToStaticMarkup(<AccessSettings />));
   expect($("h2").text()).toBe("Roles and permissions");
+  expect(
+    $("h3")
+      .map((_, heading) => $(heading).text())
+      .get()
+  ).toEqual(["Roles", "User access"]);
   expect($("details")).toHaveLength(2);
   expect($("details").first().text()).not.toContain("Delete role");
   expect($("details").last().text()).toContain("Delete role");
   expect($("details").last().find("input[type=checkbox]:checked")).toHaveLength(2);
-  expect($("body").text()).toContain("User access");
+  expect($("details").last().find("h4").text()).toBe("Reviewers");
+  expect($("details").last().find("fieldset:has(> legend:contains(Permissions)) .access-grid input")).toHaveLength(2);
 });
