@@ -49,6 +49,10 @@ export function Onboarding() {
 
   const go = (next: Step) => {
     if (leaving) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setStep(next);
+      return;
+    }
     setLeaving(true);
     window.setTimeout(() => {
       setStep(next);
