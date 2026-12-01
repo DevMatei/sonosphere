@@ -3,6 +3,7 @@ export default {
   account: "Account",
   apiDocumentation: "API documentation",
   developers: "Developers",
+  contents: "Contents",
   referenceFailed:
     "The interactive reference could not load. The OpenAPI document and the written docs are still available.",
   tryAgain: "Try again",

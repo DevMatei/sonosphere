@@ -157,7 +157,7 @@ function documentHtml(doc: DocPage, locale: Locale, text: Text) {
   <header><a href="/">Sonosphere</a></header>
   <main>
     <h1>${escape(title)}</h1>
-    <div class="docs-columns"><article>${blocks}</article><aside>${sidebar(doc, text)}</aside></div>
+    <div class="docs-columns"><nav aria-label="${escape(text("dev.contents"))}">${sidebar(doc, text)}</nav><article>${blocks}</article></div>
   </main>
 </body>
 </html>`;
