@@ -290,11 +290,19 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
     <>
       <div className="toolbar">
         <nav className="tabs sub">
-          {libraryTabs().map(([p, l]) => (
-            <Link key={p} className={(p.slice(1) || "scrobbles") === kind ? "active" : ""} to={base + p + search}>
-              {l}
-            </Link>
-          ))}
+          {libraryTabs().map(([p, l]) => {
+            const current = (p.slice(1) || "scrobbles") === kind;
+            return (
+              <Link
+                key={p}
+                className={current ? "active" : ""}
+                aria-current={current ? "page" : undefined}
+                to={base + p + search}
+              >
+                {l}
+              </Link>
+            );
+          })}
         </nav>
         {!linkedScrobble && <DateRange />}
       </div>
