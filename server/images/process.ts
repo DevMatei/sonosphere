@@ -18,6 +18,7 @@ export function sniff(b: Uint8Array): "jpeg" | "png" | "webp" | "gif" | null {
 const SCRIPT = join(import.meta.dir, "convert.ts");
 const TIME_LIMIT_MS = 30_000;
 const MAX_RUNNING = 2;
+const MAX_WAITING = 8;
 const PROCESSING_FAILED = "pictureProcessingFailed";
 
 const REASONS: Record<string, ErrorKey> = {
@@ -30,13 +31,17 @@ let running = 0;
 const waiting: (() => void)[] = [];
 
 async function slot<T>(job: () => Promise<T>): Promise<T> {
-  if (running >= MAX_RUNNING) await new Promise<void>((resolve) => waiting.push(resolve));
-  running++;
+  if (running < MAX_RUNNING) running++;
+  else {
+    if (waiting.length >= MAX_WAITING) return fail(503, "pictureProcessingFailed");
+    await new Promise<void>((resolve) => waiting.push(resolve));
+  }
   try {
     return await job();
   } finally {
-    running--;
-    waiting.shift()?.();
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
   }
 }
 
