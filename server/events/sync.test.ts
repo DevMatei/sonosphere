@@ -31,7 +31,16 @@ const db = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
   const query = sql.toLowerCase();
   if (query.startsWith("delete")) return { rows: [] };
-  if (query.includes('select "mbid" from "artists"')) return { rows: state.known.map((m) => [m]) };
+  if (query.includes('max("id")') && query.includes('from "artists"')) return { rows: [[state.known.length || null]] };
+  if (query.includes('select "id", "mbid" from "artists"')) {
+    const [after, through, limit] = params as number[];
+    return {
+      rows: state.known
+        .map((mbid, i) => [i + 1, mbid])
+        .filter(([id]) => Number(id) > after! && Number(id) <= through!)
+        .slice(0, limit),
+    };
+  }
   if (query.includes('select "artists"."id", "artists"."name" from "user_artists"'))
     return { rows: state.nextArtist ?? [] };
   if (query.includes("inner join") && query.includes('"source_id"')) return { rows: state.theirs };
