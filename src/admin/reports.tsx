@@ -132,7 +132,7 @@ export function Reports() {
     <>
       {modal}
       <div className={TOOLBAR}>
-        <nav className="tabs sub">
+        <div className="tabs sub" role="group" aria-label={t("admin.status")}>
           {(
             [
               ["open", "admin.flagsOpen"],
@@ -144,12 +144,13 @@ export function Reports() {
               key={k}
               type="button"
               className={status === k ? "active" : ""}
+              aria-pressed={status === k}
               onClick={() => set({ status: k === "open" ? "" : k })}
             >
               {k === "open" && q.data ? t("admin.labelCount", { label: t(l), count: q.data.open }) : t(l)}
             </button>
           ))}
-        </nav>
+        </div>
         {counts && (
           <div className="row">
             <Select

@@ -134,6 +134,24 @@ test("renders open reports with their content, author and actions", () => {
   expect($("input[aria-label='Select all on this page']").length).toBe(1);
 });
 
+test("status filters expose a named group and the selected state", () => {
+  state.error = null;
+  state.page = page([]);
+  for (const status of ["open", "closed", "all"]) {
+    const $ = render(status === "open" ? "/admin/reports" : `/admin/reports?status=${status}`);
+    const group = $("[role='group'][aria-label='Status']");
+    const buttons = group.find("button");
+    expect(group.length).toBe(1);
+    expect(buttons.length).toBe(3);
+    expect(buttons.filter("[aria-pressed='true']").length).toBe(1);
+    expect(buttons.filter("[aria-pressed='false']").length).toBe(2);
+    expect(buttons.filter("[aria-pressed='true']").text()).toBe(
+      status === "open" ? "Open (0)" : status === "closed" ? "Resolved" : "All"
+    );
+    expect(buttons.filter(".active").attr("aria-pressed")).toBe("true");
+  }
+});
+
 test("hides impossible decisions and marks stale content", () => {
   state.error = null;
   state.page = page([
