@@ -14,16 +14,25 @@ import {
   streaks,
 } from "../../../shared/listening";
 
-const weekdayNames = Array.from({ length: 7 }, (_, i) =>
-  new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(locale(), { weekday: "short", timeZone: "UTC" })
-);
-const monthNames = Array.from({ length: 12 }, (_, i) =>
-  new Date(Date.UTC(2024, i, 1)).toLocaleDateString(locale(), { month: "short", timeZone: "UTC" })
-);
+function makeCalendar(language: string) {
+  const weekday = new Intl.DateTimeFormat(language, { weekday: "short", timeZone: "UTC" });
+  const month = new Intl.DateTimeFormat(language, { month: "short", timeZone: "UTC" });
+  return {
+    longDate: new Intl.DateTimeFormat(language, { day: "numeric", month: "long", timeZone: "UTC" }),
+    weekdays: Array.from({ length: 7 }, (_, i) => weekday.format(Date.UTC(2024, 0, 1 + i))),
+    months: Array.from({ length: 12 }, (_, i) => month.format(Date.UTC(2024, i, 1))),
+  };
+}
 
-const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const longDate = (d: string) =>
-  new Date(`${d}T00:00:00Z`).toLocaleDateString(locale(), { day: "numeric", month: "long", timeZone: "UTC" });
+const calendars = new Map<string, ReturnType<typeof makeCalendar>>();
+function calendar(language: string) {
+  const cached = calendars.get(language);
+  if (cached) return cached;
+  const next = makeCalendar(language);
+  calendars.set(language, next);
+  return next;
+}
+
 const weekday = (d: string) => (new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7;
 
 // Thresholds split the year's listening days into four equal-sized shades.
@@ -39,27 +48,31 @@ const PixelGrid = memo(function PixelGrid({
   year,
   today,
   days,
+  language,
 }: {
   name: string;
   year: number;
   today: string;
   days: DayCount[];
+  language: string;
 }) {
+  const { longDate, months, weekdays } = calendar(language);
   const grid = useMemo(() => {
     const counts = new Map(days.map((d) => [d.date, d.count]));
     const level = levels(days);
     const jan1 = Date.UTC(year, 0, 1);
-    const lead = weekday(iso(jan1));
+    const lead = (new Date(jan1).getUTCDay() + 6) % 7;
     const total = Math.round((Date.UTC(year + 1, 0, 1) - jan1) / 86400000);
     const library = `${userUrl(name)}/library`;
     const cells = Array.from({ length: total }, (_, i) => {
-      const date = iso(jan1 + i * 86400000);
+      const day = new Date(jan1 + i * 86400000);
+      const date = day.toISOString().slice(0, 10);
       const count = counts.get(date) ?? 0;
       const place = { gridRow: 2 + ((lead + i) % 7), gridColumn: 2 + Math.floor((lead + i) / 7) };
       if (date > today) return <span key={date} className="pixel future" style={place} />;
       const tip = count
-        ? t("user.pixelTip", { date: longDate(date), count })
-        : t("user.pixelTipNone", { date: longDate(date) });
+        ? t("user.pixelTip", { date: longDate.format(day), count })
+        : t("user.pixelTipNone", { date: longDate.format(day) });
       if (!count) return <span key={date} className="pixel" style={place} title={tip} />;
       return (
         <Link
@@ -74,11 +87,11 @@ const PixelGrid = memo(function PixelGrid({
       );
     });
     return { jan1, lead, weeks: Math.ceil((lead + total) / 7), cells };
-  }, [name, year, today, days]);
+  }, [name, year, today, days, longDate]);
   return (
     <div className="pixels-wrap">
       <div className="pixels" style={{ gridTemplateColumns: `2.25rem repeat(${grid.weeks}, minmax(0, 1fr))` }}>
-        {monthNames.map((m, i) => (
+        {months.map((m, i) => (
           <span
             key={m}
             className="pixels-month"
@@ -87,7 +100,7 @@ const PixelGrid = memo(function PixelGrid({
             {m}
           </span>
         ))}
-        {weekdayNames.map((d, i) => (
+        {weekdays.map((d, i) => (
           <span key={d} className="pixels-day" style={{ gridRow: 2 + i }}>
             {i % 2 ? "" : d}
           </span>
@@ -164,6 +177,7 @@ function MilestoneList({ name }: { name: string }) {
 }
 
 export function StatsBody({ s, name }: { s: ListeningStats; name: string }) {
+  const language = locale();
   const plays = s.days.reduce((sum, d) => sum + d.count, 0);
   const title = (
     <h2 className="report-title">
@@ -180,7 +194,9 @@ export function StatsBody({ s, name }: { s: ListeningStats; name: string }) {
   }
   const yearStreak = streaks(s.days.map((d) => d.date)).longest;
   const busiest = s.days.reduce((a, b) => (b.count > a.count ? b : a));
-  const byWeekday = weekdayNames.map((label) => ({ label, value: 0 }));
+  const { weekdays, longDate } = calendar(language);
+  const formatDate = (day: string) => longDate.format(new Date(`${day}T00:00:00Z`));
+  const byWeekday = weekdays.map((label) => ({ label, value: 0 }));
   for (const d of s.days) byWeekday[weekday(d.date)].value += d.count;
   const favourite = byWeekday.reduce((a, b) => (b.value > a.value ? b : a));
   const card = `/api/user/year-card${qs({ name, year: s.year, ...clock() })}`;
@@ -193,7 +209,7 @@ export function StatsBody({ s, name }: { s: ListeningStats; name: string }) {
         </Button>
       </div>
       <Section title={t("user.scrobblesByDay")}>
-        <PixelGrid name={name} year={s.year} today={s.today} days={s.days} />
+        <PixelGrid name={name} year={s.year} today={s.today} days={s.days} language={language} />
       </Section>
       <div className="stats boxed">
         <Stat
@@ -201,11 +217,11 @@ export function StatsBody({ s, name }: { s: ListeningStats; name: string }) {
           value={num(s.days.length)}
           hint={t("user.scrobblesPerDay", { count: Math.round(plays / s.days.length) })}
         />
-        <Stat label={t("user.busiestDay")} value={num(busiest.count)} hint={longDate(busiest.date)} />
+        <Stat label={t("user.busiestDay")} value={num(busiest.count)} hint={formatDate(busiest.date)} />
         <Stat
           label={t("user.longestStreakIn", { year: s.year })}
           value={t("user.dayCount", { count: yearStreak.days })}
-          hint={yearStreak.end ? t("user.streakEnded", { date: longDate(yearStreak.end) }) : undefined}
+          hint={yearStreak.end ? t("user.streakEnded", { date: formatDate(yearStreak.end) }) : undefined}
         />
         <Stat
           label={t("user.longestStreakEver")}
@@ -214,7 +230,7 @@ export function StatsBody({ s, name }: { s: ListeningStats; name: string }) {
         />
         <Stat
           label={t("user.top10Artists")}
-          value={s.topShare.toLocaleString(locale(), { style: "percent", maximumFractionDigits: 0 })}
+          value={s.topShare.toLocaleString(language, { style: "percent", maximumFractionDigits: 0 })}
           hint={t("user.ofYearScrobbles", { year: s.year })}
         />
       </div>
