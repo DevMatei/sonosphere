@@ -912,6 +912,17 @@
   .c-name .muted {
     font-size: 14px;
   }
+  .c-name .track-rec-reason {
+    overflow-wrap: anywhere;
+    & a,
+    & span {
+      display: inline;
+      white-space: normal;
+    }
+    & a {
+      color: var(--link);
+    }
+  }
   .c-dur,
   .c-time {
     color: var(--muted);

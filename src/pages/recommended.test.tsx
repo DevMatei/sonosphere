@@ -34,7 +34,8 @@ const artist = {
   name: "Aurora",
   image: null,
   listeners: 12,
-  because: ["Similar to Bjork"],
+  because: ["Bjork"],
+  reason: { kind: "similar" as const, artists: ["Bjork"] },
   tags: [],
   via: "similar" as const,
 };
@@ -90,6 +91,12 @@ test("shows artist recommendations with their reason", () => {
   expect($("a[href='/music/Aurora']").length).toBeGreaterThan(0);
   expect($(".recs").text()).toContain("Similar to Bjork");
   expect($("nav.tabs a.active").text()).toBe(t("music.artists"));
+});
+
+test("omits unavailable reasons even when legacy attribution is present", () => {
+  const $ = render("/recommended", { ...base, artists: [{ ...artist, reason: undefined }] });
+  expect($(".recs article p").length).toBe(0);
+  expect($(".recs").text()).toContain("Aurora");
 });
 
 test("prompts for a first scrobble before showing personalised picks", () => {

@@ -1,6 +1,6 @@
 import type { EventSummary } from "./events";
 import type { RecentTrack, TopAlbum, TopArtist, TopTrack } from "./listening";
-import type { Recommendation } from "./recommend";
+import type { Recommendation, RecommendedAlbum, RecommendedTrack } from "./recommend";
 import type { TagCount } from "./tags";
 import type { Paging, PublicUser } from "./users";
 
@@ -48,8 +48,8 @@ export type Home = {
 /** `listened` is false until the viewer has any scrobbles, which is when the import prompt shows instead. */
 export type Recommended = {
   artists: Recommendation[];
-  tracks: TopTrack[];
-  albums: TopAlbum[];
+  tracks: RecommendedTrack[];
+  albums: RecommendedAlbum[];
   events: EventSummary[];
   listened: boolean;
 };

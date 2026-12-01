@@ -10,7 +10,14 @@ import { Username } from "./username";
 import { t, tx } from "../i18n";
 import type { ChartTag } from "../../shared/home";
 import type { Loved, TopAlbum, TopArtist, TopTrack } from "../../shared/listening";
-import type { DislikeKind, Recommendation } from "../../shared/recommend";
+import type {
+  ArtistRecommendationReason,
+  DislikeKind,
+  Recommendation,
+  RecommendationReason,
+  RecommendedAlbum,
+  RecommendedTrack,
+} from "../../shared/recommend";
 import type { TagCount } from "../../shared/tags";
 import type { FollowResult, PublicUser } from "../../shared/users";
 
@@ -78,6 +85,7 @@ export function TrackList<R extends Row>({
   showDuration,
   nowPlaying,
   actions,
+  description,
   timeActions,
   rowId,
   onSelect,
@@ -93,6 +101,7 @@ export function TrackList<R extends Row>({
   showDuration?: boolean;
   nowPlaying?: Row | null;
   actions?: (row: TrackRow<R>) => ReactNode;
+  description?: (row: R) => ReactNode;
   timeActions?: (row: R) => ReactNode;
   rowId?: (row: R) => string;
   onSelect?: (row: R, e: { shiftKey: boolean }) => void;
@@ -132,6 +141,7 @@ export function TrackList<R extends Row>({
           showDuration={showDuration}
           nowPlaying={nowPlaying}
           actions={actions}
+          description={description}
           timeActions={timeActions}
           rowId={rowId}
           onSelect={onSelect}
@@ -151,6 +161,7 @@ export function TrackList<R extends Row>({
       showDuration,
       nowPlaying,
       actions,
+      description,
       timeActions,
       rowId,
       onSelect,
@@ -194,6 +205,7 @@ export function TrackListRow<R extends Row>({
   showDuration,
   nowPlaying,
   actions,
+  description,
   timeActions,
   rowId,
   onSelect,
@@ -212,6 +224,7 @@ export function TrackListRow<R extends Row>({
   showDuration?: boolean;
   nowPlaying?: Row | null;
   actions?: (row: TrackRow<R>) => ReactNode;
+  description?: (row: R) => ReactNode;
   timeActions?: (row: R) => ReactNode;
   rowId?: (row: R) => string;
   onSelect?: (row: R, e: { shiftKey: boolean }) => void;
@@ -296,6 +309,7 @@ export function TrackListRow<R extends Row>({
             {r.artist}
           </Link>
         )}
+        {!r._np && description?.(r)}
       </td>
       {showDuration && <td className="c-dur">{dur(r.duration || 0)}</td>}
       {actions && <td className="c-actions">{actions(r)}</td>}
@@ -558,19 +572,40 @@ const recTitle = (kind: keyof typeof REC_KIND) => {
 };
 const rec = "rec break-inside-avoid m-0 mb-5 min-[601px]:max-[900px]:mb-4 max-[600px]:mb-2.5";
 const recBadge =
-  "absolute z-2 end-2.5 -bottom-3.5 size-[30px] rounded-[50%] grid place-items-center " +
+  "absolute z-2 end-2.5 size-[30px] rounded-[50%] grid place-items-center " +
   "text-white border-2 border-white [&_svg]:size-[15px] " +
-  "max-[600px]:size-6 max-[600px]:end-1.5 max-[600px]:-bottom-3 max-[600px]:[&_svg]:size-3";
+  "max-[600px]:size-6 max-[600px]:end-1.5 max-[600px]:[&_svg]:size-3";
 const recWhy =
   "m-0 py-3 pe-12 ps-3 bg-site-panel border border-site-line [border-top:0] text-[13.5px] leading-[1.4] " +
   "text-site-ink-2 [&_a]:text-site-link max-[600px]:py-2 max-[600px]:pe-[30px] max-[600px]:ps-2 max-[600px]:text-[12.5px]";
-function recWhyText(kind: keyof typeof REC_KIND, artist: string, similar: ReactNode[], via?: string) {
-  const by = <Link to={artistUrl(artist)}>{artist}</Link>;
-  if (kind !== "artist") {
-    return similar.length ? tx("user.byArtistSimilarTo", { artist: by, similar }) : tx("user.byArtist", { artist: by });
+function artistReasonText(reason: ArtistRecommendationReason) {
+  if (reason.kind === "neighbours") return t("user.popularWithListeners");
+  if (reason.kind === "taste") return t("music.recListeningModel");
+  const similar = reason.artists.map((name, i) => (
+    <span key={name}>
+      {i > 0 && t("user.similarJoin")}
+      <Link to={artistUrl(name)}>{name}</Link>
+    </span>
+  ));
+  return similar.length ? tx("user.similarTo", { similar }) : null;
+}
+
+export function recommendationReasonText(reason?: RecommendationReason) {
+  if (!reason) return null;
+  if (reason.kind === "familiarArtist") {
+    return tx("music.recFromListeningArtist", { artist: <Link to={artistUrl(reason.artist)}>{reason.artist}</Link> });
   }
-  if (similar.length) return tx("user.similarTo", { similar });
-  return via === "neighbours" ? t("user.popularWithListeners") : t("user.pickedFromListening");
+  if (reason.kind === "recommendedArtist") {
+    const why = artistReasonText(reason.reason);
+    return (
+      why &&
+      tx("music.recFromRecommendedArtist", {
+        artist: <Link to={artistUrl(reason.artist)}>{reason.artist}</Link>,
+        reason: why,
+      })
+    );
+  }
+  return artistReasonText(reason);
 }
 
 export function Dismiss({ kind, id }: { kind: DislikeKind; id: number }) {
@@ -606,13 +641,11 @@ export function Dismiss({ kind, id }: { kind: DislikeKind; id: number }) {
 export function RecCard({
   kind,
   item,
-  because = [],
 }: {
   kind: "artist" | "album" | "track";
-  item: Recommendation | TopAlbum | TopTrack;
-  because?: string[];
+  item: Recommendation | RecommendedAlbum | RecommendedTrack;
 }) {
-  const via = "via" in item ? item.via : undefined;
+  const why = recommendationReasonText(item.reason);
   const name = "name" in item ? item.name : item.title;
   const artist = "artist" in item ? item.artist : "";
   const album = "album" in item ? item.album : null;
@@ -621,12 +654,6 @@ export function RecCard({
   if (kind === "artist") to = artistUrl(name);
   else if (kind === "album") to = albumUrl(artist, name);
   const { Badge, color } = REC_KIND[kind];
-  const similar = because.map((b, i) => (
-    <span key={b}>
-      {i > 0 && t("user.similarJoin")}
-      <Link to={artistUrl(b)}>{b}</Link>
-    </span>
-  ));
   return (
     <article className={rec}>
       <div className="rec-img relative">
@@ -643,11 +670,14 @@ export function RecCard({
         </Link>
         {kind === "track" && <PlayButton queue={[{ title: name, artist, album, image: item.image, duration }]} />}
         <Dismiss kind={kind} id={item.id} />
-        <span className={`${recBadge} ${color}`} title={recTitle(kind)}>
+        <span
+          className={`${recBadge} ${color} ${why ? "-bottom-3.5 max-[600px]:-bottom-3" : "bottom-2 max-[600px]:bottom-1.5"}`}
+          title={recTitle(kind)}
+        >
           <Badge />
         </span>
       </div>
-      <p className={recWhy}>{recWhyText(kind, artist, similar, via)}</p>
+      {why && <p className={recWhy}>{why}</p>}
     </article>
   );
 }

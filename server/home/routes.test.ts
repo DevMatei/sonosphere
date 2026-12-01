@@ -509,7 +509,7 @@ test("recommendations pick one undismissed album per shown artist and cache the 
   };
   state.recommendations = {
     artists: [
-      { id: 1, name: "One" },
+      { id: 1, name: "One", reason: { kind: "similar", artists: ["Seed"] } },
       { id: 2, name: "Two" },
     ],
     tracks: [{ id: 5, title: "Track" }],
@@ -526,7 +526,10 @@ test("recommendations pick one undismissed album per shown artist and cache the 
   expect(await response.json()).toEqual({
     artists: state.recommendations.artists,
     tracks: state.recommendations.tracks,
-    albums: [{ id: 22 }, { id: 23 }],
+    albums: [
+      { id: 22, reason: { kind: "recommendedArtist", artist: "One", reason: { kind: "similar", artists: ["Seed"] } } },
+      { id: 23 },
+    ],
     events: state.events,
     listened: true,
   });

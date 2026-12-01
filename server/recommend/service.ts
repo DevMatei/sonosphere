@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import type { TopTrack } from "../../shared/listening";
-import type { Neighbour, Recommendation, SimilarArtist, Taste, TasteLabel } from "../../shared/recommend";
+import type {
+  Neighbour,
+  Recommendation,
+  RecommendationReason,
+  RecommendedTrack,
+  SimilarArtist,
+  Taste,
+  TasteLabel,
+} from "../../shared/recommend";
 import { topTagNamesByItem } from "../tags/repo";
 import { exclusive, getJson, setJson } from "../kv";
 import { now } from "../util";
@@ -223,7 +231,7 @@ async function recentSeeds(userId: number) {
 }
 
 async function rankArtists(userId: number, limit: number, fb: Feedback): Promise<Ranked> {
-  const key = `recs:${userId}:${limit}:${fb.stamp}`;
+  const key = `recs:v2:${userId}:${limit}:${fb.stamp}`;
   const cached = await getJson<Ranked>(key);
   if (cached) return cached;
   const ranked = await rankFresh(userId, limit, fb);
@@ -263,6 +271,7 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
     if (!seed || !fresh(m.id)) continue;
     const gain = seed.w * m.score;
     item.set(m.id, (item.get(m.id) ?? 0) + gain);
+    if (!(gain > 0)) continue;
     let b = because.get(m.id);
     if (!b) {
       b = new Map();
@@ -364,14 +373,18 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
   }
 
   const tagsByArtist = await topTagNamesByItem("artist", picked, 3);
-  const recommendations = picked.map(
-    (id): Recommendation => ({
+  const recommendations = picked.map((id): Recommendation => {
+    const because = topSeeds(id).slice(0, 2);
+    const via = blend.get(id)!.via;
+    const reason = via === "similar" ? (because.length ? { kind: via, artists: because } : undefined) : { kind: via };
+    return {
       ...cards.get(id)!,
-      because: topSeeds(id).slice(0, 2),
+      because,
       tags: tagsByArtist.get(id) ?? [],
-      via: blend.get(id)!.via,
-    })
-  );
+      via,
+      reason,
+    };
+  });
   return { recommendations, seeds };
 }
 
@@ -389,38 +402,50 @@ export async function recommendations(
   artistLimit = 30,
   trackLimit = 30,
   fb?: Feedback
-): Promise<{ artists: Recommendation[]; tracks: TopTrack[] }> {
+): Promise<{ artists: Recommendation[]; tracks: RecommendedTrack[] }> {
   fb ??= await feedback(userId);
   const { recommendations: artists, seeds } = await rankArtists(userId, artistLimit, fb);
   if (!artists.length && !seeds.length) return { artists: [], tracks: [] };
   const score = new Map<number, number>();
   const artistOf = new Map<number, number>();
-  const add = (id: number, artist: number, s: number) => {
+  const evidence = new Map<number, { score: number; reason?: RecommendationReason }>();
+  const add = (id: number, artist: number, s: number, reason?: RecommendationReason) => {
     if (fb.tracks.has(id) || fb.gone.has(artist)) return;
-    score.set(id, (score.get(id) ?? 0) + s * heldBack(fb, artist));
+    const contribution = s * heldBack(fb, artist);
+    score.set(id, (score.get(id) ?? 0) + contribution);
     artistOf.set(id, artist);
+    if (contribution > (evidence.get(id)?.score ?? 0)) evidence.set(id, { score: contribution, reason });
   };
   const rankWeight = [1, 0.75, 0.55];
   const byRank = (r: number) => rankWeight[r - 1] ?? 0.5;
 
   const recIds = artists.slice(0, 20).map((a) => a.id);
   const recRank = new Map(recIds.map((id, i) => [id, 1 - i / Math.max(1, recIds.length)]));
+  const recById = new Map(artists.map((a) => [a.id, a]));
   const favs = seeds.slice(0, 10);
-  const favW = new Map(favs.map((s) => [s.id, s.w]));
+  const favById = new Map(favs.map((s) => [s.id, s]));
   const [top, nbTracks, nbCount] = await Promise.all([
-    repo.unplayedTopTracks([...new Set([...recIds, ...favW.keys()])], userId, 3),
+    repo.unplayedTopTracks([...new Set([...recIds, ...favById.keys()])], userId, 3),
     repo.neighbourTracks(userId, 30, 50),
     repo.neighbourCount(userId),
   ]);
   for (const t of top) {
-    if (recRank.has(t.artist)) add(t.id, t.artist, recRank.get(t.artist)! * byRank(t.r));
-    if (t.r <= 2 && favW.has(t.artist)) add(t.id, t.artist, 0.35 * favW.get(t.artist)! * byRank(t.r));
+    const rank = recRank.get(t.artist);
+    const rec = recById.get(t.artist);
+    if (rank !== undefined) {
+      const reason = rec?.reason && { kind: "recommendedArtist" as const, artist: rec.name, reason: rec.reason };
+      add(t.id, t.artist, rank * byRank(t.r), reason);
+    }
+    const fav = favById.get(t.artist);
+    if (t.r <= 2 && fav) {
+      add(t.id, t.artist, 0.35 * fav.w * byRank(t.r), { kind: "familiarArtist", artist: fav.name });
+    }
   }
 
   const nbTop = Math.max(0, ...nbTracks.map((t) => t.w));
   const wNb = 0.9 * Math.min(1, nbCount / NEIGHBOURS_TRUSTED);
   if (nbTop > 0) {
-    for (const t of nbTracks) add(t.id, t.artist, (wNb * t.w) / nbTop);
+    for (const t of nbTracks) add(t.id, t.artist, (wNb * t.w) / nbTop, { kind: "neighbours" });
   }
 
   const perArtist = new Map<number, number>();
@@ -435,6 +460,10 @@ export async function recommendations(
     if (chosen.length >= trackLimit) break;
   }
   const cards = new Map((await repo.trackCards(chosen, viewerId)).map((c) => [c.id, c]));
-  const tracks = chosen.map((id) => cards.get(id)).filter((t): t is TopTrack => !!t);
+  const tracks = chosen.flatMap((id) => {
+    const card = cards.get(id);
+    const reason = evidence.get(id)?.reason;
+    return card ? [reason ? { ...card, reason } : card] : [];
+  });
   return { artists: wantBare("artist", artists, (a) => a.id), tracks: wantCovers(tracks, (t) => t.id) };
 }

@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pg-proxy";
+import type { TopTrack } from "../../shared/listening";
 import type { Feedback } from "./service";
 
 const kv = await import("../kv");
@@ -52,6 +53,7 @@ const state = {
   neighbourTracks: [] as { id: number; artist: number; w: number }[],
   unplayed: [] as { id: number; artist: number; r: number }[],
   unplayedCalls: [] as { ids: number[]; userId: number; per: number }[],
+  trackCards: [] as TopTrack[],
   trackCardCalls: [] as number[][],
   similarity: 0,
   similarityCalls: 0,
@@ -80,7 +82,7 @@ spyOn(repo, "unplayedTopTracks").mockImplementation(async (ids, userId, per) => 
 spyOn(repo, "neighbourTracks").mockImplementation(async () => state.neighbourTracks);
 spyOn(repo, "trackCards").mockImplementation(async (ids) => {
   state.trackCardCalls.push(ids);
-  return [];
+  return state.trackCards.filter((card) => ids.includes(card.id));
 });
 spyOn(repo, "dislikes").mockImplementation(async () => []);
 spyOn(repo, "userSimilarity").mockImplementation(async () => {
@@ -116,6 +118,7 @@ beforeEach(() => {
   state.unplayed = [];
   state.unplayedCalls = [];
   state.trackCardCalls = [];
+  state.trackCards = [];
   state.similarity = 0;
   state.similarityCalls = 0;
   state.similarityDelay = 0;
@@ -139,6 +142,38 @@ test("recommendations reads unplayed tracks once for the union of recommended an
   expect(out.tracks).toEqual([]);
   expect(state.unplayedCalls).toEqual([{ ids: [2, 3, 1], userId: 7, per: 3 }]);
   expect(state.trackCardCalls).toEqual([[21, 22, 11, 12]]);
+});
+
+test("tracks explain their strongest positive contribution, not just their artist's recommendation", async () => {
+  state.neighbourCount = 5;
+  state.neighbours = [{ id: 3, w: 1 }];
+  state.neighbourTracks = [{ id: 22, artist: 2, w: 10 }];
+  state.unplayed = [
+    { id: 21, artist: 2, r: 1 },
+    { id: 22, artist: 2, r: 2 },
+    { id: 11, artist: 1, r: 1 },
+  ];
+  state.trackCards = [21, 22, 11].map((id) => ({
+    id,
+    title: `Track ${id}`,
+    artist: id === 11 ? "Seed" : "Two",
+    album: null,
+    duration: 0,
+    image: null,
+    listeners: 0,
+    playcount: 0,
+    loved: 0,
+  }));
+
+  const result = await service.recommendations(7, 7, 30, 30, feedback("a"));
+
+  const similar = { kind: "similar" as const, artists: ["Seed"] };
+  expect(result.artists.map(({ reason }) => reason)).toEqual([similar, { kind: "neighbours" }]);
+  expect(result.tracks.map(({ id, reason }) => ({ id, reason }))).toEqual([
+    { id: 22, reason: { kind: "neighbours" } },
+    { id: 21, reason: { kind: "recommendedArtist", artist: "Two", reason: similar } },
+    { id: 11, reason: { kind: "familiarArtist", artist: "Seed" } },
+  ]);
 });
 
 test("taste computes a shared pair once while its cache is refreshed", async () => {

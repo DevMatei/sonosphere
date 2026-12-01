@@ -23,7 +23,6 @@ import {
   type LeaderPage,
   type Recommended,
 } from "../../shared/home";
-import type { TopAlbum } from "../../shared/listening";
 import { wantCovers } from "../metadata/wanted";
 
 export const router = new Router();
@@ -219,9 +218,11 @@ async function loadRecommended(userId: number, fb: Feedback): Promise<Recommende
     ),
   ]);
   // each artist's best album they haven't waved away, so a dismissal makes room for the next one
-  const albums: TopAlbum[] = shown.flatMap((a) => {
+  const albums = shown.flatMap((a): Recommended["albums"] => {
     const album = tops.get(a.id)?.find((x) => !fb.albums.has(x.id));
-    return album ? [album] : [];
+    if (!album) return [];
+    if (!a.reason) return [album];
+    return [{ ...album, reason: { kind: "recommendedArtist" as const, artist: a.name, reason: a.reason } }];
   });
   return { artists: picked, tracks, albums, events };
 }

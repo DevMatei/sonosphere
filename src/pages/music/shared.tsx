@@ -9,8 +9,8 @@ import { useAction } from "../../ui/base";
 import { ImageWithFallback } from "../../ui/image";
 import type { Recommended } from "../../../shared/home";
 import type { ImageSaved } from "../../../shared/images";
-import type { EditScope, ScrobblesDeleted, TopAlbum, TopTrack } from "../../../shared/listening";
-import type { Recommendation } from "../../../shared/recommend";
+import type { EditScope, ScrobblesDeleted } from "../../../shared/listening";
+import type { Recommendation, RecommendedAlbum, RecommendedTrack } from "../../../shared/recommend";
 
 type HeroProps = {
   art?: ReactNode;
@@ -148,19 +148,18 @@ export function HomeTabs({ at }: { at: HomeTab }) {
   );
 }
 
-type MixedRec = { kind: "artist" | "album" | "track"; item: Recommendation | TopAlbum | TopTrack; because: string[] };
+type MixedRec = { kind: "artist" | "album" | "track"; item: Recommendation | RecommendedAlbum | RecommendedTrack };
 
 // Interleaves one artist, one track and one album per round.
 export function mixRecs(d: Pick<Recommended, "artists" | "tracks" | "albums">, limit = 15) {
-  const why = new Map(d.artists.map((a) => [a.name, a.because]));
   const out: MixedRec[] = [];
   for (let i = 0; out.length < limit && (i < d.artists.length || i < d.tracks.length || i < d.albums.length); i++) {
     const artist = d.artists[i];
     const track = d.tracks[i * 2];
     const album = d.albums[i];
-    if (artist) out.push({ kind: "artist", item: artist, because: artist.because });
-    if (track) out.push({ kind: "track", item: track, because: why.get(track.artist) || [] });
-    if (album) out.push({ kind: "album", item: album, because: why.get(album.artist) || [] });
+    if (artist) out.push({ kind: "artist", item: artist });
+    if (track) out.push({ kind: "track", item: track });
+    if (album) out.push({ kind: "album", item: album });
   }
   return out.slice(0, limit);
 }

@@ -18,6 +18,7 @@ const rec = (name: string, because: string[] = []): Recommendation => ({
   image: null,
   listeners: 10,
   because,
+  reason: { kind: "similar", artists: because },
   tags: [],
   via: "similar",
 });
@@ -88,9 +89,9 @@ test("mixRecs interleaves artists, tracks and albums and honours the limit", () 
     "artist:B",
     "track:Track 3",
   ]);
-  expect(mixed[1].because).toEqual(["because A"]);
-  expect(mixed[2].because).toEqual(["because A"]);
-  expect(mixed[3].because).toEqual(["because B"]);
+  expect(mixed[0].item.reason).toEqual({ kind: "similar", artists: ["because A"] });
+  expect(mixed[1].item.reason).toBeUndefined();
+  expect(mixed[2].item.reason).toBeUndefined();
   expect(mixRecs(data, 99)).toHaveLength(6);
 });
 
