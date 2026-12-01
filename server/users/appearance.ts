@@ -5,8 +5,11 @@ import { db } from "../db/client";
 import { cosmetics, userCosmetics, userEquipped, users } from "../db/schema";
 
 export async function appearanceFor(id: number): Promise<UserAppearance> {
-  const [row] = await db.select(appearanceCols).from(users).where(eq(users.id, id));
-  return userAppearance(row ?? {});
+  const [[row], equipped] = await Promise.all([
+    db.select(styleCols).from(users).where(eq(users.id, id)),
+    cosmeticsFor([id]),
+  ]);
+  return userAppearance(row ? { ...row, cosmetics: equipped.get(id) ?? [] } : {});
 }
 
 export const styleCols = {
