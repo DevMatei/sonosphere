@@ -421,6 +421,7 @@ const g = globalThis as {
   __spinPresence?: ReturnType<typeof setInterval>;
   __spinPresenceRun?: object;
   __spinPresenceHold?: Promise<void>;
+  __spinPresenceStop?: () => void;
 };
 
 let running = false;
@@ -452,6 +453,8 @@ async function hold() {
   if (running || !enabled()) return;
   running = true;
   const run = g.__spinPresenceRun;
+  const { promise: stopping, resolve: stop } = Promise.withResolvers<void>();
+  g.__spinPresenceStop = stop;
   active = true;
   const beat = setInterval(() => sweep(true, run), HEARTBEAT_EVERY);
   const deadlines = setInterval(sweepDeadlines, DEADLINE_SWEEP_EVERY);
@@ -459,7 +462,7 @@ async function hold() {
     try {
       // resume whatever is playing right away, without waiting for the next play event
       await sweep(false, run);
-      while (g.__spinPresenceRun === run) await Bun.sleep(1000);
+      await stopping;
     } catch (e) {
       log.error("Discord presence loop failed", { error: e });
       Sentry.captureException(e);
@@ -470,6 +473,7 @@ async function hold() {
       pendingSyncs.clear();
       expiries.clear();
       running = false;
+      if (g.__spinPresenceStop === stop) g.__spinPresenceStop = undefined;
     }
   })();
   g.__spinPresenceHold = held;
@@ -481,6 +485,9 @@ export function startPresence() {
   clearInterval(g.__spinPresence);
   // a new run token winds down the previous hold, including one left by a hot reload
   g.__spinPresenceRun = {};
-  void hold();
+  g.__spinPresenceStop?.();
+  const previous = g.__spinPresenceHold;
+  if (previous) void previous.then(hold);
+  else void hold();
   g.__spinPresence = setInterval(() => void hold(), 15_000);
 }
