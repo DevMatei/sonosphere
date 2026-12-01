@@ -346,4 +346,7 @@ export default {
   loadMoreTracks: "さらに曲を読み込む",
   imageOf: "{total}枚のうち{position}枚目",
   mainImageOf: "画像 {position}（全{total}枚中）、メイン画像",
+  friendsListeningEmpty: "フォローしている人からの最近のリスニング履歴はありません。",
+  friendsListeningFailed: "友達の再生履歴を読み込めませんでした。",
+  removeTrack: "プレイリストから {track} を削除する",
 } satisfies Translation<typeof en>;

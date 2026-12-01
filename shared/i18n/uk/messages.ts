@@ -168,4 +168,11 @@ export default {
   saveEdit: "Зберегти",
   earlierFailed: "Не вдалося завантажити попередні повідомлення.",
   newMessagesBelow: "Нові повідомлення нижче",
+  unreadNotice: "Непрочитані",
+  messageActions: "Дії з повідомленнями",
+  reactionPending: "Оновлення реакції…",
+  reactionFailed: "Не вдалося оновити реакцію. Спробуйте ще раз.",
+  blockFailed: "Не вдалося підтвердити, що {name} було заблоковано. Спробуйте заблокувати його ще раз.",
+  blockedDeclineFailed: "Ви заблокували {name}, але не змогли відхилити його запит. Спробуйте відхилити його ще раз.",
+  confirmDeleteConversation: "Видалити вашу розмову з {name} зі списку повідомлень?",
 } satisfies Translation<typeof en>;

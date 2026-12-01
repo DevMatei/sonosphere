@@ -258,4 +258,5 @@ export default {
   mainNavigation: "メイン",
   sonosphereHome: "Sonosphere ホーム",
   moreNavigation: "その他のページ",
+  policyContents: "目次",
 } satisfies Translation<typeof en>;

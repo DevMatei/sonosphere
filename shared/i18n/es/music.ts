@@ -356,4 +356,7 @@ export default {
   loadMoreTracks: "Cargar más canciones",
   imageOf: "Imagen {position} de {total}",
   mainImageOf: "Imagen {position} de {total}, imagen principal",
+  friendsListeningEmpty: "No hay escuchas recientes de las personas a las que sigues.",
+  friendsListeningFailed: "No se ha podido cargar lo que están escuchando tus amigos.",
+  removeTrack: "Eliminar {track} de la lista de reproducción",
 } satisfies Translation<typeof en>;

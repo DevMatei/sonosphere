@@ -384,4 +384,7 @@ export default {
   loadMoreTracks: "Завантажити ще треки",
   imageOf: "Зображення {position} із {total}",
   mainImageOf: "Зображення {position} із {total}, головне зображення",
+  friendsListeningEmpty: "Останнім часом люди, на яких ви підписані, нічого не слухали.",
+  friendsListeningFailed: "Не вдалося завантажити список пісень, які слухають друзі.",
+  removeTrack: "Видалити {track} зі списку відтворення",
 } satisfies Translation<typeof en>;

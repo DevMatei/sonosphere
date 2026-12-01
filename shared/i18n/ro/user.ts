@@ -104,7 +104,6 @@ export default {
   journalEmpty: "{name} nu a scris încă nicio postare în jurnal.",
   yourJournal: "Jurnalul tău",
   writePost: "Scrie o postare",
-  readPost: "Citește postarea",
   deleteThisPost: "Ștergi această postare?",
   keepIt: "Păstreaz-o",
   delete: "Șterge",
@@ -309,11 +308,16 @@ export default {
     "Sonosphere ține evidența a ceea ce asculți, îți face topurile și te ajută să descoperi muzică nouă și oameni cu gusturi asemănătoare.",
   statStreak: "Serie",
   draftRestored: "Am recuperat modificările pe care nu le-ați salvat.",
-  discardDraft: "Aruncă-le",
   latestScrobbles: "Ultimele scrobble-uri",
   firstLibraryPage: "Prima pagină",
   artistHistoryLink: {
     one: "{plays} scrobble pentru {artist}, deschide istoricul de ascultare",
     other: "{plays} scrobble-uri ale {artist}, deschide istoricul de ascultare",
   },
+  draftSaveFailed:
+    "Nu s-a putut salva schița pe acest dispozitiv. Păstrați această pagină deschisă și copiați textul înainte de a părăsi pagina sau de a o reîncărca. Se va încerca din nou salvarea atunci când veți edita textul.",
+  leaveWithoutDraft: "Părăsește fără a salva schița",
+  keepDraftAndLeave: "Păstrează schița și pleacă",
+  discardJournalDraft: "Elimină schița",
+  confirmDiscardJournalDraft: "Doriți să renunțați la modificările nesalvate ale acestei postări?",
 } satisfies Translation<typeof en>;

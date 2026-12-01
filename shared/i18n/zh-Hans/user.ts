@@ -96,7 +96,6 @@ export default {
   journalEmpty: "{name} 还没有写过日志。",
   yourJournal: "你的日志",
   writePost: "写日志",
-  readPost: "阅读全文",
   deleteThisPost: "删除这篇日志",
   keepIt: "保留",
   delete: "删除",
@@ -267,11 +266,16 @@ export default {
   invitedYouBody: "Sonosphere 记录你听过的音乐，生成你的排行榜，帮你发现新音乐和品味相近的人。",
   statStreak: "连胜",
   draftRestored: "我们恢复了您尚未保存的更改。",
-  discardDraft: "把它们扔掉",
   latestScrobbles: "最新播放记录",
   firstLibraryPage: "首页",
   artistHistoryLink: {
     one: "{plays} {artist}的播放记录，打开收听历史记录",
     other: "{plays} 的 {artist} 条 scrobble 记录，打开收听历史记录",
   },
+  draftSaveFailed:
+    "无法将您的草稿保存到此设备上。请保持此页面打开，并在离开或刷新页面之前复制您的内容。下次编辑时，系统将自动重试保存操作。",
+  leaveWithoutDraft: "不保存草稿就退出",
+  keepDraftAndLeave: "保留草稿并退出",
+  discardJournalDraft: "删除草稿",
+  confirmDiscardJournalDraft: "要放弃此帖子的未保存更改吗？",
 } satisfies Translation<typeof en>;

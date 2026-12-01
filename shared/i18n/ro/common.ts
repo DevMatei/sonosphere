@@ -259,4 +259,5 @@ export default {
   mainNavigation: "Pagina principală",
   sonosphereHome: "Pagina principală Sonosphere",
   moreNavigation: "Mai multe pagini",
+  policyContents: "Cuprins",
 } satisfies Translation<typeof en>;

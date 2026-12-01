@@ -96,7 +96,6 @@ export default {
   journalEmpty: "ל־{name} עדיין אין פוסטים ביומן.",
   yourJournal: "היומן שלך",
   writePost: "כתיבת פוסט",
-  readPost: "קריאת הפוסט",
   deleteThisPost: "למחוק את הפוסט הזה",
   keepIt: "להשאיר",
   delete: "מחיקה",
@@ -287,11 +286,16 @@ export default {
     "Sonosphere מתעד את מה שאתם מאזינים לו, בונה את המצעדים שלכם ועוזר למצוא מוזיקה חדשה ואנשים עם טעם דומה.",
   statStreak: "רצף",
   draftRestored: "שחזרנו את השינויים שלא שמרת.",
-  discardDraft: "זרוק אותם",
   latestScrobbles: "ה-scrobbles האחרונים",
   firstLibraryPage: "עמוד ראשון",
   artistHistoryLink: {
     one: "{plays} סקרוב של {artist}, פתח את היסטוריית ההאזנה",
     other: "{plays} סקרובלים של {artist}, פתח את היסטוריית ההאזנה",
   },
+  draftSaveFailed:
+    "לא ניתן היה לשמור את הטיוטה שלך במכשיר זה. השאר דף זה פתוח והעתק את הטקסט שכתבת לפני שתעזוב או תטען מחדש את הדף. המערכת תנסה לשמור את הטקסט שוב כשתערוך אותו.",
+  leaveWithoutDraft: "לצאת מבלי לשמור את הטיוטה",
+  keepDraftAndLeave: "שמור את הטיוטה ועזוב",
+  discardJournalDraft: "מחק את הטיוטה",
+  confirmDiscardJournalDraft: "האם ברצונך לבטל את השינויים שלא נשמרו בפוסט זה?",
 } satisfies Translation<typeof en>;

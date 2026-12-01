@@ -385,4 +385,7 @@ export default {
   loadMoreTracks: "Pobierz więcej utworów",
   imageOf: "Obraz {position} z {total}",
   mainImageOf: "Zdjęcie {position} z {total}, zdjęcie główne",
+  friendsListeningEmpty: "Brak ostatnich odtworzeń od osób, które obserwujesz.",
+  friendsListeningFailed: "Nie udało się załadować listy utworów odtwarzanych przez znajomych.",
+  removeTrack: "Usuń {track} z listy odtwarzania",
 } satisfies Translation<typeof en>;

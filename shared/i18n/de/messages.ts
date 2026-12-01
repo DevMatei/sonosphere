@@ -160,4 +160,13 @@ export default {
   saveEdit: "Speichern",
   earlierFailed: "Frühere Nachrichten konnten nicht geladen werden.",
   newMessagesBelow: "Neue Nachrichten unten",
+  unreadNotice: "Ungelesen",
+  messageActions: "Aktionen für Nachrichten",
+  reactionPending: "Reaktion wird aktualisiert…",
+  reactionFailed: "Die Reaktion konnte nicht aktualisiert werden. Bitte versuche es erneut.",
+  blockFailed:
+    "Es konnte nicht bestätigt werden, dass {name} blockiert wurde. Versuchen Sie erneut, die Seite zu blockieren.",
+  blockedDeclineFailed:
+    "Du hast {name} blockiert, konntest dessen Anfrage jedoch nicht ablehnen. Versuche erneut, sie abzulehnen.",
+  confirmDeleteConversation: "Möchten Sie Ihren Chat mit {name} aus Ihren Nachrichten löschen?",
 } satisfies Translation<typeof en>;

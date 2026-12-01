@@ -427,4 +427,7 @@ export default {
   loadMoreTracks: "تحميل المزيد من الأغاني",
   imageOf: "الصورة {position} من {total}",
   mainImageOf: "الصورة {position} من {total}، الصورة الرئيسية",
+  friendsListeningEmpty: "لا توجد تسجيلات صوتية حديثة من الأشخاص الذين تتابعهم.",
+  friendsListeningFailed: "تعذر تحميل قائمة الأغاني التي يستمع إليها الأصدقاء.",
+  removeTrack: "إزالة {track} من قائمة التشغيل",
 } satisfies Translation<typeof en>;

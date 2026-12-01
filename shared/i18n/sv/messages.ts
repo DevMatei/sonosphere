@@ -158,4 +158,11 @@ export default {
   saveEdit: "Spara",
   earlierFailed: "Det gick inte att ladda tidigare meddelanden.",
   newMessagesBelow: "Nya meddelanden nedan",
+  unreadNotice: "Oläst",
+  messageActions: "Åtgärder för meddelanden",
+  reactionPending: "Uppdaterar reaktionen…",
+  reactionFailed: "Det gick inte att uppdatera reaktionen. Försök igen.",
+  blockFailed: "Det gick inte att bekräfta att {name} hade blockerats. Försök att blockera dem igen.",
+  blockedDeclineFailed: "Du har blockerat {name}, men kunde inte avslå deras förfrågan. Försök att avslå den igen.",
+  confirmDeleteConversation: "Vill du ta bort din konversation med {name} från dina meddelanden?",
 } satisfies Translation<typeof en>;

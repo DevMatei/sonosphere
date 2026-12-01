@@ -100,7 +100,6 @@ export default {
   journalEmpty: "{name} har inte skrivit några dagboksinlägg än.",
   yourJournal: "Din dagbok",
   writePost: "Skriv ett inlägg",
-  readPost: "Läs inlägget",
   deleteThisPost: "Radera det här inlägget",
   keepIt: "Behåll det",
   delete: "Radera",
@@ -288,11 +287,16 @@ export default {
     "Sonosphere loggar det du lyssnar på, bygger dina topplistor och hjälper dig hitta ny musik och folk med liknande smak.",
   statStreak: "Streak",
   draftRestored: "Vi har återställt de ändringar som du inte hade sparat.",
-  discardDraft: "Kasta dem",
   latestScrobbles: "Senaste scrobbles",
   firstLibraryPage: "Första sidan",
   artistHistoryLink: {
     one: "{plays} scrobbning av {artist}, öppna lyssningshistoriken",
     other: "{plays} scrobbles av {artist}, öppna lyssningshistoriken",
   },
+  draftSaveFailed:
+    "Ditt utkast kunde inte sparas på den här enheten. Låt sidan vara öppen och kopiera det du har skrivit innan du lämnar sidan eller laddar om den. Systemet försöker spara igen när du redigerar.",
+  leaveWithoutDraft: "Spara inte utkastet",
+  keepDraftAndLeave: "Behåll utkastet och lämna",
+  discardJournalDraft: "Kassera utkast",
+  confirmDiscardJournalDraft: "Vill du avbryta de icke sparade ändringarna i det här inlägget?",
 } satisfies Translation<typeof en>;

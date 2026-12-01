@@ -352,4 +352,7 @@ export default {
   loadMoreTracks: "Muat lebih banyak lagu",
   imageOf: "Gambar {position} dari {total}",
   mainImageOf: "Gambar {position} dari {total}, gambar utama",
+  friendsListeningEmpty: "Tidak ada riwayat mendengarkan terbaru dari orang-orang yang Anda ikuti.",
+  friendsListeningFailed: "Tidak dapat memuat daftar lagu yang sedang didengarkan teman-teman.",
+  removeTrack: "Hapus {track} dari daftar putar",
 } satisfies Translation<typeof en>;

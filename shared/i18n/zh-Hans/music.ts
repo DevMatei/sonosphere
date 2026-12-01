@@ -343,4 +343,7 @@ export default {
   loadMoreTracks: "加载更多曲目",
   imageOf: "{total}中的第{position}张图片",
   mainImageOf: "图片 {position} 中的 {total}，主图",
+  friendsListeningEmpty: "您关注的人最近没有收听记录。",
+  friendsListeningFailed: "无法加载好友的正在播放列表。",
+  removeTrack: "从播放列表中移除 {track}",
 } satisfies Translation<typeof en>;

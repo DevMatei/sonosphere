@@ -171,4 +171,11 @@ export default {
   saveEdit: "Сохранить",
   earlierFailed: "Не удалось загрузить предыдущие сообщения.",
   newMessagesBelow: "Новые сообщения ниже",
+  unreadNotice: "Непрочитанные",
+  messageActions: "Действия с сообщениями",
+  reactionPending: "Обновляется реакция…",
+  reactionFailed: "Не удалось обновить реакцию. Попробуйте ещё раз.",
+  blockFailed: "Не удалось подтвердить, что {name} был заблокирован. Попробуйте заблокировать его ещё раз.",
+  blockedDeclineFailed: "Вы заблокировали {name}, но не смогли отклонить его запрос. Попробуйте отклонить его ещё раз.",
+  confirmDeleteConversation: "Удалить ваш разговор с {name} из списка сообщений?",
 } satisfies Translation<typeof en>;

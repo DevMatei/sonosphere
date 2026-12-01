@@ -351,4 +351,7 @@ export default {
   loadMoreTracks: "Daha fazla parça yükle",
   imageOf: "{total}'in {position} numaralı görüntüsü",
   mainImageOf: "{total}'in {position} numaralı görüntüsü, ana görüntü",
+  friendsListeningEmpty: "Takip ettiğiniz kişilerden son zamanlarda dinlenen bir şey yok.",
+  friendsListeningFailed: "Arkadaşların dinlediklerini yükleyemedi.",
+  removeTrack: "Çalma listesinden {track}'ı kaldır",
 } satisfies Translation<typeof en>;

@@ -272,4 +272,5 @@ export default {
   mainNavigation: "الرئيسية",
   sonosphereHome: "الصفحة الرئيسية لـ Sonosphere",
   moreNavigation: "المزيد من الصفحات",
+  policyContents: "المحتويات",
 } satisfies Translation<typeof en>;

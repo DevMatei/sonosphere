@@ -100,7 +100,6 @@ export default {
   journalEmpty: "{name} henüz günlük yazısı yazmadı.",
   yourJournal: "Günlüğün",
   writePost: "Yazı yaz",
-  readPost: "Yazıyı oku",
   deleteThisPost: "Bu yazıyı sil",
   keepIt: "Kalsın",
   delete: "Sil",
@@ -285,8 +284,13 @@ export default {
     "Sonosphere ne dinlediğinin kaydını tutar, listelerini oluşturur ve yeni müzikler ile benzer zevkte insanlar bulmana yardım eder.",
   statStreak: "Seri",
   draftRestored: "Kaydetmediğiniz değişiklikleri geri yükledik.",
-  discardDraft: "Onları atın",
   latestScrobbles: "En son scrobble'lar",
   firstLibraryPage: "İlk sayfa",
   artistHistoryLink: { other: "{plays} adet {artist} scrobble'ı, dinleme geçmişini aç" },
+  draftSaveFailed:
+    "Taslağınız bu cihaza kaydedilemedi. Bu sayfayı açık tutun ve sayfadan ayrılmadan veya sayfayı yeniden yüklemeden önce yazdıklarınızı kopyalayın. Düzenleme yaptığınızda kaydetme işlemi yeniden denenecektir.",
+  leaveWithoutDraft: "Taslağı kaydetmeden çık",
+  keepDraftAndLeave: "Taslağı sakla ve çık",
+  discardJournalDraft: "Taslağı sil",
+  confirmDiscardJournalDraft: "Bu gönderideki kaydedilmemiş değişiklikleri silmek istiyor musunuz?",
 } satisfies Translation<typeof en>;

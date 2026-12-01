@@ -100,7 +100,6 @@ export default {
   journalEmpty: "{name} belum menulis pos jurnal apa pun.",
   yourJournal: "Jurnalmu",
   writePost: "Tulis pos",
-  readPost: "Baca pos",
   deleteThisPost: "Hapus pos ini",
   keepIt: "Simpan",
   delete: "Hapus",
@@ -279,11 +278,16 @@ export default {
     "Sonosphere mencatat apa yang kamu dengarkan, membuat tangga lagumu, dan membantumu menemukan musik baru serta orang dengan selera serupa.",
   statStreak: "Rentetan",
   draftRestored: "Kami telah memulihkan perubahan yang belum Anda simpan.",
-  discardDraft: "Buang saja",
   latestScrobbles: "Scrobble terbaru",
   firstLibraryPage: "Halaman pertama",
   artistHistoryLink: {
     one: "{plays} scrobble dari {artist}, buka riwayat pemutaran",
     other: "{plays} scrobble dari {artist}, buka riwayat pemutaran",
   },
+  draftSaveFailed:
+    "Draf Anda tidak dapat disimpan di perangkat ini. Biarkan halaman ini tetap terbuka dan salin tulisan Anda sebelum menutup halaman atau memuat ulang halaman. Proses penyimpanan akan dicoba kembali saat Anda mengedit.",
+  leaveWithoutDraft: "Keluar tanpa menyimpan draf",
+  keepDraftAndLeave: "Simpan draf dan keluar",
+  discardJournalDraft: "Hapus draf",
+  confirmDiscardJournalDraft: "Apakah Anda ingin membatalkan perubahan yang belum disimpan pada postingan ini?",
 } satisfies Translation<typeof en>;

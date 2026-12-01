@@ -259,4 +259,5 @@ export default {
   mainNavigation: "Beranda",
   sonosphereHome: "Beranda Sonosphere",
   moreNavigation: "Halaman lainnya",
+  policyContents: "Daftar Isi",
 } satisfies Translation<typeof en>;

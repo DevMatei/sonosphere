@@ -355,4 +355,7 @@ export default {
   loadMoreTracks: "טען עוד שירים",
   imageOf: "תמונה {position} מתוך {total}",
   mainImageOf: "תמונה {position} מתוך {total}, תמונה ראשית",
+  friendsListeningEmpty: "אין פעילות האזנה אחרונה מצד האנשים שאתה עוקב אחריהם.",
+  friendsListeningFailed: "לא ניתן היה לטעון את רשימת ההשמעה של החברים.",
+  removeTrack: "הסר את {track} מרשימת ההשמעה",
 } satisfies Translation<typeof en>;

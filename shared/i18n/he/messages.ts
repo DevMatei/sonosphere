@@ -151,4 +151,11 @@ export default {
   saveEdit: "שמור",
   earlierFailed: "לא ניתן היה לטעון את ההודעות הקודמות.",
   newMessagesBelow: "הודעות חדשות מופיעות למטה",
+  unreadNotice: "לא נקרא",
+  messageActions: "פעולות הודעה",
+  reactionPending: "עדכון התגובה…",
+  reactionFailed: "לא ניתן היה לעדכן את התגובה. נסה שוב.",
+  blockFailed: "לא הצלחנו לאשר ש-{name} נחסם. נסה לחסום אותו שוב.",
+  blockedDeclineFailed: "חסמת את {name}, אך לא הצלחת לדחות את בקשתו. נסה לדחות אותה שוב.",
+  confirmDeleteConversation: "האם ברצונך למחוק את השיחה שלך עם {name} מההודעות שלך?",
 } satisfies Translation<typeof en>;

@@ -388,4 +388,7 @@ export default {
   loadMoreTracks: "Загрузить ещё треки",
   imageOf: "Изображение {position} из {total}",
   mainImageOf: "Изображение {position} из {total}, главное изображение",
+  friendsListeningEmpty: "Нет недавних прослушиваний от людей, на которых вы подписаны.",
+  friendsListeningFailed: "Не удалось загрузить список прослушиваемых композиций друзей.",
+  removeTrack: "Удалить {track} из плейлиста",
 } satisfies Translation<typeof en>;

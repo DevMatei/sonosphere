@@ -100,7 +100,6 @@ export default {
   journalEmpty: "{name}はまだジャーナルを書いていません。",
   yourJournal: "あなたのジャーナル",
   writePost: "投稿を書く",
-  readPost: "投稿を読む",
   deleteThisPost: "この投稿を削除",
   keepIt: "残す",
   delete: "削除",
@@ -274,11 +273,16 @@ export default {
     "Sonosphere はあなたが聴いた音楽を記録し、チャートを作成し、新しい音楽や好みの近い人との出会いを手伝います。",
   statStreak: "連勝",
   draftRestored: "保存されていなかった変更内容を復元しました。",
-  discardDraft: "それらを捨てる",
   latestScrobbles: "最新のスクロブル",
   firstLibraryPage: "最初のページ",
   artistHistoryLink: {
     one: "{plays} {artist}のスクロブル、再生履歴を開く",
     other: "{plays} の {artist} のスクロブル、再生履歴を開く",
   },
+  draftSaveFailed:
+    "このデバイスには下書きを保存できませんでした。このページを開いたままにし、ページを離れるか再読み込みを行う前に、入力内容をコピーしてください。編集を行うと、保存が再試行されます。",
+  leaveWithoutDraft: "下書きを保存せずに閉じる",
+  keepDraftAndLeave: "草案を保存して退出する",
+  discardJournalDraft: "下書きを破棄する",
+  confirmDiscardJournalDraft: "この投稿の未保存の変更を破棄しますか？",
 } satisfies Translation<typeof en>;

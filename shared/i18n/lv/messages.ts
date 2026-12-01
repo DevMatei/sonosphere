@@ -161,4 +161,11 @@ export default {
   saveEdit: "Saglabāt",
   earlierFailed: "Neizdevās ielādēt iepriekšējās ziņas.",
   newMessagesBelow: "Jaunās ziņas zemāk",
+  unreadNotice: "Nelasīts",
+  messageActions: "Ziņojumu darbības",
+  reactionPending: "Reakcijas atjaunināšana…",
+  reactionFailed: "Reakciju neizdevās atjaunināt. Mēģiniet vēlreiz.",
+  blockFailed: "Nav iespējams apstiprināt, ka {name} tika bloķēts. Mēģiniet to bloķēt vēlreiz.",
+  blockedDeclineFailed: "Jūs bloķējāt {name}, taču nevarējāt noraidīt viņa pieprasījumu. Mēģiniet to noraidīt vēlreiz.",
+  confirmDeleteConversation: "Vai vēlaties dzēst sarunu ar {name} no saviem ziņojumiem?",
 } satisfies Translation<typeof en>;
