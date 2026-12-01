@@ -107,9 +107,16 @@ export function Onboarding() {
           />
         </Suspense>
       )}
-      <nav className="ob-progress" aria-label={t("onboarding.progress")}>
+      <nav
+        className="ob-progress"
+        role="progressbar"
+        aria-label={`${t("onboarding.progress")}: ${at + 1}/${order.length}`}
+        aria-valuemin={1}
+        aria-valuemax={order.length}
+        aria-valuenow={at + 1}
+      >
         {order.map((s, i) => (
-          <span key={s} className={i === at ? "on" : i < at ? "past" : ""} />
+          <span key={s} aria-hidden="true" className={i === at ? "on" : i < at ? "past" : ""} />
         ))}
       </nav>
       {step !== "done" && (
