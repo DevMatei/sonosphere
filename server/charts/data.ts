@@ -21,11 +21,7 @@ export type ChartItem = {
 export type Gathered = { status: "Ok"; items: ChartItem[] } | Exclude<ChartReply, { status: "Ok" }>;
 type ChartRow = ChartItem & { artistId: number };
 
-const PAGE = 200;
-// filtered charts read fewer, larger pages: one wave of at most PREFETCH queries
-const SCAN_PAGE = 2000;
-const PREFETCH = 5;
-const SCAN_FILTERED = SCAN_PAGE * PREFETCH;
+const SCAN_FILTERED = 10_000;
 const TOP_TAGS = 8;
 const CACHE_TTL = 30_000;
 const CACHE_LIMIT = 1024;
@@ -162,9 +158,9 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
   const scope: listening.Scope = { userId: user.id, from, to, viewerId: viewer.id };
   if (artistFilter) scope.artistId = (await requireArtist(artistFilter)).id;
 
-  const loadPage = async (offset: number, size: number): Promise<ChartRow[]> => {
+  const loadCandidates = async (size: number): Promise<ChartRow[]> => {
     if (albums) {
-      const rows = await listening.topAlbumsWithoutTotal(scope, size, offset);
+      const rows = await listening.topAlbumsWithoutTotal(scope, size);
       return rows.map((row) => ({
         id: row.id,
         artistId: row.artistId,
@@ -176,7 +172,7 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
         nsfw: false,
       }));
     }
-    const rows = await listening.topArtistsWithoutTotal(scope, size, offset);
+    const rows = await listening.topArtistsWithoutTotal(scope, size);
     return rows.map((row) => ({
       id: row.id,
       artistId: row.id,
@@ -191,27 +187,7 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
 
   // how many survived each filter, to say which one left the chart short
   const left = { all: 0, genres: 0, released: 0 };
-  const rowsIn = (pages: ChartItem[][]) => pages.reduce((total, page) => total + page.length, 0);
-
-  const scan = async (limit: number, size: number): Promise<ChartRow[][]> => {
-    const pages: ChartRow[][] = [];
-    let scanned = 0;
-    while (scanned < limit) {
-      const count = Math.min(PREFETCH, Math.ceil((limit - scanned) / size));
-      const offsets = Array.from({ length: count }, (_, index) => scanned + index * size);
-      const fetched = await Promise.all(offsets.map((offset) => loadPage(offset, size)));
-      const short = fetched.findIndex((page) => page.length < size);
-      const taken = short === -1 ? fetched : fetched.slice(0, short + 1);
-      pages.push(...taken);
-      scanned += rowsIn(taken);
-      if (short !== -1) break;
-    }
-    return pages;
-  };
-
-  // Resolve every filter's metadata once for the whole scan, not once per batch.
-  const applyFilters = async (pages: ChartRow[][]): Promise<ChartRow[][]> => {
-    const all = pages.flat();
+  const applyFilters = async (all: ChartRow[]): Promise<ChartRow[]> => {
     left.all = all.length;
     const dateRows = year || decade ? releaseDates(all.map((item) => item.id)) : null;
     const ids = [...new Set(all.map((item) => item.artistId))];
@@ -221,35 +197,30 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
       singles ? singlesFor(ids) : null,
     ]);
 
-    let kept = pages;
+    let kept = all;
     if (genres.length) {
-      kept = kept.map((page) =>
-        page.filter((item) =>
-          (tags!.get(item.artistId) ?? []).some((tag) => genres.some((genre) => tag.includes(genre)))
-        )
+      kept = kept.filter((item) =>
+        (tags!.get(item.artistId) ?? []).some((tag) => genres.some((genre) => tag.includes(genre)))
       );
     }
-    left.genres = rowsIn(kept);
+    left.genres = kept.length;
     if (year || decade) {
-      kept = kept.map((page) =>
-        page.filter((item) => {
-          const date = /^(\d{4})/.exec(dates!.get(item.id) ?? "");
-          if (!date) return false;
-          const when = Number(date[1]);
-          return year ? when === year : when >= decade! && when < decade! + 10;
-        })
-      );
+      kept = kept.filter((item) => {
+        const date = /^(\d{4})/.exec(dates!.get(item.id) ?? "");
+        if (!date) return false;
+        const when = Number(date[1]);
+        return year ? when === year : when >= decade! && when < decade! + 10;
+      });
     }
-    left.released = rowsIn(kept);
+    left.released = kept.length;
     if (singles) {
-      kept = kept.map((page) => page.filter((item) => titles!.get(item.artistId)?.has(norm(item.album)) !== true));
+      kept = kept.filter((item) => titles!.get(item.artistId)?.has(norm(item.album)) !== true);
     }
     return kept;
   };
 
   const target = needed + extra;
-  const pages = await applyFilters(await scan(filtered ? SCAN_FILTERED : target, filtered ? SCAN_PAGE : PAGE));
-  const items = pages.flat();
+  const items = await applyFilters(await loadCandidates(filtered ? SCAN_FILTERED : target));
   if (items.length < needed) {
     const amount = items.length;
     if (left.all < needed || left.genres < needed) return { status: "NotEnough", amount, extra };

@@ -69,11 +69,11 @@ mock.module("../catalog/service", () => ({
 }));
 
 mock.module("../listening/repo", () => ({
-  topAlbumsWithoutTotal: async (scope: unknown, limit: number, offset: number) => {
+  topAlbumsWithoutTotal: async (scope: unknown, limit: number, offset = 0) => {
     state.calls.push(`albums:${JSON.stringify(scope)}:${limit}:${offset}`);
     return state.albums.slice(offset, offset + limit);
   },
-  topArtistsWithoutTotal: async (scope: unknown, limit: number, offset: number) => {
+  topArtistsWithoutTotal: async (scope: unknown, limit: number, offset = 0) => {
     state.calls.push(`artists:${JSON.stringify(scope)}:${limit}:${offset}`);
     return state.artists.slice(offset, offset + limit);
   },
@@ -176,7 +176,7 @@ test("album charts map rows, fill missing artist art and apply censor lists", as
   ]);
   expect(state.calls[0]).toBe(`user:ada:1`);
   expect(state.calls).toContain(`find:${String(a.artist).trim().toLowerCase()}`);
-  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 100, to: 200, viewerId: 1 })}:200:0`);
+  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 100, to: 200, viewerId: 1 })}:2:0`);
 });
 
 test("censor entries may target a whole album", async () => {
@@ -253,12 +253,12 @@ test("release filters look all time and report which release filter fell short",
 
   const year = await gather(req({ releaseFilter: "2004" }), state.viewer);
   expect(year).toEqual({ status: "NotEnoughReleaseYear", amount: 1, extra: 0 });
-  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:2000:0`);
+  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:10000:0`);
 
   state.calls = [];
   const decade = await gather(req({ releaseFilter: "1990s" }), state.viewer);
   expect(decade).toEqual({ status: "NotEnoughReleaseDecade", amount: 1, extra: 0 });
-  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:2000:0`);
+  expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:10000:0`);
 });
 
 test("hiding singles removes albums by title and reports the shortage", async () => {
@@ -300,8 +300,8 @@ test("genre filters reuse artist IDs from album rows across the whole scan", asy
   expect(state.calls.filter((call) => call.startsWith("find:"))).toHaveLength(0);
   expect(state.calls.filter((call) => call.startsWith("tags:artist:"))).toHaveLength(1);
   const scans = state.calls.filter((call) => call.startsWith("albums:"));
-  expect(scans).toHaveLength(5);
-  expect(scans.every((call) => call.includes(":2000:"))).toBe(true);
+  expect(scans).toHaveLength(1);
+  expect(scans[0]).toContain(":10000:");
 });
 
 test("an artist filter scopes the chart and keeps it all time", async () => {
@@ -313,7 +313,7 @@ test("an artist filter scopes the chart and keeps it all time", async () => {
   expect(found.status).toBe("Ok");
   expect(state.calls).toContain("artist:Radio Head");
   expect(state.calls).toContain(
-    `albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1, artistId: 77 })}:200:0`
+    `albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1, artistId: 77 })}:1:0`
   );
 });
 
@@ -325,7 +325,7 @@ test("listeners who hide recent plays only see coarsened explicit windows", asyn
   await gather(request, state.viewer);
 
   expect(state.calls).toContain(
-    `albums:${JSON.stringify({ userId: 7, from: coarse([1_000_000, 1_050_000])[0], to: coarse([1_000_000, 1_050_000])[1], viewerId: 1 })}:200:0`
+    `albums:${JSON.stringify({ userId: 7, from: coarse([1_000_000, 1_050_000])[0], to: coarse([1_000_000, 1_050_000])[1], viewerId: 1 })}:1:0`
   );
 });
 
