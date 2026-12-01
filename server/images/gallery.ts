@@ -76,8 +76,8 @@ export async function list(
   }
 
   const isMain = sql<boolean>`${catalogueImages.imageId} IS NOT DISTINCT FROM ${main}`;
-  const viewerVote = sql<number>`COALESCE(${catalogueImageVotes.value}, 0)`;
-  const entries = await db
+  const viewerVote = viewerId === null ? sql<number>`0` : sql<number>`COALESCE(${catalogueImageVotes.value}, 0)`;
+  const query = db
     .select({
       id: catalogueImages.id,
       image: catalogueImages.imageId,
@@ -96,10 +96,14 @@ export async function list(
     .from(catalogueImages)
     .innerJoin(images, eq(images.id, catalogueImages.imageId))
     .leftJoin(users, eq(users.id, catalogueImages.uploaderId))
-    .leftJoin(
+    .$dynamic();
+  if (viewerId !== null) {
+    query.leftJoin(
       catalogueImageVotes,
-      and(eq(catalogueImageVotes.entryId, catalogueImages.id), eq(catalogueImageVotes.userId, viewerId ?? 0))
-    )
+      and(eq(catalogueImageVotes.entryId, catalogueImages.id), eq(catalogueImageVotes.userId, viewerId))
+    );
+  }
+  const entries = await query
     .where(and(eq(catalogueImages.itemType, kind), eq(catalogueImages.itemId, itemId)))
     .orderBy(desc(isMain), desc(catalogueImages.score), catalogueImages.createdAt, catalogueImages.id);
 
