@@ -3200,8 +3200,8 @@
     width: 16px;
     height: 16px;
   }
-  /* the player takes the bottom on phones, so alerts drop in from the top */
-  @media (max-width: 600px) {
+  /* below this width the alerts and the player no longer fit side by side, so alerts drop in from the top */
+  @media (max-width: 767px) {
     .hud {
       top: 12px;
       bottom: auto;
