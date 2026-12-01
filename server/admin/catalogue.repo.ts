@@ -60,7 +60,7 @@ import type {
 import { auditTx } from "../site/audit";
 import { bad, missing } from "../http";
 import { now } from "../util";
-import { getOrCreateTrackTx } from "../catalog/repo";
+import { getOrCreateTracksTx } from "../catalog/repo";
 import { movePairs, moveRefsTx, type ItemMove } from "../catalog/moves";
 import { moveEntriesTx, syncAlbumMainsTx, syncMainTx } from "../images/gallery";
 
@@ -636,9 +636,12 @@ export async function setTracklist(
   const albumId = album.id;
   await transact(async (tx) => {
     await tx.select({ id: albums.id }).from(albums).where(eq(albums.id, albumId)).for("update");
-    const trackIds: number[] = [];
-    for (const e of entries)
-      trackIds.push(typeof e === "number" ? e : await getOrCreateTrackTx(tx, album.artistId!, e));
+    const resolved = await getOrCreateTracksTx(
+      tx,
+      entries.flatMap((entry) => (typeof entry === "string" ? [{ artistId: album.artistId!, title: entry }] : []))
+    );
+    let next = 0;
+    const trackIds = entries.map((entry) => (typeof entry === "number" ? entry : resolved[next++]!));
     if (new Set(trackIds).size !== trackIds.length) bad("trackListedTwice");
     await tx.delete(albumTracks).where(eq(albumTracks.albumId, albumId));
     if (trackIds.length) {

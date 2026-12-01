@@ -48,9 +48,9 @@ mock.module("../db/client", () => ({
   },
 }));
 mock.module("../catalog/repo", () => ({
-  getOrCreateTrackTx: async (...args: unknown[]) => {
-    state.calls.push(["getOrCreateTrack", ...args]);
-    return 2;
+  getOrCreateTracksTx: async (...args: unknown[]) => {
+    state.calls.push(["getOrCreateTracks", ...args]);
+    return [2];
   },
 }));
 mock.module("../catalog/moves", () => ({
@@ -283,7 +283,7 @@ test("setting a tracklist creates new titles, links tracks and locks the album",
   await repo.setTracklist(album, [1, "New Song"], actor, (ids) => ({ action: "catalogue.tracklist", ids }));
 
   expect(state.events).toEqual(["begin", "commit"]);
-  expect(state.calls).toContainEqual(["getOrCreateTrack", tx, 3, "New Song"]);
+  expect(state.calls).toContainEqual(["getOrCreateTracks", tx, [{ artistId: 3, title: "New Song" }]]);
   expect(state.queries.some((query) => query.sql.startsWith('delete from "album_tracks"'))).toBe(true);
   expect(state.queries.some((query) => query.sql.startsWith('insert into "album_tracks"'))).toBe(true);
   expect(state.queries.some((query) => query.sql.includes('"tracklist_locked" ='))).toBe(true);
