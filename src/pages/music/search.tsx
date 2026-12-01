@@ -43,6 +43,7 @@ export function SearchPage() {
         clearable
         value={box}
         onChange={setBox}
+        label={t("music.searchHeading")}
         placeholder={t("music.searchPlaceholder")}
         autoFocus={!term}
       />
