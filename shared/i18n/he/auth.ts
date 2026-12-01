@@ -13,7 +13,6 @@ export default {
   oauthBanned: "החשבון הזה נחסם.",
   continueWith: "המשך עם {provider}",
   or: "או",
-  robotFailed: "בדיקת הרובוט לא נטענה. יש לרענן את הדף ולנסות שוב.",
   robotRequired: "יש להשלים את הבדיקה שאינך רובוט",
   agreement: "יצירת חשבון מהווה הסכמה ל{terms} ול{privacy}, ואישור שגילך 13 ומעלה.",
   termsLink: "תנאי השימוש",
@@ -67,4 +66,8 @@ export default {
   connectMissingKey: "חסר בקישור הזה ה־{param}.",
   resetSentTitle: 'בדוק את הדוא"ל שלך',
   usernameRules: "3–15 תווים: אותיות, מספרים, - ו-_, מתחילים באות",
+  robotLoading: "טוען את בדיקת האנושיות...",
+  robotLoadFailed: "לא ניתן היה לטעון את האימות האנושי.",
+  totpCodeHint: "הזן את הקוד בן 6 הספרות מאפליקציית האימות שלך, או את אחד מקודי השחזור השמורים שלך.",
+  requestNewResetLink: "בקש קישור איפוס חדש",
 } satisfies Translation<typeof en>;

@@ -350,4 +350,6 @@ export default {
   searchPlaylists: "Sök i spellistor",
   noMatchingPlaylists: "Inga matchande spellistor.",
   loadMoreTracks: "Ladda fler låtar",
+  imageOf: "Bild {position} av {total}",
+  mainImageOf: "Bild {position} av {total}, huvudbild",
 } satisfies Translation<typeof en>;

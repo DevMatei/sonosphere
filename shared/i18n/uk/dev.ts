@@ -158,4 +158,5 @@ export default {
     "Хочете, щоб нові прослуховування з’являлися в обох сервісах? У розділі {applications} створіть посилання на ретранслятор Scrobble. Встановіть для сервера ListenBrainz у додатку URL-адресу ретранслятора та вкажіть свій справжній токен ListenBrainz. Існуючу історію все одно потрібно імпортувати.",
   helpNavidromeRelay:
     "Щоб надсилати нові трансляції Navidrome одночасно до ListenBrainz і Sonosphere, вкажіть у полі {option} URL-адресу ретранслятора ListenBrainz із поля {applications} та використовуйте справжній токен ListenBrainz слухача.",
+  methodsReference: "Перегляньте параметри та результати для будь-якого методу в довіднику API",
 } satisfies Translation<typeof en>;

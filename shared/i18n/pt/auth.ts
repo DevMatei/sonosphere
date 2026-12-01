@@ -14,7 +14,6 @@ export default {
   oauthBanned: "Esta conta foi banida.",
   continueWith: "Continuar com {provider}",
   or: "ou",
-  robotFailed: "A verificação anti-robô não carregou. Atualize a página e tente de novo.",
   robotRequired: "Confirme que você não é um robô",
   agreement: "Ao criar uma conta, você concorda com os {terms} e a {privacy} e confirma que tem pelo menos 13 anos.",
   termsLink: "Termos de Serviço",
@@ -71,4 +70,9 @@ export default {
   connectMissingKey: "Este link está sem o {param}.",
   resetSentTitle: "Verifique seu e-mail",
   usernameRules: "3 a 15 caracteres: letras, números, - e _, começando com uma letra",
+  robotLoading: "Carregando o teste de verificação de que você é humano...",
+  robotLoadFailed: "Não foi possível carregar a verificação manual.",
+  totpCodeHint:
+    "Digite o código de 6 dígitos do seu aplicativo de autenticação ou um dos seus códigos de recuperação salvos.",
+  requestNewResetLink: "Solicitar um novo link de redefinição",
 } satisfies Translation<typeof en>;

@@ -13,7 +13,6 @@ export default {
   oauthBanned: "该账号已被封禁。",
   continueWith: "使用 {provider} 继续",
   or: "或",
-  robotFailed: "人机验证加载失败。请刷新页面后重试。",
   robotRequired: "请完成人机验证",
   agreement: "创建账号即表示你同意{terms}和{privacy}，并确认你已年满 13 岁。",
   termsLink: "服务条款",
@@ -66,4 +65,8 @@ export default {
   connectMissingKey: "此链接缺少 {param}。",
   resetSentTitle: "请查看您的电子邮件",
   usernameRules: "3–15个字符：字母、数字、- 和 _，且必须以字母开头",
+  robotLoading: "正在加载验证码……",
+  robotLoadFailed: "无法加载验证码。",
+  totpCodeHint: "请输入身份验证应用中的 6 位验证码，或您已保存的恢复码之一。",
+  requestNewResetLink: "申请新的重置链接",
 } satisfies Translation<typeof en>;

@@ -152,4 +152,5 @@ export default {
     "두 곳 모두에서 새로 들은 곡을 동기화하고 싶으신가요? {applications}에서 스크로블 중계 링크를 생성하세요. 앱의 ListenBrainz 서버를 해당 중계 URL로 설정하고, 실제 ListenBrainz 토큰을 사용하세요. 기존 기록은 여전히 가져오기 작업이 필요합니다.",
   helpNavidromeRelay:
     "새로운 Navidrome 재생 내역을 ListenBrainz와 Sonosphere 모두에 전송하려면, {option}을 {applications}에서 가져온 ListenBrainz 중계 URL로 설정하고 청취자의 실제 ListenBrainz 토큰을 사용하십시오.",
+  methodsReference: "API 참조에서 원하는 메서드의 매개변수와 반환값을 찾아보세요.",
 } satisfies Translation<typeof en>;

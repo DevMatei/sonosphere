@@ -350,4 +350,6 @@ export default {
   searchPlaylists: "Cari daftar putar",
   noMatchingPlaylists: "Tidak ada daftar putar yang cocok.",
   loadMoreTracks: "Muat lebih banyak lagu",
+  imageOf: "Gambar {position} dari {total}",
+  mainImageOf: "Gambar {position} dari {total}, gambar utama",
 } satisfies Translation<typeof en>;

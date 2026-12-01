@@ -341,4 +341,6 @@ export default {
   searchPlaylists: "搜索播放列表",
   noMatchingPlaylists: "没有匹配的播放列表。",
   loadMoreTracks: "加载更多曲目",
+  imageOf: "{total}中的第{position}张图片",
+  mainImageOf: "图片 {position} 中的 {total}，主图",
 } satisfies Translation<typeof en>;

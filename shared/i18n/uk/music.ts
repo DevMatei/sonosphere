@@ -382,4 +382,6 @@ export default {
   searchPlaylists: "Пошук плейлистів",
   noMatchingPlaylists: "Відповідних плейлистів немає.",
   loadMoreTracks: "Завантажити ще треки",
+  imageOf: "Зображення {position} із {total}",
+  mainImageOf: "Зображення {position} із {total}, головне зображення",
 } satisfies Translation<typeof en>;

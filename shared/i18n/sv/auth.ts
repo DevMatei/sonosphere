@@ -14,7 +14,6 @@ export default {
   oauthBanned: "Det här kontot har stängts av.",
   continueWith: "Fortsätt med {provider}",
   or: "eller",
-  robotFailed: "Robotkontrollen kunde inte laddas. Ladda om sidan och försök igen.",
   robotRequired: "Bekräfta att du inte är en robot",
   agreement: "Genom att skapa ett konto godkänner du {terms} och {privacy} och bekräftar att du är minst 13 år.",
   termsLink: "användarvillkoren",
@@ -70,4 +69,8 @@ export default {
   connectMissingKey: "Den här länken saknar sin {param}.",
   resetSentTitle: "Kolla din e-post",
   usernameRules: "3–15 tecken: bokstäver, siffror, - och _, och måste börja med en bokstav",
+  robotLoading: "Laddar mänsklig kontroll...",
+  robotLoadFailed: "Det gick inte att ladda den manuella kontrollen.",
+  totpCodeHint: "Ange den 6-siffriga koden från din autentiseringsapp eller en av dina sparade återställningskoder.",
+  requestNewResetLink: "Begär en ny återställningslänk",
 } satisfies Translation<typeof en>;

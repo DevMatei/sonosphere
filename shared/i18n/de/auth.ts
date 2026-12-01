@@ -15,7 +15,6 @@ export default {
   oauthBanned: "Dieses Konto wurde gesperrt.",
   continueWith: "Weiter mit {provider}",
   or: "oder",
-  robotFailed: "Die Roboter-Prüfung konnte nicht geladen werden. Lade die Seite neu und versuch es erneut.",
   robotRequired: "Bestätige, dass du kein Roboter bist",
   agreement:
     "Mit der Erstellung eines Kontos stimmst du den {terms} und der {privacy} zu und bestätigst, dass du mindestens 13 bist.",
@@ -73,4 +72,9 @@ export default {
   connectMissingKey: "Diesem Link fehlt der Parameter {param}.",
   resetSentTitle: "Schau in deine E-Mails nach",
   usernameRules: "3–15 Zeichen: Buchstaben, Zahlen, - und _, beginnend mit einem Buchstaben",
+  robotLoading: "Die Sicherheitsabfrage wird geladen...",
+  robotLoadFailed: "Die Sicherheitsabfrage konnte nicht geladen werden.",
+  totpCodeHint:
+    "Geben Sie den 6-stelligen Code aus Ihrer Authentifizierungs-App oder einen Ihrer gespeicherten Wiederherstellungscodes ein.",
+  requestNewResetLink: "Einen neuen Link zum Zurücksetzen anfordern",
 } satisfies Translation<typeof en>;

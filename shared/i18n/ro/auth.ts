@@ -15,7 +15,6 @@ export default {
   oauthBanned: "Acest cont a fost suspendat.",
   continueWith: "Continuă cu {provider}",
   or: "sau",
-  robotFailed: "Verificarea anti-robot nu s-a putut încărca. Reîmprospătează pagina și încearcă din nou.",
   robotRequired: "Completează verificarea că nu ești robot",
   agreement: "Creând un cont, accepți {terms} și {privacy} și confirmi că ai cel puțin 13 ani.",
   termsLink: "Termenii și condițiile",
@@ -72,4 +71,9 @@ export default {
   connectMissingKey: "Acestui link îi lipsește {param}.",
   resetSentTitle: "Verifică-ți e-mailul",
   usernameRules: "3–15 caractere: litere, cifre, - și _, începând cu o literă",
+  robotLoading: "Se încarcă verificarea umană...",
+  robotLoadFailed: "Verificarea manuală nu a putut fi încărcată.",
+  totpCodeHint:
+    "Introdu codul din 6 cifre din aplicația ta de autentificare sau unul dintre codurile de recuperare salvate.",
+  requestNewResetLink: "Solicită un nou link de resetare",
 } satisfies Translation<typeof en>;

@@ -13,7 +13,6 @@ export default {
   oauthBanned: "이용이 정지된 계정이에요.",
   continueWith: "{provider}(으)로 계속하기",
   or: "또는",
-  robotFailed: "로봇 확인을 불러오지 못했어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.",
   robotRequired: "로봇이 아님을 확인해 주세요",
   agreement: "계정을 만들면 {terms} 및 {privacy}에 동의하고 만 13세 이상임을 확인하는 것으로 간주돼요.",
   termsLink: "서비스 약관",
@@ -68,4 +67,8 @@ export default {
   connectMissingKey: "이 링크에 {param}이(가) 없어요.",
   resetSentTitle: "이메일을 확인해 주세요",
   usernameRules: "3~15자: 영문자, 숫자, - 및 _로 구성되며, 영문자로 시작해야 함",
+  robotLoading: "인간 인증 중...",
+  robotLoadFailed: "수동 검증이 로드되지 않았습니다.",
+  totpCodeHint: "인증 앱에서 표시된 6자리 코드를 입력하거나, 저장해 둔 복구 코드 중 하나를 입력하세요.",
+  requestNewResetLink: "새 재설정 링크 요청하기",
 } satisfies Translation<typeof en>;

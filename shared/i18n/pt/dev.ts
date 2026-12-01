@@ -158,4 +158,5 @@ export default {
     "Quer ter as novas músicas ouvidas nos dois lugares? Em {applications}, crie um link de retransmissão do Scrobble. Configure o servidor ListenBrainz do aplicativo com a URL de retransmissão e use seu token real do ListenBrainz. O histórico já existente ainda precisa ser importado.",
   helpNavidromeRelay:
     "Para enviar novas reproduções do Navidrome tanto para o ListenBrainz quanto para o Sonosphere, defina {option} como a URL de retransmissão do ListenBrainz obtida em {applications} e utilize o token real do ListenBrainz do ouvinte.",
+  methodsReference: "Consulte os parâmetros e as respostas de qualquer método na referência da API",
 } satisfies Translation<typeof en>;

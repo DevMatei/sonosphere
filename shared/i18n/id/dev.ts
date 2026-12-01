@@ -156,4 +156,5 @@ export default {
     "Ingin mendengarkan lagu-lagu baru di kedua platform? Di bawah {applications}, buat tautan relai Scrobble. Atur server ListenBrainz pada aplikasi ke URL relai tersebut dan gunakan token ListenBrainz asli Anda. Riwayat yang sudah ada masih perlu diimpor.",
   helpNavidromeRelay:
     "Untuk mengirimkan tayangan Navidrome baru ke ListenBrainz dan Sonosphere, atur {option} ke URL relai ListenBrainz dari {applications} dan gunakan token ListenBrainz asli milik pendengar.",
+  methodsReference: "Cari parameter dan respons untuk metode apa pun dalam referensi API",
 } satisfies Translation<typeof en>;

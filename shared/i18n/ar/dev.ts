@@ -146,4 +146,5 @@ export default {
     "هل تريد إضافة الأغاني التي تستمع إليها في كلا المكانين؟ تحت {applications}، أنشئ رابط ترحيل لـ Scrobble. اضبط خادم ListenBrainz الخاص بالتطبيق على عنوان URL الخاص بالترحيل واستخدم رمز ListenBrainz الحقيقي الخاص بك. أما السجل الحالي فلا يزال بحاجة إلى الاستيراد.",
   helpNavidromeRelay:
     "لإرسال مقاطع Navidrome الجديدة إلى كل من ListenBrainz وSonosphere، اضبط {option} على عنوان URL الخاص بمرحل ListenBrainz الموجود في {applications} واستخدم رمز ListenBrainz الحقيقي الخاص بالمستمع.",
+  methodsReference: "ابحث عن المعلمات والقيم المرتجعة لأي طريقة في دليل واجهة برمجة التطبيقات (API)",
 } satisfies Translation<typeof en>;

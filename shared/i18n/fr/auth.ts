@@ -14,7 +14,6 @@ export default {
   oauthBanned: "Ce compte a été banni.",
   continueWith: "Continuer avec {provider}",
   or: "ou",
-  robotFailed: "La vérification anti-robot n'a pas pu se charger. Actualise la page et réessaie.",
   robotRequired: "Confirme que tu n'es pas un robot",
   agreement: "En créant un compte, tu acceptes les {terms} et la {privacy}, et tu confirmes avoir au moins 13 ans.",
   termsLink: "Conditions d'utilisation",
@@ -71,4 +70,9 @@ export default {
   connectMissingKey: "Il manque le paramètre {param} dans ce lien.",
   resetSentTitle: "Consultez vos e-mails",
   usernameRules: "3 à 15 caractères : lettres, chiffres, « - » et « _ », commençant par une lettre",
+  robotLoading: "Chargement du test anti-spam…",
+  robotLoadFailed: "La vérification manuelle n'a pas pu être chargée.",
+  totpCodeHint:
+    "Saisissez le code à 6 chiffres fourni par votre application d'authentification, ou l'un de vos codes de récupération enregistrés.",
+  requestNewResetLink: "Demander un nouveau lien de réinitialisation",
 } satisfies Translation<typeof en>;

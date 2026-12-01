@@ -15,7 +15,6 @@ export default {
   oauthBanned: "To konto zostało zbanowane.",
   continueWith: "Kontynuuj z {provider}",
   or: "lub",
-  robotFailed: "Nie udało się wczytać weryfikacji. Odśwież stronę i spróbuj ponownie.",
   robotRequired: "Potwierdź, że nie jesteś robotem",
   agreement: "Zakładając konto, akceptujesz {terms} i {privacy} oraz potwierdzasz, że masz co najmniej 13 lat.",
   termsLink: "Regulamin",
@@ -71,4 +70,8 @@ export default {
   connectMissingKey: "W tym linku brakuje parametru {param}.",
   resetSentTitle: "Sprawdź swoją pocztę elektroniczną",
   usernameRules: "3–15 znaków: litery, cyfry, znaki „-” i „_”, zaczynające się od litery",
+  robotLoading: "Wczytywanie weryfikacji przez człowieka...",
+  robotLoadFailed: "Nie udało się załadować weryfikacji przez człowieka.",
+  totpCodeHint: "Wprowadź 6-cyfrowy kod z aplikacji do uwierzytelniania lub jeden z zapisanych kodów odzyskiwania.",
+  requestNewResetLink: "Poproś o nowy link do zresetowania hasła",
 } satisfies Translation<typeof en>;

@@ -355,4 +355,6 @@ export default {
   searchPlaylists: "Cerca playlist",
   noMatchingPlaylists: "Nessuna playlist corrispondente.",
   loadMoreTracks: "Carica altri brani",
+  imageOf: "Immagine {position} di {total}",
+  mainImageOf: "Immagine {position} di {total}, immagine principale",
 } satisfies Translation<typeof en>;

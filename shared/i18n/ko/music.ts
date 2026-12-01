@@ -342,4 +342,6 @@ export default {
   searchPlaylists: "재생 목록 검색",
   noMatchingPlaylists: "일치하는 재생 목록이 없습니다.",
   loadMoreTracks: "더 많은 곡 불러오기",
+  imageOf: "{total} 중 {position}번째 이미지",
+  mainImageOf: "{total} 중 {position}번째 이미지, 메인 이미지",
 } satisfies Translation<typeof en>;

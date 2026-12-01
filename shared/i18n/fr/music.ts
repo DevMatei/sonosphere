@@ -357,4 +357,6 @@ export default {
   searchPlaylists: "Rechercher des listes de lecture",
   noMatchingPlaylists: "Aucune playlist correspondante.",
   loadMoreTracks: "Charger d'autres morceaux",
+  imageOf: "Image {position} sur {total}",
+  mainImageOf: "Image {position} sur {total}, image principale",
 } satisfies Translation<typeof en>;

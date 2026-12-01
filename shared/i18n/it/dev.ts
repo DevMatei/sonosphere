@@ -160,4 +160,6 @@ export default {
     "Vuoi che i nuovi brani ascoltati vengano registrati su entrambe le piattaforme? In {applications}, crea un collegamento di inoltro Scrobble. Imposta il server ListenBrainz dell'app sull'URL di inoltro e utilizza il tuo token ListenBrainz effettivo. La cronologia esistente deve comunque essere importata.",
   helpNavidromeRelay:
     "Per inviare i nuovi brani di Navidrome sia a ListenBrainz che a Sonosphere, imposta {option} sull'URL di inoltro di ListenBrainz indicato in {applications} e utilizza il token ListenBrainz effettivo dell'ascoltatore.",
+  methodsReference:
+    "Cerca i parametri e le risposte relativi a qualsiasi metodo nella documentazione di riferimento dell'API",
 } satisfies Translation<typeof en>;

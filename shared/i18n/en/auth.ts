@@ -11,7 +11,6 @@ export default {
   oauthBanned: "This account has been banned.",
   continueWith: "Continue with {provider}",
   or: "or",
-  robotFailed: "The robot check could not load. Refresh the page and try again.",
   robotLoading: "Loading the human check...",
   robotLoadFailed: "The human check could not load.",
   robotRequired: "Complete the check that you are not a robot",
