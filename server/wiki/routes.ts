@@ -1,7 +1,7 @@
 import { requireItem } from "../catalog/service";
 import { confirmed, poster } from "../guards";
-import { int, Router } from "../http";
-import type { WikiHistory, WikiSaved } from "../../shared/wiki";
+import { int, missing, Router } from "../http";
+import type { WikiHistory, WikiRevision, WikiSaved } from "../../shared/wiki";
 import * as repo from "./repo";
 import { edit } from "./service";
 import { limit } from "../trust/service";
@@ -17,6 +17,13 @@ router.get<WikiHistory>("/api/wiki", async (c) => {
   const page = await repo.wikiHistory(it.type, it.row.id, HISTORY_PAGE + 1, before);
   const locked = !!(await repo.wikiLock(it.type, it.row.id));
   return { versions: page.slice(0, HISTORY_PAGE), locked, more: page.length > HISTORY_PAGE };
+});
+
+router.get<WikiRevision>("/api/wiki/revision", async (c) => {
+  const it = await requireItem(c.q.get("type"), c.q.get("id"), WITH_WIKI);
+  const version = int(c.q.get("version"));
+  if (version === null || version < 1 || version > 2147483647) return missing("itemNotFound");
+  return (await repo.wikiRevision(it.type, it.row.id, version)) ?? missing("itemNotFound");
 });
 
 router.post<WikiSaved>("/api/wiki", async (c) => {
