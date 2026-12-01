@@ -5,13 +5,19 @@ import { MemoryRouter } from "react-router-dom";
 import * as lib from "../lib";
 import { AuthContext } from "../lib";
 import type { Me } from "../../shared/auth";
-import type { ShoutList } from "../../shared/shouts";
+import type { ShoutList, ShoutPath } from "../../shared/shouts";
 
 let wall: { data: ShoutList | null; error: null; loading: false } = { data: null, error: null, loading: false };
+let linkedPages: Map<string, ShoutPath | ShoutList> | null = null;
 
 mock.module("../lib", () => ({
   ...lib,
-  useApi: () => ({ ...wall, reload: () => {}, setData: () => {} }),
+  useApi: (path: string | null) => ({
+    ...wall,
+    data: linkedPages && path ? (linkedPages.get(path) ?? null) : wall.data,
+    reload: () => {},
+    setData: () => {},
+  }),
 }));
 
 const { ReportButton, Shoutbox } = await import("./shoutbox");
@@ -52,15 +58,44 @@ const posted: ShoutList = {
   canModerate: false,
 };
 
-function render(children: Parameters<typeof renderToStaticMarkup>[0], viewer: Me | null = null) {
+function render(children: Parameters<typeof renderToStaticMarkup>[0], viewer: Me | null = null, url = "/") {
   return load(
     renderToStaticMarkup(
       <AuthContext.Provider value={{ me: viewer, setMe: () => {}, refresh: () => {} }}>
-        <MemoryRouter>{children}</MemoryRouter>
+        <MemoryRouter initialEntries={[url]}>{children}</MemoryRouter>
       </AuthContext.Provider>
     )
   );
 }
+
+test("a reply link selects the ancestor pages and expands the thread to the exact reply", () => {
+  const root = posted.items[0]!;
+  linkedPages = new Map<string, ShoutPath | ShoutList>([
+    [
+      "/shouts/path?type=album&id=2&limit=20&shoutId=42",
+      [
+        { id: 7, page: 3 },
+        { id: 18, page: 2 },
+        { id: 42, page: 4 },
+      ],
+    ],
+    ["/shouts?type=album&id=2&page=3&limit=20", posted],
+    ["/shouts?type=album&id=2&parentId=7&page=2&limit=10", { ...posted, items: [{ ...root, id: 18, parentId: 7 }] }],
+    [
+      "/shouts?type=album&id=2&parentId=18&page=4&limit=10",
+      {
+        ...posted,
+        items: [{ ...root, id: 42, parentId: 18, body: "The linked reply", replyCount: 0 }],
+      },
+    ],
+  ]);
+  try {
+    const $ = render(<Shoutbox type="album" id={2} />, me, "/music/artist/album#shout-42");
+    expect($("#shout-7 #shout-18 #shout-42").text()).toContain("The linked reply");
+  } finally {
+    linkedPages = null;
+  }
+});
 
 test("a disabled wall hides the composer and says so", () => {
   wall = { data: { ...posted, items: [], total: 0, enabled: false }, error: null, loading: false };

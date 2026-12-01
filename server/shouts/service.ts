@@ -41,7 +41,8 @@ export async function post(
   if (parent && (await blockedEither(parent.authorId, author.id))) fail(403, "cantReplyPost");
   const id = await repo.addShout(author.id, it.type, it.row.id, body, parentId);
   const notices: Promise<void>[] = [];
-  if (it.type === "user") notices.push(notify(it.row.id, "shout", author.id, { body: body.slice(0, 140) }, true));
+  const content = { body: body.slice(0, 140), shoutId: id };
+  if (it.type === "user") notices.push(notify(it.row.id, "shout", author.id, { ...content, ownerId: it.row.id }, true));
   if (it.type === "journal") {
     notices.push(
       notify(
@@ -49,7 +50,7 @@ export async function post(
         "comment",
         author.id,
         {
-          body: body.slice(0, 140),
+          ...content,
           journalId: it.row.id,
           title: it.row.title,
           ownerId: it.row.userId,
@@ -66,7 +67,7 @@ export async function post(
           "shout",
           author.id,
           {
-            body: body.slice(0, 140),
+            ...content,
             ownerId: it.row.id,
             reply: true,
           },
@@ -80,7 +81,7 @@ export async function post(
           "comment",
           author.id,
           {
-            body: body.slice(0, 140),
+            ...content,
             journalId: it.row.id,
             title: it.row.title,
             ownerId: it.row.userId,
@@ -98,10 +99,10 @@ export async function post(
             "shout",
             author.id,
             {
-              body: body.slice(0, 140),
+              ...content,
               reply: true,
               title: page.label,
-              link: page.link,
+              link: it.type === "artist" ? `${page.link}/+shoutbox` : page.link,
             },
             true
           );

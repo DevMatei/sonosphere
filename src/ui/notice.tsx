@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { userUrl } from "../lib";
 import type { Notification } from "../../shared/notifications";
+import { shoutLink } from "../../shared/notification-links";
 import { UserLabels } from "./user-labels";
 import { Username } from "./username";
 import { t, tx } from "../i18n";
@@ -36,7 +37,10 @@ export function NoticeText({ n, me }: { n: Notification; me: string }) {
           actor,
           title: (
             <Link
-              to={`${userUrl(text(n.data.owner) || text(n.data.journalUsername) || me)}/journal/${String(n.data.journalId)}`}
+              to={shoutLink(
+                `${userUrl(text(n.data.owner) || text(n.data.journalUsername) || me)}/journal/${String(n.data.journalId)}`,
+                n.data.shoutId
+              )}
             >
               {text(n.data.title)}
             </Link>
@@ -53,7 +57,7 @@ export function NoticeText({ n, me }: { n: Notification; me: string }) {
       <span>
         {tx("messages.notifyPageReply", {
           actor,
-          page: <Link to={text(n.data.link)}>{text(n.data.title)}</Link>,
+          page: <Link to={shoutLink(text(n.data.link), n.data.shoutId)}>{text(n.data.title)}</Link>,
         })}
         <Quote body={text(n.data.body)} />
       </span>
@@ -64,7 +68,9 @@ export function NoticeText({ n, me }: { n: Notification; me: string }) {
       {tx(n.data.reply ? "messages.notifyWallReply" : "messages.notifyWall", {
         actor,
         wall: (
-          <Link to={`${userUrl(text(n.data.owner) || text(n.data.wallUsername) || me)}/wall`}>
+          <Link
+            to={shoutLink(`${userUrl(text(n.data.owner) || text(n.data.wallUsername) || me)}/wall`, n.data.shoutId)}
+          >
             {n.data.reply ? t("messages.aWall") : t("messages.yourWall")}
           </Link>
         ),

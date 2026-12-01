@@ -2,7 +2,7 @@ import { requireItem } from "../catalog/service";
 import { confirmed, need, poster } from "../guards";
 import { bad, missing, paging, Router } from "../http";
 import { entryExists } from "../images/gallery";
-import type { ShoutDeleted, ShoutEdited, ShoutList, ShoutPosted } from "../../shared/shouts";
+import type { ShoutDeleted, ShoutEdited, ShoutList, ShoutPath, ShoutPosted } from "../../shared/shouts";
 import * as repo from "./repo";
 import { edit, ownerOf, post, remove, wallOpen, type ShoutTarget } from "./service";
 import { limit } from "../trust/service";
@@ -36,6 +36,14 @@ router.get<ShoutList>("/api/shouts", async (c) => {
     enabled: wallOpen(it),
     canModerate: !!c.user && (c.user.isAdmin || ownerOf(it) === c.user.id),
   };
+});
+
+router.get<ShoutPath>("/api/shouts/path", async (c) => {
+  const it = await requireShoutTarget(c.q.get("type"), c.q.get("id"));
+  const shoutId = Number(c.q.get("shoutId"));
+  if (!Number.isInteger(shoutId) || shoutId <= 0 || shoutId > 2_147_483_647) return [];
+  const { limit } = paging(c.q, 20, 50);
+  return repo.shoutPath(it.type, it.row.id, c.user?.id ?? 0, shoutId, limit);
 });
 
 router.post<ShoutPosted>("/api/shouts", async (c) => {

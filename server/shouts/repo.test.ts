@@ -9,10 +9,12 @@ const state = {
   empty: false,
   queries: [] as Query[],
   row: [] as unknown[],
+  path: [] as { id: number; page: number; visible: boolean }[],
 };
 
 const db = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
+  if (sql.includes("with recursive path")) return { rows: state.path };
   if (sql.includes("group by")) return { rows: [] };
   if (sql.includes("count(*)")) return { rows: [[state.count]] };
   return { rows: state.empty ? [] : [state.row] };
@@ -46,6 +48,21 @@ beforeEach(() => {
   state.count = 0;
   state.empty = false;
   state.queries = [];
+  state.path = [];
+});
+
+test("reply navigation returns ordered pages only when the entire path is visible", async () => {
+  state.path = [
+    { id: 8, page: 3, visible: true },
+    { id: 90, page: 2, visible: true },
+  ];
+  expect(await repo.shoutPath("artist", 1, 5, 90, 20)).toEqual([
+    { id: 8, page: 3 },
+    { id: 90, page: 2 },
+  ]);
+  expect(state.queries[0]?.params).toEqual([90, "artist", 1, "artist", 1, 5, 5, 5, 20, 10]);
+  state.path[0]!.visible = false;
+  expect(await repo.shoutPath("artist", 1, 5, 90, 20)).toEqual([]);
 });
 
 test("a wall view filters blocked authors inline and loads extras together", async () => {

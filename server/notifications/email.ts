@@ -13,6 +13,7 @@ import { now } from "../util";
 import * as Sentry from "@sentry/bun";
 import { logger } from "../../shared/log";
 import type { EmailKind } from "../../shared/notifications";
+import { shoutLink } from "../../shared/notification-links";
 
 const log = logger("notifications-email");
 
@@ -47,7 +48,7 @@ function describe(
     return {
       line: said("mail.pageReply", "mail.pageReplyBySomeone"),
       quote,
-      url: SITE_URL + str(data.link),
+      url: SITE_URL + shoutLink(str(data.link), data.shoutId),
       button: tr(locale, "mail.seeComment"),
     };
   }
@@ -57,7 +58,7 @@ function describe(
         ? said("mail.wallReply", "mail.wallReplyBySomeone")
         : said("mail.wallPost", "mail.wallPostBySomeone"),
       quote,
-      url: `${userPage(owner || str(data.wallUsername) || to.username)}/wall`,
+      url: shoutLink(`${userPage(owner || str(data.wallUsername) || to.username)}/wall`, data.shoutId),
       button: tr(locale, "mail.seeWall"),
     };
   }
@@ -66,7 +67,7 @@ function describe(
     const line = title
       ? said("mail.commented", "mail.commentedBySomeone")
       : said("mail.commentedOnJournal", "mail.commentedOnJournalBySomeone");
-    return { line, quote, url, button: tr(locale, "mail.seeComment") };
+    return { line, quote, url: shoutLink(url, data.shoutId), button: tr(locale, "mail.seeComment") };
   }
   return null;
 }

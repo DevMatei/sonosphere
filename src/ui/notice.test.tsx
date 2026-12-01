@@ -64,9 +64,11 @@ test("renders follow notices without a quote", () => {
 });
 
 test("a catalogue reply links to the page it was posted on", () => {
-  const $ = render(notice({ type: "shout", data: { link: "/event/3", title: "The gig", body: "See you there" } }));
+  const $ = render(
+    notice({ type: "shout", data: { link: "/event/3", shoutId: 42, title: "The gig", body: "See you there" } })
+  );
   expect($.text()).toContain("replied to your post on");
-  expect($("a[href='/event/3']").text()).toBe("The gig");
+  expect($("a[href='/event/3#shout-42']").text()).toBe("The gig");
   expect($(".muted").text()).toBe("“See you there”");
 });
 
@@ -92,8 +94,8 @@ test("non-string payload fields are ignored and missing actors read as someone",
       actor: { ...actor, username: null },
     })
   );
-  expect($("a").first().attr("href")).toBe("/");
-  expect($("a").first().text()).toBe("Someone");
+  expect($("a").first().attr("href")).toBe("/user/viewer/wall");
+  expect($("span.strong").text()).toBe("Someone");
   expect($("a[href='/user/viewer/wall']").text()).toBe("your wall");
   expect($(".muted").length).toBe(0);
   expect($.text()).not.toContain("42");

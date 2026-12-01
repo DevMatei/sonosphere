@@ -1,14 +1,23 @@
 import { Ico } from "../icons";
 import { clearSentDraft } from "../composer";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Modal, Select, Textarea } from "../kit";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { t, tx } from "../i18n";
 import { ago, api, dateTime, qs, useApi, useAuth, userUrl } from "../lib";
 import { Empty, Async, useAction, Avatar } from "./base";
 import { UserLabels } from "./user-labels";
 import type { ReportOk } from "../../shared/reports";
-import type { Shout, ShoutDeleted, ShoutEdited, ShoutList, ShoutPosted, ShoutTarget } from "../../shared/shouts";
+import {
+  SHOUT_REPLY_LIMIT,
+  type Shout,
+  type ShoutDeleted,
+  type ShoutEdited,
+  type ShoutList,
+  type ShoutPath,
+  type ShoutPosted,
+  type ShoutTarget,
+} from "../../shared/shouts";
 
 const reasons = (): [string, string][] => [
   ["spam", t("messages.reasonSpam")],
@@ -103,11 +112,18 @@ function Report({ type, id, label = t("messages.report"), kind = "link small", o
 type ShoutboxProps = { type: ShoutTarget; id: number; limit?: number; word?: "post" | "comment" };
 
 // keyed so a draft written for one wall can't be posted to the next
-export const Shoutbox = (props: ShoutboxProps) => <Wall key={`${props.type}:${props.id}`} {...props} />;
+export function Shoutbox(props: ShoutboxProps) {
+  const { hash, key } = useLocation();
+  const shoutId = /^#shout-([1-9]\d*)$/.exec(hash)?.[1];
+  return <Wall key={`${props.type}:${props.id}:${shoutId ? key : ""}`} {...props} shoutId={shoutId} />;
+}
 
-function Wall({ type, id, limit = 20, word = "post" }: ShoutboxProps) {
+function Wall({ type, id, limit = 20, word = "post", shoutId }: ShoutboxProps & { shoutId?: string }) {
   const { me } = useAuth();
-  const [page, setPage] = useState(1);
+  const target = useApi<ShoutPath>(shoutId ? `/shouts/path${qs({ type, id, limit, shoutId })}` : null);
+  const path = target.data ?? [];
+  const [selectedPage, setPage] = useState<number | null>(null);
+  const page = selectedPage ?? path[0]?.page ?? 1;
   const [text, setText] = useState("");
   const q = useApi<ShoutList>(`/shouts${qs({ type, id, page, limit })}`);
   const act = useAction();
@@ -169,6 +185,7 @@ function Wall({ type, id, limit = 20, word = "post" }: ShoutboxProps) {
                   enabled={d.enabled}
                   canModerate={d.canModerate}
                   reload={q.reload}
+                  path={path[0]?.id === s.id ? path : undefined}
                 />
               ))}
             </ul>
@@ -198,6 +215,7 @@ function ShoutThread({
   canModerate,
   reload,
   depth = 0,
+  path,
 }: {
   shout: Shout;
   type: ShoutTarget;
@@ -206,14 +224,24 @@ function ShoutThread({
   canModerate: boolean;
   reload: () => void;
   depth?: number;
+  path?: ShoutPath;
 }) {
   const { me } = useAuth();
   const [replying, setReplying] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const next = path?.[depth + 1];
+  const focused = !!path && !next;
+  const [expanded, setExpanded] = useState(!!next);
   const [text, setText] = useState("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(s.body);
-  const [page, setPage] = useState(1);
+  const [selectedPage, setPage] = useState<number | null>(null);
+  const page = selectedPage ?? next?.page ?? 1;
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!focused) return;
+    row.current?.focus({ preventScroll: true });
+    row.current?.scrollIntoView();
+  }, [focused]);
   const act = useAction();
   const mine = !s.deleted && me?.username === s.author.username;
   const saveEdit = (event: FormEvent) => {
@@ -226,7 +254,7 @@ function ShoutThread({
     });
   };
   const replies = useApi<ShoutList>(
-    expanded ? `/shouts${qs({ type, id: targetId, parentId: s.id, page, limit: 10 })}` : null
+    expanded ? `/shouts${qs({ type, id: targetId, parentId: s.id, page, limit: SHOUT_REPLY_LIMIT })}` : null
   );
   const refresh = () => {
     reload();
@@ -245,7 +273,13 @@ function ShoutThread({
     });
   };
   return (
-    <li className="shout-thread" style={{ display: "block" }}>
+    <li
+      id={`shout-${s.id}`}
+      ref={row}
+      tabIndex={focused ? -1 : undefined}
+      className="shout-thread scroll-mt-20"
+      style={{ display: "block" }}
+    >
       <div className="flex gap-3 items-start min-w-0">
         {!s.deleted && <Avatar user={s.author} />}
         <div className="grow min-w-0">
@@ -367,10 +401,11 @@ function ShoutThread({
                       canModerate={d.canModerate}
                       reload={refresh}
                       depth={depth + 1}
+                      path={next?.id === reply.id ? path : undefined}
                     />
                   ))}
                 </ul>
-                {d.total > 10 && (
+                {d.total > SHOUT_REPLY_LIMIT && (
                   <div className="row">
                     <Button type="button" kind="link small" disabled={page === 1} onClick={() => setPage(page - 1)}>
                       {t("messages.previousReplies")}
@@ -378,7 +413,7 @@ function ShoutThread({
                     <Button
                       type="button"
                       kind="link small"
-                      disabled={page * 10 >= d.total}
+                      disabled={page * SHOUT_REPLY_LIMIT >= d.total}
                       onClick={() => setPage(page + 1)}
                     >
                       {t("messages.moreReplies")}

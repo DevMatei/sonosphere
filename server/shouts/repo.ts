@@ -1,11 +1,11 @@
-import { and, asc, count, desc, eq, inArray, isNull, notExists, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, notExists, sql, type SQL } from "drizzle-orm";
 import { db, transact, type Conn } from "../db/client";
 import { blocks, events, shouts, users } from "../db/schema";
 import { missing } from "../http";
 import { publicCols, publicUser } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { first, now } from "../util";
-import type { Shout, ShoutList } from "../../shared/shouts";
+import { SHOUT_REPLY_LIMIT, type Shout, type ShoutList, type ShoutPath } from "../../shared/shouts";
 import { deleteShoutTx } from "./delete";
 
 export type ShoutRow = typeof shouts.$inferSelect;
@@ -21,6 +21,41 @@ function excludeBlockedAuthors(viewerId: number): SQL | undefined {
 }
 
 const single = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
+
+export async function shoutPath(
+  type: string,
+  id: number,
+  viewerId: number,
+  shoutId: number,
+  limit: number
+): Promise<ShoutPath> {
+  const visibleAuthor = excludeBlockedAuthors(viewerId) ?? sql`true`;
+  const rows = await db.execute<{ id: number; page: number; visible: boolean }>(sql`
+    with recursive path as (
+      select shouts.*, 0 as depth from shouts
+      where id = ${shoutId} and target_type = ${type} and target_id = ${id}
+      union all
+      select shouts.*, path.depth + 1 from path join shouts on shouts.id = path.parent_id
+      where shouts.target_type = ${type} and shouts.target_id = ${id}
+    )
+    select path.id,
+      (${visibleAuthor} and (path.depth = 0 or not exists (
+        select 1 from blocks where blocker_id = path.author_id and blocked_id = ${viewerId}
+      ))) as visible,
+      1 + (select count(*) from shouts
+        where shouts.target_type = path.target_type and shouts.target_id = path.target_id
+          and ${visibleAuthor} and (
+            (path.parent_id is null and shouts.parent_id is null
+              and (shouts.created_at, shouts.id) > (path.created_at, path.id))
+            or (shouts.parent_id = path.parent_id
+              and (shouts.created_at, shouts.id) < (path.created_at, path.id))
+          )
+      )::int / (case when path.parent_id is null then ${limit}::int else ${SHOUT_REPLY_LIMIT}::int end) as page
+    from path join shouts on shouts.id = path.id
+    order by path.depth desc
+  `);
+  return rows.every((row) => row.visible) ? rows.map(({ id, page }) => ({ id, page })) : [];
+}
 
 async function replyCounts(parentIds: number[], authorFilter: SQL | undefined): Promise<Map<number, number>> {
   const rows = await db
