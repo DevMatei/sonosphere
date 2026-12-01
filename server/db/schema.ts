@@ -1642,6 +1642,8 @@ export const spotifyLinks = pgTable(
     recentAt: integer("recent_at").default(0).notNull(),
     playingAt: integer("playing_at").default(0).notNull(),
     importedAt: integer("imported_at"),
+    recentSuccessAt: big("recent_success_at"),
+    recentErrorAt: big("recent_error_at"),
     imported: integer().default(0).notNull(),
     // set when Spotify refuses the link; polling stops until the listener reconnects
     broken: text(),

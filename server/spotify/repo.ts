@@ -50,9 +50,18 @@ export async function saveLink(row: NewLink): Promise<Link> {
 
 export async function updateLink(link: LinkIdentity, set: LinkPatch): Promise<boolean> {
   async function update(conn: Conn) {
+    const { recentSuccessAt, recentErrorAt } = set;
     const rows = await conn
       .update(spotifyLinks)
-      .set(set)
+      .set({
+        ...set,
+        ...(recentSuccessAt == null
+          ? {}
+          : { recentSuccessAt: sql`greatest(${spotifyLinks.recentSuccessAt}, ${recentSuccessAt})` }),
+        ...(recentErrorAt == null
+          ? {}
+          : { recentErrorAt: sql`greatest(${spotifyLinks.recentErrorAt}, ${recentErrorAt})` }),
+      })
       .where(
         and(
           eq(spotifyLinks.userId, link.userId),

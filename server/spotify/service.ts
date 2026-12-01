@@ -43,6 +43,7 @@ export const validClientId = (id: string) => /^[0-9a-f]{32}$/i.test(id);
 /** Spotify said no for good (access revoked, app deleted): the link is marked broken and polling stops. */
 class Revoked extends Error {}
 class Slowed extends Error {}
+class Unavailable extends Slowed {}
 class Stale extends Error {}
 
 // rate limits apply per Spotify app and endpoint group, so each is paused separately
@@ -223,6 +224,8 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
           recentAt: 0,
           playingAt: 0,
           importedAt: null,
+          recentSuccessAt: null,
+          recentErrorAt: null,
           imported: 0,
           broken: null,
           scopes: t.scope,
@@ -340,7 +343,7 @@ async function spotifyGet(link: repo.Link, path: string): Promise<Json | null> {
   }
   if (res.status === 204) return null;
   // Spotify's own 5xx is as transient as a slowdown: skip this poll and try again on the next
-  if (res.status >= 500) throw new Slowed();
+  if (res.status >= 500) throw new Unavailable();
   if (!res.ok) throw new Error(`Spotify ${path} answered ${res.status}`);
   return asObject(await res.json().catch(() => null));
 }
@@ -362,6 +365,7 @@ function trackInput(track: unknown): ScrobbleInput | null {
 
 /** Returns how many plays were added. */
 async function importRecent(link: repo.Link, wait = false): Promise<number> {
+  const startedAt = Date.now();
   try {
     // claimed first, so a slow or failing account does not block the queue
     const recentAt = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
@@ -372,7 +376,7 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
     else if (cursor) page = `&after=${cursor}`;
 
     const reply = await spotifyGet(link, `/me/player/recently-played?limit=50${page}`);
-    if (!Array.isArray(reply?.items)) return 0;
+    if (!Array.isArray(reply?.items)) throw new Error("Spotify recent plays response did not contain a list");
     const plays: { at: number; input: ScrobbleInput }[] = [];
     let oldest = Infinity;
     let head = recentHead ?? cursor;
@@ -389,7 +393,10 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
     }
     // Keep the old high-water mark until every page in the gap has been covered.
     const more = cursor > 0 && reply.items.length === 50 && oldest > cursor && oldest < (recentBefore ?? Infinity);
-    if (!plays.length && !more && recentBefore === null) return 0;
+    if (!plays.length && !more && recentBefore === null) {
+      await repo.updateLink(link, { recentSuccessAt: startedAt });
+      return 0;
+    }
     plays.sort((a, b) => a.at - b.at);
     const added = await withLinkLock(
       link.userId,
@@ -412,7 +419,8 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
           recentHead: more ? head : null,
           recentAt: more || recentBefore !== null ? now() : current.recentAt,
           imported: imported + count,
-          importedAt: plays.length ? now() : current.importedAt,
+          importedAt: count ? now() : current.importedAt,
+          recentSuccessAt: startedAt,
         });
         if (!updated) return 0;
         if (count) await markActive(link.userId);
@@ -422,6 +430,11 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
     );
     return added ?? 0;
   } catch (e) {
+    if (!(e instanceof Stale) && (!(e instanceof Slowed) || e instanceof Unavailable)) {
+      await repo.updateLink(link, { recentErrorAt: startedAt }).catch((error) => {
+        log.error("Could not record Spotify sync failure", { userId: link.userId, error });
+      });
+    }
     return failed(link, e);
   }
 }
@@ -577,6 +590,8 @@ async function view(link: repo.Link): Promise<SpotifyLink> {
     clientId: link.clientId,
     connectedAt: link.createdAt,
     lastImport: link.importedAt,
+    lastSyncSuccess: link.recentSuccessAt,
+    lastSyncError: link.recentErrorAt,
     imported: link.imported,
     broken: link.broken,
     playback: canPlay(link),

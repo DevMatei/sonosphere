@@ -3,6 +3,8 @@ export type SpotifyLink = {
   clientId: string;
   connectedAt: number;
   lastImport: number | null;
+  lastSyncSuccess: number | null;
+  lastSyncError: number | null;
   imported: number;
   broken: string | null;
   playback: boolean;

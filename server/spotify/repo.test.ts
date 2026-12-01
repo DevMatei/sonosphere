@@ -38,6 +38,8 @@ const link: Link = {
   recentAt: 150,
   playingAt: 160,
   importedAt: 190,
+  recentSuccessAt: null,
+  recentErrorAt: null,
   imported: 2,
   broken: null,
   scopes: "user-read-recently-played",
@@ -58,6 +60,8 @@ const rowValues = (row: Link) => [
   row.recentAt,
   row.playingAt,
   row.importedAt,
+  row.recentSuccessAt,
+  row.recentErrorAt,
   row.imported,
   row.broken,
   row.scopes,
@@ -79,7 +83,9 @@ test("link identity includes both the Spotify account and generation", () => {
 test("a current link update commits and reports success", async () => {
   state.rows = [[link.userId]];
 
-  expect(await repo.updateLink(link, { cursor: 123, imported: 3, importedAt: 194 })).toBe(true);
+  expect(await repo.updateLink(link, { cursor: 123, imported: 3, importedAt: 194, recentSuccessAt: 194_001 })).toBe(
+    true
+  );
 
   expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
@@ -88,7 +94,8 @@ test("a current link update commits and reports success", async () => {
   expect(query!.sql).toContain('"spotify_links"."spotify_id" =');
   expect(query!.sql).toContain('"spotify_links"."created_at" =');
   expect(query!.sql).toContain("returning");
-  expect(query!.params).toEqual([123, 194, 3, link.userId, link.spotifyId, link.createdAt]);
+  expect(query!.sql).toContain('greatest("spotify_links"."recent_success_at",');
+  expect(query!.params).toEqual([123, 194, 194_001, 3, link.userId, link.spotifyId, link.createdAt]);
 });
 
 test("a stale link update affects no row and reports failure", async () => {

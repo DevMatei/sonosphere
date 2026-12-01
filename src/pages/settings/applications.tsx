@@ -372,6 +372,10 @@ function SpotifySettings() {
       const r = await api<SpotifySynced>("/spotify/sync", { method: "POST" });
       q.setData({ ...s, link: r.link });
       if (r.imported) return t("settings.spotifyImported", { count: r.imported });
+      if (r.link.broken) throw new Error(t("settings.badgeNeedsAttention"));
+      if (spotifySyncFailed(r.link) && r.link.lastSyncError !== s.link?.lastSyncError) {
+        throw new Error(t("settings.spotifySyncFailed"));
+      }
       return r.link.restingUntil ? t("settings.spotifyWaitNothing") : t("settings.spotifyNothingNew");
     });
 
@@ -390,18 +394,24 @@ function SpotifySettings() {
   const linked = (s: SpotifyOn, l: SpotifyLink) => (
     <>
       <p>
-        {tx("settings.spotifyConnectedAs", { name: <b>{l.account.name}</b> })}{" "}
+        {tx("settings.spotifyAuthorizedAs", { name: <b>{l.account.name}</b> })}{" "}
         <span className="muted small">{t("settings.since", { date: date(l.connectedAt) })}</span>
       </p>
+      <p className="muted small">
+        {l.lastSyncSuccess
+          ? t("settings.spotifyLastSyncSuccess", { ago: ago(l.lastSyncSuccess / 1000) })
+          : t("settings.spotifyNoSyncSuccess")}
+      </p>
+      {l.lastSyncError && (
+        <p className="muted small">{t("settings.spotifyLastSyncError", { ago: ago(l.lastSyncError / 1000) })}</p>
+      )}
+      {l.lastImport && (
+        <p className="muted small">{t("settings.spotifyLastImport", { ago: ago(l.lastImport), count: l.imported })}</p>
+      )}
       {l.broken ? (
         <p className="form-error">{l.broken}</p>
       ) : (
         <>
-          <p className="muted small">
-            {l.lastImport
-              ? t("settings.spotifyLastImport", { ago: ago(l.lastImport), count: l.imported })
-              : t("settings.spotifyImporting")}
-          </p>
           {l.restingUntil && (
             <p className="muted small">{t("settings.spotifyResting", { time: clock(l.restingUntil) })}</p>
           )}
@@ -449,7 +459,9 @@ function SpotifySettings() {
   if (q.data) {
     if (!q.data.enabled) badge = <span className="badge off">{t("settings.badgeDisabled")}</span>;
     else if (q.data.link?.broken) badge = <span className="badge warn">{t("settings.badgeNeedsAttention")}</span>;
-    else if (q.data.link) badge = <span className="badge">{t("settings.badgeConnected")}</span>;
+    else if (q.data.link && spotifySyncFailed(q.data.link)) {
+      badge = <span className="badge warn">{t("settings.spotifySyncIssue")}</span>;
+    } else if (q.data.link) badge = <span className="badge">{t("settings.badgeAuthorized")}</span>;
     else badge = <span className="badge off">{t("settings.badgeNotConnected")}</span>;
   }
 
@@ -489,6 +501,10 @@ function SpotifySettings() {
       </Async>
     </Service>
   );
+}
+
+function spotifySyncFailed(link: SpotifyLink): boolean {
+  return (link.lastSyncError ?? 0) > (link.lastSyncSuccess ?? 0);
 }
 
 type DiscordOn = Extract<DiscordStatus, { enabled: true }>;
@@ -967,7 +983,14 @@ export function AppSettings() {
           </Link>
           <Relay onCreated={q.reload} />
         </div>
-        <Async q={q}>{(d) => <SessionsList sessions={d.sessions} onRevoke={revoke} />}</Async>
+        <Async q={q}>
+          {(d) => (
+            <>
+              {d.sessions.length > 0 && <p className="muted small">{t("settings.appAuthorizationNote")}</p>}
+              <SessionsList sessions={d.sessions} onRevoke={revoke} />
+            </>
+          )}
+        </Async>
       </Section>
       <Section title={t("settings.apiAccounts")} more="/developers" moreLabel={t("settings.apiDocs")}>
         <Async q={q}>
