@@ -940,27 +940,33 @@ export async function discography(
   offset: number
 ): Promise<{ items: ArtistAlbumWithPlays[]; total: number }> {
   const totals = albumTotals(artistId);
-  const sizes = albumSizes(artistId);
   const listeners = sql<number>`(COALESCE(${totals.listeners}, 0) + ${albums.baseListeners})`.as("listeners");
   const playcount = sql<number>`(COALESCE(${totals.plays}, 0) + ${albums.basePlaycount})`.as("playcount");
+  const page = db.$with("discography_page").as(
+    db
+      .select({ id: albums.id, listeners, playcount, total: sql<number>`count(*) OVER ()`.as("total") })
+      .from(albums)
+      .leftJoin(totals, eq(totals.albumId, albums.id))
+      .where(releases(artistId, singles))
+      .orderBy(desc(listeners), desc(playcount), albums.id)
+      .limit(limit)
+      .offset(offset)
+  );
   const rows = await db
+    .with(page)
     .select({
       ...albumCard,
       releaseDate: albums.releaseDate,
       artist: artists.name,
-      playcount,
-      listeners,
-      trackCount: sql<number>`COALESCE(${sizes.size}, 0)`.as("track_count"),
-      total: sql<number>`count(*) OVER ()`.as("total"),
+      playcount: page.playcount,
+      listeners: page.listeners,
+      trackCount: sql<number>`(SELECT count(*)::int FROM ${albumTracks} WHERE ${albumTracks.albumId} = ${page.id})`,
+      total: page.total,
     })
-    .from(albums)
+    .from(page)
+    .innerJoin(albums, eq(albums.id, page.id))
     .innerJoin(artists, eq(artists.id, albums.artistId))
-    .leftJoin(totals, eq(totals.albumId, albums.id))
-    .leftJoin(sizes, eq(sizes.albumId, albums.id))
-    .where(releases(artistId, singles))
-    .orderBy(desc(listeners), desc(playcount))
-    .limit(limit)
-    .offset(offset);
+    .orderBy(desc(page.listeners), desc(page.playcount), page.id);
   return { items: rows.map(({ total, ...row }) => row), total: rows[0]?.total ?? 0 };
 }
 
