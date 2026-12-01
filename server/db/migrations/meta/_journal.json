@@ -1009,6 +1009,13 @@
       "when": 1796143554006,
       "tag": "0143_chronological_follows",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1796143568740,
+      "tag": "0144_user_album_history",
+      "breakpoints": true
     }
   ]
 }

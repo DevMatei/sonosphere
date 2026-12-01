@@ -564,6 +564,9 @@ export const scrobbles = pgTable(
   },
   (table) => [
     index("scrobbles_user_artist").on(table.userId, table.artistId, table.playedAt),
+    index("scrobbles_user_album_time")
+      .on(table.userId, table.albumId, table.playedAt, table.id)
+      .where(sql`${table.albumId} is not null`),
     index("scrobbles_time").on(table.playedAt),
     index("scrobbles_album").on(table.albumId, table.playedAt),
     index("scrobbles_track").on(table.trackId, table.playedAt),

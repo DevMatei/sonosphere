@@ -1,0 +1,1 @@
+CREATE INDEX "scrobbles_user_album_time" ON "scrobbles" USING btree ("user_id","album_id","played_at","id") WHERE "scrobbles"."album_id" is not null;
