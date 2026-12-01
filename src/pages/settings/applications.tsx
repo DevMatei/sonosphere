@@ -14,8 +14,9 @@ import {
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { Button, Input, Select, useConfirm } from "../../kit";
 import { CopyField, selectContents } from "../../ui/copy-field";
-import { ago, api, copyText, date, useApi, type Ok } from "../../lib";
+import { ago, api, copyText, date, num, useApi, type Ok } from "../../lib";
 import type { ApiApp, AppOk, Apps, ListenToken } from "../../../shared/apps";
+import type { RelayDelivery } from "../../../shared/relay";
 import { useTurnstile } from "../../ui/turnstile";
 import { oauthStart } from "../../ui/oauth";
 import { locale, t, tx, type MessageKey } from "../../i18n";
@@ -1058,11 +1059,40 @@ function Relay({ onCreated }: { onCreated: () => void }) {
       <p>{t("settings.relayListenBrainzIntro")}</p>
       <p className="muted small">{t("settings.relayListenBrainzPrivacy")}</p>
       {opened && (
-        <Suspense fallback={<Spinner />}>
-          <RelayLink onCreated={onCreated} />
-        </Suspense>
+        <>
+          <Suspense fallback={<Spinner />}>
+            <RelayLink onCreated={onCreated} />
+          </Suspense>
+          <Suspense fallback={<Spinner />}>
+            <RelayDeliveryStatus />
+          </Suspense>
+        </>
       )}
     </details>
+  );
+}
+
+function RelayDeliveryStatus() {
+  const q = useApi<RelayDelivery>("/apps/relay-delivery");
+  return (
+    <Section title={t("settings.relayDeliveryTitle")} sub>
+      <p className="muted small">{t("settings.relayDeliveryHint")}</p>
+      <Async q={q}>
+        {(status) => (
+          <dl className="keys">
+            <dt>{t("settings.relayDeliveryQueued")}</dt>
+            <dd>{num(status.queued)}</dd>
+            <dt>{t("settings.relayDeliveryRetrying")}</dt>
+            <dd>{num(status.retrying)}</dd>
+            <dt>{t("settings.relayDeliveryQuarantined")}</dt>
+            <dd>{num(status.quarantined)}</dd>
+          </dl>
+        )}
+      </Async>
+      <Button kind="btn ghost small" disabled={q.loading} onClick={q.reload}>
+        {t("settings.relayDeliveryRefresh")}
+      </Button>
+    </Section>
   );
 }
 

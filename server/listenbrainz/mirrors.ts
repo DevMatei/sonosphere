@@ -1,11 +1,29 @@
-import { and, asc, eq, gt, inArray, isNull, lt, lte, min, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  min,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as Sentry from "@sentry/bun";
-import { db } from "../db/client";
-import { relayMirrors } from "../db/schema";
+import { db, transact } from "../db/client";
+import { relayMirrors, users } from "../db/schema";
 import { exclusive } from "../kv";
 import { now } from "../util";
 import { logger } from "../../shared/log";
+import type { QuarantinedMirrors, RelayDelivery } from "../../shared/relay";
+import { auditTx } from "../site/audit";
 import { submittedListens } from "./openapi";
 import { submissionStore } from "./store";
 import type { RelayMirrorStore, Submission } from "./submissions";
@@ -31,9 +49,79 @@ export const relayMirrorStore: RelayMirrorStore = {
 
 const MAX_ATTEMPTS_DELAY = 5 * 60;
 const MAX_ATTEMPTS = 8;
+const MAX_TOTAL_ATTEMPTS = MAX_ATTEMPTS + 3;
 const CONCURRENT_USERS = 4;
 const ROWS_PER_USER = 20;
 type MirrorRow = typeof relayMirrors.$inferSelect;
+
+const quarantined = and(eq(relayMirrors.ready, true), isNotNull(relayMirrors.failedAt));
+const submissionType = sql<string | null>`${relayMirrors.submission}->>'type'`;
+const listens = sql`${relayMirrors.submission}->'listens'`;
+const listenCount = sql<
+  number | null
+>`CASE WHEN jsonb_typeof(${listens}) = 'array' THEN jsonb_array_length(${listens}) END`;
+const retryable = and(
+  sql`${submissionType} IN ('single', 'import')`,
+  gt(listenCount, 0),
+  lte(listenCount, submittedListens.maxItems),
+  gte(relayMirrors.attempts, MAX_ATTEMPTS),
+  lt(relayMirrors.attempts, MAX_TOTAL_ATTEMPTS)
+);
+
+export async function relayDelivery(userId: number): Promise<RelayDelivery> {
+  const [status] = await db
+    .select({
+      queued: sql<number>`count(*) FILTER (WHERE ${relayMirrors.failedAt} IS NULL AND ${relayMirrors.attempts} = 0)::int`,
+      retrying: sql<number>`count(*) FILTER (WHERE ${relayMirrors.failedAt} IS NULL AND ${relayMirrors.attempts} > 0)::int`,
+      quarantined: sql<number>`count(*) FILTER (WHERE ${relayMirrors.failedAt} IS NOT NULL)::int`,
+    })
+    .from(relayMirrors)
+    .where(and(eq(relayMirrors.userId, userId), eq(relayMirrors.ready, true)));
+  return status!;
+}
+
+export async function quarantinedMirrors(limit: number, offset: number): Promise<QuarantinedMirrors> {
+  const [items, [total]] = await Promise.all([
+    db
+      .select({
+        id: relayMirrors.id,
+        username: users.username,
+        createdAt: relayMirrors.createdAt,
+        failedAt: sql<number>`${relayMirrors.failedAt}`,
+        attempts: relayMirrors.attempts,
+        listenCount,
+        playingNow: sql<boolean>`coalesce(${submissionType} = 'playing_now', false)`,
+        canRetry: sql<boolean>`coalesce(${retryable}, false)`,
+      })
+      .from(relayMirrors)
+      .innerJoin(users, eq(users.id, relayMirrors.userId))
+      .where(quarantined)
+      .orderBy(desc(relayMirrors.failedAt), desc(relayMirrors.id))
+      .limit(limit)
+      .offset(offset),
+    db.select({ count: count() }).from(relayMirrors).where(quarantined),
+  ]);
+  return { items, total: total!.count, limit };
+}
+
+export function retryRelayMirror(id: number, attempts: number, actor: { id: number; username: string }) {
+  return transact(async (tx) => {
+    const [row] = await tx
+      .update(relayMirrors)
+      .set({ failedAt: null, nextAt: now() })
+      .where(and(eq(relayMirrors.id, id), eq(relayMirrors.attempts, attempts), quarantined, retryable))
+      .returning({ userId: relayMirrors.userId });
+    if (!row) return false;
+    await auditTx(tx, actor, {
+      action: "relay.mirror.retry",
+      targetType: "relay-mirror",
+      targetId: id,
+      subjectId: row.userId,
+      data: { attempts },
+    });
+    return true;
+  });
+}
 
 async function writeMirrorBatch(userId: number, rows: MirrorRow[]): Promise<void> {
   const ids = rows.map((row) => row.id);
@@ -93,10 +181,12 @@ async function drainUserMirrors(userId: number, rows: MirrorRow[]): Promise<void
     const submission = first.submission as Submission | null;
     const batch = [first];
     let length = Array.isArray(submission?.listens) ? submission.listens.length : Infinity;
-    while (submission?.type !== "playing_now" && offset < rows.length) {
+    // Staff retries get one isolated local write and must not raise other rows' attempt counts.
+    while (first.attempts < MAX_ATTEMPTS && submission?.type !== "playing_now" && offset < rows.length) {
       const row = rows[offset]!;
       const next = row.submission as Submission | null;
       if (
+        row.attempts >= MAX_ATTEMPTS ||
         next?.type === "playing_now" ||
         !Array.isArray(next?.listens) ||
         length + next.listens.length > submittedListens.maxItems

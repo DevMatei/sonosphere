@@ -60,6 +60,7 @@ const ACTION: Record<string, AdminKey> = {
   "changelog.update": "admin.actionChangelogUpdate",
   "changelog.delete": "admin.actionChangelogDelete",
   "settings.update": "admin.actionSettingsUpdate",
+  "relay.mirror.retry": "admin.actionRelayRetry",
   "dm.read": "admin.actionDmRead",
   "dm.delete": "admin.actionDmDelete",
   "dm.mute": "admin.actionDmMute",

@@ -1,4 +1,5 @@
 import { Router } from "./http";
+import { router as relayDelivery } from "./listenbrainz/delivery";
 import { router as access } from "./access/routes";
 import { router as credits } from "./catalog/credits";
 import { router as activeSessions } from "./account/sessions";
@@ -88,6 +89,7 @@ export const api = new Router().include(
   notifications,
   blocks,
   apps,
+  relayDelivery,
   reports,
   dm,
   spotify,

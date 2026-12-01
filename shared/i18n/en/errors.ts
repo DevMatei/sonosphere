@@ -6,6 +6,8 @@ export default {
   protectedAccess: "Protected ownership and built-in roles cannot be removed here.",
   accessEscalation: "You cannot grant or change access beyond your own permissions.",
   databaseRestartUnavailable: "Database restart is unavailable on this instance.",
+  invalidRelayMirror: "Invalid relay mirror request.",
+  relayMirrorUnavailable: "This batch is no longer available to retry.",
   databaseRestartPending: "A database restart is already queued or in progress.",
   somethingWentWrong: "Something went wrong",
   authTemporarilyUnavailable: "Authentication is temporarily unavailable. Try again in a moment.",

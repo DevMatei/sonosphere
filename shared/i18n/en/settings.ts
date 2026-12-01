@@ -383,6 +383,13 @@ export default {
   relayListenBrainzPrivacy:
     "Your ListenBrainz token passes straight through to ListenBrainz and is never stored. Keep the relay link and token private, like passwords.",
   relayHistoryNote: "The relay sends new listens only. Import an existing history separately.",
+  relayDeliveryTitle: "ListenBrainz delivery status",
+  relayDeliveryHint:
+    "These batches were accepted by ListenBrainz and are waiting to be copied to Sonosphere. Quarantined batches are no longer retried automatically.",
+  relayDeliveryQueued: "Queued",
+  relayDeliveryRetrying: "Retrying",
+  relayDeliveryQuarantined: "Quarantined",
+  relayDeliveryRefresh: "Refresh status",
   createRelayLink: "Create relay link",
   lastfmRelayUrl: "Last.fm relay URL",
   listenbrainzRelayUrl: "ListenBrainz relay URL",
