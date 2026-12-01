@@ -37,7 +37,38 @@ type Row = ImportRow;
 type Job = typeof importJobs.$inferSelect;
 type Progress = Map<number, Pick<Job, "cursor" | "done" | "accepted" | "failures">>;
 
-const shown = (j: Job): ImportJob => ({
+const statusColumns = {
+  id: importJobs.id,
+  kind: importJobs.kind,
+  status: importJobs.status,
+  lastfmUser: importJobs.lastfmUser,
+  phase: importJobs.phase,
+  total: importJobs.total,
+  done: importJobs.done,
+  accepted: importJobs.accepted,
+  error: importJobs.error,
+  createdAt: importJobs.createdAt,
+  updatedAt: importJobs.updatedAt,
+};
+
+const stepColumns = {
+  id: importJobs.id,
+  userId: importJobs.userId,
+  kind: importJobs.kind,
+  lastfmUser: importJobs.lastfmUser,
+  phase: importJobs.phase,
+  lastfmTo: importJobs.lastfmTo,
+  thenLoved: importJobs.thenLoved,
+  pages: importJobs.pages,
+  cursor: importJobs.cursor,
+  total: importJobs.total,
+  done: importJobs.done,
+  accepted: importJobs.accepted,
+  failures: importJobs.failures,
+};
+type StepJob = Pick<Job, keyof typeof stepColumns>;
+
+const shown = (j: Pick<Job, keyof typeof statusColumns>): ImportJob => ({
   id: j.id,
   kind: j.kind as ImportKind,
   status: j.status as ImportJob["status"],
@@ -60,7 +91,7 @@ const advance = (id: number, set: Partial<Job>, conn: Conn = importDb) =>
 
 async function latest(userId: number, conn: Conn = db) {
   const rows = await conn
-    .select()
+    .select(statusColumns)
     .from(importJobs)
     .where(eq(importJobs.userId, userId))
     .orderBy(desc(importJobs.createdAt), desc(importJobs.id))
@@ -72,7 +103,7 @@ async function ownJob(userId: number, raw: string | undefined) {
   const id = int(raw);
   if (id === null) return missing("importNotFound");
   const [j] = await db
-    .select()
+    .select({ ...statusColumns, userId: importJobs.userId })
     .from(importJobs)
     .where(and(eq(importJobs.id, id), eq(importJobs.userId, userId)));
   return j ?? missing("importNotFound");
@@ -89,7 +120,7 @@ async function startJob(userId: number, values: Pick<Job, "kind" | "status" | "t
     const [job] = await tx
       .insert(importJobs)
       .values({ userId, ...values, createdAt: t, updatedAt: t })
-      .returning();
+      .returning(statusColumns);
     return job!;
   });
 }
@@ -163,7 +194,7 @@ function tracksOf(p: LfmPage | undefined) {
 
 class ImportMoved extends Error {}
 
-async function checkpointLastfm(j: Job, set: Partial<Job>, tx: Conn) {
+async function checkpointLastfm(j: StepJob, set: Partial<Job>, tx: Conn) {
   const [updated] = await tx
     .update(importJobs)
     .set({ ...set, failures: 0, updatedAt: now() })
@@ -188,7 +219,7 @@ async function lastfmPage(
   return lastfm({ ...params, user, page: String(page) });
 }
 
-async function lastfmStep(j: Job) {
+async function lastfmStep(j: StepJob) {
   const user = j.lastfmUser!;
   const scrobbles = j.phase === "scrobbles";
   const lastfmTo = j.lastfmTo ?? now();
@@ -271,7 +302,7 @@ async function lastfmStep(j: Job) {
   }
 }
 
-async function fileStep(j: Job, size: number, progress: Progress) {
+async function fileStep(j: StepJob, size: number, progress: Progress) {
   const n = Math.floor(j.cursor / IMPORT_CHUNK);
   const offset = j.cursor % IMPORT_CHUNK;
   const thisChunk = and(eq(importChunks.jobId, j.id), eq(importChunks.n, n));
@@ -335,7 +366,7 @@ async function fileStep(j: Job, size: number, progress: Progress) {
   return slice.length;
 }
 
-async function step(j: Job, size: number, progress: Progress) {
+async function step(j: StepJob, size: number, progress: Progress) {
   try {
     if (j.kind === "lastfm" || j.phase === "loved") {
       await lastfmStep(j);
@@ -385,7 +416,7 @@ export async function runImportRound() {
     do {
       const jobs = (
         await importDb
-          .select()
+          .select(stepColumns)
           .from(importJobs)
           .where(
             and(
@@ -510,7 +541,7 @@ router.post<ImportState>("/api/import/:id/start", async (c) => {
     .update(importJobs)
     .set({ status: "queued", updatedAt: now() })
     .where(and(eq(importJobs.id, j.id), eq(importJobs.status, "uploading")))
-    .returning();
+    .returning(statusColumns);
   return { job: shown(started ?? (await ownJob(j.userId, c.params[0]))) };
 });
 
