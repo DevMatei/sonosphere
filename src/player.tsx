@@ -366,6 +366,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const audio = useRef<HTMLAudioElement>(null);
   const mount = useRef<HTMLDivElement>(null);
   const run = useRef({ token: 0, listened: 0, startedAt: 0, nextTry: 0 });
+  const lookup = useRef<AbortController | null>(null);
   const [order, setOrder] = useState<PlaybackSource[]>(me?.playbackOrder ?? [...PLAYBACK_SOURCES]);
   const orderRef = useRef(order);
   const orderSave = useRef({ chain: Promise.resolve(), n: 0 });
@@ -404,6 +405,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   useEffect(
     () => () => {
+      lookup.current?.abort();
       run.current.token++;
       fallBack.current = () => {};
       audio.current?.pause();
@@ -420,6 +422,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Playback sent to this device from another Spotify app takes over the player.
   const adopt = (cur: SdkTrack & { id: string }, artist: string, st: SdkState) => {
     const s = sp.current;
+    lookup.current?.abort();
+    lookup.current = null;
     run.current.token++;
     fallBack.current = () => {};
     try {
@@ -690,6 +694,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const start = (queue: PTrack[], index: number, at = 0, preferred?: PlaybackSource) => {
     const t = queue[index];
+    lookup.current?.abort();
+    lookup.current = null;
     // after a reload, carry on with the source the track was playing on
     const resumed = preferred ?? (ref.current.status === "saved" ? ref.current.source : null);
     const owner = meRef.current?.id;
@@ -726,6 +732,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         });
       return;
     }
+    const attempt = new AbortController();
+    lookup.current = attempt;
+    const { signal } = attempt;
     requestSources();
     const st = station.current;
     progress.set(at, 0);
@@ -778,17 +787,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
     let videoPending = false;
     const playVideo = async () => {
-      const result = await api<VideoLookup>(videoPath(t)).catch(() => null);
+      const result = await api<VideoLookup>(videoPath(t), { signal }).catch(() => null);
       videoPending = !!result?.pending;
       return startVideo(result?.videoIds ?? []);
     };
     const waitForVideo = async () => {
       videoPending = false;
-      const signal = AbortSignal.timeout(10_000);
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
       for (const delay of [400, 800, 1400, 2400, 3400]) {
         await new Promise((resolve) => setTimeout(resolve, delay));
-        if (stale() || signal.aborted) return false;
-        const result = await api<VideoLookup>(videoPath(t, "cache"), { signal }).catch(() => null);
+        if (stale() || deadline.aborted) return false;
+        const result = await api<VideoLookup>(videoPath(t, "cache"), { signal: deadline }).catch(() => null);
         if (!result?.pending) return startVideo(result?.videoIds ?? []);
       }
       return false;
@@ -814,9 +823,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         } else directOff.current = true;
         if (stale()) return false;
       }
-      const source = await api<MusicSource>(`/music/source${qs({ artist: t.artist, track: t.title })}`).catch(
-        () => null
-      );
+      const source = await api<MusicSource>(`/music/source${qs({ artist: t.artist, track: t.title })}`, {
+        signal,
+      }).catch(() => null);
       if (!source || stale()) return false;
       if (!(await loadMusicAudio(source.proxy, from.current))) return false;
       if (stale()) return false;
@@ -1065,6 +1074,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     cancelSave.current = null;
     save(ref.current, owner.current.id, progress.get(), savedQueue);
     owner.current = { id: userId };
+    lookup.current?.abort();
+    lookup.current = null;
     closeSpotify(me?.id);
     resetSpotifyToken();
     run.current = { token: run.current.token + 1, listened: 0, startedAt: 0, nextTry: 0 };
@@ -1228,7 +1239,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!s.music?.direct) return giveUp();
     // the browser lost the server: try the same track through the proxy before another source
     setState((v) => ({ ...v, status: "finding", playing: false }));
-    api<MusicSource>(`/music/source${qs({ artist: track.artist, track: track.title })}`)
+    api<MusicSource>(`/music/source${qs({ artist: track.artist, track: track.title })}`, {
+      signal: lookup.current?.signal,
+    })
       .then(async (source) => {
         if (run.current.token !== token) return true;
         if (!(await loadMusicAudio(source.proxy, at))) return false;
