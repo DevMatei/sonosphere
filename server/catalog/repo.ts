@@ -970,7 +970,7 @@ export const latestAlbum = (artistId: number, artist: string): Promise<LatestAlb
       .select({ ...albumCard, releaseDate: albums.releaseDate, artist: sql<string>`${artist}` })
       .from(albums)
       .where(and(eq(albums.artistId, artistId), isNotNull(albums.releaseDate)))
-      .orderBy(desc(albums.releaseDate))
+      .orderBy(desc(albums.releaseDate), desc(albums.id))
       .limit(1)
   );
 

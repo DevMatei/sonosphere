@@ -1,0 +1,1 @@
+CREATE INDEX "albums_artist_release_date" ON "albums" USING btree ("artist_id","release_date" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "albums"."release_date" is not null;
