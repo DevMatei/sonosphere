@@ -252,26 +252,6 @@ export async function unreadGroupsFor(userIds: number[]): Promise<Map<number, nu
   return new Map(rows.map((row) => [row.id, Number(row.c)]));
 }
 
-export async function unreadSince(userId: number, since: number): Promise<{ messages: number; people: number }> {
-  const rows = await db
-    .select({ sender: dmGroupMessages.senderId, c: count() })
-    .from(dmGroupMessages)
-    .innerJoin(dmGroupMembers, eq(dmGroupMembers.groupId, dmGroupMessages.groupId))
-    .where(
-      and(
-        eq(dmGroupMembers.userId, userId),
-        ne(dmGroupMessages.senderId, userId),
-        isNull(dmGroupMessages.deletedAt),
-        isNull(dmGroupMessages.event),
-        gt(dmGroupMessages.createdAt, since),
-        gt(dmGroupMessages.id, dmGroupMembers.readId),
-        gt(dmGroupMessages.id, dmGroupMembers.clearedId)
-      )
-    )
-    .groupBy(dmGroupMessages.senderId);
-  return { messages: rows.reduce((n, r) => n + r.c, 0), people: rows.length };
-}
-
 const topIn = async (conn: Conn, groupId: number): Promise<number> =>
   (
     await conn

@@ -330,18 +330,37 @@ test("unreadCountsFor maps grouped rows back to every requested viewer", async (
   expect(state.queries[0]!.params).toEqual([[7, 8]]);
 });
 
-test("unreadSince counts messages and distinct senders", async () => {
-  state.counts = [[4, 2]];
+test("unreadSinceFor batches digest cutoffs and counts direct and group messages separately", async () => {
+  state.executeRows = [{ id: 8, messages: "5", people: "2" }];
 
-  expect(await repo.unreadSince(7, 100)).toEqual({ messages: 4, people: 2 });
+  const counts = await repo.unreadSinceFor([
+    { id: 7, since: 100 },
+    { id: 8, since: 200 },
+  ]);
 
+  expect(counts).toEqual(new Map([[8, { messages: 5, people: 2 }]]));
+  expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
-  expect(query!.sql).toContain('"m"."created_at" >');
-  expect(query!.params).toEqual([7, 7, 7, 100, "declined", 7, 7]);
+  expect(query!.params).toEqual([
+    [7, 8],
+    [100, 200],
+  ]);
+  expect(query!.sql).toContain("t.user_lo = v.id OR t.user_hi = v.id");
+  expect(query!.sql).toContain("t.status <> 'declined'");
+  expect(query!.sql).toContain("greatest(t.lo_read, t.lo_cleared)");
+  expect(query!.sql).toContain("greatest(t.hi_read, t.hi_cleared)");
+  expect(query!.sql).toContain("g.user_id = v.id");
+  expect(query!.sql).toContain("m.event IS NULL");
+  expect(query!.sql).toContain("greatest(g.read_id, g.cleared_id)");
+  expect(query!.sql.match(/m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since/g)).toHaveLength(2);
+  expect(query!.sql.match(/count\(DISTINCT m.sender_id\)/g)).toHaveLength(2);
+  expect(query!.sql).toContain("UNION ALL");
+  expect(query!.sql).toContain("sum(people)");
 });
 
-test("unreadSince reads zeros without rows", async () => {
-  expect(await repo.unreadSince(7, 100)).toEqual({ messages: 0, people: 0 });
+test("unreadSinceFor skips the query without digest recipients", async () => {
+  expect(await repo.unreadSinceFor([])).toEqual(new Map());
+  expect(state.queries).toEqual([]);
 });
 
 test("setStatus updates only the thread status", async () => {

@@ -20,7 +20,17 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact, type Conn, type Tx } from "../db/client";
-import { blocks, dmFlags, dmMessages, dmReactions, dmThreads, follows, users } from "../db/schema";
+import {
+  blocks,
+  dmFlags,
+  dmGroupMembers,
+  dmGroupMessages,
+  dmMessages,
+  dmReactions,
+  dmThreads,
+  follows,
+  users,
+} from "../db/schema";
 import { first } from "../util";
 import type { DmCounts, DmReaction, DmUser, ReportedMessage } from "../../shared/dm";
 import { appearanceCols, styleCols, withCosmetics } from "../users/appearance";
@@ -218,27 +228,44 @@ export async function unreadCountsFor(userIds: number[]): Promise<Map<number, Dm
   return out;
 }
 
-export async function unreadSince(userId: number, since: number): Promise<{ messages: number; people: number }> {
-  const t = alias(dmThreads, "t");
-  const m = alias(dmMessages, "m");
-  const [row] = await db
-    .select({ messages: sql<number>`count(*)::int`, people: sql<number>`count(distinct ${m.senderId})::int` })
-    .from(m)
-    .innerJoin(t, eq(t.id, m.threadId))
-    .where(
-      and(
-        or(eq(t.userLo, userId), eq(t.userHi, userId)),
-        ne(m.senderId, userId),
-        isNull(m.deletedAt),
-        gt(m.createdAt, since),
-        ne(t.status, "declined"),
-        or(
-          and(eq(t.userLo, userId), gt(m.id, t.loRead), gt(m.id, t.loCleared)),
-          and(ne(t.userLo, userId), gt(m.id, t.hiRead), gt(m.id, t.hiCleared))
-        )
-      )
-    );
-  return { messages: row?.messages ?? 0, people: row?.people ?? 0 };
+export type UnreadMessageCounts = { messages: number; people: number };
+
+export async function unreadSinceFor(
+  viewers: { id: number; since: number }[]
+): Promise<Map<number, UnreadMessageCounts>> {
+  if (!viewers.length) return new Map();
+  // Count distinct senders within each source so someone who sent both kinds still counts twice.
+  const rows = await db.execute<UnreadMessageCounts & { id: number }>(sql`
+    WITH viewers AS (
+      SELECT id, since FROM unnest(
+        ${sql.param(viewers.map((v) => v.id))}::int[],
+        ${sql.param(viewers.map((v) => v.since))}::int[]
+      ) AS v(id, since)
+    ),
+    counts AS (
+      SELECT v.id, count(*) AS messages, count(DISTINCT m.sender_id) AS people
+      FROM viewers v
+      JOIN ${dmThreads} t ON t.user_lo = v.id OR t.user_hi = v.id
+      JOIN ${dmMessages} m ON m.thread_id = t.id
+      WHERE t.status <> 'declined'
+        AND m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since
+        AND m.id > CASE WHEN t.user_lo = v.id THEN greatest(t.lo_read, t.lo_cleared)
+                       ELSE greatest(t.hi_read, t.hi_cleared) END
+      GROUP BY v.id
+      UNION ALL
+      SELECT v.id, count(*), count(DISTINCT m.sender_id)
+      FROM viewers v
+      JOIN ${dmGroupMembers} g ON g.user_id = v.id
+      JOIN ${dmGroupMessages} m ON m.group_id = g.group_id
+      WHERE m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since
+        AND m.event IS NULL AND m.id > greatest(g.read_id, g.cleared_id)
+      GROUP BY v.id
+    )
+    SELECT id, sum(messages) AS messages, sum(people) AS people
+    FROM counts
+    GROUP BY id
+  `);
+  return new Map(rows.map(({ id, messages, people }) => [id, { messages: Number(messages), people: Number(people) }]));
 }
 
 export const setStatus = async (threadId: number, status: "active" | "declined"): Promise<void> => {

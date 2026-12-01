@@ -41,7 +41,6 @@ const state = {
   senders: [] as unknown[][],
   counts: [] as unknown[][],
   top: 0,
-  unreadSince: [] as unknown[][],
   longest: [] as unknown[][],
   equipped: [] as unknown[][],
   updated: [] as unknown[][],
@@ -73,7 +72,6 @@ const db = drizzle(async (sql, params) => {
   if (query.startsWith("delete")) return { rows: [] };
   if (query.includes("unnest(")) return { rows: state.executeRows };
   if (query.includes('from "user_equipped"')) return { rows: state.equipped };
-  if (query.includes('"dm_group_messages"."sender_id", count(*)')) return { rows: state.unreadSince };
   if (query.includes('select "group_id", "unread" from "dm_group_members"')) return { rows: state.counts };
   if (query.includes('select "group_id", count(*)')) return { rows: state.counts };
   if (query.includes("count(*)")) return { rows: state.counts };
@@ -146,7 +144,6 @@ beforeEach(() => {
   state.senders = [];
   state.counts = [];
   state.top = 0;
-  state.unreadSince = [];
   state.longest = [];
   state.equipped = [];
   state.updated = [];
@@ -350,20 +347,6 @@ test("unreadGroupsFor maps the grouped rows", async () => {
     ])
   );
   expect(state.queries[0]!.params).toEqual([[7, 8]]);
-});
-
-test("unreadSince sums the senders and their lines", async () => {
-  state.unreadSince = [
-    [7, 2],
-    [8, 3],
-  ];
-
-  expect(await repo.unreadSince(7, 100)).toEqual({ messages: 5, people: 2 });
-
-  const [query] = state.queries;
-  expect(query!.sql).toContain('"dm_group_messages"."created_at" >');
-  expect(query!.sql).toContain('"dm_group_messages"."event" is null');
-  expect(query!.params).toEqual([7, 7, 100]);
 });
 
 test("topMessageId returns the newest id or zero", async () => {
