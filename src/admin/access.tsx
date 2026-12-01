@@ -5,6 +5,7 @@ import { Async, useAction } from "../ui/base";
 import { t as common } from "../i18n";
 import { t } from "./i18n";
 import { permissionLabel } from "./permission-labels";
+import { AccessProvenance } from "./access-provenance";
 import type { AccessOverview, AccessRole, Permission, UserAccess } from "../../shared/access";
 
 export function AccessSettings() {
@@ -303,16 +304,7 @@ function UserForm({ user, data, reload }: { user: UserAccess; data: AccessOvervi
         </div>
       </fieldset>
       {act.note}
-      <section className="access-group" aria-labelledby="access-effective-heading">
-        <h5 id="access-effective-heading">{t("admin.accessEffective")}</h5>
-        <ul className="access-grid">
-          {user.effective.map((permission) => (
-            <li className="access-option" key={permission}>
-              {permissionLabel(permission)}
-            </li>
-          ))}
-        </ul>
-      </section>
+      <AccessProvenance roles={data.roles} assigned={roles} overrides={overrides} owner={user.owner} />
     </form>
   );
 }

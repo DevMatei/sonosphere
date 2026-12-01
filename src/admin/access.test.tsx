@@ -24,6 +24,7 @@ mock.module("../lib", () => ({
 }));
 
 const { AccessSettings } = await import("./access");
+const { AccessProvenance } = await import("./access-provenance");
 
 test("access controls show role inheritance and permissions with protected built-in deletion", () => {
   const $ = load(renderToStaticMarkup(<AccessSettings />));
@@ -39,4 +40,22 @@ test("access controls show role inheritance and permissions with protected built
   expect($("details").last().find("input[type=checkbox]:checked")).toHaveLength(2);
   expect($("details").last().find("h4").text()).toBe("Reviewers");
   expect($("details").last().find("fieldset:has(> legend:contains(Permissions)) .access-grid input")).toHaveLength(2);
+});
+
+test("permission provenance shows denied inherited grants alongside the deciding override", () => {
+  const roles = [...data.roles, { id: 3, name: "Senior reviewers", system: null, permissions: [], inherits: [2] }];
+  const $ = load(
+    renderToStaticMarkup(
+      <AccessProvenance
+        roles={roles}
+        assigned={[3]}
+        overrides={[{ permission: "users.read", allow: false }]}
+        owner={false}
+      />
+    )
+  );
+  const row = $("li:contains(Assigned role: Senior reviewers inherits Reviewers)");
+  expect(row).toHaveLength(1);
+  expect(row.text()).toContain("Not granted");
+  expect(row.text()).toContain("User override: deny");
 });

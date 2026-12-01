@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { allows, hasRoleCycle, resolveAccess, type AccessRole } from "./access";
+import { allows, explainAccess, hasRoleCycle, resolveAccess, type AccessRole } from "./access";
 import { memberPermission } from "./access-policy";
 
 const roles: AccessRole[] = [
@@ -26,6 +26,34 @@ test("direct denials override every inherited grant", () => {
     "shouts.publish",
     "settings.manage",
   ]);
+});
+
+test("explanations retain role sources when a user override wins", () => {
+  const overrides = [
+    { permission: "users.suspend", allow: false },
+    { permission: "users.ban", allow: true },
+  ] as const;
+  const decisions = explainAccess(roles, [2, 3], [...overrides]);
+  expect(decisions.find((row) => row.permission === "users.suspend")).toMatchObject({
+    allowed: false,
+    override: false,
+    grants: [
+      { kind: "assigned", path: [roles[1]] },
+      { kind: "assigned", path: [roles[2], roles[1]] },
+    ],
+  });
+  expect(decisions.find((row) => row.permission === "shouts.publish")).toMatchObject({
+    allowed: true,
+    grants: [{ kind: "default", path: [roles[0]] }],
+  });
+  expect(decisions.find((row) => row.permission === "users.ban")).toMatchObject({
+    allowed: true,
+    override: true,
+    grants: [],
+  });
+  expect(decisions.find((row) => row.permission === "access.manage")).toMatchObject({ allowed: false, grants: [] });
+  const owner = explainAccess(roles, [], [...overrides], true);
+  expect(owner.every((row) => row.owner && row.allowed)).toBe(true);
 });
 
 test("owners bypass denials but ordinary access never implies ownership", () => {

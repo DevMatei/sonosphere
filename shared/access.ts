@@ -88,31 +88,71 @@ export function isPermission(value: unknown): value is Permission {
   return typeof value === "string" && PERMISSIONS.includes(value as Permission);
 }
 
+function visitRoles(roles: AccessRole[], roots: number[], found: (role: AccessRole, path: AccessRole[]) => void) {
+  const byId = new Map(roles.map((role) => [role.id, role]));
+  const visited = new Set<number>();
+  const path: AccessRole[] = [];
+  const visit = (id: number) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const role = byId.get(id);
+    if (!role) return;
+    path.push(role);
+    found(role, path);
+    for (const parent of role.inherits) visit(parent);
+    path.pop();
+  };
+  for (const id of roots) visit(id);
+  return visited;
+}
+
+function defaultRoles(roles: AccessRole[]) {
+  return roles.filter((role) => role.system === "default").map((role) => role.id);
+}
+
 export function resolveAccess(
   roles: AccessRole[],
   assigned: number[],
   overrides: PermissionOverride[],
   owner = false
 ): Access {
-  const byId = new Map(roles.map((role) => [role.id, role]));
-  const visited = new Set<number>();
   const permissions = new Set<Permission>();
-  const visit = (id: number) => {
-    if (visited.has(id)) return;
-    visited.add(id);
-    const role = byId.get(id);
-    if (!role) return;
+  const visited = visitRoles(roles, [...defaultRoles(roles), ...assigned], (role) => {
     for (const permission of role.permissions) permissions.add(permission);
-    for (const parent of role.inherits) visit(parent);
-  };
-  for (const role of roles) if (role.system === "default") visit(role.id);
-  for (const id of assigned) visit(id);
+  });
   for (const override of overrides) {
     if (override.allow) permissions.add(override.permission);
     else permissions.delete(override.permission);
   }
   const administrator = roles.some((role) => role.system === "admin" && visited.has(role.id));
   return { owner, permissions: owner ? [...PERMISSIONS] : [...permissions], roles: assigned, administrator };
+}
+
+export function explainAccess(roles: AccessRole[], assigned: number[], overrides: PermissionOverride[], owner = false) {
+  const effective = new Set(resolveAccess(roles, assigned, overrides, owner).permissions);
+  const direct = new Map(overrides.map(({ permission, allow }) => [permission, allow]));
+  const grants = new Map<Permission, { kind: "default" | "assigned"; path: AccessRole[] }[]>();
+  const collect = (roots: number[], kind: "default" | "assigned") => {
+    for (const root of new Set(roots)) {
+      visitRoles(roles, [root], (role, path) => {
+        for (const permission of new Set(role.permissions)) {
+          const sources = grants.get(permission) ?? [];
+          sources.push({ kind, path: [...path] });
+          grants.set(permission, sources);
+        }
+      });
+    }
+  };
+
+  collect(defaultRoles(roles), "default");
+  collect(assigned, "assigned");
+  return PERMISSIONS.map((permission) => ({
+    permission,
+    allowed: effective.has(permission),
+    owner,
+    override: direct.get(permission),
+    grants: grants.get(permission) ?? [],
+  }));
 }
 
 export function allows(

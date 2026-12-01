@@ -10361,6 +10361,11 @@ html[data-profile-shell="custom"] :focus-visible {
   grid-template-rows: 1fr auto;
   align-items: start;
 }
+.access-provenance-grid .access-option {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+}
 .access-actions {
   display: flex;
   flex-wrap: wrap;
