@@ -437,7 +437,8 @@ export const notesOn = (userId: number): Promise<ModNote[]> =>
     .from(modNotes)
     .leftJoin(users, eq(users.id, modNotes.authorId))
     .where(eq(modNotes.userId, userId))
-    .orderBy(desc(modNotes.createdAt), desc(modNotes.id));
+    .orderBy(desc(modNotes.createdAt), desc(modNotes.id))
+    .limit(100);
 
 export async function addNote(userId: number, authorId: number, body: string): Promise<number> {
   const [row] = await db
