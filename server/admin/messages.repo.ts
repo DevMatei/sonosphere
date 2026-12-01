@@ -161,20 +161,30 @@ export async function listFlags(status: FlagStatus, limit: number, offset: numbe
   let where;
   if (status === "open") where = isNull(dmFlags.resolvedAt);
   else if (status === "resolved") where = isNotNull(dmFlags.resolvedAt);
-  const rows = await db
-    .select({ flag: dmFlags, user: users, resolver: resolver.username })
-    .from(dmFlags)
-    .innerJoin(users, eq(users.id, dmFlags.userId))
-    .leftJoin(resolver, eq(resolver.id, dmFlags.resolvedBy))
-    .where(where)
-    .orderBy(desc(status === "resolved" ? dmFlags.resolvedAt : dmFlags.createdAt), desc(dmFlags.id))
-    .limit(limit)
-    .offset(offset);
-  return { rows, total: await db.$count(dmFlags, where) };
+  const [rows, total] = await Promise.all([
+    db
+      .select({ flag: dmFlags, user: users, resolver: resolver.username })
+      .from(dmFlags)
+      .innerJoin(users, eq(users.id, dmFlags.userId))
+      .leftJoin(resolver, eq(resolver.id, dmFlags.resolvedBy))
+      .where(where)
+      .orderBy(desc(status === "resolved" ? dmFlags.resolvedAt : dmFlags.createdAt), desc(dmFlags.id))
+      .limit(limit)
+      .offset(offset),
+    db.$count(dmFlags, where),
+  ]);
+  return { rows, total };
 }
 
-export const threadsStartedDay = (userId: number, t: number): Promise<number> =>
-  db.$count(dmThreads, and(eq(dmThreads.requesterId, userId), gte(dmThreads.createdAt, t - DAY)));
+export async function threadsStartedByDay(userIds: number[], t: number): Promise<Map<number, number>> {
+  if (!userIds.length) return new Map();
+  const rows = await db
+    .select({ userId: dmThreads.requesterId, total: count() })
+    .from(dmThreads)
+    .where(and(inArray(dmThreads.requesterId, userIds), gte(dmThreads.createdAt, t - DAY)))
+    .groupBy(dmThreads.requesterId);
+  return new Map(rows.map((r) => [r.userId, Number(r.total)]));
+}
 
 export const findFlag = (id: number) =>
   first(

@@ -45,6 +45,7 @@ export type WikiHistory = {
   lock: { by: string | null; reason: string; at: number } | null;
   versions: WikiRevision[];
 };
+export type WikiRevisionText = { content: string };
 export type WikiReverted = { version: number };
 export type WikiLocked = { locked: boolean };
 export type WikiLockList = {

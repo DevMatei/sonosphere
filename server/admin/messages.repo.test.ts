@@ -256,11 +256,12 @@ test("listFlags chooses the open, resolved or all condition and order", async ()
   expect(state.queries[4]!.sql).not.toContain('"dm_flags"."resolved_at" is');
 });
 
-test("threadsStartedDay counts requests since the start of the previous day", async () => {
-  state.counts = [2];
+test("threadsStartedByDay counts requests since the start of the previous day", async () => {
+  state.rows = [[9, 2]];
 
-  expect(await repo.threadsStartedDay(9, 1_000_000)).toBe(2);
-  expect(state.queries[0]!.params).toEqual([9, 1_000_000 - 86400]);
+  const counts = await repo.threadsStartedByDay([9, 10], 1_000_000);
+  expect(counts.get(9)).toBe(2);
+  expect(state.queries[0]!.params).toEqual([9, 10, 1_000_000 - 86400]);
 });
 
 test("findFlag returns the reporter's username or null", async () => {

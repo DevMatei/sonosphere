@@ -160,9 +160,9 @@ mock.module("./messages.repo", () => ({
     state.calls.push(["listFlags", ...args]);
     return { rows: state.flags, total: state.flagTotal };
   },
-  threadsStartedDay: async (...args: unknown[]) => {
-    state.calls.push(["threadsStartedDay", ...args]);
-    return state.threadsDay;
+  threadsStartedByDay: async (...args: unknown[]) => {
+    state.calls.push(["threadsStartedByDay", ...args]);
+    return new Map([[9, state.threadsDay]]);
   },
   findFlag: async (...args: unknown[]) => {
     state.calls.push(["findFlag", ...args]);
@@ -438,7 +438,7 @@ test("the flag list includes the user, resolver and recent thread count", async 
     threadsDay: 4,
   });
   expect(state.calls[0]).toEqual(["listFlags", "open", 10, 0]);
-  expect(state.calls).toContainEqual(["threadsStartedDay", 9, expect.any(Number)]);
+  expect(state.calls).toContainEqual(["threadsStartedByDay", [9], expect.any(Number)]);
 });
 
 test("a moderator sees flags but cannot read conversations", async () => {

@@ -3,7 +3,7 @@ import { staff } from "../guards";
 import { audit } from "../site/audit";
 import { addWikiVersion, wikiLock } from "../wiki/repo";
 import { note, paging } from "./common";
-import { pageOf, reportTarget } from "../moderation/repo";
+import { pageOf, pagesOf, reportTarget } from "../moderation/repo";
 import * as repo from "./content.repo";
 import type {
   ContentList,
@@ -16,6 +16,7 @@ import type {
   WikiLocked,
   WikiLockList,
   WikiReverted,
+  WikiRevisionText,
 } from "../../shared/admin-content";
 
 export const router = new Router({ jsonOnly: true });
@@ -34,56 +35,50 @@ router.get<ContentList>("/api/admin/content", async (c) => {
   };
   if (kind === "shouts") {
     const { rows, total } = await repo.shoutRows(filter, pg);
-    const items: ShoutItem[] = [];
-    for (const s of rows) {
-      items.push({
-        id: s.id,
-        body: s.body,
-        author: s.author,
-        createdAt: s.createdAt,
-        page: await pageOf(s.targetType, s.targetId),
-        targetType: s.targetType,
-        reports: s.reports,
-      });
-    }
+    const pages = await pagesOf(rows.map((s) => ({ type: s.targetType, id: s.targetId })));
+    const items: ShoutItem[] = rows.map((s) => ({
+      id: s.id,
+      body: s.body,
+      author: s.author,
+      createdAt: s.createdAt,
+      page: pages.get(`${s.targetType}:${s.targetId}`) ?? null,
+      targetType: s.targetType,
+      reports: s.reports,
+    }));
     return { items, total, ...pg };
   }
   if (kind === "journals") {
     const { rows, total } = await repo.journalRows(filter, pg);
-    const items: JournalItem[] = [];
-    for (const j of rows) {
-      items.push({
-        id: j.id,
-        title: j.title,
-        excerpt: excerpt(j.body),
-        author: j.author,
-        createdAt: j.createdAt,
-        updatedAt: j.updatedAt,
-        link: (await pageOf("journal", j.id))?.link,
-        comments: j.comments,
-        reports: j.reports,
-      });
-    }
+    const pages = await pagesOf(rows.map((j) => ({ type: "journal", id: j.id })));
+    const items: JournalItem[] = rows.map((j) => ({
+      id: j.id,
+      title: j.title,
+      excerpt: excerpt(j.body),
+      author: j.author,
+      createdAt: j.createdAt,
+      updatedAt: j.updatedAt,
+      link: pages.get(`journal:${j.id}`)?.link,
+      comments: j.comments,
+      reports: j.reports,
+    }));
     return { items, total, ...pg };
   }
   if (kind === "wikis") {
     const { rows, total } = await repo.wikiRows(filter, pg, EXCERPT_LENGTH);
-    const items: WikiItem[] = [];
-    for (const w of rows) {
-      items.push({
-        id: w.id,
-        itemType: w.itemType,
-        itemId: w.itemId,
-        version: w.version,
-        latest: w.latest,
-        excerpt: excerpt(w.content),
-        author: w.author,
-        createdAt: w.createdAt,
-        page: await pageOf(w.itemType, w.itemId),
-        locked: w.locked,
-        reports: w.reports,
-      });
-    }
+    const pages = await pagesOf(rows.map((w) => ({ type: w.itemType, id: w.itemId })));
+    const items: WikiItem[] = rows.map((w) => ({
+      id: w.id,
+      itemType: w.itemType,
+      itemId: w.itemId,
+      version: w.version,
+      latest: w.latest,
+      excerpt: excerpt(w.content),
+      author: w.author,
+      createdAt: w.createdAt,
+      page: pages.get(`${w.itemType}:${w.itemId}`) ?? null,
+      locked: w.locked,
+      reports: w.reports,
+    }));
     return { items, total, ...pg };
   }
   return bad("unknownContentKind");
@@ -129,6 +124,13 @@ router.get<WikiHistory>("/api/admin/wiki", async (c) => {
   };
 });
 
+router.get<WikiRevisionText>("/api/admin/wiki/revision/:id", async (c) => {
+  staff(c);
+  const content = await repo.wikiRevisionContent(Number(c.params[0]));
+  if (content === null) return missing("revisionNotFound");
+  return { content };
+});
+
 router.post<WikiReverted>("/api/admin/wiki/revert", async (c) => {
   const me = staff(c);
   const w = (await repo.wikiRevision(Number(c.body.revision))) ?? missing("revisionNotFound");
@@ -168,9 +170,15 @@ router.post<WikiLocked>("/api/admin/wiki/lock", async (c) => {
 
 router.get<WikiLockList>("/api/admin/wiki/locks", async (c) => {
   staff(c);
-  const items: WikiLockList["items"] = [];
-  for (const l of await repo.lockRows()) {
-    items.push({ type: l.type, id: l.id, page: await pageOf(l.type, l.id), by: l.by, reason: l.reason, at: l.at });
-  }
+  const rows = await repo.lockRows();
+  const pages = await pagesOf(rows.map((l) => ({ type: l.type, id: l.id })));
+  const items: WikiLockList["items"] = rows.map((l) => ({
+    type: l.type,
+    id: l.id,
+    page: pages.get(`${l.type}:${l.id}`) ?? null,
+    by: l.by,
+    reason: l.reason,
+    at: l.at,
+  }));
   return { items };
 });

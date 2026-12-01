@@ -181,20 +181,21 @@ router.get<DmFlagList>("/api/admin/dm/flags", async (c) => {
   const status = oneOf(c.q.get("status"), FLAG_STATUSES) ?? "open";
   const t = now();
   const { rows, total } = await repo.listFlags(status, pg.limit, pg.offset);
-  const items: DmFlagList["items"] = [];
-  for (const { flag: f, user: u, resolver } of rows) {
-    items.push({
-      id: f.id,
-      kind: f.kind,
-      detail: f.detail,
-      sample: f.sample,
-      createdAt: f.createdAt,
-      resolvedAt: f.resolvedAt,
-      resolver,
-      user: { username: u.username, role: roleOf(u), suspended: u.suspended, banned: u.banned, dmMuted: u.dmMuted },
-      threadsDay: await repo.threadsStartedDay(f.userId, t),
-    });
-  }
+  const started = await repo.threadsStartedByDay(
+    rows.map(({ flag }) => flag.userId),
+    t
+  );
+  const items: DmFlagList["items"] = rows.map(({ flag: f, user: u, resolver }) => ({
+    id: f.id,
+    kind: f.kind,
+    detail: f.detail,
+    sample: f.sample,
+    createdAt: f.createdAt,
+    resolvedAt: f.resolvedAt,
+    resolver,
+    user: { username: u.username, role: roleOf(u), suspended: u.suspended, banned: u.banned, dmMuted: u.dmMuted },
+    threadsDay: started.get(f.userId) ?? 0,
+  }));
   return { items, total, open: await repo.openFlagCount(), canRead: isAdmin(me), ...pg };
 });
 

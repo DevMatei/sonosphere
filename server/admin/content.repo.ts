@@ -61,7 +61,7 @@ export async function journalRows(f: ContentFilter, pg: Page) {
       .select({
         id: journals.id,
         title: journals.title,
-        body: journals.body,
+        body: sql<string>`left(${journals.body}, 281)`,
         author: users.username,
         createdAt: journals.createdAt,
         updatedAt: journals.updatedAt,
@@ -196,7 +196,7 @@ export const wikiVersions = (type: string, id: number) =>
     .select({
       id: wikis.id,
       version: wikis.version,
-      content: wikis.content,
+      content: sql<string>`left(${wikis.content}, 501)`,
       createdAt: wikis.createdAt,
       author: users.username,
     })
@@ -208,6 +208,11 @@ export const wikiVersions = (type: string, id: number) =>
 export async function wikiRevision(id: number) {
   const [row] = await db.select().from(wikis).where(eq(wikis.id, id)).limit(1);
   return row ?? null;
+}
+
+export async function wikiRevisionContent(id: number): Promise<string | null> {
+  const [row] = await db.select({ content: wikis.content }).from(wikis).where(eq(wikis.id, id)).limit(1);
+  return row?.content ?? null;
 }
 
 export async function topVersion(type: string, id: number): Promise<number> {

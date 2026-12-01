@@ -16,6 +16,7 @@ import type {
   WikiLocked,
   WikiLockList,
   WikiReverted,
+  WikiRevisionText,
 } from "../../shared/admin-content";
 
 // a list holds one kind at a time, so rows are told apart by their fields
@@ -285,6 +286,11 @@ export function Content() {
   );
 }
 
+function RevisionText({ id }: { id: number }) {
+  const q = useApi<WikiRevisionText>(`/admin/wiki/revision/${id}`);
+  return <Async q={q}>{(d) => <pre className={PRE}>{d.content}</pre>}</Async>;
+}
+
 function WikiPanel({ type, id, onChange }: { type: string; id: number; onChange: () => void }) {
   const q = useApi<WikiHistory>(`/admin/wiki${qs({ type, id })}`);
   const [modal, ask] = useConfirm();
@@ -362,7 +368,11 @@ function WikiPanel({ type, id, onChange }: { type: string; id: number; onChange:
                             {v.content.slice(0, 90)}
                             {v.content.length > 90 ? "…" : ""}
                           </button>
-                          {open === v.id && <pre className={PRE}>{v.content}</pre>}
+                          {open === v.id && (
+                            <Suspense fallback={<p className="muted small">{t("admin.loadingHistory")}</p>}>
+                              <RevisionText id={v.id} />
+                            </Suspense>
+                          )}
                         </td>
                         <td className="nowrap muted small">
                           {v.author || t("admin.deletedUser")} · {ago(v.createdAt)}
