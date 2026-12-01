@@ -19,7 +19,7 @@ mock.module("../http", () => ({
   },
 }));
 
-const { convert, sniff } = await import("./process");
+const { convert, convertPreview, sniff } = await import("./process");
 
 const PNG = new Uint8Array(
   Buffer.from(
@@ -70,15 +70,14 @@ test("surfaces a decode failure from the child process", async () => {
   const truncated = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
   await expect(convert(truncated)).rejects.toMatchObject({ status: 400 });
+  await expect(convertPreview(truncated)).rejects.toMatchObject({ status: 400 });
 }, 30_000);
 
 test("runs several conversions through a bounded number of slots", async () => {
   const input = await png(2, 2);
-  const results = await Promise.all([convert(input), convert(input), convert(input)]);
+  const [first, preview, third] = await Promise.all([convert(input), convertPreview(input), convert(input)]);
 
-  expect(results.map(({ width, height }) => [width, height])).toEqual([
-    [2, 2],
-    [2, 2],
-    [2, 2],
-  ]);
+  expect(first).toMatchObject({ width: 2, height: 2 });
+  expect([...preview]).toEqual([...first.small]);
+  expect(third).toEqual(first);
 }, 30_000);

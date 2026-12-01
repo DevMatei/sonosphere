@@ -10,8 +10,12 @@ const PNG = new Uint8Array(
   )
 );
 
-async function run(input: Uint8Array) {
-  const child = Bun.spawn([process.execPath, SCRIPT], { stdin: input, stdout: "pipe", stderr: "pipe" });
+async function run(input: Uint8Array, ...args: string[]) {
+  const child = Bun.spawn([process.execPath, "--no-env-file", SCRIPT, ...args], {
+    stdin: input,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [text, error, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -35,6 +39,17 @@ test("the conversion command returns two WebP pictures and their dimensions", as
   expect(small.toString("ascii", 0, 4)).toBe("RIFF");
   expect((await new Bun.Image(large).metadata()).width).toBe(6);
   expect((await new Bun.Image(small).metadata()).width).toBe(6);
+}, 30_000);
+
+test("the preview command emits only the same small derivative", async () => {
+  const input = new Uint8Array(await new Bun.Image(PNG).resize(600, 400).png().bytes());
+  const { result: full } = await run(input);
+  const { code, result } = await run(input, "--preview");
+
+  expect(code).toBe(0);
+  expect(result).toEqual({ small: full.small });
+  const small = Buffer.from(result.small as string, "base64");
+  expect(await new Bun.Image(small).metadata()).toMatchObject({ width: 300, height: 200 });
 }, 30_000);
 
 test("the command reports a decode failure instead of crashing", async () => {

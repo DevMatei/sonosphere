@@ -41,10 +41,10 @@ mock.module("../kv", () => ({
   },
 }));
 mock.module("../images/process", () => ({
-  convert: async (data: Uint8Array) => {
+  convertPreview: async (data: Uint8Array) => {
     state.converted.push(data);
     if (state.convertFails) throw new Error("not an image");
-    return { width: 1, height: 1, large: data, small: state.small };
+    return state.small;
   },
 }));
 mock.module("../images/remote", () => ({

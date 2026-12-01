@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { limit } from "../http";
-import { convert } from "../images/process";
+import { convertPreview } from "../images/process";
 import { readCapped } from "../images/remote";
 import { getJson, setJson } from "../kv";
 import { pinnedFetch } from "../music/pinned";
@@ -220,9 +220,7 @@ export async function linkPicture(id: string): Promise<Uint8Array<ArrayBuffer> |
   const got = await get(source.url, "image/*").catch(() => null);
   const data = got && (await readCapped(got.res.body!));
   if (!data) return null;
-  const small = await convert(data)
-    .then((c) => new Uint8Array(c.small))
-    .catch(() => null);
+  const small = await convertPreview(data).catch(() => null);
   if (!small) return null;
   await setJson(cacheKey, { b: Buffer.from(small).toString("base64") }, 7 * 24 * HOUR);
   return small;

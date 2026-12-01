@@ -4,7 +4,7 @@ import type { ErrorKey } from "../i18n";
 import { IMAGE_EDGES } from "../../shared/images";
 
 export type Converted = { width: number; height: number; large: Uint8Array; small: Uint8Array };
-type ChildResult = { error?: string; width: number; height: number; large: string; small: string };
+type ChildResult = { error?: string; width?: number; height?: number; large?: string; small?: string };
 
 export function sniff(b: Uint8Array): "jpeg" | "png" | "webp" | "gif" | null {
   const at = (i: number, ...v: number[]) => v.every((x, j) => b[i + j] === x);
@@ -41,8 +41,10 @@ async function slot<T>(job: () => Promise<T>): Promise<T> {
 }
 
 // Decoders are a classic way in for malicious files, so decoding runs in a separate process with no environment.
-async function runChild(input: Uint8Array): Promise<ChildResult> {
-  const child = Bun.spawn([process.execPath, SCRIPT], {
+async function runChild(input: Uint8Array, preview: boolean): Promise<ChildResult> {
+  const cmd = [process.execPath, "--no-env-file", SCRIPT];
+  if (preview) cmd.push("--preview");
+  const child = Bun.spawn(cmd, {
     stdin: input,
     stdout: "pipe",
     stderr: "pipe",
@@ -62,19 +64,33 @@ async function runChild(input: Uint8Array): Promise<ChildResult> {
   return JSON.parse(text);
 }
 
-const isWebp = (base64: string) => sniff(Buffer.from(base64.slice(0, 24), "base64")) === "webp";
-const isEdge = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) <= IMAGE_EDGES.large;
+const isWebp = (base64: unknown): base64 is string =>
+  typeof base64 === "string" && sniff(Buffer.from(base64.slice(0, 24), "base64")) === "webp";
+const isEdge = (n: number | undefined): n is number =>
+  n !== undefined && Number.isInteger(n) && n > 0 && n <= IMAGE_EDGES.large;
+
+async function processImage(
+  input: Uint8Array,
+  preview: boolean
+): Promise<Omit<ChildResult, "small"> & { small: Buffer }> {
+  if (!sniff(input)) fail(400, "uploadPngJpegWebpGif");
+  const out = await slot(() => runChild(input, preview));
+  if (out.error) fail(400, REASONS[out.error] ?? "fileNotAnImage");
+  if (!isWebp(out.small)) fail(500, PROCESSING_FAILED);
+  return { ...out, small: Buffer.from(out.small as string, "base64") };
+}
 
 export async function convert(input: Uint8Array): Promise<Converted> {
-  if (!sniff(input)) fail(400, "uploadPngJpegWebpGif");
-  const out = await slot(() => runChild(input));
-  if (out.error) fail(400, REASONS[out.error] ?? "fileNotAnImage");
-  if (!isEdge(out.width) || !isEdge(out.height) || !isWebp(out.large) || !isWebp(out.small))
-    fail(500, PROCESSING_FAILED);
+  const out = await processImage(input, false);
+  if (!isEdge(out.width) || !isEdge(out.height) || !isWebp(out.large)) fail(500, PROCESSING_FAILED);
   return {
-    width: out.width,
-    height: out.height,
-    large: Buffer.from(out.large, "base64"),
-    small: Buffer.from(out.small, "base64"),
+    width: out.width as number,
+    height: out.height as number,
+    large: Buffer.from(out.large as string, "base64"),
+    small: out.small,
   };
+}
+
+export async function convertPreview(input: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+  return Uint8Array.from((await processImage(input, true)).small);
 }
