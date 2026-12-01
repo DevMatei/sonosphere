@@ -10,6 +10,7 @@ import {
   isNested,
   type Item,
   type Span,
+  API_REFERENCE_PATH,
   METHODS,
 } from "../shared/docs";
 import { SITE_URL } from "./mail";
@@ -135,7 +136,8 @@ function sidebar(doc: DocPage, text: Text) {
   return `<h2>${label("dev.otherApis")}</h2><ul>
     <li><a href="#listenbrainz">${label("dev.otherApisLb")}</a></li>
     <li><a href="#public-now-playing">${label("dev.otherApisNp")}</a></li></ul>
-    <h2>${label("dev.methods")}</h2>${methods.join("")}`;
+    <h2>${label("dev.methods")}</h2>
+    <p><a href="${API_REFERENCE_PATH}">${label("dev.methodsReference")}</a></p>${methods.join("")}`;
 }
 
 function documentHtml(doc: DocPage, locale: Locale, text: Text) {

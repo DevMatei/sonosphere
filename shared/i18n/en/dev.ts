@@ -71,6 +71,7 @@ export default {
   otherApisLb: "ListenBrainz-compatible API",
   otherApisNp: "Now-playing snapshots, SSE and WebSockets",
   methods: "Methods",
+  methodsReference: "Look up parameters and responses for any method in the API reference",
   groupLabel: "{group}:",
   groupAuth: "Auth",
   groupTrack: "Track",
