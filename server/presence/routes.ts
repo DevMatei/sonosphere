@@ -18,7 +18,6 @@ router.get<PresenceStatus>("/api/discord/presence", (c) => presence.status(need(
 
 router.get("/api/discord/presence/start", async (c) => {
   const u = owner(c);
-  await limit(`presence-connect:${u.id}`, 10, 3600);
   if (!presence.enabled()) fail(404, "notFound");
   if (!(await presence.linkedDiscord(u.id))) bad("isntConnected");
   return redirect(await presence.connectUrl(u.id));

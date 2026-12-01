@@ -592,11 +592,12 @@ function DiscordSettings() {
   };
 
   const presence = (d: PresenceOn) => {
-    if (!d.linked) return null;
+    const note = outcome && <p className={outcome.ok ? "form-ok" : "form-error"}>{t(outcome.text)}</p>;
+    if (!d.linked) return note;
     const link = d.link;
     return (
       <div className="form">
-        {outcome && <p className={outcome.ok ? "form-ok" : "form-error"}>{t(outcome.text)}</p>}
+        {note}
         {link ? (
           <>
             <p>

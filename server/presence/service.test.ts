@@ -70,6 +70,7 @@ mock.module("../realtime", () => ({
   },
 }));
 mock.module("../kv", () => ({
+  attempt: async () => true,
   exclusive: async (name: string, ttl: number, job: () => Promise<void>) => {
     state.exclusive.push({ name, ttl });
     return job();
@@ -81,6 +82,12 @@ mock.module("../kv", () => ({
     state.sets.push({ key, value, ttl });
     state.kv.set(key, value);
     stopIfDone();
+  },
+  trySetJson: async (key: string, value: unknown, ttl: number) => {
+    state.sets.push({ key, value, ttl });
+    state.kv.set(key, value);
+    stopIfDone();
+    return true;
   },
   subscribe: (channel: string, listener: (message: string) => void) => {
     state.subscribers.push({ channel, listener });
@@ -110,6 +117,10 @@ mock.module("../http", () => ({
   bad: (key: string) => {
     throw new Error(`bad:${key}`);
   },
+  fail: (status: number, key: string) => {
+    throw new Error(`fail:${status}:${key}`);
+  },
+  limit: async () => {},
 }));
 mock.module("./api", () => ({
   CLIENT_ID: "client-id",
@@ -156,9 +167,12 @@ mock.module("./repo", () => ({
     stopIfDone();
     return state.updateResult && state.link ? { ...state.link, ...patch } : null;
   },
-  saveLink: async (row: Record<string, unknown>) => {
+  saveLink: async (row: Record<string, unknown>, requireSameDiscord = false) => {
     if (state.saveError) throw state.saveError;
     state.saves.push(row);
+    if (requireSameDiscord && (row.discordId !== state.discordId || state.link?.discordId !== row.discordId))
+      return false;
+    return true;
   },
   dropLink: async (userId: number) => {
     state.drops.push(userId);
@@ -424,7 +438,7 @@ test("updateSettings stores the patch and notifies the other processes", async (
 
   expect(state.updates).toEqual([{ userId: 7, patch: { on: false, image: "logo" } }]);
   expect(state.published).toEqual([{ channel: "presence", message: JSON.stringify({ userId: 7 }) }]);
-  expect(status).toMatchObject({ enabled: true, linked: false });
+  expect(status).toMatchObject({ enabled: true, linked: true });
 });
 
 test("disconnect clears the grant and revokes both tokens", async () => {

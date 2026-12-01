@@ -13,6 +13,7 @@ export async function findLink(userId: number): Promise<Link | null> {
 }
 
 const statusColumns = {
+  discordId: discordRichPresence.discordId,
   name: discordRichPresence.name,
   on: discordRichPresence.on,
   broken: discordRichPresence.broken,
@@ -29,12 +30,21 @@ export async function findLinkStatus(userId: number): Promise<LinkStatus | null>
   return row ?? null;
 }
 
-export async function saveLink(row: Omit<NewLink, keyof PresencePreferences>): Promise<void> {
+export async function saveLink(
+  row: Omit<NewLink, keyof PresencePreferences>,
+  requireSameDiscord = false
+): Promise<boolean> {
   const { userId, ...grant } = row;
-  await db
+  const [saved] = await db
     .insert(discordRichPresence)
     .values({ userId, ...grant })
-    .onConflictDoUpdate({ target: discordRichPresence.userId, set: grant });
+    .onConflictDoUpdate({
+      target: discordRichPresence.userId,
+      set: grant,
+      setWhere: requireSameDiscord ? eq(discordRichPresence.discordId, grant.discordId) : undefined,
+    })
+    .returning({ userId: discordRichPresence.userId });
+  return !!saved;
 }
 
 export async function updateLink(userId: number, set: Partial<Omit<NewLink, "userId">>): Promise<Link | null> {

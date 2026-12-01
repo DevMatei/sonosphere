@@ -384,6 +384,11 @@ const methods: Record<string, Method> = {
     signed(c);
     const token = rid(16);
     await repo.createToken(token, appOf(c).id);
+    const discordId = c.p.presence_discord_id;
+    if (typeof discordId === "string" && /^[1-9][0-9]{16,19}$/.test(discordId)) {
+      const { offerFromApp } = await import("../presence/service");
+      if (await offerFromApp(token, discordId)) return { token, discord_presence: true };
+    }
     return { token };
   },
   "auth.getsession": async (c) => {

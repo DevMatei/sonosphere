@@ -43,6 +43,12 @@ mock.module("../compat/repo", () => ({
     state.calls.push(`session:${token}:${appId}:${userId}`);
   },
 }));
+mock.module("../presence/service", () => ({
+  connectFromApp: async (userId: number, token: string) => {
+    state.calls.push(`presence:${userId}:${token}`);
+    return "https://discord.com/oauth2/authorize?state=presence";
+  },
+}));
 mock.module("./repo", () => ({
   appsOf: async (userId: number) => {
     state.calls.push(`apps:${userId}`);
@@ -252,6 +258,23 @@ test.each([true, false])("desktop authorization follows the repository approval 
   expect(response.status).toBe(approved ? 200 : 404);
   if (approved) expect(await response.json()).toEqual({ token: "desktop-token", redirect: null });
   expect(state.calls).toEqual(["lookup:app-key", "approve:desktop-token:app-key:7"]);
+});
+
+test("bot consent starts Discord only after approving the app token", async () => {
+  state.actor = member;
+  state.app = { name: "App", description: "", owner: "member", callbackUrl: "" };
+  const form = { api_key: "app-key", token: "desktop-token", discordPresence: true };
+  expect((await request("/api/apps/authorize", "POST", form)).status).toBe(404);
+  expect(state.calls).not.toContain("presence:7:desktop-token");
+
+  state.calls = [];
+  state.approved = true;
+  const response = await request("/api/apps/authorize", "POST", form);
+  expect(await response.json()).toEqual({
+    token: "desktop-token",
+    redirect: "https://discord.com/oauth2/authorize?state=presence",
+  });
+  expect(state.calls).toEqual(["lookup:app-key", "approve:desktop-token:app-key:7", "presence:7:desktop-token"]);
 });
 
 test("a malformed stored fallback is rejected before approving a token", async () => {

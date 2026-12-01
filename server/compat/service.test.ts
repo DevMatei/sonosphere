@@ -273,6 +273,10 @@ mock.module("../kv", () => ({
     }
   },
   bump: async () => state.bump,
+  trySetJson: async () => true,
+}));
+mock.module("../presence/service", () => ({
+  offerFromApp: async () => false,
 }));
 mock.module("../auth/service", () => ({
   loginKey: (ip: string, name: string, u: typeof baseUser | null) => `login:${ip}:${name}:${u?.id ?? 0}`,
@@ -364,6 +368,13 @@ function api(params: Record<string, unknown>, sign = false, ip = "203.0.113.5") 
   return call(p, "https://sonosphere.test", ip);
 }
 
+mock.module("../presence/service", () => ({
+  offerFromApp: async (token: string, discordId: string) => {
+    state.calls.push(`presence:${token}:${discordId}`);
+    return true;
+  },
+}));
+
 function writeParams(method: string, extra: Record<string, unknown> = {}) {
   return { method, api_key: "app-key", sk: "session-key", ...extra };
 }
@@ -395,6 +406,18 @@ test("auth.gettoken requires a valid application and signature", async () => {
     token: expect.stringMatching(/^[0-9a-f]{32}$/),
   });
   expect(state.calls.some((call) => call.startsWith("createToken:3:32"))).toBe(true);
+});
+
+test("auth.gettoken attaches a valid Discord ID only to a signed app token", async () => {
+  const params = { method: "auth.gettoken", api_key: "app-key", presence_discord_id: "123456789012345678" };
+  await expect(api(params)).rejects.toMatchObject({ code: 13 });
+  const invalid = await api({ ...params, presence_discord_id: "not-an-id" }, true);
+  expect(invalid.discord_presence).toBeUndefined();
+  expect(state.calls.filter((call) => call.startsWith("presence:"))).toEqual([]);
+
+  const offer = await api(params, true);
+  expect(offer.discord_presence).toBe(true);
+  expect(state.calls).toContain(`presence:${offer.token}:${params.presence_discord_id}`);
 });
 
 test("a formatted parameter does not invalidate the signature", async () => {

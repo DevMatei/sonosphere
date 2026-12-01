@@ -31,10 +31,15 @@ export function Connect() {
   const [done, setDone] = useState(false);
   useTitle(TITLES.connect);
 
-  const allow = () =>
+  const allow = (discordPresence = false) =>
     act.run(async () => {
       const r = await api<AppAuthorized>("/apps/authorize", {
-        body: { api_key: apiKey, token: token || undefined, cb: cb || undefined },
+        body: {
+          api_key: apiKey,
+          token: token || undefined,
+          cb: cb || undefined,
+          discordPresence: discordPresence || undefined,
+        },
       });
       if (r.redirect) {
         window.location.href = r.redirect;
@@ -44,13 +49,14 @@ export function Connect() {
     });
 
   const consent = (app: AppInfo) => {
+    const offerPresence = token && sp.get("discord_presence") === "1" && !cb && !app.callbackUrl;
     if (done) {
       return (
         <div className="card">
           <p className="form-ok">
             <CheckIcon /> {t("auth.connectDone", { app: app.name })}
           </p>
-          <p>{t("auth.connectClose")}</p>
+          <p>{t(offerPresence ? "auth.connectReturnToDiscord" : "auth.connectClose")}</p>
         </div>
       );
     }
@@ -80,12 +86,18 @@ export function Connect() {
         </p>
         {app.description && <p className="muted">{app.description}</p>}
         <p>{tx("auth.connectScope", { arrow: <Arrow say=", " /> })}</p>
+        {offerPresence && <p>{t("settings.presenceIntro")}</p>}
         {act.note}
         {destination && <p className="muted small">{t("auth.connectSentBack", { destination })}</p>}
         <div className="row">
-          <Button kind="btn" loading={act.busy} onClick={allow}>
-            {t("auth.connectAllow")}
+          <Button kind="btn" loading={act.busy} onClick={() => allow(!!offerPresence)}>
+            {t(offerPresence ? "auth.connectAllowWithPresence" : "auth.connectAllow")}
           </Button>
+          {offerPresence && (
+            <Button kind="btn ghost" disabled={act.busy} onClick={() => allow()}>
+              {t("auth.connectAllowOnly")}
+            </Button>
+          )}
           <Button kind="btn ghost" href="/">
             {t("auth.connectCancel")}
           </Button>

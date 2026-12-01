@@ -60,6 +60,7 @@ export default {
   connectTitle: "Connect an application",
   connectDone: "{app} is connected.",
   connectClose: "You can close this page and return to the application.",
+  connectReturnToDiscord: "Go back to Discord and click Confirm authorization to finish.",
   connectWants: "{app} {owner} wants to connect to your Sonosphere account.",
   connectWantsAs: "{app} {owner} wants to connect to your Sonosphere account ({me}).",
   connectBy: "by {owner}",
@@ -67,6 +68,8 @@ export default {
     "It will be able to scrobble, update “now playing”, love tracks and add tags on your behalf. You can disconnect it at any time in Settings{arrow}Applications.",
   connectSentBack: "After approving you'll be sent back to {destination}.",
   connectAllow: "Yes, allow access",
+  connectAllowWithPresence: "Allow access and connect Discord",
+  connectAllowOnly: "Allow access only",
   connectCancel: "No, cancel",
   connectMissingKey: "This link is missing its {param}.",
 };

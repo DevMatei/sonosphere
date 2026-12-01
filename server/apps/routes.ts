@@ -100,6 +100,10 @@ router.post<AppAuthorized>("/api/apps/authorize", async (c) => {
   let token = typeof c.body.token === "string" ? c.body.token : "";
   if (token) {
     if (!(await repo.approveToken(token, apiKey, u.id, now() - TOKEN_LIFE))) missing("tokenNotFound");
+    if (!back && c.body.discordPresence === true) {
+      const { connectFromApp } = await import("../presence/service");
+      return { token, redirect: await connectFromApp(u.id, token) };
+    }
   } else {
     if (!back) bad("applicationDidntSayWhereSend");
     token = rid(16);

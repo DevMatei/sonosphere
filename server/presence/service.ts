@@ -4,11 +4,11 @@ import * as Sentry from "@sentry/bun";
 import { SITE_URL } from "../mail";
 import { logger } from "../../shared/log";
 import { onListeningChange } from "../realtime";
-import { exclusive, publish, setJson, subscribe, takeJson, tryGetJson } from "../kv";
+import { exclusive, publish, setJson, subscribe, takeJson, tryGetJson, trySetJson } from "../kv";
 import { digest, now, rid } from "../util";
 import { seal, unseal } from "../seal";
 import { discordIdOf } from "../discord/repo";
-import { bad } from "../http";
+import { bad, fail, limit } from "../http";
 import * as api from "./api";
 import * as repo from "./repo";
 import type {
@@ -22,10 +22,12 @@ import { artistUrl, trackUrl } from "../../shared/paths";
 const log = logger("presence");
 
 export const enabled = () => !!api.CLIENT_ID && !!process.env.DISCORD_CLIENT_SECRET;
-export const linkedDiscord = async (userId: number): Promise<boolean> => !!(await discordIdOf(userId));
+export const linkedDiscord = async (userId: number): Promise<boolean> =>
+  !!((await discordIdOf(userId)) ?? (await repo.findLinkStatus(userId))?.discordId);
 
 const REDIRECT_URI = `${SITE_URL}/api/discord/presence/callback`;
 const STATE_LIFE = 10 * 60;
+const APP_TOKEN_LIFE = 3600_000;
 // Discord drops a headless session after 20 minutes without an update
 const SESSION_LIFE = 20 * 60_000;
 const HEARTBEAT_EVERY = 15 * 60_000;
@@ -345,9 +347,37 @@ async function reconcile(userId: number, keepAlive: boolean, snapshot?: repo.Pla
   } else if (r.error.type === "unauthorized") await markBroken(userId);
 }
 
-export async function connectUrl(userId: number): Promise<string> {
+const appStateKey = (token: string) => `presence-app:${digest(token)}`;
+
+export async function offerFromApp(token: string, discordId: string): Promise<boolean> {
+  return enabled() && (await trySetJson(appStateKey(token), discordId, APP_TOKEN_LIFE));
+}
+
+export async function connectFromApp(userId: number, token: string): Promise<string | null> {
+  if (!enabled()) return null;
+  try {
+    const discordId = await takeJson<string>(appStateKey(token));
+    if (!discordId) return null;
+    const [linked, current] = await Promise.all([discordIdOf(userId), repo.findLinkStatus(userId)]);
+    if ((linked && linked !== discordId) || (current && current.discordId !== discordId)) {
+      return "/settings/applications?presence=mismatch";
+    }
+    if (current && !current.broken) return null;
+    return await connectUrl(userId, discordId);
+  } catch (e) {
+    log.warn("could not start Discord presence after app approval", { userId, error: e });
+    return "/settings/applications?presence=failed";
+  }
+}
+
+type ConnectState = { userId: number; discordId?: string };
+
+export async function connectUrl(userId: number, discordId?: string): Promise<string> {
+  await limit(`presence-connect:${userId}`, 10, 3600);
   const state = rid(16);
-  await setJson(`presence-state:${state}`, { userId }, STATE_LIFE * 1000);
+  if (!(await trySetJson(`presence-state:${state}`, { userId, discordId }, STATE_LIFE * 1000))) {
+    fail(503, "authTemporarilyUnavailable");
+  }
   const q = new URLSearchParams({
     client_id: api.CLIENT_ID,
     redirect_uri: REDIRECT_URI,
@@ -361,24 +391,31 @@ export async function connectUrl(userId: number): Promise<string> {
 export type Outcome = "connected" | "denied" | "expired" | "failed" | "mismatch";
 
 export async function finishConnect(viewerId: number | null, q: URLSearchParams): Promise<Outcome> {
-  const pending = await takeJson<{ userId: number }>(`presence-state:${q.get("state") || ""}`);
+  const pending = await takeJson<ConnectState>(`presence-state:${q.get("state") || ""}`);
   if (!pending || pending.userId !== viewerId) return "expired";
   if (q.get("error") || !q.get("code")) return "denied";
   try {
     const t = await api.exchangeCode(q.get("code")!, REDIRECT_URI);
     const who = await api.me(t.access);
-    if ((await discordIdOf(pending.userId)) !== who.id) return "mismatch";
-    await repo.saveLink({
-      userId: pending.userId,
-      discordId: who.id,
-      name: who.globalName || who.username,
-      accessToken: seal(t.access),
-      refreshToken: seal(t.refresh),
-      expiresAt: now() + t.expiresIn,
-      on: true,
-      broken: false,
-      createdAt: now(),
-    });
+    const linked = await discordIdOf(pending.userId);
+    const expected = pending.discordId ?? linked ?? (await repo.findLinkStatus(pending.userId))?.discordId;
+    if (who.id !== expected || (linked && linked !== who.id)) return "mismatch";
+    const saved = await repo.saveLink(
+      {
+        userId: pending.userId,
+        discordId: who.id,
+        name: who.globalName || who.username,
+        accessToken: seal(t.access),
+        refreshToken: seal(t.refresh),
+        expiresAt: now() + t.expiresIn,
+        // A bot relink can repair the grant without changing the listener's on/off setting.
+        on: pending.discordId ? undefined : true,
+        broken: false,
+        createdAt: now(),
+      },
+      !!pending.discordId
+    );
+    if (!saved) return "mismatch";
     notify(pending.userId);
     return "connected";
   } catch (e) {
@@ -391,7 +428,7 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
 function presenceStatus(linked: boolean, link: repo.LinkStatus | null): PresenceStatus {
   return {
     enabled: true,
-    linked,
+    linked: linked || !!link,
     link: link
       ? {
           name: link.name,

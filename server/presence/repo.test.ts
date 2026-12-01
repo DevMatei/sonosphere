@@ -85,8 +85,9 @@ test("findLink returns the grant without joining users", async () => {
 });
 
 test("findLinkStatus reads preferences without the grant tokens", async () => {
-  state.rows = [[["edi", true, false, T, "logo", "artist", "inline", false]]];
+  state.rows = [[["discord-7", "edi", true, false, T, "logo", "artist", "inline", false]]];
   expect(await repo.findLinkStatus(7)).toEqual({
+    discordId: "discord-7",
     name: "edi",
     on: true,
     broken: false,
@@ -98,6 +99,24 @@ test("findLinkStatus reads preferences without the grant tokens", async () => {
   });
   expect(state.queries[0]!.sql).not.toContain("token");
   expect(state.queries[0]!.params).toEqual([7]);
+});
+
+test("a bot relink cannot replace a different Discord account or reset the on/off setting", async () => {
+  const saved = await repo.saveLink(
+    {
+      userId: 7,
+      discordId: "discord-7",
+      accessToken: "sealed-access",
+      refreshToken: "sealed-refresh",
+      expiresAt: T + 3600,
+      createdAt: T,
+    },
+    true
+  );
+  expect(saved).toBe(false);
+  const [query] = state.queries;
+  expect(query!.sql).toContain('where "discord_rich_presence"."discord_id" =');
+  expect(query!.sql).not.toContain('"on" =');
 });
 
 test("findLink returns null when the user has no grant", async () => {
