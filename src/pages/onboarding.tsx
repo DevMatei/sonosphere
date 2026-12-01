@@ -93,12 +93,25 @@ export function Onboarding() {
       <Sky />
       <System step={step} />
       {step !== "import" && (
-        <Stage key={step} leaving={leaving}>
-          <Suspense fallback={null}>{content}</Suspense>
-        </Stage>
+        <Suspense
+          key={step}
+          fallback={
+            <Stage leaving={leaving}>
+              <p role="status">{t("common.loading")}</p>
+            </Stage>
+          }
+        >
+          <Stage leaving={leaving}>{content}</Stage>
+        </Suspense>
       )}
       {(step === "import" || importing) && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <Stage leaving={leaving}>
+              <p role="status">{t("common.loading")}</p>
+            </Stage>
+          }
+        >
           <ImportStep
             visible={step === "import"}
             leaving={leaving}
