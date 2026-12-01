@@ -188,5 +188,12 @@ export async function appRoutes() {
     })
   );
 
-  return { ...crawlerRoutes, ...icons, "/assets/*": asset, "/*": shell };
+  const routeAssets = Bun.file(`${DIST}/route-assets.json`);
+  return {
+    ...crawlerRoutes,
+    ...icons,
+    "/route-assets.json": () => new Response(routeAssets, { headers: { "Cache-Control": "no-cache" } }),
+    "/assets/*": asset,
+    "/*": shell,
+  };
 }

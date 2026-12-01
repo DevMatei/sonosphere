@@ -549,50 +549,72 @@ function apiFor(pathname: string): string | null {
   return null;
 }
 
-const chunkSections: Record<string, () => Promise<unknown>> = {
-  charts: modules.charts,
-  leaderboards: modules.leaderboards,
-  music: modules.charts,
-  search: modules.search,
-  tag: modules.tag,
-  user: modules.user,
-  events: modules.events,
-  event: modules.event,
-  playlist: modules.playlist,
-  login: modules.auth,
-  join: modules.auth,
-  forgot: modules.recovery,
-  reset: modules.recovery,
-  verify: modules.verify,
-  settings: modules.settings,
-  moderation: modules.admin,
-  admin: modules.admin,
-  inbox: modules.inbox,
-  messages: modules.messages,
-  recommended: modules.recommended,
-  import: modules.importPage,
-  scrobble: modules.scrobble,
-  connect: modules.connect,
-  welcome: modules.onboarding,
-  invites: modules.invites,
-  invite: modules.invites,
-  changelog: modules.changelog,
-  terms: modules.terms,
-  privacy: modules.privacy,
-  guidelines: modules.guidelines,
+const routeEntries: Record<string, string> = {
+  charts: "music/charts",
+  leaderboards: "music/leaderboard",
+  music: "music/charts",
+  search: "music/search",
+  tag: "music/tag",
+  user: "user/index",
+  events: "events",
+  event: "event-detail",
+  playlist: "playlist",
+  login: "auth",
+  join: "auth",
+  forgot: "account-recovery",
+  reset: "account-recovery",
+  verify: "verify",
+  settings: "settings",
+  inbox: "inbox",
+  messages: "messages",
+  recommended: "recommended",
+  import: "import",
+  scrobble: "scrobble",
+  connect: "connect",
+  welcome: "onboarding",
+  invites: "invites",
+  invite: "invites",
+  changelog: "changelog",
+  terms: "terms",
+  privacy: "privacy",
+  guidelines: "guidelines",
 };
 
-function chunkFor(pathname: string): (() => Promise<unknown>) | null {
+function routeEntryFor(pathname: string) {
   const p = pathname.split("/").filter(Boolean);
-  if (!p.length) return modules.home;
-  if (p[0] === "charts" && p[1] === "maker") return modules.chartMaker;
-  if (p[0] === "events" && p[1] === "add") return modules.eventAdd;
-  if (p[0] === "event" && p[1] && p[2] === "edit") return modules.eventEdit;
+  if (!p.length) return "music/home";
+  if (p[0] === "charts" && p[1] === "maker") return "music/chart-maker";
+  if (p[0] === "events" && p[1] === "add") return "event-add";
+  if (p[0] === "event" && p[1] && p[2] === "edit") return "event-edit";
   if (p[0] === "music" && p[1]) {
-    if (p[2] === "_" && p[3]) return modules.track;
-    return p[2] && !p[2].startsWith("+") ? modules.album : modules.artist;
+    if (p[2] === "_" && p[3]) return "music/track";
+    return p[2] && !p[2].startsWith("+") ? "music/album" : "music/artist";
   }
-  return chunkSections[p[0]] ?? null;
+  return Object.hasOwn(routeEntries, p[0]) ? routeEntries[p[0]] : undefined;
+}
+
+let routeAssets: Promise<Record<string, string[]> | null> | undefined;
+const hinted = new Set<string>();
+
+function prefetchRouteAssets(pathname: string) {
+  if (process.env.NODE_ENV !== "production") return;
+  const entry = routeEntryFor(pathname);
+  if (!entry) return;
+  routeAssets ??= fetch("/route-assets.json", { priority: "low" })
+    .then((response) => (response.ok ? response.json() : null))
+    .catch(() => null);
+  void routeAssets.then((manifest) => {
+    if (!manifest || !Object.hasOwn(manifest, entry)) return;
+    for (const path of manifest[entry]) {
+      if (hinted.has(path)) continue;
+      hinted.add(path);
+      const link = document.createElement("link");
+      link.rel = "prefetch";
+      link.href = path;
+      link.crossOrigin = "anonymous";
+      document.head.append(link);
+    }
+  });
 }
 
 // Keys must match the ones the tabs in src/pages/user/ build; a mismatch only costs a wasted request.
@@ -929,9 +951,7 @@ function LookAhead() {
       intent = { anchor, source };
       timer = setTimeout(() => {
         if (!canPrefetch() || !root.contains(anchor)) return;
-        chunkFor(pathname)?.().catch((e) => {
-          log.debug("could not prefetch page chunk", { path: pathname, error: e });
-        });
+        prefetchRouteAssets(pathname);
         const path = apiFor(pathname);
         if (path) {
           pending = path;

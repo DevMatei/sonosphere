@@ -75,11 +75,12 @@ type MetaOutput = {
   inputs?: Record<string, unknown>;
   imports?: { path: string; kind?: string }[];
 };
+const outputName = (path: string) => path.replace(/^\.?\//, "").replace(/^dist\//, "");
 const metaOutputs = new Map<string, MetaOutput>();
 for (const [path, output] of Object.entries(
   (result.metafile as { outputs?: Record<string, MetaOutput> } | undefined)?.outputs ?? {}
 ))
-  metaOutputs.set(path.replace(/^\.\//, ""), output);
+  metaOutputs.set(outputName(path), output);
 
 // Staff entries and anything only they import. Vendor chunks shared with the public app stay public.
 const staffOnly = new Set<string>();
@@ -91,7 +92,7 @@ for (const [name, output] of metaOutputs) {
 const importers = new Map<string, Set<string>>();
 for (const [name, output] of metaOutputs)
   for (const imported of output.imports ?? []) {
-    const target = imported.path.replace(/^\.\//, "");
+    const target = outputName(imported.path);
     importers.set(target, (importers.get(target) ?? new Set()).add(name));
   }
 for (let grew = true; grew; ) {
@@ -177,6 +178,22 @@ const publicAssets = new Set(
     (name) => name.startsWith("assets/") && !staffOnly.has(name) && !staff.includes(name)
   )
 );
+const routeAssets: Record<string, string[]> = {};
+for (const [name, output] of metaOutputs) {
+  const entry = output.entryPoint?.match(/^src\/pages\/(.+)\.tsx?$/)?.[1];
+  if (!entry || !name.endsWith(".js") || !publicAssets.has(name)) continue;
+  const dependencies = new Set([name]);
+  for (const dependency of dependencies) {
+    for (const imported of metaOutputs.get(dependency)?.imports ?? []) {
+      if (imported.kind !== "import-statement") continue;
+      const target = outputName(imported.path);
+      if (target.endsWith(".js") && publicAssets.has(target)) dependencies.add(target);
+    }
+  }
+  routeAssets[entry] = [...dependencies].map((dependency) => `/${dependency}`);
+}
+if (!Object.keys(routeAssets).length) die("Build failed: no public route assets were found.");
+await Bun.write(`${out}/route-assets.json`, JSON.stringify(routeAssets));
 const assetConfig = { assets: [...publicAssets].sort().map((name) => `/${name}`) };
 const sw = await Bun.file("src/sw.js").text();
 const cacheVersion = Bun.hash(sw + JSON.stringify(assetConfig)).toString(36);
