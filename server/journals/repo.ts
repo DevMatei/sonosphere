@@ -35,7 +35,11 @@ export async function journalsWithCommentCounts(userId: number, limit: number, o
     .orderBy(desc(journals.createdAt), desc(journals.id))
     .limit(limit)
     .offset(offset);
-  if (page.length === 0) return { items: [], total: 0 };
+  if (page.length === 0) {
+    if (!offset) return { items: [], total: 0 };
+    const [row] = await db.select({ total: count() }).from(journals).where(eq(journals.userId, userId));
+    return { items: [], total: row?.total ?? 0 };
+  }
 
   const ids = page.map((journal) => journal.id);
   const counts = await db
