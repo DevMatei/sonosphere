@@ -24,9 +24,41 @@ function PersonRow({ user, onPick }: { user: DmUser; onPick: (u: DmUser) => void
   );
 }
 
-function FoundPeople({ term, skip, onPick }: { term: string; skip: Set<number>; onPick: (u: DmUser) => void }) {
+function SearchingPeople() {
+  return (
+    <li className="muted small">
+      <span role="status">{t("messages.loading")}</span>
+    </li>
+  );
+}
+
+function FoundPeople({
+  term,
+  skip,
+  hasLocal,
+  onPick,
+}: {
+  term: string;
+  skip: Set<number>;
+  hasLocal: boolean;
+  onPick: (u: DmUser) => void;
+}) {
   const q = useApi<SearchResults>(`/search${qs({ q: term, type: "users" })}`);
+  if (q.error) {
+    return (
+      <li className="muted small">
+        <span role="alert">{t("common.requestFailed")}</span>
+      </li>
+    );
+  }
   const users = (q.data?.users ?? []).filter((u) => !skip.has(u.id));
+  if (!hasLocal && !users.length) {
+    return (
+      <li className="muted small">
+        <span role="status">{t("messages.noMatch", { query: term })}</span>
+      </li>
+    );
+  }
   return users.map((u) => <PersonRow key={u.id} user={u} onPick={onPick} />);
 }
 
@@ -59,13 +91,14 @@ export function Compose() {
   const stranger = picked.find((u) => !contacts.has(u.id));
   const full = picked.length >= d.size - 1;
   const skip = new Set([me!.id, ...picked.map((u) => u.id)]);
-  const needle = term.toLowerCase();
+  const query = find.trim();
+  const searchAll = !!query && !picked.length;
+  const needle = (picked.length ? term : query).toLowerCase();
   const local = d.users.filter(
     (u) =>
       !skip.has(u.id) &&
       (!needle || u.username.toLowerCase().includes(needle) || u.realname.toLowerCase().includes(needle))
   );
-  const searchAll = !!term && !picked.length;
 
   const pick = (u: DmUser) => {
     setPicked((list) => [...list, u]);
@@ -177,14 +210,20 @@ export function Compose() {
             {local.map((u) => (
               <PersonRow key={u.id} user={u} onPick={pick} />
             ))}
-            {searchAll && (
-              <Suspense fallback={null}>
-                <FoundPeople term={term} skip={new Set([...skip, ...local.map((u) => u.id)])} onPick={pick} />
+            {searchAll && query !== term && <SearchingPeople />}
+            {searchAll && query === term && (
+              <Suspense key={term} fallback={<SearchingPeople />}>
+                <FoundPeople
+                  term={term}
+                  skip={new Set([...skip, ...local.map((u) => u.id)])}
+                  hasLocal={local.length > 0}
+                  onPick={pick}
+                />
               </Suspense>
             )}
           </ul>
         )}
-        {needle && !searchAll && !local.length && (
+        {picked.length > 0 && needle && !local.length && (
           <p className="muted small">{t("messages.noMatch", { query: term })}</p>
         )}
       </div>
