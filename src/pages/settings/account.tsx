@@ -68,7 +68,7 @@ function SignInMethods() {
               <Button
                 kind="btn ghost small"
                 disabled={lastWayIn}
-                title={lastWayIn ? t("settings.setPasswordFirst") : undefined}
+                aria-describedby={lastWayIn ? "login-password-prerequisite" : undefined}
                 onClick={() => disconnect(p.id)}
               >
                 {t("settings.disconnect")}
@@ -81,6 +81,11 @@ function SignInMethods() {
           </li>
         ))}
       </ul>
+      {lastWayIn && (
+        <p id="login-password-prerequisite" className="muted small">
+          <a href="#account-password">{t("settings.setPasswordFirst")}</a>
+        </p>
+      )}
       {act.note}
     </Section>
   );
@@ -157,7 +162,13 @@ export function AccountSettings() {
             ) : (
               <>
                 {t("settings.emailNotConfirmed", { email: me!.email })}{" "}
-                <Button kind="link small" type="button" onClick={resendLink}>
+                <Button
+                  kind="link small"
+                  type="button"
+                  onClick={resendLink}
+                  loading={resend.busy}
+                  disabled={resend.busy}
+                >
                   {t("settings.sendLinkAgain")}
                 </Button>
               </>
@@ -193,6 +204,7 @@ export function AccountSettings() {
           <label>
             {t("settings.newPassword")}
             <Input
+              id="account-password"
               type="password"
               value={pw.next}
               onChange={(e) => setPw({ ...pw, next: e.target.value })}
