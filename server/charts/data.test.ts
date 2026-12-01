@@ -26,7 +26,7 @@ const state = {
   artistRows: new Map<string, { id: number; imageId: string | null }>(),
   requireArtistId: 0,
   dates: new Map<number, string | null>(),
-  singles: new Map<number, string[]>(),
+  singles: new Set<number>(),
   tags: new Map<number, string[]>(),
   calls: [] as string[],
 };
@@ -55,9 +55,9 @@ mock.module("../catalog/repo", () => ({
     state.calls.push(`dates:${ids.join(",")}`);
     return new Map(ids.flatMap((id) => (state.dates.has(id) ? [[id, state.dates.get(id)!]] : [])));
   },
-  singleTitlesByArtist: async (ids: number[]) => {
+  singleAlbumIds: async (ids: number[]) => {
     state.calls.push(`singles:${ids.join(",")}`);
-    return new Map(ids.flatMap((id) => (state.singles.has(id) ? [[id, state.singles.get(id)!]] : [])));
+    return new Set(ids.filter((id) => state.singles.has(id)));
   },
 }));
 
@@ -138,7 +138,7 @@ beforeEach(() => {
   state.artistRows = new Map();
   state.requireArtistId = 0;
   state.dates = new Map();
-  state.singles = new Map();
+  state.singles = new Set();
   state.tags = new Map();
   state.calls = [];
 });
@@ -261,16 +261,16 @@ test("release filters look all time and report which release filter fell short",
   expect(state.calls).toContain(`albums:${JSON.stringify({ userId: 7, from: 0, to: FOREVER, viewerId: 1 })}:10000:0`);
 });
 
-test("hiding singles removes albums by title and reports the shortage", async () => {
+test("hiding singles checks only candidate albums and reports the shortage", async () => {
   const first = album({ artist: "Singles Artist", artistId: 99, title: "Song 2" });
   const second = album({ artist: "Singles Artist", artistId: 99, title: "Parklife" });
   state.albums = [first, second];
-  state.singles = new Map([[99, ["Song 2", "Parklife"]]]);
+  state.singles = new Set([first.id as number, second.id as number]);
 
   const found = await gather(req({ hideSingles: true }), state.viewer);
 
   expect(found).toEqual({ status: "NotEnoughNonSingles", amount: 0, extra: 0 });
-  expect(state.calls).toContain("singles:99");
+  expect(state.calls).toContain(`singles:${first.id},${second.id}`);
 });
 
 test("genre filters match normalised tags and scan filtered pages", async () => {

@@ -1,4 +1,4 @@
-import { findArtists, releaseDates, singleTitlesByArtist, type ArtistName } from "../catalog/repo";
+import { findArtists, releaseDates, singleAlbumIds, type ArtistName } from "../catalog/repo";
 import { requireArtist } from "../catalog/service";
 import type { Viewer } from "../http";
 import { coarse, FOREVER, range } from "../listening/period";
@@ -51,7 +51,6 @@ function shared<K, T>() {
 
 const artistsByName = shared<string, ArtistName | null>();
 const tagsByArtist = shared<number, string[]>();
-const singlesByArtist = shared<number, Set<string>>();
 
 async function artistsFor(names: string[]): Promise<Map<string, ArtistName | null>> {
   const found = new Map<string, ArtistName | null>();
@@ -86,25 +85,6 @@ async function tagsFor(ids: number[]): Promise<Map<number, string[]>> {
       const tags = (rows.get(id) ?? []).map(normGenre);
       tagsByArtist.save(id, tags);
       found.set(id, tags);
-    }
-  }
-  return found;
-}
-
-async function singlesFor(ids: number[]): Promise<Map<number, Set<string>>> {
-  const found = new Map<number, Set<string>>();
-  const missing: number[] = [];
-  for (const id of new Set(ids)) {
-    const hit = singlesByArtist.find(id);
-    if (hit !== undefined) found.set(id, hit);
-    else missing.push(id);
-  }
-  if (missing.length) {
-    const rows = await singleTitlesByArtist(missing);
-    for (const id of missing) {
-      const titles = new Set((rows.get(id) ?? []).map(norm));
-      singlesByArtist.save(id, titles);
-      found.set(id, titles);
     }
   }
   return found;
@@ -191,10 +171,10 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
     left.all = all.length;
     const dateRows = year || decade ? releaseDates(all.map((item) => item.id)) : null;
     const ids = [...new Set(all.map((item) => item.artistId))];
-    const [tags, dates, titles] = await Promise.all([
+    const [tags, dates, singleIds] = await Promise.all([
       genres.length ? tagsFor(ids) : null,
       dateRows,
-      singles ? singlesFor(ids) : null,
+      singles ? singleAlbumIds(all.map((item) => item.id)) : null,
     ]);
 
     let kept = all;
@@ -213,8 +193,8 @@ export async function gather(req: ChartRequest, viewer: Viewer): Promise<Gathere
       });
     }
     left.released = kept.length;
-    if (singles) {
-      kept = kept.filter((item) => titles!.get(item.artistId)?.has(norm(item.album)) !== true);
+    if (singleIds) {
+      kept = kept.filter((item) => !singleIds.has(item.id));
     }
     return kept;
   };

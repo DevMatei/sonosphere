@@ -883,19 +883,13 @@ const releases = (artistId: number, singles: boolean) =>
     singles ? eq(albums.releaseType, "single") : or(isNull(albums.releaseType), ne(albums.releaseType, "single"))
   );
 
-export async function singleTitlesByArtist(artistIds: number[]): Promise<Map<number, string[]>> {
-  const byArtist = new Map<number, string[]>();
-  if (!artistIds.length) return byArtist;
+export async function singleAlbumIds(albumIds: number[]): Promise<Set<number>> {
+  if (!albumIds.length) return new Set();
   const rows = await db
-    .select({ artistId: albums.artistId, title: albums.title })
+    .select({ id: albums.id })
     .from(albums)
-    .where(and(inArray(albums.artistId, artistIds), eq(albums.releaseType, "single")));
-  for (const { artistId, title } of rows) {
-    const titles = byArtist.get(artistId);
-    if (titles) titles.push(title);
-    else byArtist.set(artistId, [title]);
-  }
-  return byArtist;
+    .where(and(inArray(albums.id, albumIds), eq(albums.releaseType, "single")));
+  return new Set(rows.map((row) => row.id));
 }
 
 export async function releaseDates(albumIds: number[]): Promise<Map<number, string | null>> {

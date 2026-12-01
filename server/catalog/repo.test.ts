@@ -181,23 +181,12 @@ test("albumReleaseDates only returns albums with a release date", async () => {
   expect(state.queries[0]!.params).toEqual([1, 2]);
 });
 
-test("singleTitlesByArtist groups the single titles under each artist", async () => {
-  expect(await repo.singleTitlesByArtist([])).toEqual(new Map());
+test("singleAlbumIds returns only candidates classified as singles", async () => {
+  expect(await repo.singleAlbumIds([])).toEqual(new Set());
   expect(state.queries).toEqual([]);
 
-  state.rows = [
-    [
-      [3, "One"],
-      [3, "Two"],
-      [4, "Three"],
-    ],
-  ];
-  expect(await repo.singleTitlesByArtist([3, 4])).toEqual(
-    new Map([
-      [3, ["One", "Two"]],
-      [4, ["Three"]],
-    ])
-  );
+  state.rows = [[[3]]];
+  expect(await repo.singleAlbumIds([3, 4])).toEqual(new Set([3]));
   expect(state.queries[0]!.sql).toContain('"albums"."release_type" =');
   expect(state.queries[0]!.params).toEqual([3, 4, "single"]);
 });
