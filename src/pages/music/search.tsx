@@ -24,8 +24,8 @@ const noMusic = (d: SearchResults) => !d.artists.length && !d.albums.length && !
 export function SearchPage() {
   const [sp] = useSearchParams();
   const term = sp.get("q") || "";
-  const page = Number(sp.get("page")) || 1;
   const [type, setType] = useParam("type", "all");
+  const page = type === "all" ? 1 : Number(sp.get("page")) || 1;
   const q = useApi<SearchResults>(term ? `/search${qs({ q: term, type, page })}` : null);
   useTitle(searchTitle(term));
   const nav = useNavigate();
