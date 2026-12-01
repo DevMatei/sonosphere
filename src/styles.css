@@ -800,7 +800,7 @@
     object-fit: cover;
     border-radius: inherit;
   }
-  .image-frame:not([data-state="loaded"]) > img {
+  .image-frame:not(.art-eager):not([data-state="loaded"]) > img {
     opacity: 0;
   }
   .image-placeholder {

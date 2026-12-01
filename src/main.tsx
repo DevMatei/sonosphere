@@ -329,7 +329,7 @@ function NavAvatar({ me }: { me: Me }) {
   return (
     <span className="nav-avatar" data-now-playing={playing ? "on" : "off"}>
       <span className="avatar" style={{ width: 30, height: 30 }}>
-        <Art image={me.image} kind="user" />
+        <Art image={me.image} kind="user" loading="eager" />
       </span>
     </span>
   );
