@@ -480,16 +480,19 @@ export function ImportPage() {
                   </tbody>
                 </table>
                 <Button kind="btn" type="button" loading={uploading} onClick={runImport}>
-                  {uploading
-                    ? progress || t("player.uploading")
-                    : t("player.importItems", { items: items(parsed.total) })}
+                  {t("player.importItems", { items: items(parsed.total) })}
                 </Button>
-                {uploading && <p className="muted small">{t("player.keepPageOpen")}</p>}
               </>
             )}
 
             {imp.note}
           </fieldset>
+          {uploading && (
+            <div className="import-progress" role="status" aria-label={t("player.uploading")}>
+              <p className="tabular-nums">{progress || t("player.uploading")}</p>
+              <p className="muted small">{t("player.keepPageOpen")}</p>
+            </div>
+          )}
         </Section>
       </div>
     </div>
