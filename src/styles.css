@@ -7822,12 +7822,11 @@ html[data-profile-shell="custom"] [data-astryx-theme] {
   color: var(--ink);
 }
 .site-header.bg-site-bar {
-  background: light-dark(#2438d6, #101114);
+  background: var(--bar);
 }
 
-/* Keep the canvas explicit: the CSS optimizer can inline the earlier --bg value. */
 body {
-  background: light-dark(#f6f2e9, #0c0d10);
+  background: var(--bg);
 }
 
 html[data-profile-shell="custom"] :is(.site-header, #root > footer, footer.bg-site-bar, .vplayer-bar, .vplayer-x) {
