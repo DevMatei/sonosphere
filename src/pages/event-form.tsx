@@ -92,9 +92,7 @@ export function EventForm({ event }: { event?: EventData }) {
             onChange={(v) => setF((p) => ({ ...p, venue: v }))}
             required
             maxLength={120}
-            onPick={(pl) =>
-              setF((p) => ({ ...p, city: pl.city || p.city, country: pl.country || p.country }))
-            }
+            onPick={(pl) => setF((p) => ({ ...p, city: pl.city || p.city, country: pl.country || p.country }))}
           />
         </label>
         <div className="row">
