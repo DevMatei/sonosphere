@@ -236,41 +236,66 @@ test("mbCredits rejects a missing or malformed MusicBrainz id without asking", a
   expect(state.fetches).toHaveLength(0);
 });
 
-test("mbCredits includes the credited work of a track", async () => {
+test("mbCredits includes work credits in the recording lookup", async () => {
   state.responses = [
     json({
       relations: [
         { type: "performer", artist: { id: UUID, name: "Performer" } },
-        { type: "performance", work: { id: UUID2 } },
+        {
+          type: "performance",
+          work: { id: UUID2, relations: [{ type: "composer", artist: { id: UUID2, name: "Writer" } }] },
+        },
       ],
     }),
-    json({ relations: [{ type: "composer", artist: { id: UUID2, name: "Writer" } }] }),
   ];
 
   const credits = await src.mbCredits("track", UUID, "Artist", "Song");
 
   expect(credits.source).toBe(`https://musicbrainz.org/recording/${UUID}`);
   expect(credits.items.map((i) => `${i.role}:${i.name}`)).toEqual(["performer:Performer", "composer:Writer"]);
-  expect(state.fetches[1]!.url).toContain(`/work/${UUID2}`);
+  expect(state.fetches).toHaveLength(1);
+  const url = new URL(state.fetches[0]!.url);
+  expect(url.pathname).toBe(`/ws/2/recording/${UUID}`);
+  expect(url.searchParams.get("inc")).toBe("artist-rels+work-rels+work-level-rels");
 });
 
-test("mbCredits adds the earliest official release's relations to an album", async () => {
+test("mbCredits browses official release credits while the release group lookup is in flight", async () => {
+  const group = Promise.withResolvers<Response>();
   state.responses = [
-    json({ relations: [{ type: "producer", artist: { id: UUID, name: "Producer" } }] }),
+    () => group.promise,
     json({
       releases: [
-        { id: UUID2, date: "2005-01-01" },
-        { id: UUID, date: "2001-01-01" },
+        {
+          id: UUID2,
+          date: "2005-01-01",
+          relations: [{ type: "remixer", artist: { id: UUID2, name: "Remixer" } }],
+        },
+        {
+          id: UUID,
+          date: "2001-01-01",
+          relations: [{ type: "mastered by", artist: { id: UUID2, name: "Engineer" } }],
+        },
       ],
     }),
-    json({ relations: [{ type: "mastered by", artist: { id: UUID2, name: "Engineer" } }] }),
   ];
 
-  const credits = await src.mbCredits("album", UUID, "Artist", "Album");
+  const pending = src.mbCredits("album", UUID, "Artist", "Album");
+  await Bun.sleep(0);
+  const started = state.fetches.map(({ url }) => new URL(url));
+  group.resolve(json({ relations: [{ type: "producer", artist: { id: UUID, name: "Producer" } }] }));
+  const credits = await pending;
 
   expect(credits.items.map((i) => i.role)).toEqual(["producer", "mastered by"]);
-  expect(state.fetches[1]!.url).toContain(`release-group=${UUID}`);
-  expect(state.fetches[2]!.url).toContain(`/release/${UUID}`);
+  expect(credits.source).toBe(`https://musicbrainz.org/release-group/${UUID}`);
+  expect(started.map((url) => url.pathname)).toEqual([`/ws/2/release-group/${UUID}`, "/ws/2/release"]);
+  expect(Object.fromEntries(started[1]!.searchParams)).toEqual({
+    fmt: "json",
+    inc: "artist-rels",
+    limit: "10",
+    "release-group": UUID,
+    status: "official",
+  });
+  expect(state.fetches).toHaveLength(2);
 });
 
 test("mbArtist prefers the local copy while it answers", async () => {

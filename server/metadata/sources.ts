@@ -179,24 +179,25 @@ export async function mbCredits(
     mbid = str(match?.id);
   }
   if (!UUID.test(mbid)) return { items: [], source: null };
-  const data = await mb(`/${entity}/${mbid}`, { inc: kind === "track" ? "artist-rels+work-rels" : "artist-rels" });
+  const [data, releases] = await Promise.all([
+    mb(`/${entity}/${mbid}`, { inc: kind === "track" ? "artist-rels+work-rels+work-level-rels" : "artist-rels" }),
+    kind === "album"
+      ? mb("/release", { "release-group": mbid, status: "official", limit: "10", inc: "artist-rels" })
+      : null,
+  ]);
   const items = artistCredits(data);
   if (kind === "track") {
     const works = objs(data?.relations)
       .map((r) => asObject(r.work))
       .filter((w) => w && UUID.test(str(w.id)))
       .slice(0, 3);
-    // Each work waits for its own rate turn, so ask for them together instead of stacking the waits.
-    const related = await Promise.all(works.map((w) => mb(`/work/${str(w!.id)}`, { inc: "artist-rels" })));
-    for (const work of related) items.push(...artistCredits(work));
+    for (const work of works) items.push(...artistCredits(work));
   }
   if (kind === "album") {
-    const releases = await mb("/release", { "release-group": mbid, status: "official", limit: "10" });
     const release = objs(releases?.releases).sort((a, b) =>
       (str(a.date) || "9999").localeCompare(str(b.date) || "9999")
     )[0];
-    if (UUID.test(str(release?.id)))
-      items.push(...artistCredits(await mb(`/release/${str(release!.id)}`, { inc: "artist-rels" })));
+    if (UUID.test(str(release?.id))) items.push(...artistCredits(release));
   }
   const unique = new Map(items.map((item) => [JSON.stringify(item), item]));
   return { items: [...unique.values()], source: `https://musicbrainz.org/${entity}/${mbid}` };
