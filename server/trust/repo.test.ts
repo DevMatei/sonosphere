@@ -104,20 +104,24 @@ test("signalsFor scores every candidate in one query", async () => {
     [signals]
   );
 
+  expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
   expect(query!.sql).toContain("candidate.id");
-  expect(query!.sql).toContain('"listeningDays"');
-  expect(query!.sql).toContain('"trustedFollowers"');
+  expect(query!.sql).toContain('COALESCE(listening_days.total, 0) AS "listeningDays"');
+  expect(query!.sql).toContain('COALESCE(trusted_followers.total, 0) AS "trustedFollowers"');
   expect(query!.sql).toContain('"acceptedRequests"');
   expect(query!.sql).toContain('"reachedOut"');
-  expect(query!.sql).toContain("loved");
-  expect(query!.sql).toContain('"blockedBy"');
-  expect(query!.sql).toContain("reported");
-  expect(query!.sql).toContain("flagged");
+  expect(query!.sql).toContain("COALESCE(loves.total, 0) AS loved");
+  expect(query!.sql).toContain('COALESCE(incoming_blocks.total, 0) AS "blockedBy"');
+  expect(query!.sql).toContain("COALESCE(incoming_reports.total, 0) AS reported");
+  expect(query!.sql).toContain("COALESCE(flags.total, 0) AS flagged");
+  expect(query!.sql).toContain('LEAST(COUNT(DISTINCT "scrobbles"."played_at" / 86400), $5)');
+  expect(query!.sql).toContain('AND "scrobbles"."played_at" >= candidate.registered_at');
+  expect(query!.sql).toContain("UNION ALL");
   expect(query!.sql).toContain("CROSS JOIN LATERAL");
   expect(query!.sql).toContain("source");
   expect(query!.sql).toContain("'import'");
-  expect(query!.params).toEqual([10, 7, 100, 8, 200]);
+  expect(query!.params).toEqual([7, 100, 8, 200, repo.LISTENING_DAYS]);
 });
 
 test("signals reads the row for one user", async () => {
@@ -147,16 +151,23 @@ test("probationDue selects old, unheld accounts least recently checked", async (
   ]);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('from "users"');
-  expect(query!.sql).toContain('left join "user_trust"');
-  expect(query!.sql).toContain('"user_trust"."cleared_at" is null');
-  expect(query!.sql).toContain('"user_trust"."held"');
-  expect(query!.sql).toContain('"users"."is_admin" =');
-  expect(query!.sql).toContain('"users"."banned" =');
-  expect(query!.sql).toContain('"users"."registered_at" <=');
-  expect(query!.sql).toContain("NULLS FIRST");
-  expect(query!.params).toContain(900);
-  expect(query!.params).toContain(50);
+  const [unchecked, checked] = query!.sql.split(" union all ");
+  expect(unchecked).toContain('from "users" left join "user_trust"');
+  expect(unchecked).toContain('"user_trust"."checked_at" is null');
+  expect(unchecked).toContain('("user_trust"."held" is null or not "user_trust"."held")');
+  expect(unchecked).toContain('order by "users"."id" asc limit $4');
+  expect(checked).toContain('from "user_trust" inner join "users"');
+  expect(checked).toContain('"user_trust"."checked_at" is not null');
+  expect(checked).toContain('and not "user_trust"."held"');
+  expect(checked).toContain('order by "user_trust"."checked_at" asc, "user_trust"."user_id" asc limit $8');
+  for (const branch of [unchecked, checked]) {
+    expect(branch).toContain('"user_trust"."cleared_at" is null');
+    expect(branch).toContain('"users"."is_admin" =');
+    expect(branch).toContain('"users"."banned" =');
+    expect(branch).toContain('"users"."registered_at" <=');
+  }
+  expect(checked).toContain('order by "candidates"."checked_at" ASC NULLS FIRST, "candidates"."id" asc limit $9');
+  expect(query!.params).toEqual([false, false, 900, 50, false, false, 900, 50, 50]);
 });
 
 test("probationDue maps no rows to an empty list", async () => {

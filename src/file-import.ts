@@ -11,43 +11,36 @@ export type ImportFile = {
   spotify?: true;
 };
 
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
+function* parseCsv(text: string): Generator<string[]> {
   let row: string[] = [];
   let cell = "";
+  let start = 0;
   let quoted = false;
-  const endRow = () => {
-    row.push(cell);
+  const endCell = (end: number) => {
+    row.push(cell + text.slice(start, end));
     cell = "";
-    if (row.some((c) => c.trim())) rows.push(row);
-    row = [];
   };
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (quoted) {
-      if (ch !== '"') {
-        cell += ch;
-      } else if (text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else {
-        quoted = false;
+    if (ch === '"') {
+      const escaped = quoted && text[i + 1] === '"';
+      cell += text.slice(start, escaped ? i + 1 : i);
+      if (escaped) i++;
+      else quoted = !quoted;
+      start = i + 1;
+    } else if (!quoted && (ch === "," || ch === "\n" || ch === "\r")) {
+      endCell(i);
+      if (ch !== ",") {
+        if (ch === "\r" && text[i + 1] === "\n") i++;
+        if (row.some((c) => c.trim())) yield row;
+        row = [];
       }
-    } else if (ch === '"') {
-      quoted = true;
-    } else if (ch === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      endRow();
-    } else {
-      cell += ch;
+      start = i + 1;
     }
   }
   if (quoted) throw new Error(t("player.importInvalidCsv"));
-  endRow();
-  return rows;
+  endCell(text.length);
+  if (row.some((c) => c.trim())) yield row;
 }
 
 type Obj = Record<string, unknown>;
@@ -63,15 +56,17 @@ function toStamp(v: unknown) {
 }
 
 // Our export is a flat list; Last.fm API dumps are pages of recenttracks (arrays of arrays, or {recenttracks:{track}}).
-function flatten(j: unknown): unknown[] {
+function* jsonRows(j: unknown): Generator<unknown> {
   if (Array.isArray(j)) {
-    return j.flatMap((x) => {
+    for (const x of j) {
       const nested = Array.isArray(x) || get(x, "recenttracks") || get(x, "lovedtracks") || isObj(get(x, "track"));
-      return nested ? flatten(x) : [x];
-    });
+      if (nested) yield* jsonRows(x);
+      else yield x;
+    }
+    return;
   }
-  if (!isObj(j)) return [];
-  return flatten(
+  if (!isObj(j)) return;
+  yield* jsonRows(
     j.tracks ??
       j.scrobbles ??
       j.loved ??
@@ -91,13 +86,44 @@ function rawTime(r: Obj) {
   return r.timestamp ?? r.date ?? r.played_at ?? r.playedAt ?? r.uts ?? r.endTime;
 }
 
-function csvRows(body: string): Obj[] {
-  const csv = parseCsv(body);
-  if (!csv.length) return [];
-  const head = csv[0].map((h) => h.trim().toLowerCase());
-  const hasHead = head.includes("artist");
-  const cols = hasHead ? head : ["artist", "album", "track", "timestamp"];
-  return csv.slice(hasHead ? 1 : 0).map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
+function importLimit() {
+  return new Error(t("player.historyTooBig", { max: IMPORT_MAX.toLocaleString(locale()) }));
+}
+
+function csvColumns(names: string[]) {
+  const at = (name: string) => names.lastIndexOf(name);
+  return {
+    artist: at("artist"),
+    album: at("album"),
+    track: at("track"),
+    title: at("title"),
+    name: at("name"),
+    timestamp: at("timestamp"),
+    date: at("date"),
+    played: at("played_at"),
+    uts: at("uts"),
+  };
+}
+
+function csvImportRows(body: string): ImportRow[] {
+  const rows: ImportRow[] = [];
+  let columns: ReturnType<typeof csvColumns> | undefined;
+  for (const row of parseCsv(body)) {
+    if (!columns) {
+      const header = row.map((h) => h.trim().toLowerCase());
+      const hasHeader = header.includes("artist");
+      columns = csvColumns(hasHeader ? header : ["artist", "album", "track", "timestamp"]);
+      if (hasHeader) continue;
+    }
+    const artist = text(row[columns.artist]);
+    const track = text(row[columns.track] ?? row[columns.title] ?? row[columns.name]);
+    if (!artist || !track) continue;
+    if (rows.length === IMPORT_MAX) throw importLimit();
+    const album = text(row[columns.album]);
+    const timestamp = toStamp(row[columns.timestamp] ?? row[columns.date] ?? row[columns.played] ?? row[columns.uts]);
+    rows.push({ artist, track, album, timestamp });
+  }
+  return rows;
 }
 
 function parseJson(body: string): unknown {
@@ -167,6 +193,21 @@ function checkedImport(result: ImportFile): ImportFile {
   return result;
 }
 
+function jsonImportRows(json: unknown): ImportRow[] {
+  const rows: ImportRow[] = [];
+  for (const r of jsonRows(json)) {
+    if (!isObj(r) || get(r["@attr"], "nowplaying") === "true") continue;
+    const artist = text(r.artist ?? r.artistName);
+    const track = text(r.track ?? r.title ?? r.name ?? r.trackName);
+    if (!artist || !track) continue;
+    if (rows.length === IMPORT_MAX) throw importLimit();
+    const album = text(r.album ?? r.albumName);
+    const timestamp = toStamp(rawTime(r));
+    rows.push({ artist, track, album, timestamp });
+  }
+  return rows;
+}
+
 async function parseZip(file: File): Promise<ImportFile> {
   const entries = await openImportZip(file);
   const extended = entries.filter((entry) => spotifyFormat(entry.name) === "extended");
@@ -193,8 +234,16 @@ export async function parseImportFile(file: File): Promise<ImportFile> {
 
   const spotify = spotifyFormat(name);
   if (file.size > MAX_IMPORT_FILE_BYTES) throw new Error(t("player.importFileTooLarge"));
-  const body = await file.text();
-  const json = name.endsWith(".json") || /^\s*[[{]/.test(body) ? parseJson(body) : undefined;
+  let isLoved = name.includes("loved");
+  let json: unknown;
+  {
+    const body = await file.text();
+    isLoved ||= /"lovedtracks"/.test(body.slice(0, 2000));
+    if (!name.endsWith(".json") && !/^\s*[[{]/.test(body)) {
+      return checkedImport({ kind: isLoved ? "loved" : "scrobbles", rows: csvImportRows(body) });
+    }
+    json = parseJson(body);
+  }
   if (spotify || isSpotifyHistory(json)) {
     const rows: ImportRow[] = [];
     addSpotifyRows(json, rows);
@@ -202,17 +251,5 @@ export async function parseImportFile(file: File): Promise<ImportFile> {
   }
 
   const lovedWrapper = isObj(json) && json.tracks == null && json.scrobbles == null && Array.isArray(json.loved);
-  const isLoved = lovedWrapper || /loved/i.test(name) || /"lovedtracks"/.test(body.slice(0, 2000));
-  const kind = isLoved ? "loved" : "scrobbles";
-  const raw = json === undefined ? csvRows(body) : flatten(json).filter(isObj);
-  const rows = raw
-    .filter((r) => get(r["@attr"], "nowplaying") !== "true")
-    .map((r) => ({
-      artist: text(r.artist ?? r.artistName),
-      track: text(r.track ?? r.title ?? r.name ?? r.trackName),
-      album: text(r.album ?? r.albumName),
-      timestamp: toStamp(rawTime(r)),
-    }))
-    .filter((r) => r.artist && r.track);
-  return checkedImport({ kind, rows });
+  return checkedImport({ kind: isLoved || lovedWrapper ? "loved" : "scrobbles", rows: jsonImportRows(json) });
 }

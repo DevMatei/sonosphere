@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, not, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   blocks,
@@ -51,25 +51,73 @@ export async function signalsFor(batch: User[]): Promise<(Signals & { userId: nu
   const other = sql`CASE WHEN ${dmThreads.userLo} = candidate.id THEN ${dmThreads.userHi} ELSE ${dmThreads.userLo} END`;
 
   return db.execute<Signals & { userId: number }>(sql`
+    WITH candidates(id, registered_at) AS (VALUES ${values}),
+    candidate_ids AS (SELECT DISTINCT id FROM candidates),
+    listening_days AS (
+      SELECT candidate.id, candidate.registered_at,
+        LEAST(COUNT(DISTINCT ${scrobbles.playedAt} / 86400), ${LISTENING_DAYS})::integer AS total
+      FROM candidates AS candidate
+      JOIN ${scrobbles} ON ${scrobbles.userId} = candidate.id
+        AND ${scrobbles.playedAt} >= candidate.registered_at
+      WHERE ${scrobbles.source} <> 'import'
+      GROUP BY candidate.id, candidate.registered_at
+    ),
+    trusted_followers AS (
+      SELECT ${follows.followeeId} AS id, COUNT(*)::integer AS total
+      FROM ${follows}
+      JOIN candidate_ids ON candidate_ids.id = ${follows.followeeId}
+      WHERE ${trusted(sql`${follows.followerId}`)}
+      GROUP BY ${follows.followeeId}
+    ),
+    loves AS (
+      SELECT ${lovedTracks.userId} AS id, COUNT(*)::integer AS total
+      FROM ${lovedTracks}
+      JOIN candidate_ids ON candidate_ids.id = ${lovedTracks.userId}
+      GROUP BY ${lovedTracks.userId}
+    ),
+    incoming_blocks AS (
+      SELECT ${blocks.blockedId} AS id, COUNT(*)::integer AS total
+      FROM ${blocks}
+      JOIN candidate_ids ON candidate_ids.id = ${blocks.blockedId}
+      GROUP BY ${blocks.blockedId}
+    ),
+    incoming_reports AS (
+      SELECT id, COUNT(*)::integer AS total
+      FROM (
+        SELECT candidate_ids.id
+        FROM candidate_ids
+        JOIN ${reports} ON ${reports.targetType} = 'user' AND ${reports.targetId} = candidate_ids.id
+        WHERE ${reports.outcome} <> 'dismissed'
+        UNION ALL
+        SELECT candidate_ids.id
+        FROM candidate_ids
+        JOIN ${dmMessages} ON ${dmMessages.senderId} = candidate_ids.id
+        JOIN ${reports} ON ${reports.targetType} = 'dm' AND ${reports.targetId} = ${dmMessages.id}
+        WHERE ${reports.outcome} <> 'dismissed'
+      ) AS report_targets
+      GROUP BY id
+    ),
+    flags AS (
+      SELECT ${dmFlags.userId} AS id, COUNT(*)::integer AS total
+      FROM ${dmFlags}
+      JOIN candidate_ids ON candidate_ids.id = ${dmFlags.userId}
+      GROUP BY ${dmFlags.userId}
+    )
     SELECT candidate.id AS "userId", threads.*,
-      (SELECT COUNT(*)::integer FROM (
-         SELECT DISTINCT ${scrobbles.playedAt} / 86400 AS day FROM ${scrobbles}
-         WHERE ${scrobbles.userId} = candidate.id AND ${scrobbles.source} <> 'import'
-           AND ${scrobbles.playedAt} >= candidate.registered_at
-         LIMIT ${LISTENING_DAYS}
-       ) AS days) AS "listeningDays",
-      (SELECT COUNT(*)::integer FROM ${follows}
-       WHERE ${follows.followeeId} = candidate.id AND ${trusted(sql`${follows.followerId}`)}) AS "trustedFollowers",
-      (SELECT COUNT(*)::integer FROM ${lovedTracks} WHERE ${lovedTracks.userId} = candidate.id) AS loved,
-      (SELECT COUNT(*)::integer FROM ${blocks} WHERE ${blocks.blockedId} = candidate.id) AS "blockedBy",
-      (SELECT COUNT(*)::integer FROM ${reports} WHERE ${reports.outcome} <> 'dismissed' AND (
-        (${reports.targetType} = 'user' AND ${reports.targetId} = candidate.id)
-        OR (${reports.targetType} = 'dm' AND ${reports.targetId} IN (
-          SELECT ${dmMessages.id} FROM ${dmMessages} WHERE ${dmMessages.senderId} = candidate.id
-        ))
-      )) AS reported,
-      (SELECT COUNT(*)::integer FROM ${dmFlags} WHERE ${dmFlags.userId} = candidate.id) AS flagged
-    FROM (VALUES ${values}) AS candidate(id, registered_at)
+      COALESCE(listening_days.total, 0) AS "listeningDays",
+      COALESCE(trusted_followers.total, 0) AS "trustedFollowers",
+      COALESCE(loves.total, 0) AS loved,
+      COALESCE(incoming_blocks.total, 0) AS "blockedBy",
+      COALESCE(incoming_reports.total, 0) AS reported,
+      COALESCE(flags.total, 0) AS flagged
+    FROM candidates AS candidate
+    LEFT JOIN listening_days ON listening_days.id = candidate.id
+      AND listening_days.registered_at = candidate.registered_at
+    LEFT JOIN trusted_followers ON trusted_followers.id = candidate.id
+    LEFT JOIN loves ON loves.id = candidate.id
+    LEFT JOIN incoming_blocks ON incoming_blocks.id = candidate.id
+    LEFT JOIN incoming_reports ON incoming_reports.id = candidate.id
+    LEFT JOIN flags ON flags.id = candidate.id
     CROSS JOIN LATERAL (
       SELECT
         (COUNT(*) FILTER (WHERE ${dmThreads.requesterId} = candidate.id
@@ -85,23 +133,40 @@ export async function signalsFor(batch: User[]): Promise<(Signals & { userId: nu
 }
 
 // Accounts old enough to leave probation, least recently checked first.
-export const probationDue = (registeredBefore: number, limit: number): Promise<User[]> =>
-  db
-    .select({ user: users })
+export function probationDue(registeredBefore: number, limit: number): Promise<User[]> {
+  const eligible = and(eq(users.isAdmin, false), eq(users.banned, false), lte(users.registeredAt, registeredBefore));
+  const unchecked = db
+    .select({ id: users.id, checkedAt: userTrust.checkedAt })
     .from(users)
     .leftJoin(userTrust, eq(userTrust.userId, users.id))
     .where(
       and(
+        eligible,
+        isNull(userTrust.checkedAt),
         isNull(userTrust.clearedAt),
-        or(isNull(userTrust.held), eq(userTrust.held, false)),
-        eq(users.isAdmin, false),
-        eq(users.banned, false),
-        lte(users.registeredAt, registeredBefore)
+        or(isNull(userTrust.held), not(userTrust.held))
       )
     )
-    .orderBy(sql`${userTrust.checkedAt} ASC NULLS FIRST`, asc(users.id))
+    .orderBy(asc(users.id))
+    .limit(limit);
+
+  const checked = db
+    .select({ id: userTrust.userId, checkedAt: userTrust.checkedAt })
+    .from(userTrust)
+    .innerJoin(users, eq(users.id, userTrust.userId))
+    .where(and(eligible, isNotNull(userTrust.checkedAt), isNull(userTrust.clearedAt), not(userTrust.held)))
+    .orderBy(asc(userTrust.checkedAt), asc(userTrust.userId))
+    .limit(limit);
+
+  const candidates = unchecked.unionAll(checked).as("candidates");
+  return db
+    .select({ user: users })
+    .from(candidates)
+    .innerJoin(users, eq(users.id, candidates.id))
+    .orderBy(sql`${candidates.checkedAt} ASC NULLS FIRST`, asc(candidates.id))
     .limit(limit)
     .then((rows) => rows.map((r) => r.user));
+}
 
 export async function saveTrust(userId: number, row: Partial<Omit<Trust, "userId">>): Promise<void> {
   await db

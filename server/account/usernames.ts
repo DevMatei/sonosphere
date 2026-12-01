@@ -55,6 +55,20 @@ export async function aliasUser(name: string) {
   return row?.user ?? null;
 }
 
+export function usernameOwner(name: string) {
+  const current = db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.usernameNorm, norm(name)));
+  const alias = db
+    .select({ id: usernameHistory.userId })
+    .from(usernameHistory)
+    .where(reservation(name, now()))
+    .orderBy(desc(usernameHistory.id))
+    .limit(1);
+  return sql<number>`coalesce((${current}), (${alias}))`;
+}
+
 // ADMIN_USERS grants staff by name, so only the account already holding a configured name may rename into it.
 const adminNameOfOther = (name: string, userId: number, admins: string[], claims: Map<string, number>) =>
   admins.includes(norm(name)) && claims.get(norm(name)) !== userId;

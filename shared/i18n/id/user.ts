@@ -282,4 +282,8 @@ export default {
   discardDraft: "Buang saja",
   latestScrobbles: "Scrobble terbaru",
   firstLibraryPage: "Halaman pertama",
+  artistHistoryLink: {
+    one: "{plays} scrobble dari {artist}, buka riwayat pemutaran",
+    other: "{plays} scrobble dari {artist}, buka riwayat pemutaran",
+  },
 } satisfies Translation<typeof en>;

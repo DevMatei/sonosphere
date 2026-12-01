@@ -8,6 +8,9 @@ export function registerPwa() {
     });
     // a language change reloads the page, so this runs again with the new one
     navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ offlineLocale: locale() }));
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      navigator.serviceWorker.controller?.postMessage({ offlineLocale: locale() });
+    });
   };
   if (document.readyState === "complete") register();
   else window.addEventListener("load", register, { once: true });

@@ -172,7 +172,7 @@ test("returns a temporary failure after upstream acceptance if the local mirror 
   expect(response.headers.get("X-RateLimit-Remaining")).toBe("98");
 });
 
-test("queues a durable mirror before forwarding and clears it after the local write", async () => {
+test("queues a durable mirror and returns once the drain can claim it", async () => {
   const submission = parseSubmission(JSON.parse(JSON_BODY), { at: 1_700_000_000 });
   const events: string[] = [];
   const mirrors = {
@@ -191,7 +191,7 @@ test("queues a durable mirror before forwarding and clears it after the local wr
     events.push("forward");
     return new Response('{"status":"ok"}', { status: 200 });
   }) as unknown as typeof fetch;
-  const { store } = fakeStore();
+  const { store, calls } = fakeStore();
   const response = await submitRelayListen(
     7,
     submission,
@@ -203,10 +203,11 @@ test("queues a durable mirror before forwarding and clears it after the local wr
     mirrors
   );
   expect(response.status).toBe(200);
-  expect(events).toEqual(["queue", "forward", "accept:11", "drop:11"]);
+  expect(events).toEqual(["queue", "forward", "accept:11"]);
+  expect(calls).toEqual([]);
 });
 
-test("keeps the queued mirror when the local write fails", async () => {
+test("falls back to writing locally if the queued mirror cannot be accepted", async () => {
   const submission = parseSubmission(JSON.parse(JSON_BODY), { at: 1_700_000_000 });
   const events: string[] = [];
   const mirrors = {
@@ -216,16 +217,14 @@ test("keeps the queued mirror when the local write fails", async () => {
     },
     async accept(id: number) {
       events.push(`accept:${id}`);
+      throw new Error("database write failed");
     },
     async drop(id: number) {
       events.push(`drop:${id}`);
     },
   };
   const fetchImpl = (async () => new Response('{"status":"ok"}', { status: 200 })) as unknown as typeof fetch;
-  const { store } = fakeStore();
-  store.scrobbleMany = async () => {
-    throw new Error("local write failed");
-  };
+  const { store, calls } = fakeStore();
   const response = await submitRelayListen(
     7,
     submission,
@@ -236,8 +235,9 @@ test("keeps the queued mirror when the local write fails", async () => {
     undefined,
     mirrors
   );
-  expect(response.status).toBe(503);
-  expect(events).toEqual(["queue", "accept:12"]);
+  expect(response.status).toBe(200);
+  expect(calls).toEqual([{ source: "relay", userId: 7 }]);
+  expect(events).toEqual(["queue", "accept:12", "drop:12"]);
 });
 
 test("drops the queued mirror when ListenBrainz rejects the submission", async () => {

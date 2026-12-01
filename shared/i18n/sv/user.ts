@@ -291,4 +291,8 @@ export default {
   discardDraft: "Kasta dem",
   latestScrobbles: "Senaste scrobbles",
   firstLibraryPage: "Första sidan",
+  artistHistoryLink: {
+    one: "{plays} scrobbning av {artist}, öppna lyssningshistoriken",
+    other: "{plays} scrobbles av {artist}, öppna lyssningshistoriken",
+  },
 } satisfies Translation<typeof en>;

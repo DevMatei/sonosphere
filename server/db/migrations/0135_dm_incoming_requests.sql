@@ -1,0 +1,2 @@
+CREATE INDEX "dm_threads_request_hi" ON "dm_threads" USING btree ("user_hi","last_at") WHERE "dm_threads"."status" = 'request';--> statement-breakpoint
+CREATE INDEX "dm_threads_request_lo" ON "dm_threads" USING btree ("user_lo","last_at") WHERE "dm_threads"."status" = 'request';

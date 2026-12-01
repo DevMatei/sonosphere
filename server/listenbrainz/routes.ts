@@ -12,6 +12,7 @@ import { namesMany } from "../listening/service";
 import { canSee, canSeeCharts } from "../users/service";
 import { notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
+import { neighbourScore } from "../recommend/repo";
 import { currentId, currentIds } from "../site/short";
 import { findLink } from "../spotify/repo";
 import * as users from "../users/repo";
@@ -249,9 +250,9 @@ on(endpoints.similarTo, async (c) => {
   const u = await named(c.params[0]!);
   const other = await named(c.params[1]!);
   if (!canSeeCharts(u, await c.viewer())) return null;
-  const n = (await neighbours(u.id, 50)).find((n) => n.id === other.id);
-  if (!n) fail(404, "similarUserNotFound");
-  return { payload: { user_name: other.username, similarity: n!.match } };
+  const score = await neighbourScore(u.id, other.id);
+  if (score === null) fail(404, "similarUserNotFound");
+  return { payload: { user_name: other.username, similarity: score } };
 });
 
 on(endpoints.followers, async (c) => {

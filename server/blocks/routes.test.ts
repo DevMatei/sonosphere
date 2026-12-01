@@ -33,6 +33,9 @@ mock.module("../site/roles", () => ({
   isAdmin: (u: Viewer | null) => !!u && !u.banned && u.isAdmin,
 }));
 mock.module("../site/audit", () => ({ audit: async () => {} }));
+mock.module("../realtime", () => ({
+  followingListeningChanged: (...ids: number[]) => state.calls.push(`listening:${ids.join(":")}`),
+}));
 mock.module("../kv", () => ({
   attempt: async () => true,
   hits: async () => state.wait,
@@ -97,20 +100,20 @@ test("posting a username blocks that person", async () => {
   const response = await request("/api/block", "POST", { username: "target" });
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ blocked: true });
-  expect(state.calls).toEqual(["block:7:9"]);
+  expect(state.calls).toEqual(["block:7:9", "listening:7:9"]);
 });
 
 test("block false unblocks the same person", async () => {
   const response = await request("/api/block", "POST", { username: "target", block: false });
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ blocked: false });
-  expect(state.calls).toEqual(["unblock:7:9"]);
+  expect(state.calls).toEqual(["unblock:7:9", "listening:7:9"]);
 });
 
 test("a non-boolean block value still blocks", async () => {
   const response = await request("/api/block", "POST", { username: "target", block: "no" });
   expect(response.status).toBe(200);
-  expect(state.calls).toEqual(["block:7:9"]);
+  expect(state.calls).toEqual(["block:7:9", "listening:7:9"]);
 });
 
 test("blocking yourself is refused", async () => {

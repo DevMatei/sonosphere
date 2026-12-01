@@ -2,8 +2,9 @@ import { RightIcon } from "../../icons";
 import { t } from "../../i18n";
 import { Button } from "../../kit";
 import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, type MouseEvent } from "react";
 import { albumUrl, artistUrl, num, qs, tagUrl, TITLES, trackUrl, useApi, useParam, useTitle } from "../../lib";
-import { Art, Async, DateRange, Empty, Pager, Section, useRange } from "../../ui/base";
+import { Art, Async, DateRange, Empty, ErrorBox, Pager, Section, useRange } from "../../ui/base";
 import { EventList } from "../../ui/events";
 import { RankList, TrackList } from "../../ui/lists";
 import { TagChips } from "../../ui/tags";
@@ -61,7 +62,11 @@ function ChartCol(props: ChartColProps) {
   const [top, ...rest] = items;
   const lead = kind !== "tag" && top;
   return (
-    <section className="min-w-0 mb-10 scroll-mt-[70px] max-[600px]:mb-7" id={`top-${kind}s`}>
+    <section
+      className="min-w-0 mb-10 scroll-mt-[70px] focus:outline-none max-[600px]:mb-7"
+      id={`top-${kind}s`}
+      tabIndex={-1}
+    >
       <h2 className="text-[30px] mb-3.5 max-[600px]:text-[24px]">
         <Link className="hover:text-site-ink hover:underline" to={more}>
           {title}
@@ -77,8 +82,10 @@ function ChartCol(props: ChartColProps) {
               <span className={STRIP}>
                 <b className="flex-none w-[22px] text-center font-normal text-[15px] tabular-nums">1</b>
                 <span className="block flex-none w-11">{art(lead)}</span>
-                <span className="grow">
-                  <strong className={`${STRIP_LINE} group-hover:underline`}>{itemName(lead)}</strong>
+                <span className="grow min-w-0">
+                  <strong className="leading-[1.3] line-clamp-2 [overflow-wrap:anywhere] group-hover:underline">
+                    {itemName(lead)}
+                  </strong>
                   {kind !== "artist" && (
                     <span className={`${STRIP_LINE} text-[14px] text-[#d6d6d6]`}>{itemArtist(lead)}</span>
                   )}
@@ -111,11 +118,71 @@ function ChartCol(props: ChartColProps) {
   );
 }
 
+function OverviewCols({ data, p }: { data: ChartsOverviewData; p: string }) {
+  return (
+    <div className="cols">
+      <div className="main">
+        <div className="cols even">
+          <ChartCol
+            title={t("music.topTracksTitle")}
+            moreLabel={t("music.moreTopTracks")}
+            kind="track"
+            items={data.tracks}
+            more={`/charts?kind=tracks${p}`}
+          />
+          <ChartCol
+            title={t("music.topArtistsTitle")}
+            moreLabel={t("music.moreTopArtists")}
+            kind="artist"
+            items={data.artists}
+            more={`/charts?kind=artists${p}`}
+          />
+        </div>
+        <div className="cols even">
+          <ChartCol
+            title={t("music.topAlbumsTitle")}
+            moreLabel={t("music.moreTopAlbums")}
+            kind="album"
+            items={data.albums}
+            more={`/charts?kind=albums${p}`}
+          />
+          <ChartCol
+            title={t("music.topTagsTitle")}
+            moreLabel={t("music.moreTopTags")}
+            kind="tag"
+            items={data.tags}
+            more="/charts?kind=tags"
+          />
+        </div>
+      </div>
+      <aside className="side">
+        <Section title={t("music.comingUp")} more="/events">
+          <EventList items={data.events} />
+        </Section>
+        <Section title={t("music.popularTags")} more="/charts?kind=tags">
+          <TagChips tags={data.popularTags} />
+        </Section>
+      </aside>
+    </div>
+  );
+}
+
 function ChartsOverview() {
   const [period, setPeriod] = useParam("period", "overall");
   const q = useApi<ChartsOverviewData>(`/charts/overview${qs({ period })}`);
   const p = period === "overall" ? "" : `&period=${period}`;
-  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+  const loaded = !!q.data;
+  useEffect(() => {
+    if (loaded) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [loaded]);
+  const jump = (e: MouseEvent, id: string) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    e.preventDefault();
+    history.replaceState(history.state, "", `#${id}`);
+    target.scrollIntoView({ block: "start" });
+    target.focus({ preventScroll: true });
+  };
   return (
     <div className="wrap page">
       <h1 className="page-title">{t("music.charts")}</h1>
@@ -134,55 +201,13 @@ function ChartsOverview() {
       <p className="flex items-baseline gap-x-[18px] gap-y-1 flex-wrap -mt-2.5 mb-[26px] text-[14px] max-[600px]:mb-[18px]">
         <span className="text-site-muted">{t("music.jumpTo")}</span>
         {jumps().map(([id, l]) => (
-          <Button key={id} kind="link text-[14px] font-medium" type="button" onClick={() => jump(id)}>
+          <a key={id} className="text-[14px] font-medium" href={`#${id}`} onClick={(e) => jump(e, id)}>
             {l}
-          </Button>
+          </a>
         ))}
       </p>
-      <div className="cols">
-        <div className="main">
-          <div className="cols even">
-            <ChartCol
-              title={t("music.topTracksTitle")}
-              moreLabel={t("music.moreTopTracks")}
-              kind="track"
-              items={q.data?.tracks ?? []}
-              more={`/charts?kind=tracks${p}`}
-            />
-            <ChartCol
-              title={t("music.topArtistsTitle")}
-              moreLabel={t("music.moreTopArtists")}
-              kind="artist"
-              items={q.data?.artists ?? []}
-              more={`/charts?kind=artists${p}`}
-            />
-          </div>
-          <div className="cols even">
-            <ChartCol
-              title={t("music.topAlbumsTitle")}
-              moreLabel={t("music.moreTopAlbums")}
-              kind="album"
-              items={q.data?.albums ?? []}
-              more={`/charts?kind=albums${p}`}
-            />
-            <ChartCol
-              title={t("music.topTagsTitle")}
-              moreLabel={t("music.moreTopTags")}
-              kind="tag"
-              items={q.data?.tags ?? []}
-              more="/charts?kind=tags"
-            />
-          </div>
-        </div>
-        <aside className="side">
-          <Section title={t("music.comingUp")} more="/events">
-            <EventList items={q.data?.events ?? []} />
-          </Section>
-          <Section title={t("music.popularTags")} more="/charts?kind=tags">
-            <TagChips tags={q.data?.popularTags ?? []} />
-          </Section>
-        </aside>
-      </div>
+      {q.error && <ErrorBox error={q.error} onRetry={q.reload} />}
+      {q.data && <OverviewCols data={q.data} p={p} />}
     </div>
   );
 }

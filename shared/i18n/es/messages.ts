@@ -156,4 +156,6 @@ export default {
   edited: "editado",
   editPost: "Edita tu publicación",
   saveEdit: "Guardar",
+  earlierFailed: "No se han podido cargar los mensajes anteriores.",
+  newMessagesBelow: "Los mensajes nuevos aparecen a continuación",
 } satisfies Translation<typeof en>;

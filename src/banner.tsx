@@ -11,7 +11,39 @@ import { UNVERIFIED_DAYS, type MeResponse, type Ok } from "../shared/auth";
 const DISMISSED = "spin.announcement.dismissed";
 const IDLE_MS = 6 * 60 * 60_000;
 const log = logger("banner");
+type Announcement = SiteInfo["announcement"];
+let announcement: Announcement = null;
+let checkedAt = 0;
+let pending: Promise<Announcement> | undefined;
+let invalidated = false;
 let siteRefreshFailed = false;
+
+function loadAnnouncement(force: boolean) {
+  if (pending) {
+    invalidated ||= force;
+    return pending;
+  }
+  if (!force && Date.now() - checkedAt < IDLE_MS) return Promise.resolve(announcement);
+  pending = (async () => {
+    do {
+      invalidated = false;
+      checkedAt = Date.now();
+      try {
+        const { announcement: next } = await api<SiteInfo>("/site");
+        siteRefreshFailed = false;
+        if (next?.id !== announcement?.id || next?.text !== announcement?.text || next?.tone !== announcement?.tone)
+          announcement = next;
+      } catch (error) {
+        if (!siteRefreshFailed) log.debug("could not refresh site banner", { error });
+        siteRefreshFailed = true;
+      }
+    } while (invalidated);
+    return announcement;
+  })().finally(() => {
+    pending = undefined;
+  });
+  return pending;
+}
 
 function readDismissed() {
   try {
@@ -23,38 +55,30 @@ function readDismissed() {
 }
 
 export const SiteBanner = memo(function SiteBanner() {
-  const [site, setSite] = useState<SiteInfo | null>(null);
+  const [a, setAnnouncement] = useState(announcement);
   const [hidden, setHidden] = useState<number>(readDismissed);
   useEffect(() => {
-    let checkedAt = 0;
-    const load = () => {
-      checkedAt = Date.now();
-      api<SiteInfo>("/site")
-        .then((r) => {
-          siteRefreshFailed = false;
-          setSite(r);
-        })
-        .catch((e) => {
-          if (siteRefreshFailed) return;
-          siteRefreshFailed = true;
-          log.debug("could not refresh site banner", { error: e });
-        });
+    let active = true;
+    const load = (force = false) => {
+      void loadAnnouncement(force).then((next) => {
+        if (active) setAnnouncement(next);
+      });
     };
-    // announcements arrive through spin:site; tabs that sat idle for hours catch up when shown again
     const recheck = () => {
-      if (!document.hidden && Date.now() - checkedAt >= IDLE_MS) load();
+      if (!document.hidden) load();
     };
+    const invalidate = () => load(true);
     load();
     const timer = setInterval(recheck, IDLE_MS);
-    window.addEventListener("spin:site", load);
+    window.addEventListener("spin:site", invalidate);
     document.addEventListener("visibilitychange", recheck);
     return () => {
+      active = false;
       clearInterval(timer);
-      window.removeEventListener("spin:site", load);
+      window.removeEventListener("spin:site", invalidate);
       document.removeEventListener("visibilitychange", recheck);
     };
   }, []);
-  const a = site?.announcement;
   if (!a || hidden === a.id) return null;
   const dismiss = () => {
     setHidden(a.id);

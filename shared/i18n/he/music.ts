@@ -353,4 +353,6 @@ export default {
   searchPlaylists: "חיפוש ברשימות השמעה",
   noMatchingPlaylists: "אין רשימות השמעה תואמות.",
   loadMoreTracks: "טען עוד שירים",
+  imageOf: "תמונה {position} מתוך {total}",
+  mainImageOf: "תמונה {position} מתוך {total}, תמונה ראשית",
 } satisfies Translation<typeof en>;

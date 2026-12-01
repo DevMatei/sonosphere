@@ -16,7 +16,7 @@ import { Button, Input, Select, useConfirm } from "../../kit";
 import { CopyField, selectContents } from "../../ui/copy-field";
 import { ago, api, copyText, date, useApi, type Ok } from "../../lib";
 import type { ApiApp, AppOk, Apps, ListenToken } from "../../../shared/apps";
-import { useTurnstile } from "../auth";
+import { useTurnstile } from "../../ui/turnstile";
 import { oauthStart } from "../../ui/oauth";
 import { locale, t, tx, type MessageKey } from "../../i18n";
 import {

@@ -42,30 +42,41 @@ const fame = (s: Ranked) => s.a.listeners + s.releases;
 
 // a credit shared by a better known artist listed above it, who is what was looked for; MusicBrainz knowing it
 // as an artist with releases of its own keeps it (Florence + the Machine, Simon & Garfunkel)
-const isShared = (s: Ranked, above: Ranked[]) =>
-  s.releases === 0 &&
-  SHARED.test(s.a.name) &&
-  above.some((b) => b.key !== s.key && ` ${s.key} `.includes(` ${b.key} `) && fame(b) >= 3 * (fame(s) + 1));
+function isShared(s: Ranked, known: Map<string, number>): boolean {
+  if (s.releases !== 0 || !SHARED.test(s.a.name)) return false;
+  const words = s.key.split(" ");
+  const minimum = 3 * (fame(s) + 1);
+  for (let start = 0; start < words.length; start++) {
+    for (let end = start + 1; end <= words.length; end++) {
+      if (start === 0 && end === words.length) continue;
+      if ((known.get(words.slice(start, end).join(" ")) ?? 0) >= minimum) return true;
+    }
+  }
+  return false;
+}
 
 // A shared credit, or for one only MusicBrainz knows: a placeholder ("[unknown]"), a junk name, or a much better known artist's name with junk after it
 // ("radiohead 3", "radiohead cover brasil", "aphextwinsucks"; blink-182 stays, it is better known than Blink).
-function isJunk(s: Ranked, above: Ranked[]): boolean {
-  if (isShared(s, above)) return true;
+function isJunk(s: Ranked, known: Map<string, number>, prefixes: Map<string, Map<string, number>>): boolean {
+  if (isShared(s, known)) return true;
   if (!s.mbOnly) return false;
   if (/^\[.*\]$/.test(s.a.name) || JUNK.test(s.a.name)) return true;
   const flat = s.key.replace(/ /g, "");
-  return above.some((b) => {
-    if (b.releases < 5 * (s.releases + 1)) return false;
-    const bFlat = b.key.replace(/ /g, "");
-    let base: string;
-    if (s.key.startsWith(b.key + " ")) base = b.key;
-    else if (flat.startsWith(bFlat)) base = bFlat;
-    else return false;
-    const subject = base === b.key ? s.key : flat;
-    if (base === subject) return false;
-    const rest = subject.slice(base.length).trim();
-    return rest.split(" ").every((w) => junkWords.test(w)) || /^(sucks|fan|tribute|cover)/.test(rest);
-  });
+  const minimum = 5 * (s.releases + 1);
+  for (let length = 0; length <= flat.length; length++) {
+    const prefix = flat.slice(0, length);
+    const matches = prefixes.get(prefix);
+    if (!matches) continue;
+    for (const [key, releases] of matches) {
+      if (releases < minimum) continue;
+      const base = s.key.startsWith(key + " ") ? key : prefix;
+      const subject = base === key ? s.key : flat;
+      if (base === subject) continue;
+      const rest = subject.slice(base.length).trim();
+      if (rest.split(" ").every((w) => junkWords.test(w)) || /^(sucks|fan|tribute|cover)/.test(rest)) return true;
+    }
+  }
+  return false;
 }
 
 export function rankArtists(ours: FoundArtist[], theirs: ArtistHit[], typed: string, limit: number): FoundArtist[] {
@@ -100,11 +111,20 @@ export function rankArtists(ours: FoundArtist[], theirs: ArtistHit[], typed: str
   }
   scored.sort((x, y) => y.score - x.score);
   const kept: Ranked[] = [];
+  const knownFame = new Map<string, number>();
+  const prefixes = new Map<string, Map<string, number>>();
   for (const s of scored) {
-    if (!isJunk(s, kept)) kept.push(s);
+    if (kept.length >= limit) break;
+    if (isJunk(s, knownFame, prefixes)) continue;
+    kept.push(s);
+    knownFame.set(s.key, Math.max(knownFame.get(s.key) ?? 0, fame(s)));
+    const flat = s.key.replace(/ /g, "");
+    let matches = prefixes.get(flat);
+    if (!matches) prefixes.set(flat, (matches = new Map()));
+    matches.set(s.key, Math.max(matches.get(s.key) ?? 0, s.releases));
   }
   // artists only MusicBrainz knows have no id here: they carry a negative one (opening one files it, see server/metadata)
-  return kept.slice(0, limit).map((s, i) => (s.a.id ? s.a : { ...s.a, id: -(i + 1) }));
+  return kept.map((s, i) => (s.a.id ? s.a : { ...s.a, id: -(i + 1) }));
 }
 
 type Titled = { id: number; title: string; artist: string; image: string | null; listeners: number };

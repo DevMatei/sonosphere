@@ -10,38 +10,56 @@ import { t } from "../i18n";
 import { CosmeticAvatar } from "./cosmetics";
 import type { UserAppearance } from "../../shared/username-fonts";
 
-export function Art({ image, kind = "album" }: { image?: string | null; kind?: "artist" | "album" | "user" }) {
-  return (
-    <ImageWithFallback
-      src={image ? imageUrl(image, "small") : null}
-      alt=""
-      className={`art art-${kind} art-none`}
-      fallback={
-        <svg viewBox="0 0 100 100" aria-hidden="true">
-          {kind === "album" ? (
-            <path
-              fillRule="evenodd"
-              d="M50 20a30 30 0 1 0 0 60 30 30 0 0 0 0-60Zm0 21a9 9 0 1 1 0 18 9 9 0 0 1 0-18Z"
-            />
-          ) : (
-            <>
-              <circle cx="50" cy="39" r="17" />
-              <path d="M16 100c0-21 15-34 34-34s34 13 34 34Z" />
-            </>
-          )}
-        </svg>
-      }
-    />
+export function Art({
+  image,
+  kind = "album",
+  loading = "lazy",
+}: {
+  image?: string | null;
+  kind?: "artist" | "album" | "user";
+  loading?: "lazy" | "eager";
+}) {
+  const src = image ? imageUrl(image, "small") : null;
+  const className = `art art-${kind} art-none`;
+  const fallback = (
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      {kind === "album" ? (
+        <path fillRule="evenodd" d="M50 20a30 30 0 1 0 0 60 30 30 0 0 0 0-60Zm0 21a9 9 0 1 1 0 18 9 9 0 0 1 0-18Z" />
+      ) : (
+        <>
+          <circle cx="50" cy="39" r="17" />
+          <path d="M16 100c0-21 15-34 34-34s34 13 34 34Z" />
+        </>
+      )}
+    </svg>
   );
+  if (loading === "eager")
+    return (
+      <span className={`image-frame ${className} art-eager`}>
+        {fallback}
+        {src && (
+          <img key={src} src={src} alt="" loading={loading} onError={(event) => (event.currentTarget.hidden = true)} />
+        )}
+      </span>
+    );
+  return <ImageWithFallback src={src} alt="" className={className} fallback={fallback} />;
 }
 
 export const Empty = ({ children }: { children: ReactNode }) => <div className="state empty">{children}</div>;
-function ErrorBox({ error }: { error: ApiError }) {
+export function ErrorBox({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
   const heading = error.status === 404 ? t("common.nothingHere") : t("common.somethingWrong");
   const message = error.message.replace(/\.$/, "") === heading.replace(/\.$/, "") ? "" : error.message;
   return (
     <div className="state error">
       <strong>{heading}</strong> {message}
+      {onRetry && (
+        <>
+          {" "}
+          <Button kind="link" type="button" onClick={onRetry}>
+            {t("common.tryAgain")}
+          </Button>
+        </>
+      )}
     </div>
   );
 }

@@ -42,6 +42,7 @@ export type Me = UserAppearance & {
 };
 
 export type MeResponse = { user: Me | null };
+export type ShellSession = { user: Pick<Me, "id" | "locale"> | null };
 export type Session = { user: Me };
 export type AuthConfig = { turnstile: string | null; oauth: OAuthProvider[] };
 export type OAuthProvider = { id: string; label: string };

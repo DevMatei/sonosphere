@@ -5,24 +5,28 @@ import type { Notifications, NotificationsRead } from "../../shared/notification
 import { Async, Avatar, Empty, Pager } from "../ui/base";
 import { NoticeText } from "../ui/notice";
 import { t } from "../i18n";
+import { updateUnreadCounts } from "../unread";
 
 export function Inbox() {
   const [sp] = useSearchParams();
   const page = Number(sp.get("page")) || 1;
   const q = useApi<Notifications>(`/notifications${qs({ page })}`);
-  const { me, refresh } = useAuth();
+  const { me } = useAuth();
+  const userId = me?.id;
   useTitle(t("messages.inbox"));
 
   useEffect(() => {
     const unread = q.data?.items.filter((n) => !n.read).map((n) => n.id) ?? [];
-    if (!unread.length) return;
+    if (!unread.length || userId === undefined) return;
+    const id = userId;
 
     const controller = new AbortController();
     const { signal } = controller;
     let retry: ReturnType<typeof setTimeout> | undefined;
     async function acknowledge(retriesLeft: number) {
       try {
-        await api<NotificationsRead>("/notifications/read", { body: { ids: unread }, signal });
+        const result = await api<NotificationsRead>("/notifications/read", { body: { ids: unread }, signal });
+        if (!signal.aborted) updateUnreadCounts(id, { unread: result.unread });
       } catch (error) {
         if (signal.aborted || !retriesLeft) return;
         const status = (error as { status?: number }).status;
@@ -30,7 +34,6 @@ export function Inbox() {
         retry = setTimeout(() => void acknowledge(retriesLeft - 1), 1000 * (3 - retriesLeft));
         return;
       }
-      if (!signal.aborted) refresh();
     }
 
     void acknowledge(2);
@@ -38,7 +41,7 @@ export function Inbox() {
       clearTimeout(retry);
       controller.abort();
     };
-  }, [q.data, refresh]);
+  }, [q.data, userId]);
 
   return (
     <div className="wrap page narrow">

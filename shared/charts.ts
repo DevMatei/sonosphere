@@ -41,10 +41,10 @@ type ChartShortage =
   | "NotEnoughReleaseDecade"
   | "NotEnoughNonSingles";
 
-export type ChartReply =
+export type ChartReply<Image = string> =
   | {
       status: "Ok";
-      image: string;
+      image: Image;
       width: number;
       height: number;
       drawn: number;

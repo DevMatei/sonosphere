@@ -1,7 +1,6 @@
 import { docResponse } from "./developer-docs";
 import { readdir } from "node:fs/promises";
 import { viewerOf } from "./auth/session";
-import { me } from "./auth/service";
 import { cacheAnonymousAtEdge } from "./edge-cache";
 import { revalidate } from "./etag";
 import { isStaff } from "./site/roles";
@@ -10,7 +9,8 @@ import { commonText, requestLocale } from "./i18n";
 import { localizeGuestHome, SHELL_LABELS } from "./home-shell";
 import { crawlerRoutes } from "./sitemap";
 import { ICONS } from "./icons";
-import { LOCALES, type Locale } from "../shared/i18n/core";
+import { isLocale, LOCALES, RTL, type Locale } from "../shared/i18n/core";
+import type { ShellSession } from "../shared/auth";
 import { findByName, type User } from "./users/repo";
 import { TITLES } from "../shared/titles";
 import { usernameRedirect } from "../shared/username-redirect";
@@ -27,6 +27,9 @@ const DIST = "dist";
 const FOREVER = "max-age=31536000, immutable";
 const GUEST_HOME_TTL = 10_000;
 const GUEST_NONCE = "__spin_guest_nonce__";
+const HOME_PRELOAD =
+  "</api/home>; rel=preload; as=fetch; crossorigin=anonymous; fetchpriority=low, </api/site>; rel=preload; as=fetch; crossorigin=anonymous; fetchpriority=low";
+const SESSION_PRELOAD = "</api/me>; rel=preload; as=fetch; crossorigin=anonymous";
 
 async function readDist(): Promise<Dist> {
   const names = await readdir(`${DIST}/assets`).catch(() => null);
@@ -55,16 +58,10 @@ const SCRIPTS = "'self' https://plausible.sonosphere.fm https://challenges.cloud
 const policy = (nonce: string) =>
   `script-src ${SCRIPTS} 'nonce-${nonce}'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`;
 
-const SCRIPT_UNSAFE = /[<\u2028\u2029]/g;
-const SCRIPT_ESCAPES: Record<string, string> = {
-  "<": "\\u003c",
-  "\u2028": "\\u2028",
-  "\u2029": "\\u2029",
-};
-const escapeScript = (json: string) => json.replace(SCRIPT_UNSAFE, (c) => SCRIPT_ESCAPES[c]!);
-const GUEST_DATA = escapeScript(JSON.stringify({ user: null }));
+const GUEST_DATA = JSON.stringify({ user: null } satisfies ShellSession);
 
-function compileShell(html: string, lang: string) {
+function compileShell(html: string, lang: Locale) {
+  const dir = RTL.has(lang) ? ' dir="rtl"' : "";
   const parts = html.split(
     /(<html lang="en">|<title>[^<]*<\/title>|<div id=["']?root["']?>|<\/head>|<script(?=[\s>]))/g
   );
@@ -75,7 +72,7 @@ function compileShell(html: string, lang: string) {
         if (index % 2 === 0) return part;
         switch (part) {
           case '<html lang="en">':
-            return `<html lang="${lang}"${scheme}>`;
+            return `<html lang="${lang}"${dir}${scheme}>`;
           case "</head>":
             return `<script${nonceAttr}>window.__ME=${data}</script></head>`;
           case "<script":
@@ -146,8 +143,12 @@ export async function appRoutes() {
         return new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
     }
     const { user: viewer, actor } = await viewerOf(req).catch(() => ({ user: null, actor: null }));
-    const [found, user] = await Promise.all([pageSeo(url, !!viewer, profile), viewer ? me(viewer, actor) : null]);
-    const data = escapeScript(JSON.stringify({ user }));
+    const found = await pageSeo(url, !!viewer, profile);
+    const data = viewer
+      ? JSON.stringify({
+          user: { id: viewer.id, locale: isLocale(viewer.locale) ? viewer.locale : "" },
+        } satisfies ShellSession)
+      : GUEST_DATA;
     const scheme = viewer?.theme === "dark" || viewer?.theme === "light" ? ` data-scheme="${viewer.theme}"` : "";
     const home = /^\/+$/u.test(url.pathname);
     const publicHome = home && !viewer;
@@ -156,12 +157,11 @@ export async function appRoutes() {
     const page = publicHome
       ? guestPage(requestLocale(req), found).replaceAll(GUEST_NONCE, nonce)
       : renderShell(scheme, seoHead(seo, nonce), seoContent(seo), data, nonce);
+    const preload = [viewer && SESSION_PRELOAD, home && HOME_PRELOAD].filter(Boolean).join(", ");
     const headers = new Headers({
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": policy(nonce),
-      ...(home && {
-        Link: "</api/home>; rel=preload; as=fetch; crossorigin=anonymous; fetchpriority=low, </api/site>; rel=preload; as=fetch; crossorigin=anonymous; fetchpriority=low",
-      }),
+      ...(preload && { Link: preload }),
       "Cache-Control": "private, no-cache",
       Vary: "Cookie, Authorization, Accept-Language, X-Locale",
     });
@@ -201,5 +201,12 @@ export async function appRoutes() {
     })
   );
 
-  return { ...crawlerRoutes, ...icons, "/assets/*": asset, "/*": shell };
+  const routeAssets = Bun.file(`${DIST}/route-assets.json`);
+  return {
+    ...crawlerRoutes,
+    ...icons,
+    "/route-assets.json": () => new Response(routeAssets, { headers: { "Cache-Control": "no-cache" } }),
+    "/assets/*": asset,
+    "/*": shell,
+  };
 }

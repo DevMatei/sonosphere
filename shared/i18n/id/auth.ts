@@ -14,7 +14,6 @@ export default {
   oauthBanned: "Akun ini telah diblokir.",
   continueWith: "Lanjutkan dengan {provider}",
   or: "atau",
-  robotFailed: "Pemeriksaan robot tidak dapat dimuat. Muat ulang halaman dan coba lagi.",
   robotRequired: "Selesaikan pemeriksaan bahwa kamu bukan robot",
   agreement:
     "Dengan membuat akun kamu menyetujui {terms} dan {privacy}, serta mengonfirmasi kamu berusia minimal 13 tahun.",
@@ -70,4 +69,11 @@ export default {
   connectAllow: "Ya, izinkan akses",
   connectCancel: "Tidak, batalkan",
   connectMissingKey: "Tautan ini kehilangan {param}-nya.",
+  resetSentTitle: "Periksa email Anda",
+  usernameRules: "3–15 karakter: huruf, angka, - dan _, dimulai dengan huruf",
+  robotLoading: "Sedang memuat verifikasi manusia...",
+  robotLoadFailed: "Verifikasi manual tidak dapat dimuat.",
+  totpCodeHint:
+    "Masukkan kode 6 digit dari aplikasi otentikator Anda, atau salah satu kode pemulihan yang telah Anda simpan.",
+  requestNewResetLink: "Minta tautan reset baru",
 } satisfies Translation<typeof en>;

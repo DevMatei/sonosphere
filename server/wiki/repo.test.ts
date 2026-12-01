@@ -89,20 +89,20 @@ test("wikiLock returns null for an unlocked item", async () => {
 
 test("wikiHistory pages backwards from the before version", async () => {
   state.rows = [
-    [11, 5, "Fifth", 100, "member"],
-    [10, 4, "Fourth", 90, null],
+    [11, 5, "Fifth", false, 100, "member"],
+    [10, 4, "Fourth", false, 90, null],
   ];
 
   expect(await repo.wikiHistory("artist", 7, 2, 6)).toEqual([
-    { id: 11, version: 5, content: "Fifth", createdAt: 100, author: "member" },
-    { id: 10, version: 4, content: "Fourth", createdAt: 90, author: null },
+    { id: 11, version: 5, content: "Fifth", truncated: false, createdAt: 100, author: "member" },
+    { id: 10, version: 4, content: "Fourth", truncated: false, createdAt: 90, author: null },
   ]);
 
   expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
   expect(query!.sql).toContain('"wikis"."version" <');
   expect(query!.sql).toContain('order by "wikis"."version" desc');
-  expect(query!.params).toEqual(["artist", 7, 6, 2]);
+  expect(query!.params).toEqual([500, 500, "artist", 7, 6, 2]);
 });
 
 test("wikiHistory starts at the newest version when before is omitted", async () => {
@@ -111,7 +111,7 @@ test("wikiHistory starts at the newest version when before is omitted", async ()
   expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
   expect(query!.sql).not.toContain('"wikis"."version" <');
-  expect(query!.params).toEqual(["artist", 7, 2]);
+  expect(query!.params).toEqual([500, 500, "artist", 7, 2]);
 });
 
 test("a new version locks the item, checks the base and inserts the revision", async () => {

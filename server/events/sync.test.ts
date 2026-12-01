@@ -15,7 +15,6 @@ const state = {
   mbCalls: [] as { from: string; to: string; only?: string[] }[],
   mbError: null as Error | null,
   known: [] as string[],
-  listed: [] as unknown[][],
   nextArtist: null as unknown[][] | null,
   theirs: [] as unknown[][],
   sharedCounts: [] as unknown[][],
@@ -31,12 +30,11 @@ const db = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
   const query = sql.toLowerCase();
   if (query.startsWith("delete")) return { rows: [] };
-  if (query.includes('select "mbid" from "artists"')) return { rows: state.known.map((m) => [m]) };
+  if (query.startsWith('select "mbid" from "artists"')) return { rows: state.known.map((mbid) => [mbid]) };
   if (query.includes('select "artists"."id", "artists"."name" from "user_artists"'))
     return { rows: state.nextArtist ?? [] };
   if (query.includes("inner join") && query.includes('"source_id"')) return { rows: state.theirs };
   if (query.includes('select "event_id"') && query.includes("count(*)")) return { rows: state.sharedCounts };
-  if (query.includes('select "id", "sid"')) return { rows: state.listed };
   return { rows: [] };
 });
 
@@ -127,7 +125,6 @@ beforeEach(() => {
   state.mbCalls = [];
   state.mbError = null;
   state.known = [];
-  state.listed = [];
   state.nextArtist = null;
   state.theirs = [];
   state.sharedCounts = [];
@@ -180,9 +177,12 @@ test("the daily sync reads upcoming events and records the run", async () => {
   expect(state.mbCalls[0]!.only).toBeUndefined();
   expect(state.sets.some((s) => s.key === "events-mb-at" && s.ttl === 23 * 3600_000)).toBe(true);
   expect(state.wants).toEqual([{ kind: "artist", ids: [] }]);
+  const removal = state.queries.find((q) => q.sql.includes("WITH removed AS"));
+  expect(removal?.sql).toContain("NOT EXISTS");
+  expect(removal?.params).toEqual(["musicbrainz", 1_699_827_260, []]);
 });
 
-test("past events are only fetched for artists we already know", async () => {
+test("past events are only fetched for the most listened-to local artists", async () => {
   state.known = ["mbid-7"];
   startEventSync();
 
@@ -190,6 +190,7 @@ test("past events are only fetched for artists we already know", async () => {
 
   expect(state.mbCalls).toHaveLength(2);
   expect(state.mbCalls[1]!.only).toEqual(["mbid-7"]);
+  expect(state.queries.some((q) => q.sql.includes('order by "artists"."local_listeners" desc'))).toBe(true);
 });
 
 test("a network failure in the daily sync is quiet", async () => {

@@ -1,0 +1,1 @@
+CREATE INDEX "user_trust_probation_due" ON "user_trust" USING btree ("checked_at","user_id") WHERE "user_trust"."checked_at" is not null and "user_trust"."cleared_at" is null and not "user_trust"."held";

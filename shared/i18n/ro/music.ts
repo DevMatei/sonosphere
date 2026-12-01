@@ -368,4 +368,6 @@ export default {
   searchPlaylists: "Căutare liste de redare",
   noMatchingPlaylists: "Nu există liste de redare corespunzătoare.",
   loadMoreTracks: "Încărcați mai multe melodii",
+  imageOf: "Imaginea {position} din {total}",
+  mainImageOf: "Imaginea {position} din {total}, imaginea principală",
 } satisfies Translation<typeof en>;

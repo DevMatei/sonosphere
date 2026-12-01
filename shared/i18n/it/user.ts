@@ -288,4 +288,8 @@ export default {
   discardDraft: "Buttali via",
   latestScrobbles: "Ultimi scrobble",
   firstLibraryPage: "Prima pagina",
+  artistHistoryLink: {
+    one: "{plays} scrobble di {artist}, apri la cronologia di ascolto",
+    other: "{plays} scrobble di {artist}, apri la cronologia di ascolto",
+  },
 } satisfies Translation<typeof en>;

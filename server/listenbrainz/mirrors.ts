@@ -83,7 +83,7 @@ export async function drainRelayMirrors(): Promise<void> {
     .select()
     .from(relayMirrors)
     .where(and(eq(relayMirrors.ready, true), lte(relayMirrors.nextAt, at), notExists(coolingDown)))
-    .orderBy(asc(relayMirrors.id))
+    .orderBy(asc(relayMirrors.nextAt), asc(relayMirrors.id))
     .limit(20);
   const users = [...Map.groupBy(due, (row) => row.userId)];
   for (let offset = 0; offset < users.length; offset += CONCURRENT_USERS) {

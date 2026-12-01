@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, lt, notExists, sql } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, transact, type Conn } from "../db/client";
 import { spotifyAuth, spotifyLinks, users } from "../db/schema";
+import { notifyWatched } from "../discord/repo";
 
 export type Link = typeof spotifyLinks.$inferSelect;
 type NewLink = typeof spotifyLinks.$inferInsert;
@@ -13,6 +14,19 @@ export async function findLink(userId: number): Promise<Link | null> {
   return link ?? null;
 }
 
+export async function playbackLink(userId: number): Promise<(LinkIdentity & Pick<Link, "broken">) | null> {
+  const [link] = await db
+    .select({
+      userId: spotifyLinks.userId,
+      spotifyId: spotifyLinks.spotifyId,
+      createdAt: spotifyLinks.createdAt,
+      broken: spotifyLinks.broken,
+    })
+    .from(spotifyLinks)
+    .where(eq(spotifyLinks.userId, userId));
+  return link ?? null;
+}
+
 export const sameLink = (a: LinkIdentity, b: LinkIdentity | null) =>
   !!b && a.userId === b.userId && a.spotifyId === b.spotifyId && a.createdAt === b.createdAt;
 
@@ -20,38 +34,52 @@ export const sameLink = (a: LinkIdentity, b: LinkIdentity | null) =>
 export async function saveLink(row: NewLink): Promise<Link> {
   const { userId: _, ...rest } = row;
   const { createdAt, ...set } = rest;
-  const [link] = await db
-    .insert(spotifyLinks)
-    .values(row)
-    .onConflictDoUpdate({
-      target: spotifyLinks.userId,
-      set: { ...set, createdAt: sql`greatest(${createdAt}, ${spotifyLinks.createdAt} + 1)` },
-    })
-    .returning();
-  return link!;
+  return transact(async (tx) => {
+    const [link] = await tx
+      .insert(spotifyLinks)
+      .values(row)
+      .onConflictDoUpdate({
+        target: spotifyLinks.userId,
+        set: { ...set, createdAt: sql`greatest(${createdAt}, ${spotifyLinks.createdAt} + 1)` },
+      })
+      .returning();
+    await notifyWatched(tx, row.userId);
+    return link!;
+  });
 }
 
 export async function updateLink(link: LinkIdentity, set: LinkPatch): Promise<boolean> {
-  const rows = await db
-    .update(spotifyLinks)
-    .set(set)
-    .where(
-      and(
-        eq(spotifyLinks.userId, link.userId),
-        eq(spotifyLinks.spotifyId, link.spotifyId),
-        eq(spotifyLinks.createdAt, link.createdAt)
+  async function update(conn: Conn) {
+    const rows = await conn
+      .update(spotifyLinks)
+      .set(set)
+      .where(
+        and(
+          eq(spotifyLinks.userId, link.userId),
+          eq(spotifyLinks.spotifyId, link.spotifyId),
+          eq(spotifyLinks.createdAt, link.createdAt)
+        )
       )
-    )
-    .returning({ userId: spotifyLinks.userId });
-  return rows.length > 0;
+      .returning({ userId: spotifyLinks.userId });
+    return rows.length > 0;
+  }
+  if (set.broken === undefined) return update(db);
+  return transact(async (tx) => {
+    const changed = await update(tx);
+    if (changed) await notifyWatched(tx, link.userId);
+    return changed;
+  });
 }
 
 export async function dropLink(userId: number): Promise<boolean> {
-  const gone = await db
-    .delete(spotifyLinks)
-    .where(eq(spotifyLinks.userId, userId))
-    .returning({ id: spotifyLinks.userId });
-  return gone.length > 0;
+  return transact(async (tx) => {
+    const gone = await tx
+      .delete(spotifyLinks)
+      .where(eq(spotifyLinks.userId, userId))
+      .returning({ id: spotifyLinks.userId });
+    if (gone.length) await notifyWatched(tx, userId);
+    return gone.length > 0;
+  });
 }
 
 // banned accounts keep their link but are not polled
@@ -89,6 +117,14 @@ export const playingDue = (at: number, limit: number): Promise<Link[]> =>
     .where(and(working(), lt(spotifyLinks.playingAt, at)))
     .orderBy(asc(spotifyLinks.playingAt))
     .limit(limit);
+
+export async function nextPollAt(): Promise<number | null> {
+  const earliest = (column: typeof spotifyLinks.playingAt | typeof spotifyLinks.recentAt) =>
+    db.select({ at: column }).from(spotifyLinks).where(working()).orderBy(asc(column)).limit(1);
+  const [row] = await db.execute<{ at: number | null }>(sql`
+    SELECT least((${earliest(spotifyLinks.playingAt)}), (${earliest(spotifyLinks.recentAt)})) AS at`);
+  return row?.at ?? null;
+}
 
 export async function savePending(row: PendingAuth): Promise<void> {
   await db.insert(spotifyAuth).values(row);

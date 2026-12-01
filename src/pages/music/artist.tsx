@@ -21,7 +21,7 @@ import {
   userUrl,
   useTitle,
 } from "../../lib";
-import { Art, Async, DateRange, Empty, Pager, Section, Tabs, Pane, useRange } from "../../ui/base";
+import { Art, Async, DateRange, Empty, ErrorBox, Pager, Section, Tabs, Pane, useRange } from "../../ui/base";
 import { EventList } from "../../ui/events";
 import { Grid, TrackList, UserList } from "../../ui/lists";
 import { MoreMenu } from "../../ui/more-menu";
@@ -183,7 +183,16 @@ function Overview({ a, base }: { a: ArtistData; base: string }) {
 export function ArtistPage({ tab }: { tab: ArtistTab }) {
   const name = dec(useParams().artist);
   const base = artistUrl(name);
-  const q = useApi<ArtistData>(`/artist${qs({ name })}`);
+  const [sp] = useSearchParams();
+  const range = useRange();
+  const page = Number(sp.get("page")) || 1;
+  const alongside =
+    tab === "tracks"
+      ? artistTracksPath(name, page, range)
+      : tab === "albums"
+        ? artistAlbumsPath(name, page, sp.get("type"))
+        : undefined;
+  const q = useApi<ArtistData>(`/artist${qs({ name })}`, alongside);
   const { me } = useAuth();
   const [adminEdit, setAdminEdit] = useState<AdminEdit | null>(null);
   useTitle(q.error?.status === 404 ? TITLES.notFound : artistTitle(q.data?.name ?? name, tab));
@@ -274,7 +283,8 @@ function ArtistTopTracks({ name, base, initial }: { name: string; base: string; 
   );
 
   let body;
-  if (!overall && q.loading) body = <Spinner page />;
+  if (!overall && q.error) body = <ErrorBox error={q.error} onRetry={q.reload} />;
+  else if (!overall && q.loading) body = <Spinner page />;
   else if (items.length) body = <TrackList items={items} rank={1} count="listeners" showArtist={false} />;
   else body = <Empty>{t("music.noArtistScrobbles", { name })}</Empty>;
 
@@ -291,10 +301,16 @@ function ArtistTopTracks({ name, base, initial }: { name: string; base: string; 
   );
 }
 
+const artistTracksPath = (name: string, page: number, range: ReturnType<typeof useRange>) =>
+  `/artist/tracks${qs({ name, page, ...range })}`;
+
+const artistAlbumsPath = (name: string, page: number, type: string | null) =>
+  `/artist/albums${qs({ name, page, type: type === "singles" ? "singles" : "" })}`;
+
 function ArtistTracks({ name }: { name: string }) {
   const [sp] = useSearchParams();
   const page = Number(sp.get("page")) || 1;
-  const q = useApi<ArtistTracksData>(`/artist/tracks${qs({ name, page, ...useRange() })}`);
+  const q = useApi<ArtistTracksData>(artistTracksPath(name, page, useRange()));
   return (
     <>
       <div className="toolbar">
@@ -317,7 +333,7 @@ function ArtistAlbums({ name }: { name: string }) {
   const [sp, setSp] = useSearchParams();
   const page = Number(sp.get("page")) || 1;
   const type = sp.get("type") === "singles" ? "singles" : "albums";
-  const q = useApi<ArtistAlbumsData>(`/artist/albums${qs({ name, page, type: type === "singles" ? type : "" })}`);
+  const q = useApi<ArtistAlbumsData>(artistAlbumsPath(name, page, type));
   const pick = (v: string) => setSp(v === "singles" ? { type: v } : {});
   return (
     <>

@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { IMPORT_CHUNK } from "../shared/imports";
 import { t } from "./i18n";
 import { importLastfm } from "./lastfm-import";
 
@@ -108,4 +109,52 @@ test("Last.fm rotates an invalid credential once and reads the single-object lov
     n: 0,
     rows: [{ artist: "Band", track: "Song", album: "", timestamp: 1700000000 }],
   });
+});
+
+test("downloads ahead of a slow upload with one waiting chunk and starts only after ordered uploads", async () => {
+  const firstUpload = Promise.withResolvers<void>();
+  const secondPage = Promise.withResolvers<void>();
+  const pages: number[] = [];
+  const chunks: number[] = [];
+  let started = false;
+  const respond = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input), "https://sonosphere.test");
+    if (url.hostname === "ws.audioscrobbler.com") {
+      const page = Number(url.searchParams.get("page"));
+      pages.push(page);
+      return Response.json({
+        recenttracks: {
+          "@attr": { page: String(page), total: String(IMPORT_CHUNK * 3), totalPages: "3", perPage: "1000" },
+          track: Array.from({ length: IMPORT_CHUNK }, () => ({
+            artist: "Fixture",
+            name: `Page ${page}`,
+            date: { uts: "1700000000" },
+          })),
+        },
+      });
+    }
+    if (url.pathname.endsWith("/chunk")) {
+      const { n } = JSON.parse(String(init?.body));
+      chunks.push(n);
+      if (n === 0) await firstUpload.promise;
+    }
+    if (url.pathname.endsWith("/start")) started = true;
+    return Response.json({ job: { id: 9 } });
+  };
+  fetchMock = spyOn(globalThis, "fetch").mockImplementation(Object.assign(respond, { preconnect: fetch.preconnect }));
+  const imported = importLastfm("fixture", "scrobbles", signal(), (done) => {
+    if (done === IMPORT_CHUNK * 2) secondPage.resolve();
+  });
+  try {
+    await secondPage.promise;
+    expect(pages).toEqual([1, 2]);
+    expect(chunks).toEqual([0]);
+    expect(started).toBe(false);
+  } finally {
+    firstUpload.resolve();
+  }
+  await imported;
+  expect(pages).toEqual([1, 2, 3]);
+  expect(chunks).toEqual([0, 1, 2]);
+  expect(started).toBe(true);
 });

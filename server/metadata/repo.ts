@@ -139,6 +139,7 @@ export async function setTrackList(
         id: tracks.id,
         title: tracks.title,
         played,
+        position: albumTracks.position,
       })
       .from(albumTracks)
       .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))
@@ -249,10 +250,11 @@ export async function setTrackList(
       .from(albumTracks)
       .where(and(eq(albumTracks.albumId, albumId), ids.length ? notInArray(albumTracks.trackId, ids) : undefined))
       .orderBy(asc(albumTracks.position));
+    const current = new Map(listed.map((track) => [track.id, track.position]));
     const positions = [
       ...ids.map((trackId, i) => ({ albumId, trackId, position: i + 1 })),
       ...rest.map((r, i) => ({ albumId, trackId: r.id, position: ids.length + i + 1 })),
-    ];
+    ].filter(({ trackId, position }) => current.get(trackId) !== position);
     if (positions.length)
       await tx
         .insert(albumTracks)

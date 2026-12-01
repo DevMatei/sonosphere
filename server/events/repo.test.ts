@@ -4,20 +4,7 @@ import type { EventArtist } from "../../shared/events";
 
 type Query = { sql: string; params: unknown[] };
 
-const eventRow = [
-  12,
-  "Show",
-  "Venue",
-  "Berlin",
-  "Germany",
-  1_700_000_000,
-  "Europe/Berlin",
-  true,
-  "Description",
-  "https://example.test/event",
-  "creator",
-  "user",
-];
+const eventRow = [12, "Show", "Venue", "Berlin", "Germany", 1_700_000_000, "Europe/Berlin", true, "creator", "user"];
 
 const state = {
   queries: [] as Query[],
@@ -107,8 +94,6 @@ test("listEvents adds attendance and line-up to each event", async () => {
       startsAt: 1_700_000_000,
       timezone: "Europe/Berlin",
       timeKnown: true,
-      description: "Description",
-      url: "https://example.test/event",
       creator: "creator",
       source: "user",
       going: 3,
@@ -432,6 +417,7 @@ test("places returns every country without filtering", async () => {
 });
 
 test("places filters cities case-insensitively, caps the list and caches the load", async () => {
+  const suburbs: [string, number, string][] = Array.from({ length: 8 }, (_, i) => [`North Berber ${i}`, 1, "Germany"]);
   state.places = [
     ["Berlin", 4, "Germany"],
     ["Bern", 3, "Switzerland"],
@@ -442,18 +428,26 @@ test("places filters cities case-insensitively, caps the list and caches the loa
     ["Bergen", 1, "Norway"],
     ["Bari", 1, "Italy"],
     ["Bologna", 1, "Italy"],
+    ...suburbs,
+    ["ABC BCD", 1, "Germany"],
+    ["Hall_İST", 1, "Türkiye"],
+    ["Hall İST", 1, "Türkiye"],
   ];
 
-  const cities = await repo.places("city", "ber");
+  const cities = await repo.places("city", "BER");
 
   expect(cities).toEqual([
     { name: "Berlin", count: 4, country: "Germany" },
     { name: "Bern", count: 3, country: "Switzerland" },
     { name: "Bergen", count: 1, country: "Norway" },
+    ...suburbs.slice(0, 5).map(([name, count, country]) => ({ name, count, country })),
   ]);
   expect(state.queries).toHaveLength(1);
 
   expect(await repo.places("city", "mun")).toEqual([{ name: "Munich", count: 1, country: "Germany" }]);
+  expect(await repo.places("city", "abcd")).toEqual([]);
+  expect(await repo.places("city", "all_İST")).toEqual([{ name: "Hall_İST", count: 1, country: "Türkiye" }]);
+  expect(await repo.places("city", "missing")).toEqual([]);
   expect(state.queries).toHaveLength(1);
 });
 

@@ -24,7 +24,7 @@ import { first, norm, now } from "../util";
 import type { TagCount } from "../../shared/tags";
 import { aliasUser } from "../account/usernames";
 import type { LovedTrack, Person, PublicUser, TaggedItem } from "../../shared/users";
-import { appearanceCols, styleCols, userAppearance, withCosmetics } from "./appearance";
+import { appearanceCols, styleCols, userAppearance } from "./appearance";
 
 export type User = typeof users.$inferSelect;
 
@@ -228,6 +228,21 @@ export async function unfollow(followerId: number, followeeId: number): Promise<
   forgetFollowCounts(followerId, followeeId);
 }
 
+export async function followersWatchingListening(followeeIds: number[], viewerIds: number[], profileChanged: boolean) {
+  const rows = await db
+    .selectDistinct({ id: follows.followerId })
+    .from(follows)
+    .innerJoin(users, eq(users.id, follows.followeeId))
+    .where(
+      and(
+        inArray(follows.followeeId, followeeIds),
+        inArray(follows.followerId, viewerIds),
+        profileChanged ? undefined : openListener()
+      )
+    );
+  return rows.map(({ id }) => id);
+}
+
 const followingList = (userId: number) =>
   db
     .select(publicCols)
@@ -244,8 +259,6 @@ const followerList = (userId: number) =>
     .where(and(eq(follows.followeeId, userId), eq(users.banned, false)))
     .orderBy(desc(follows.createdAt), follows.followerId)
     .$dynamic();
-export const followingOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followingList(userId));
-export const followersOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followerList(userId));
 
 const lastPlayQuery = () =>
   db
@@ -456,7 +469,7 @@ export async function taggedBy(userId: number, tagId: number, limit: number, off
     .leftJoin(tracks, and(eq(taggings.itemType, "track"), eq(tracks.id, taggings.itemId)))
     .leftJoin(artist, eq(artist.id, sql`COALESCE(${albums.artistId}, ${tracks.artistId})`))
     .where(filter)
-    .orderBy(desc(taggings.createdAt), taggings.itemType, taggings.itemId)
+    .orderBy(sql`${taggings.createdAt} DESC NULLS LAST`, taggings.itemType, taggings.itemId)
     .limit(limit)
     .offset(offset);
   return { items, total };

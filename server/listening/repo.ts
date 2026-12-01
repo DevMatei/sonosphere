@@ -12,7 +12,6 @@ import {
   inArray,
   isNotNull,
   lt,
-  lte,
   min,
   or,
   sql,
@@ -38,6 +37,7 @@ import {
   trackArtists,
   userAlbums,
   userArtists,
+  userLastScrobbles,
   userTracks,
   users,
 } from "../db/schema";
@@ -230,12 +230,20 @@ type Base = {
   basePlaycount: typeof artists.basePlaycount | typeof albums.basePlaycount | typeof tracks.basePlaycount;
 };
 
-function catalogued(base: Base, byArtists: (ids: number[]) => SQL, x: Tallies, s: Scope, direct?: SQL) {
-  const ids = s.artistId ? [s.artistId] : s.artistIds;
-  const hasAny = or(isNotNull(x.pc), gt(base.baseListeners, 0), gt(base.basePlaycount, 0));
+function catalogueTotals(base: Base, x: Pick<Tallies, "pc" | "ls">) {
   return {
     playcount: sql<number>`${base.basePlaycount} + COALESCE(${x.pc}, 0)`.as("playcount"),
     listeners: sql<number>`${base.baseListeners} + COALESCE(${x.ls}, 0)`.as("listeners"),
+    hasAny: or(isNotNull(x.pc), gt(base.baseListeners, 0), gt(base.basePlaycount, 0)),
+  };
+}
+
+function catalogued(base: Base, byArtists: (ids: number[]) => SQL, x: Tallies, s: Scope, direct?: SQL) {
+  const ids = s.artistId ? [s.artistId] : s.artistIds;
+  const { playcount, listeners, hasAny } = catalogueTotals(base, x);
+  return {
+    playcount,
+    listeners,
     where: and(hasAny, ids && or(byArtists(ids), direct)),
   };
 }
@@ -328,12 +336,14 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true
   };
 }
 
-async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<TopAlbum>> {
+type AlbumWithArtist = TopAlbum & { artistId: number };
+
+async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<AlbumWithArtist>> {
   if (wholeSite(s)) {
     const x = tallies("albums", s);
     const c = catalogued(albums, (ids) => inArray(albums.artistId, ids), x, s, directly(s, "album"));
     const items = db
-      .select({ ...albumCols, playcount: c.playcount, listeners: c.listeners })
+      .select({ ...albumCols, artistId: albums.artistId, playcount: c.playcount, listeners: c.listeners })
       .from(albums)
       .innerJoin(artists, eq(artists.id, albums.artistId))
       .leftJoin(x, eq(x.k, albums.id))
@@ -354,7 +364,7 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true)
     const userId = s.userId ?? 0;
     const w = and(eq(userAlbums.userId, userId), s.artistId ? eq(albums.artistId, s.artistId) : undefined);
     const items = db
-      .select({ ...albumCols, playcount: userAlbums.plays, listeners: sql<number>`1` })
+      .select({ ...albumCols, artistId: albums.artistId, playcount: userAlbums.plays, listeners: sql<number>`1` })
       .from(userAlbums)
       .innerJoin(albums, eq(albums.id, userAlbums.albumId))
       .innerJoin(artists, eq(artists.id, albums.artistId))
@@ -375,7 +385,7 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true)
   }
   const w = within(s, isNotNull(scrobbles.albumId));
   const items = db
-    .select({ ...albumCols, playcount: played, listeners: heardBy })
+    .select({ ...albumCols, artistId: albums.artistId, playcount: played, listeners: heardBy })
     .from(scrobbles)
     .innerJoin(albums, eq(albums.id, scrobbles.albumId))
     .innerJoin(artists, eq(artists.id, albums.artistId))
@@ -977,10 +987,6 @@ export type FriendPlay =
 export async function friendPlays(userIds: number[]): Promise<Map<number, FriendPlay>> {
   const out = new Map<number, FriendPlay>();
   if (!userIds.length) return out;
-  const followed = sql.join(
-    userIds.map((id) => sql`(${id}::int)`),
-    sql`, `
-  );
   const [current, recent] = await Promise.all([
     db
       .select({ userId: playing.userId, ...playSummary })
@@ -988,20 +994,12 @@ export async function friendPlays(userIds: number[]): Promise<Map<number, Friend
       .innerJoin(tracks, eq(tracks.id, playing.trackId))
       .innerJoin(artists, eq(artists.id, tracks.artistId))
       .where(and(inArray(playing.userId, userIds), gt(playing.expiresAt, now()))),
-    db.execute<{ userId: number; title: string; artist: string; playedAt: number }>(sql`
-      SELECT f.user_id AS "userId", track.title AS "title", artist.name AS "artist",
-             play.played_at AS "playedAt"
-      FROM (VALUES ${followed}) AS f(user_id)
-      JOIN LATERAL (
-        SELECT s.track_id, s.played_at
-        FROM ${scrobbles} s
-        WHERE s.user_id = f.user_id
-        ORDER BY s.played_at DESC, s.id DESC
-        LIMIT 1
-      ) play ON true
-      JOIN ${tracks} track ON track.id = play.track_id
-      JOIN ${artists} artist ON artist.id = track.artist_id
-    `),
+    db
+      .select({ userId: userLastScrobbles.userId, ...playSummary, playedAt: userLastScrobbles.playedAt })
+      .from(userLastScrobbles)
+      .innerJoin(tracks, eq(tracks.id, userLastScrobbles.trackId))
+      .innerJoin(artists, eq(artists.id, tracks.artistId))
+      .where(inArray(userLastScrobbles.userId, userIds)),
   ]);
   for (const { userId, ...track } of recent) out.set(userId, { track, nowPlaying: false });
   for (const { userId, ...track } of current) out.set(userId, { track, nowPlaying: true });
@@ -1504,10 +1502,69 @@ export async function recordScrobbles(
   );
 }
 
-/** Oldest first. `tzMin` is the reader's offset from UTC in minutes. */
+/** Nonempty buckets, oldest first (or by hour of day). */
 export async function series(s: Scope, bucket: Bucket, clock: string | number = 0): Promise<SeriesPoint[]> {
   const k = timeBucket(scrobbles.playedAt, bucket, clock).as("k");
-  return db.select({ k, c: count() }).from(scrobbles).where(within(s)).groupBy(sql`1`).orderBy(sql`1`);
+  const grouped = db
+    .select({ k, c: count().as("c") })
+    .from(scrobbles)
+    .where(within(s))
+    .groupBy(sql`1`);
+  const { from, to } = s;
+  if ((bucket !== "day" && bucket !== "month") || !from || !to || to >= FOREVER || !s.userId) {
+    return grouped.orderBy(sql`1`);
+  }
+  if (from >= to) return [];
+
+  const step = bucket === "day" ? "1 day" : "1 month";
+  const format = bucket === "day" ? "YYYY-MM-DD" : "YYYY-MM";
+  const utc = (seconds: number) => sql`to_timestamp(${seconds}) AT TIME ZONE 'UTC'`;
+  const first = typeof clock === "string" ? sql`${utc(from)} - interval '1 day'` : utc(from + clock);
+  const last = typeof clock === "string" ? sql`${utc(to - 1)} + interval '1 day'` : utc(to - 1 + clock);
+  const start =
+    typeof clock === "string"
+      ? sql`boundary AT TIME ZONE ${clock}`
+      : sql`(boundary - ${clock}::int * interval '1 second') AT TIME ZONE 'UTC'`;
+  // If a clock change can move a boundary, a bucket may start twice or not at all.
+  const safe =
+    typeof clock === "string"
+      ? sql`NOT EXISTS (
+          SELECT 1 FROM starts
+          CROSS JOIN LATERAL (
+            SELECT abs(EXTRACT(EPOCH FROM (
+              ((utc + interval '25 hours') AT TIME ZONE ${clock})
+              - ((utc - interval '25 hours') AT TIME ZONE ${clock}) - interval '50 hours'
+            ))) * interval '1 second' AS shift
+          ) offsets
+          WHERE ((utc + shift) AT TIME ZONE ${clock})
+              - ((utc - shift - interval '1 second') AT TIME ZONE ${clock})
+              <> 2 * shift + interval '1 second'
+        )`
+      : sql`true`;
+  const filter = within(s, sql`${scrobbles.playedAt} >= ranges.start_at`, sql`${scrobbles.playedAt} < ranges.end_at`);
+  return db.execute<SeriesPoint>(sql`
+    WITH starts AS MATERIALIZED (
+      SELECT boundary, ${start} AS utc
+      FROM generate_series(
+        date_trunc(${bucket}, ${first}),
+        date_trunc(${bucket}, ${last}) + ${step}::interval,
+        ${step}::interval
+      ) AS boundaries(boundary)
+    ), ranges AS (
+      SELECT to_char(boundary, ${format}) AS k, extract(epoch FROM utc)::bigint AS start_at,
+        lead(extract(epoch FROM utc)::bigint) OVER (ORDER BY boundary) AS end_at
+      FROM starts
+    ), fast AS (SELECT ${safe} AS enabled)
+    SELECT k, c FROM ranges
+    CROSS JOIN LATERAL (
+      SELECT count(*) AS c FROM ${scrobbles} WHERE ${filter}
+    ) AS counts
+    WHERE (SELECT enabled FROM fast) AND c > 0
+    UNION ALL
+    SELECT k, c FROM (${grouped}) AS grouped
+    WHERE NOT (SELECT enabled FROM fast)
+    ORDER BY k
+  `);
 }
 
 export async function streakSummary(userId: number, clock: string | number) {
@@ -1826,9 +1883,9 @@ async function rebuildTallies(conn: Conn = db, run: TxRunner = transactRetry): P
       sql`, `
     )})`;
     await run(async (tx) => {
-      // The same advisory lock scrobble writes take in shared mode: a chunk never races ingestion, but the
-      // tables stay open to readers and the next chunk waits for no full-table lock.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${SCROBBLE_CHANGE_LOCK})`);
+      // Not every scrobble write takes the change lock, so only a table lock keeps a chunk from racing them; it still
+      // lets readers through.
+      await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
       await tx.delete(userArtists).where(inArray(userArtists.userId, chunk));
       await tx.execute(sql`
         INSERT INTO ${userArtists} (user_id, artist_id, plays)
@@ -2330,70 +2387,55 @@ export async function topArtistsWithoutTotal(s: Scope, limit = 50, offset = 0): 
   return items;
 }
 
-export async function topAlbumsWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<TopAlbum[]> {
+export async function topAlbumsWithoutTotal(s: Scope, limit = 50, offset = 0): Promise<AlbumWithArtist[]> {
   const { items } = await topAlbumsRows(s, limit, offset, false);
   wantBare("album", items, (r) => r.id);
   return items;
 }
 
 export async function topAlbums(s: Scope, limit = 50, offset = 0): Promise<TopList<TopAlbum>> {
-  const r = await topAlbumsRows(s, limit, offset);
-  wantBare("album", r.items, (r) => r.id);
-  return r;
+  const { items, total } = await topAlbumsRows(s, limit, offset);
+  wantBare("album", items, (r) => r.id);
+  return { items: items.map(({ artistId: _, ...album }) => album), total };
 }
 
-/** Each artist's best albums in one pass, ranked and cut per artist. */
 export async function topAlbumsByArtist(artistIds: number[], limit = 4): Promise<Map<number, TopAlbum[]>> {
   const byArtist = new Map<number, TopAlbum[]>();
-  if (!artistIds.length) return byArtist;
-  const s: Scope = { artistIds, global: true };
-  const x = tallies("albums", s);
-  const c = catalogued(albums, (ids) => inArray(albums.artistId, ids), x, s);
-  const pool = db.$with("album_pool").as(
-    db
-      .select({
-        artistId: albums.artistId,
-        ...albumCols,
-        image: albumCols.image.as("image"),
-        playcount: c.playcount,
-        listeners: c.listeners,
-      })
-      .from(albums)
-      .innerJoin(artists, eq(artists.id, albums.artistId))
-      .leftJoin(x, eq(x.k, albums.id))
-      .where(c.where)
-  );
-  const ranked = db.$with("ranked_album_pool").as(
-    db
-      .select({
-        artistId: pool.artistId,
-        id: pool.id,
-        title: pool.title,
-        image: pool.image,
-        artist: pool.artist,
-        playcount: pool.playcount,
-        listeners: pool.listeners,
-        rank: sql<number>`row_number() OVER (
-          PARTITION BY ${pool.artistId}
-          ORDER BY ${pool.listeners} DESC, ${pool.playcount} DESC, ${pool.title}, ${pool.id}
-        )`.as("rank"),
-      })
-      .from(pool)
-  );
-  const rows = await db
-    .with(pool, ranked)
+  if (!artistIds.length || limit <= 0) return byArtist;
+  const x = db
+    .select({ ls: count().as("ls"), pc: sql<number>`SUM(${userAlbums.plays})`.as("pc") })
+    .from(userAlbums)
+    .where(eq(userAlbums.albumId, albums.id))
+    .as("x");
+  const { playcount, listeners, hasAny } = catalogueTotals(albums, x);
+  const top = db
     .select({
-      artistId: ranked.artistId,
-      id: ranked.id,
-      title: ranked.title,
-      image: ranked.image,
-      artist: ranked.artist,
-      playcount: ranked.playcount,
-      listeners: ranked.listeners,
+      id: albumCols.id,
+      title: albumCols.title,
+      image: albumCols.image.as("image"),
+      playcount,
+      listeners,
     })
-    .from(ranked)
-    .where(lte(ranked.rank, limit))
-    .orderBy(asc(ranked.artistId), asc(ranked.rank));
+    .from(albums)
+    .innerJoinLateral(x, sql`true`)
+    .where(and(eq(albums.artistId, artists.id), hasAny))
+    .orderBy(desc(listeners), desc(playcount), albums.title, albums.id)
+    .limit(limit)
+    .as("top");
+  const rows = await db
+    .select({
+      artistId: artists.id,
+      id: top.id,
+      title: top.title,
+      image: top.image,
+      artist: albumCols.artist,
+      playcount: top.playcount,
+      listeners: top.listeners,
+    })
+    .from(artists)
+    .innerJoinLateral(top, sql`true`)
+    .where(inArray(artists.id, artistIds))
+    .orderBy(artists.id, desc(top.listeners), desc(top.playcount), top.title, top.id);
   for (const { artistId, ...album } of wantBare("album", rows, (r) => r.id)) {
     const list = byArtist.get(artistId);
     if (list) list.push(album);

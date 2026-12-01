@@ -22,5 +22,5 @@ export const EMAIL_MODES = [
   ["weekly", "Weekly digest"],
   ["off", "Never"],
 ] as const;
-export type NotificationsRead = { ok: true };
+export type NotificationsRead = { ok: true; unread: number };
 import type { UserAppearance } from "./username-fonts";

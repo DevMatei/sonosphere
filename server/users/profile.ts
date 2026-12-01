@@ -7,7 +7,7 @@ import { taste } from "../recommend/service";
 import { getJson, setJson } from "../kv";
 import { now } from "../util";
 import * as repo from "./repo";
-import { appearanceFor } from "./appearance";
+import { cosmeticsFor, userAppearance } from "./appearance";
 import { canSee, canSeeCharts } from "./service";
 import type { ProfileCore, ProfileDetails, UserArtistLibrary, WeekCount } from "../../shared/users";
 import type { UserAppearance } from "../../shared/username-fonts";
@@ -32,10 +32,10 @@ async function profileHeader(u: repo.User, open: boolean): Promise<ProfileHeader
   const key = `profile-header:${u.id}:${open ? "open" : "locked"}`;
   const cached = await getJson<ProfileHeader>(key);
   if (cached) return cached;
-  const [stats, counts, appearance] = await Promise.all([
+  const [stats, counts, equipped] = await Promise.all([
     open ? listening.counts({ userId: u.id }) : { playcount: 0, artists: 0, albums: 0, tracks: 0 },
     repo.profileCounts(u.id),
-    appearanceFor(u.id),
+    cosmeticsFor([u.id]),
   ]);
   const header: ProfileHeader = {
     playcount: stats.playcount,
@@ -47,7 +47,7 @@ async function profileHeader(u: repo.User, open: boolean): Promise<ProfileHeader
     following: counts.following,
     shoutCount: counts.shouts,
     journalCount: counts.journals,
-    ...appearance,
+    ...userAppearance({ ...u, cosmetics: equipped.get(u.id) ?? [] }),
   };
   await setJson(key, header, HEADER_CACHE_MS);
   return header;

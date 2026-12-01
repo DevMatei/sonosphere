@@ -8,6 +8,7 @@ const state = {
 };
 
 const tx = drizzle(async (sql) => {
+  if (sql.includes("pg_notify")) return { rows: [] };
   if (sql.includes("for update")) {
     state.events.push("lock");
     return { rows: state.user ? [[state.user.passwordHash]] : [] };

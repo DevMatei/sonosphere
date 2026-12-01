@@ -41,7 +41,6 @@ const state = {
   senders: [] as unknown[][],
   counts: [] as unknown[][],
   top: 0,
-  unreadSince: [] as unknown[][],
   longest: [] as unknown[][],
   equipped: [] as unknown[][],
   updated: [] as unknown[][],
@@ -51,6 +50,7 @@ const state = {
   executeRows: [] as unknown[],
   removed: false,
   reportMessage: null as unknown[][] | null,
+  reportBatch: [] as unknown[][],
   near: [] as unknown[][],
   peopleNames: [] as unknown[][],
 };
@@ -72,7 +72,6 @@ const db = drizzle(async (sql, params) => {
   if (query.startsWith("delete")) return { rows: [] };
   if (query.includes("unnest(")) return { rows: state.executeRows };
   if (query.includes('from "user_equipped"')) return { rows: state.equipped };
-  if (query.includes('"dm_group_messages"."sender_id", count(*)')) return { rows: state.unreadSince };
   if (query.includes('select "group_id", "unread" from "dm_group_members"')) return { rows: state.counts };
   if (query.includes('select "group_id", count(*)')) return { rows: state.counts };
   if (query.includes("count(*)")) return { rows: state.counts };
@@ -86,6 +85,7 @@ const db = drizzle(async (sql, params) => {
   if (query.includes("for update")) return { rows: state.lock ? [[1]] : [] };
   if (query.includes('"users"."username"') && query.includes('from "dm_group_members"') && !query.includes("order by"))
     return { rows: state.peopleNames };
+  if (query.includes("join lateral") && query.includes('"report_message"')) return { rows: state.reportBatch };
   if (query.includes('"dm_groups"."title"') && query.includes('from "dm_group_messages"'))
     return { rows: state.reportMessage ?? [] };
   if (query.includes('from "dm_group_members"') && query.includes('inner join "users"')) {
@@ -104,7 +104,11 @@ const db = drizzle(async (sql, params) => {
   if (query.includes('from "dm_groups"') && query.includes("inner join")) return { rows: state.groupFor };
   if (query.includes('from "dm_groups"')) return { rows: state.group ? [state.group] : [] };
   if (query.includes('from "dm_group_messages"') && query.includes("inner join") && query.includes("order by")) {
-    if (query.includes("asc")) return { rows: state.near };
+    if (query.includes("between")) {
+      const [, from, to, limit] = params as number[];
+      const within = state.near.filter(([id]) => Number(id) >= from! && Number(id) <= to!);
+      return { rows: (query.includes(" desc") ? within.reverse() : within).slice(0, limit) };
+    }
     return { rows: state.messages };
   }
   if (query.includes('from "dm_group_messages"')) return { rows: state.message ?? [] };
@@ -140,7 +144,6 @@ beforeEach(() => {
   state.senders = [];
   state.counts = [];
   state.top = 0;
-  state.unreadSince = [];
   state.longest = [];
   state.equipped = [];
   state.updated = [];
@@ -230,17 +233,20 @@ test("listGroups pages a viewer's groups by the last message", async () => {
   expect(query!.params).toEqual([7, 500, 20]);
 });
 
-test("contacts are the people in accepted conversations only", async () => {
-  state.contacts = [[8, "peer", "Peer", null, false, "everyone"]];
+test("contacts query only offers eligible people in accepted conversations", async () => {
+  state.contacts = [[8, "peer", "Peer", null]];
 
-  const contacts = await repo.contacts(7);
+  const contacts = await repo.contacts(7, [9], false);
 
-  expect(contacts[0]).toMatchObject({ id: 8, username: "peer", banned: false, dmPolicy: "everyone" });
+  expect(contacts[0]).toMatchObject({ id: 8, username: "peer" });
   const [query] = state.queries;
   expect(query!.sql).toContain('"dm_threads"."status" =');
   expect(query!.sql).toContain('"users"."image_id"');
   expect(query!.sql).toContain("limit");
-  expect(query!.params).toEqual([7, 7, 7, "active", 200]);
+  expect(query!.sql).toContain('from "blocks"');
+  expect(query!.sql).toContain('from "follows"');
+  expect(query!.params).toContain("following");
+  expect(query!.params).toContain(9);
   expect(state.queries).toHaveLength(1);
 });
 
@@ -341,20 +347,6 @@ test("unreadGroupsFor maps the grouped rows", async () => {
     ])
   );
   expect(state.queries[0]!.params).toEqual([[7, 8]]);
-});
-
-test("unreadSince sums the senders and their lines", async () => {
-  state.unreadSince = [
-    [7, 2],
-    [8, 3],
-  ];
-
-  expect(await repo.unreadSince(7, 100)).toEqual({ messages: 5, people: 2 });
-
-  const [query] = state.queries;
-  expect(query!.sql).toContain('"dm_group_messages"."created_at" >');
-  expect(query!.sql).toContain('"dm_group_messages"."event" is null');
-  expect(query!.params).toEqual([7, 7, 100]);
 });
 
 test("topMessageId returns the newest id or zero", async () => {
@@ -504,9 +496,22 @@ test("handOffGroupsTx moves groups to an heir and deletes ones nobody inherited"
   expect(state.queries).toHaveLength(2);
   expect(state.queries[0]!.sql).toContain('update "dm_groups"');
   expect(state.queries[0]!.sql).toContain("coalesce(");
-  expect(state.queries[0]!.params).toEqual([7, 7]);
+  expect(state.queries[0]!.params).toEqual([7, 1, 7]);
   expect(state.queries[1]!.sql).toContain('delete from "dm_groups"');
   expect(state.queries[1]!.params).toEqual([7]);
+});
+
+test("group handoff skips all departing members when choosing the longest-standing heir", async () => {
+  await repo.handOffGroupsForUsersTx(db as never, [7, 8]);
+
+  const [handoff, remove] = state.queries;
+  expect(state.queries).toHaveLength(2);
+  expect(handoff!.sql).toContain('"dm_group_members"."group_id" = "dm_groups"."id"');
+  expect(handoff!.sql).toContain('"dm_group_members"."user_id" not in');
+  expect(handoff!.sql).toContain('order by "dm_group_members"."joined_at" asc, "dm_group_members"."user_id" asc');
+  expect(handoff!.params).toEqual([7, 8, 1, 7, 8]);
+  expect(remove!.sql).toStartWith('delete from "dm_groups"');
+  expect(remove!.params).toEqual([7, 8]);
 });
 
 test("addMessageTx inserts the line, moves the group and marks the sender read", async () => {
@@ -571,6 +576,7 @@ test("reportedMessageTx builds a group report with event lines and members", asy
     [7, 3, 7, "first", null, 107, null, null, "member"],
     [8, 3, 7, "started the group", "created", 108, null, null, "member"],
     [9, 3, 8, "reported", null, 109, null, null, "other"],
+    [10, 3, 7, "next", null, 110, null, null, "member"],
   ];
   state.peopleNames = [
     [7, "member"],
@@ -582,15 +588,40 @@ test("reportedMessageTx builds a group report with event lines and members", asy
     author: "other",
     participants: [7, 8],
     threadId: 3,
-    text: "reported\n\n--- conversation around it ---\nmember: first\n(started the group)\n>> other: reported",
+    text: "reported\n\n--- conversation around it ---\nmember: first\n(started the group)\n>> other: reported\nmember: next",
     where: 'Message in "Band" with member, other',
     link: null,
   });
 
   const peopleQuery = state.queries.find((q) => q.sql.includes('"dm_group_members"."user_id", "users"."username"'));
   expect(peopleQuery!.params).toEqual([3]);
+  const nearby = state.queries.filter(({ sql }) => sql.includes("between"));
+  expect(nearby.map(({ params }) => params)).toEqual([
+    [3, -191, 8, 5],
+    [3, 10, 209, 5],
+  ]);
 });
 
 test("reportedMessageTx returns null for a missing or event line", async () => {
   expect(await repo.reportedMessageTx(db as never, 9)).toBeNull();
+});
+
+test("reportedMessagesTx keeps group transcripts separate and includes isolated targets", async () => {
+  state.reportBatch = [
+    [9, 3, 8, "Jo", "reported", "Band", 8, "started the group", "created", "Sam"],
+    [9, 3, 8, "Jo", "reported", "Band", 10, "next", null, "Sam"],
+    [20, 4, 7, "Sam", "alone", "", null, null, null, null],
+  ];
+  state.peopleNames = [
+    [3, 7, "Sam"],
+    [3, 8, "Jo"],
+    [4, 7, "Sam"],
+  ];
+
+  const found = await repo.reportedMessagesTx(db as never, [9, 20]);
+  expect(found.get(9)?.text).toContain("(started the group)\n>> Jo: reported\nSam: next");
+  expect(found.get(20)?.text).toContain(">> Sam: alone");
+  expect(found.get(20)?.participants).toEqual([7]);
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[0]!.params).toEqual([5, 5, 9, 20]);
 });

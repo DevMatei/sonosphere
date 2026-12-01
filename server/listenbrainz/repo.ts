@@ -252,19 +252,21 @@ export async function topListeners(where: SQL, from: number, to: number, limit: 
     eq(users.banned, false)
   );
   const plays = count().as("plays");
-  const items = await db
-    .select({ username: users.username, plays })
-    .from(scrobbles)
-    .innerJoin(users, eq(users.id, scrobbles.userId))
-    .where(w)
-    .groupBy(users.id)
-    .orderBy(desc(plays))
-    .limit(limit);
-  const [t] = await db
-    .select({ plays: count(), people: sql<number>`count(DISTINCT ${scrobbles.userId})::int` })
-    .from(scrobbles)
-    .innerJoin(users, eq(users.id, scrobbles.userId))
-    .where(w);
+  const [items, [t]] = await Promise.all([
+    db
+      .select({ username: users.username, plays })
+      .from(scrobbles)
+      .innerJoin(users, eq(users.id, scrobbles.userId))
+      .where(w)
+      .groupBy(users.id)
+      .orderBy(desc(plays))
+      .limit(limit),
+    db
+      .select({ plays: count(), people: sql<number>`count(DISTINCT ${scrobbles.userId})::int` })
+      .from(scrobbles)
+      .innerJoin(users, eq(users.id, scrobbles.userId))
+      .where(w),
+  ]);
   return { items, plays: t?.plays ?? 0, people: t?.people ?? 0 };
 }
 

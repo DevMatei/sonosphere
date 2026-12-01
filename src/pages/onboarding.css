@@ -40,16 +40,6 @@
 .ob-stars i {
   position: absolute;
   background: #fff;
-  animation: ob-twinkle var(--t) ease-in-out var(--d) infinite;
-}
-@keyframes ob-twinkle {
-  0%,
-  100% {
-    opacity: 0.12;
-  }
-  50% {
-    opacity: 0.7;
-  }
 }
 @keyframes ob-fade {
   from {
@@ -76,22 +66,11 @@
   top: 33%;
   transform: scale(0.72);
 }
-@property --ob-a {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
 .ob-orbit {
   position: absolute;
   inset: 0;
   transform: rotate(-22deg);
   perspective: 2400px;
-  animation: ob-float 8s ease-in-out infinite;
-}
-@keyframes ob-float {
-  50% {
-    translate: 0 -10px;
-  }
 }
 .ob-plane {
   position: absolute;
@@ -145,9 +124,6 @@
   width: 60px;
   height: 60px;
   transform: rotate(var(--ob-a)) translateX(270px) rotate(calc(-1 * var(--ob-a))) rotateX(-67.8deg) rotate(22deg);
-  animation:
-    ob-spin 36s linear var(--delay) infinite,
-    ob-depth 36s linear var(--delay) infinite;
 }
 .ob-sat img {
   display: block;
@@ -169,24 +145,6 @@
   to {
     opacity: 0;
     scale: 0.4;
-  }
-}
-@keyframes ob-spin {
-  to {
-    --ob-a: 360deg;
-  }
-}
-@keyframes ob-depth {
-  0%,
-  50%,
-  100% {
-    filter: brightness(0.85);
-  }
-  25% {
-    filter: brightness(1);
-  }
-  75% {
-    filter: brightness(0.55);
   }
 }
 .ob-burst i {
@@ -504,13 +462,12 @@
   gap: 8px;
   margin-top: 24px;
   padding: 20px;
-  background: var(--ob-paper);
-  color: var(--ob-ink);
-  color-scheme: light;
+  background: var(--card);
+  color: var(--ink);
 }
 .ob-import .ob-eyebrow {
   margin: 0;
-  color: #45413a;
+  color: var(--ink-2);
 }
 .ob-import .ob-eyebrow + .ob-import-row + .ob-eyebrow {
   margin-top: 14px;
@@ -529,7 +486,7 @@
 }
 .ob .ob-import-row p {
   margin: 0;
-  color: #45413a;
+  color: var(--ink-2);
   font-size: 15px;
 }
 

@@ -118,19 +118,21 @@ export async function taggedArtists(tagId: number, limit: number): Promise<Tagge
       ORDER BY weight DESC
       FETCH FIRST (${limit}) ROWS WITH TIES
     )
+    , ranked AS (
+      SELECT ${artists.id}, candidates.weight, ${artists.baseListeners} + ${artists.localListeners} AS listeners
+      FROM candidates
+      JOIN ${artists} ON ${artists.id} = candidates.id
+      ORDER BY candidates.weight DESC, listeners DESC, ${artists.id}
+      LIMIT ${limit}
+    )
     SELECT ${artists.id}, ${artists.name}, ${artists.imageId} AS image,
-      candidates.weight AS "tagCount",
-      ${artists.baseListeners} + totals.listeners AS listeners,
-      ${artists.basePlaycount} + totals.plays AS playcount
-    FROM candidates
-    JOIN ${artists} ON ${artists.id} = candidates.id
-    CROSS JOIN LATERAL (
-      SELECT COUNT(*) AS listeners, COALESCE(SUM(${userArtists.plays}), 0) AS plays
-      FROM ${userArtists}
-      WHERE ${userArtists.artistId} = candidates.id
-    ) AS totals
-    ORDER BY candidates.weight DESC, listeners DESC, ${artists.id}
-    LIMIT ${limit}
+      ranked.weight AS "tagCount", ranked.listeners,
+      ${artists.basePlaycount} + COALESCE(SUM(${userArtists.plays}), 0) AS playcount
+    FROM ranked
+    JOIN ${artists} ON ${artists.id} = ranked.id
+    LEFT JOIN ${userArtists} ON ${userArtists.artistId} = ranked.id
+    GROUP BY ${artists.id}, ranked.weight, ranked.listeners
+    ORDER BY ranked.weight DESC, ranked.listeners DESC, ${artists.id}
   `);
 }
 
@@ -191,14 +193,35 @@ export async function matchingTags(q: string, limit: number): Promise<TagCount[]
 }
 
 export async function recentTags(userId: number, limit: number): Promise<TagCount[]> {
-  return db
-    .select({ name: tags.name, count: tags.useCount })
-    .from(taggings)
-    .innerJoin(tags, eq(tags.id, taggings.tagId))
-    .where(eq(taggings.userId, userId))
-    .groupBy(tags.id)
-    .orderBy(desc(sql`MAX(${taggings.createdAt})`))
-    .limit(limit);
+  // Walk the index from the last match so skipped taggings are never scanned again.
+  return db.execute<TagCount>(sql`
+    WITH RECURSIVE recent(tag_id, created_at, seen) AS (
+      (
+        SELECT ${taggings.tagId}, ${taggings.createdAt}, ARRAY[${taggings.tagId}]
+        FROM ${taggings}
+        WHERE ${taggings.userId} = ${userId}
+        ORDER BY ${taggings.createdAt} DESC, ${taggings.tagId} DESC
+        LIMIT LEAST(${limit}, 1)
+      )
+      UNION ALL
+      SELECT next.tag_id, next.created_at, array_append(recent.seen, next.tag_id)
+      FROM recent
+      CROSS JOIN LATERAL (
+        SELECT ${taggings.tagId}, ${taggings.createdAt}
+        FROM ${taggings}
+        WHERE ${taggings.userId} = ${userId}
+          AND (${taggings.createdAt}, ${taggings.tagId}) < (recent.created_at, recent.tag_id)
+          AND ${taggings.tagId} <> ALL(recent.seen)
+        ORDER BY ${taggings.createdAt} DESC, ${taggings.tagId} DESC
+        LIMIT 1
+      ) AS next
+      WHERE cardinality(recent.seen) < ${limit}
+    )
+    SELECT ${tags.name}, ${tags.useCount} AS count
+    FROM recent
+    JOIN ${tags} ON ${tags.id} = recent.tag_id
+    ORDER BY recent.created_at DESC, recent.tag_id DESC
+  `);
 }
 
 export async function popularTags(limit: number): Promise<TagCount[]> {

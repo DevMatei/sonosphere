@@ -149,4 +149,6 @@ export default {
   edited: "ערוך",
   editPost: "ערוך את ההודעה שלך",
   saveEdit: "שמור",
+  earlierFailed: "לא ניתן היה לטעון את ההודעות הקודמות.",
+  newMessagesBelow: "הודעות חדשות מופיעות למטה",
 } satisfies Translation<typeof en>;

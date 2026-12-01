@@ -169,4 +169,6 @@ export default {
   edited: "отредактировано",
   editPost: "Изменить своё сообщение",
   saveEdit: "Сохранить",
+  earlierFailed: "Не удалось загрузить предыдущие сообщения.",
+  newMessagesBelow: "Новые сообщения ниже",
 } satisfies Translation<typeof en>;

@@ -105,3 +105,9 @@ test("conversation head links to the profile and shows the real name", () => {
   expect($(".dm-who").text()).toContain("bob");
   expect($(".dm-who").text()).toContain("Bob");
 });
+
+test("a failed load of earlier messages is announced with a retry", () => {
+  const failed = render(<Older more older={false} failed loadOlder={() => {}} />);
+  expect(failed(".dm-older [role='alert']").text()).toBe(t("messages.earlierFailed"));
+  expect(failed(".dm-older button").text()).toBe(t("common.tryAgain"));
+});

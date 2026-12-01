@@ -99,7 +99,8 @@ const state = {
   lastMessages: [] as GroupMessage[],
   unread: new Map<number, number>(),
   listGroups: [] as { group: Group; member: Member }[],
-  contacts: [] as (DmUser & { banned: boolean; dmPolicy: string })[],
+  contacts: [] as DmUser[],
+  contactCalls: [] as [number, number[], boolean][],
   hasActiveThread: true,
   mentionedBy: [] as number[],
   messages: [] as GroupMessage[],
@@ -257,7 +258,10 @@ mock.module("./groups.repo", () => ({
   lastMessages: async () => state.lastMessages,
   unreadByGroup: async () => state.unread,
   listGroups: async () => state.listGroups,
-  contacts: async () => state.contacts,
+  contacts: async (id: number, members: number[], admin: boolean) => {
+    state.contactCalls.push([id, members, admin]);
+    return state.contacts;
+  },
   hasActiveThread: async () => state.hasActiveThread,
   activeThreadPeers: async (_userId: number, ids: number[]) => new Set(state.hasActiveThread ? ids : []),
   blockedPairs: async (ids: number[]) =>
@@ -334,6 +338,7 @@ beforeEach(() => {
   state.unread = new Map([[3, 2]]);
   state.listGroups = [{ group: group(), member: membership(7) }];
   state.contacts = [];
+  state.contactCalls = [];
   state.hasActiveThread = true;
   state.mentionedBy = [];
   state.messages = [];
@@ -404,10 +409,7 @@ test("list keeps membership lines but drops lines from a blocked sender", async 
 });
 
 test("candidates excludes current members and people who cannot be messaged", async () => {
-  state.contacts = [
-    { ...person(8, "other"), banned: false, dmPolicy: "requests" },
-    { ...person(9, "third"), banned: false, dmPolicy: "requests" },
-  ];
+  state.contacts = [person(9, "third")];
   state.members = [
     { ...person(7, "me"), groupId: 3 },
     { ...person(8, "other"), groupId: 3 },
@@ -418,6 +420,7 @@ test("candidates excludes current members and people who cannot be messaged", as
 
   expect(result.users).toEqual([person(9, "third")]);
   expect(result.size).toBe(10);
+  expect(state.contactCalls).toEqual([[7, [7, 8], false]]);
 });
 
 test("candidates refuses a group the viewer is not in", async () => {

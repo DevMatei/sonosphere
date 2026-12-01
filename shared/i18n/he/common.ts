@@ -257,4 +257,5 @@ export default {
   home: "דף הבית",
   mainNavigation: "ראשי",
   sonosphereHome: "דף הבית של Sonosphere",
+  moreNavigation: "עמודים נוספים",
 } satisfies Translation<typeof en>;

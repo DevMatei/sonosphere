@@ -25,6 +25,7 @@ const state = {
   topTracks: { items: [] as unknown[] },
   calls: [] as string[],
   leases: [] as { key: string; ttl: number }[],
+  cards: new Map<string, unknown>(),
 };
 
 mock.module("../auth/session", () => ({
@@ -39,6 +40,10 @@ mock.module("../site/roles", () => ({
 }));
 mock.module("../site/audit", () => ({ audit: async () => {} }));
 mock.module("../kv", () => ({
+  getJson: async (key: string) => state.cards.get(key) ?? null,
+  setJson: async (key: string, value: unknown) => {
+    state.cards.set(key, value);
+  },
   exclusive: async (key: string, ttl: number, job: () => Promise<unknown>) => {
     state.calls.push(key);
     state.leases.push({ key, ttl });
@@ -115,11 +120,11 @@ afterAll(() => {
   (Bun as unknown as { spawn: typeof Bun.spawn }).spawn = realSpawn;
 });
 
-const request = (path: string, method = "GET", body?: Record<string, unknown>) =>
+const request = (path: string, method = "GET", body?: Record<string, unknown>, accept = "application/json") =>
   router.handle(
     new Request(`https://sonosphere.test${path}`, {
       method,
-      headers: body ? { "content-type": "application/json", accept: "application/json" } : undefined,
+      headers: body ? { "content-type": "application/json", accept } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     })
   );
@@ -146,6 +151,7 @@ const item = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
+  state.cards.clear();
   state.user = member;
   state.target = member;
   state.requireError = null;
@@ -296,6 +302,23 @@ test("a completed album chart returns the rendered image and names", async () =>
   expect(cells[1]).toMatchObject({ top: "Blur", bottom: null, plays: "12 plays", image: null, censored: true });
 });
 
+test("chart responses include binary JPEG and metadata when requested", async () => {
+  state.gatherResult = { status: "Ok", items: [item()] };
+  const response = await request("/api/charts", "POST", chart(), "multipart/form-data");
+  expect(response.status).toBe(200);
+  const form = await response.formData();
+  const image = form.get("image") as File;
+  expect(image.type).toBe("image/jpeg");
+  expect(await image.text()).toBe("hi");
+  expect(JSON.parse(form.get("chart") as string)).toEqual({
+    status: "Ok",
+    width: 1280,
+    height: 640,
+    drawn: 1,
+    names: [{ artist: "Radio Head", album: "OK Computer" }],
+  });
+});
+
 test("chart thumbnails are reused across renders", async () => {
   state.gatherResult = { status: "Ok", items: [item({ image: "thumb-cache" })] };
 
@@ -433,6 +456,9 @@ test("a year card is a downloadable PNG built from the year's listening", async 
   expect(tracks[0]!.image).toBe(Buffer.from([1, 2, 3]).toString("base64"));
   expect(tracks[1]!.image).toBeNull();
   expect(state.pictures).toEqual(["artist-cover:full", "track-cover:small"]);
+  const repeat = await request("/api/user/year-card?name=ada&year=2024");
+  expect(Buffer.from(await repeat.arrayBuffer())).toEqual(Buffer.from("png-bytes"));
+  expect(state.spawns).toHaveLength(1);
 });
 
 test("year cards reject malformed years, private listeners and rate limits", async () => {

@@ -1,4 +1,4 @@
-import type { Session } from "./auth";
+import type { Me } from "./auth";
 import type { PlaybackSource } from "./playback";
 import type { ProfileLink } from "./profile-links";
 import type { UsernameFont } from "./username-fonts";
@@ -22,10 +22,14 @@ export type ProfileEdit = {
   emailNotify?: string;
   emailMuted?: string[];
   theme?: string;
+  locale?: Me["locale"];
   playbackOrder?: PlaybackSource[];
 };
-export type ProfileSaved = Session;
+export type ProfileSaved = {
+  user: Pick<Me, "id"> & Partial<Pick<Me, Exclude<keyof ProfileEdit, "email"> | "pendingEmail">>;
+};
 export type ScrobblesCleared = { deleted: number };
+export type UsernameChanged = { id: number; username: string };
 export type UsernameStatus = {
   username: string;
   changeAfter: number;

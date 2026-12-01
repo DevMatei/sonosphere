@@ -3,10 +3,11 @@ import { t } from "../i18n";
 import { TITLES, useApi, useTitle } from "../lib";
 import { Async, Empty, Section } from "../ui/base";
 import { EventList } from "../ui/events";
-import { Dismiss, RecCard, TrackList } from "../ui/lists";
+import { Dismiss, RecCard, TrackList, type TrackRow } from "../ui/lists";
 import { PlayButton, StationButton } from "../player";
 import { HomeTabs, ImportPrompt, type HomeTab } from "./music/shared";
 import type { Recommended as RecommendedData } from "../../shared/home";
+import type { TopTrack } from "../../shared/listening";
 
 type RecTab = Exclude<HomeTab, "home">;
 
@@ -16,6 +17,8 @@ const RECOMMENDED_TITLES: Record<RecTab, () => string> = {
   tracks: () => t("music.recommendedTracks"),
   events: () => t("music.recommendedEvents"),
 };
+
+const renderTrackDismiss = (row: TrackRow<TopTrack>) => row.id && <Dismiss kind="track" id={row.id} />;
 
 function RecommendedBody({ d, at }: { d: RecommendedData; at: HomeTab }) {
   if (at === "events") {
@@ -32,7 +35,7 @@ function RecommendedBody({ d, at }: { d: RecommendedData; at: HomeTab }) {
     );
     return (
       <Section title={t("music.tracksToTry")} aside={aside}>
-        <TrackList items={d.tracks} count="listeners" actions={(r) => r.id && <Dismiss kind="track" id={r.id} />} />
+        <TrackList items={d.tracks} count="listeners" actions={renderTrackDismiss} />
       </Section>
     );
   }

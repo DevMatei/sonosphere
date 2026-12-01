@@ -156,4 +156,9 @@ export default {
     "Chcesz, aby nowe utwory pojawiały się w obu serwisach? W sekcji {applications} utwórz łącze przekaźnikowe Scrobble. Ustaw serwer ListenBrainz w aplikacji na adres URL przekaźnika i użyj swojego prawdziwego tokenu ListenBrainz. Istniejącą historię nadal trzeba zaimportować.",
   helpNavidromeRelay:
     "Aby wysyłać nowe utwory z serwisu Navidrome zarówno do ListenBrainz, jak i do Sonosphere, należy ustawić {option} na adres URL serwera przekaźnikowego ListenBrainz podany w {applications} oraz użyć prawdziwego tokenu ListenBrainz słuchacza.",
+  methodsReference: "W dokumentacji API można sprawdzić parametry i wartości zwracane dla dowolnej metody",
+  contents: "Spis treści",
+  referenceFailed:
+    "Nie udało się załadować interaktywnego przewodnika. Dokument OpenAPI oraz dokumentacja tekstowa są nadal dostępne.",
+  tryAgain: "Spróbuj ponownie",
 } satisfies Translation<typeof en>;

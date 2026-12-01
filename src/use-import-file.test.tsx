@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, spyOn, test } from "bun:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IMPORT_WORKER_PATH, type ImportWorkerReply } from "../shared/import-worker";
@@ -147,4 +147,32 @@ test("a failed postMessage closes the worker", async () => {
 test("chunk requests without a read fail fast", async () => {
   const api = mount();
   await expect(api.chunk(0)).rejects.toThrow(t("player.importReadFailed"));
+});
+
+test("silent workers time out while parsing or reading chunks and can be replaced", async () => {
+  const delays: number[] = [];
+  const timer = setTimeout;
+  const shorten = (callback: TimerHandler, ms?: number, ...args: unknown[]) => {
+    if (typeof callback !== "function") throw new TypeError("Expected timer callback");
+    const run = () => callback(...args);
+    if (ms !== 120_000 && ms !== 30_000) return timer(run, ms);
+    delays.push(ms);
+    return timer(run, 0);
+  };
+  const fake = spyOn(globalThis, "setTimeout").mockImplementation(shorten as unknown as typeof setTimeout);
+  try {
+    const api = mount();
+    await expect(api.read(file())).rejects.toThrow(t("player.importReadFailed"));
+    expect(FakeWorker.last?.terminated).toBe(true);
+    const preview = { kind: "scrobbles" as const, total: 1, sample: [] };
+    FakeWorker.onPost = (worker, message) => {
+      if (message && typeof message === "object" && "file" in message) worker.reply({ preview });
+    };
+    expect(await api.read(file())).toEqual(preview);
+    await expect(api.chunk(0)).rejects.toThrow(t("player.importReadFailed"));
+    expect(FakeWorker.last?.terminated).toBe(true);
+    expect(delays).toEqual([120_000, 120_000, 30_000]);
+  } finally {
+    fake.mockRestore();
+  }
 });

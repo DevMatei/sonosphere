@@ -326,7 +326,7 @@ test("setTrackList leaves a locked album alone", async () => {
 });
 
 test("setTrackList keeps existing tracks and files new ones at their positions", async () => {
-  state.responses = [[[false]], [[1, "Known", false]], [[2, "new", 0, null]], [], [], []];
+  state.responses = [[[false]], [[1, "Known", false, 1]], [[2, "new", 0, null]], [], [], []];
 
   await repo.setTrackList(9, 7, [
     { title: "Known", seconds: 100 },
@@ -342,15 +342,15 @@ test("setTrackList keeps existing tracks and files new ones at their positions",
   expect(state.queries[4]!.sql).toContain('"tracks"."album_id" is null');
   const positions = state.queries[6]!;
   expect(positions.sql).toContain('insert into "album_tracks"');
-  expect(positions.params).toEqual([9, 1, 1, 9, 2, 2]);
+  expect(positions.params).toEqual([9, 2, 2]);
 });
 
 test("setTrackList deletes an unplayed duplicate and renumbers the rest", async () => {
   state.responses = [
     [[false]],
     [
-      [1, "Same", false],
-      [2, "Same", false],
+      [1, "Same", false, 2],
+      [2, "Same", false, 3],
     ],
     [],
     [],
@@ -391,15 +391,14 @@ test("setTrackList zeroes an impossible duration", async () => {
   expect(state.queries[3]!.params[3]).toBe(0);
 });
 
-test("setTrackList with an empty list keeps the played and existing order", async () => {
-  state.responses = [[[false]], [[1, "Old", true]], [[1]], []];
+test("setTrackList skips the upsert when the order is unchanged", async () => {
+  state.responses = [[[false]], [[1, "Old", true, 1]], [[1]]];
 
   await repo.setTrackList(9, 7, []);
 
-  expect(state.queries).toHaveLength(4);
+  expect(state.queries).toHaveLength(3);
   const rest = state.queries[2]!;
   expect(rest.sql).not.toContain("not in");
-  expect(state.queries[3]!.params).toEqual([9, 1, 1]);
 });
 
 test("addDiscography inserts missing albums and attaches MusicBrainz ids", async () => {

@@ -2,6 +2,7 @@ import { beforeEach, expect, mock, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { sql } from "drizzle-orm";
 import type { Tx } from "../db/client";
+import { like } from "../util";
 
 type Query = { sql: string; params: unknown[] };
 const AT = 1_700_000_000;
@@ -48,9 +49,9 @@ mock.module("../db/client", () => ({
   },
 }));
 mock.module("../catalog/repo", () => ({
-  getOrCreateTrackTx: async (...args: unknown[]) => {
-    state.calls.push(["getOrCreateTrack", ...args]);
-    return 2;
+  getOrCreateTracksTx: async (...args: unknown[]) => {
+    state.calls.push(["getOrCreateTracks", ...args]);
+    return [2];
   },
 }));
 mock.module("../catalog/moves", () => ({
@@ -81,7 +82,7 @@ mock.module("../http", () => ({
     throw Object.assign(new Error(key), { key });
   },
 }));
-mock.module("../util", () => ({ now: () => AT }));
+mock.module("../util", () => ({ like, now: () => AT }));
 mock.module("../site/audit", () => ({
   auditTx: async (...args: unknown[]) => {
     state.audits.push(args);
@@ -140,39 +141,41 @@ test("describe shows the artist for releases but not for artists", () => {
   expect(repo.describe(album)).toBe("Record by Artist");
 });
 
-test("artist search returns counts and scrobbles", async () => {
-  state.rows = [[3, "Artist", null, 100, 2, 1, 50]];
+test("artist search returns counts, scrobbles and the full result total", async () => {
+  state.rows = [[3, "Artist", null, 100, 2, 1, 50, "12"]];
 
-  expect(await repo.search("artist", "%art%", { limit: 10, offset: 0 })).toEqual([
-    { id: 3, name: "Artist", artist: null, createdAt: 100, tracks: 2, albums: 1, scrobbles: 50 },
-  ]);
+  expect(await repo.search("artist", "%art%", { limit: 10, offset: 0 })).toEqual({
+    items: [{ id: 3, name: "Artist", artist: null, createdAt: 100, tracks: 2, albums: 1, scrobbles: 50 }],
+    total: 12,
+  });
   const query = state.queries[0]!;
-  expect(query.sql).toContain('"search_page"');
+  expect(query.sql).toContain('order by "search_items"."name_norm", "search_items"."id"');
   expect(query.sql).toContain('"artists"."name_norm" LIKE');
-  expect(query.params).toContain("%art%");
-  expect(query.params).toContain(10);
+  expect(query.params).toEqual(["%art%", 10]);
 });
 
-test("album and track search join the artist and match either title or artist", async () => {
-  await repo.search("album", "%rec%", { limit: 5, offset: 5 });
-  expect(state.queries[0]!.sql).toContain('inner join "artists"');
-  expect(state.queries[0]!.sql).toContain('"albums"."title_norm" LIKE');
-  expect(state.queries[0]!.sql).toContain('"artists"."name_norm" LIKE');
-
-  await repo.search("track", "%song%", { limit: 5, offset: 0 });
-  expect(state.queries[1]!.sql).toContain('"tracks"."title_norm" LIKE');
-  expect(state.queries[1]!.sql).toContain('"artists"."name_norm" LIKE');
+test.each(["album", "track"] as const)("%s search shares one deduplicated title-or-artist match set", async (kind) => {
+  await repo.search(kind, "%a%", { limit: 5, offset: 5 });
+  expect(state.queries).toHaveLength(1);
+  const query = state.queries[0]!;
+  const table = kind === "album" ? "albums" : "tracks";
+  expect(query.sql).toContain(`"${table}"."title_norm" LIKE`);
+  expect(query.sql).toContain('"artists"."name_norm" LIKE');
+  expect(query.sql.match(/\bunion\b/gi)).toHaveLength(1);
+  expect(query.sql).not.toContain("union all");
+  expect(query.sql).toContain('inner join "matching_ids"');
+  expect(query.sql).toContain('count(*) as "total" from "matching_ids"');
+  expect(query.sql).toContain(`order by "${table}"."title_norm", "${table}"."id"`);
+  expect(query.sql).toContain('order by "search_items"."title_norm", "search_items"."id"');
+  expect(query.params).toEqual(["%a%", "%a%", 5, 5]);
 });
 
-test("searchCount counts artists directly and releases through the matching ids", async () => {
-  state.rows = [[4]];
-  expect(await repo.searchCount("artist", "%a%")).toBe(4);
-  expect(state.queries[0]!.sql).toContain('from "artists"');
+test("search returns the total even when the requested page is empty", async () => {
+  state.rows = [[null, null, null, null, null, null, null, "7"]];
+  expect(await repo.search("album", "%a%", { limit: 5, offset: 10 })).toEqual({ items: [], total: 7 });
 
-  state.rows = [[2]];
-  expect(await repo.searchCount("album", "%a%")).toBe(2);
-  expect(state.queries[1]!.sql).toContain('from "albums"');
-  expect(state.queries[1]!.sql).toContain('"artists"."name_norm" LIKE');
+  state.rows = [[null, null, null, null, null, null, null, "0"]];
+  expect(await repo.search("track", "%none%", { limit: 5, offset: 0 })).toEqual({ items: [], total: 0 });
 });
 
 test("artistNames and artistsWithCounts use the artist table", async () => {
@@ -190,6 +193,27 @@ test("artistNames and artistsWithCounts use the artist table", async () => {
   state.rows = [[3, "Artist", 50, 2, 1]];
   expect(await repo.artistsWithCounts([3])).toEqual([{ id: 3, name: "Artist", scrobbles: 50, tracks: 2, albums: 1 }]);
   expect(state.queries[1]!.params).toEqual([3, 3, 3, 3]);
+});
+
+test("duplicate artist search bounds IDs before fetching counts and keeps ranked order", async () => {
+  state.handler = (query) =>
+    query.includes("limit")
+      ? [[2], [1]]
+      : [
+          [1, "The Beatles", 20, 2, 1],
+          [2, "Beatles", 10, 1, 0],
+        ];
+  expect((await repo.searchDuplicateArtists("beat_les", 25)).map(({ id }) => id)).toEqual([2, 1]);
+  expect(state.queries[0]!.sql).toContain('"name_norm" LIKE');
+  expect(state.queries[0]!.params).toEqual(["%beat\\_les%", "beat_les", 25]);
+  expect(state.queries[1]!.params).toEqual([2, 1, 2, 1, 2, 1, 2, 1]);
+});
+
+test("short duplicate artist searches use a prefix or exact name instead of a short contains pattern", async () => {
+  expect(await repo.searchDuplicateArtists("u2", 25)).toEqual([]);
+  expect(state.queries[0]!.params).toEqual(["u2%", "u2", 25]);
+  expect(await repo.searchDuplicateArtists("!!!", 25)).toEqual([]);
+  expect(state.queries[1]!.params).toEqual(["!!!", "!!!", 25]);
 });
 
 test("artistMove reports the target of a previous merge", async () => {
@@ -283,7 +307,7 @@ test("setting a tracklist creates new titles, links tracks and locks the album",
   await repo.setTracklist(album, [1, "New Song"], actor, (ids) => ({ action: "catalogue.tracklist", ids }));
 
   expect(state.events).toEqual(["begin", "commit"]);
-  expect(state.calls).toContainEqual(["getOrCreateTrack", tx, 3, "New Song"]);
+  expect(state.calls).toContainEqual(["getOrCreateTracks", tx, [{ artistId: 3, title: "New Song" }]]);
   expect(state.queries.some((query) => query.sql.startsWith('delete from "album_tracks"'))).toBe(true);
   expect(state.queries.some((query) => query.sql.startsWith('insert into "album_tracks"'))).toBe(true);
   expect(state.queries.some((query) => query.sql.includes('"tracklist_locked" ='))).toBe(true);
@@ -329,6 +353,67 @@ test("merging an artist with no source row is a no-op", async () => {
   expect(await repo.mergeArtistTx(tx as unknown as Tx, 1, 2)).toEqual({ merged: 0, moved: 0 });
 });
 
+test("artist merges lock source children and matching destination titles in order", async () => {
+  state.handler = (query) => {
+    if (query.includes('from "artists"') && query.endsWith("for update")) {
+      return [
+        [1, "Source", "source", "", null, AT, 0, 0, 0, null, null, null, null, null],
+        [2, "Target", "target", "", null, AT, 0, 0, 0, null, null, null, null, null],
+      ];
+    }
+    if (query.includes('"dst_tracks"'))
+      return [
+        [3, 5],
+        [4, null],
+      ];
+    if (query.includes('"dst_albums"'))
+      return [
+        [6, null],
+        [7, 8],
+      ];
+    return [];
+  };
+
+  const result = await repo.merge("artist", 1, 2, actor, (detail) => ({ action: "catalogue.merge", detail }));
+
+  expect(result.detail).toEqual({ merged: 2, moved: 2 });
+  expect(state.events).toEqual(["begin", "commit"]);
+  const locks = state.queries.filter(({ sql }) => sql.endsWith("for update"));
+  expect(locks).toHaveLength(3);
+  for (const [index, table] of ["albums", "tracks"].entries()) {
+    const lock = locks[index + 1]!;
+    expect(lock.sql).toContain(
+      `from "${table}" where ("${table}"."artist_id" = $1 or ("${table}"."artist_id" = $2 and "${table}"."title_norm" in (select "title_norm" from "${table}" where "${table}"."artist_id" = $3)))`
+    );
+    expect(lock.sql.endsWith(`order by "${table}"."id" for update`)).toBe(true);
+    expect(lock.params).toEqual([1, 2, 1]);
+  }
+  expect(state.calls).toContainEqual(["movePairs", [{ source: 3, target: 5 }]]);
+  expect(state.calls).toContainEqual(["movePairs", [{ source: 7, target: 8 }]]);
+});
+
+test("artist merge moves history in bounded batches after the metadata transaction, then deletes the source", async () => {
+  let batches = 2;
+  state.handler = (query) => {
+    if (query.includes('from "artists"') && query.includes("for update")) return [[1], [2]];
+    if (query.includes("WITH batch AS")) return batches-- > 0 ? [[9]] : [];
+    return [];
+  };
+
+  const result = await repo.merge("artist", 1, 2, actor, (detail) => ({ action: "catalogue.merge", detail }));
+
+  expect(result).toEqual({ detail: { merged: 0, moved: 0 }, artists: [2] });
+  expect(state.events).toEqual(["begin", "commit"]);
+  const metadata = state.queries.findIndex(({ sql }) => sql.includes('INSERT INTO "catalogue_moves"'));
+  const batchesAt = state.queries.flatMap(({ sql }, i) => (sql.includes("WITH batch AS") ? [i] : []));
+  const deletion = state.queries.findIndex(({ sql }) => sql.startsWith('delete from "artists"'));
+  expect(metadata).toBeGreaterThan(-1);
+  expect(batchesAt).toHaveLength(3);
+  expect(state.queries[batchesAt[0]!]!.params).toEqual([1, 2000, 2]);
+  expect(batchesAt[0]).toBeGreaterThan(metadata);
+  expect(deletion).toBeGreaterThan(batchesAt.at(-1)!);
+});
+
 test("nameClash looks across artists but within one artist's releases", async () => {
   state.rows = [[7]];
   expect(await repo.nameClash("artist", { id: 3, label: "A", artist: null, artistId: null }, "b")).toBe(7);
@@ -348,11 +433,39 @@ test("rename updates the title and normalised name on each table", async () => {
   expect(state.queries[0]!.sql).toContain('update "artists"');
   expect(state.queries[0]!.params).toEqual(["New", "new", 3]);
 
+  state.handler = (query) => (query.startsWith("select") ? [[3]] : [[4]]);
   await repo.rename("album", 4, "New", "new");
-  expect(state.queries[1]!.sql).toContain('update "albums"');
+  expect(state.queries[2]!.sql).toContain('from "artists" where "artists"."id" = $1 for key share');
+  expect(state.queries[3]!.sql).toContain('update "albums"');
+  expect(state.queries[3]!.params).toEqual(["New", "new", 4, 3]);
 
   await repo.rename("track", 5, "New", "new");
-  expect(state.queries[2]!.sql).toContain('update "tracks"');
+  expect(state.queries[5]!.sql).toContain('from "artists" where "artists"."id" = $1 for key share');
+  expect(state.queries[6]!.sql).toContain('update "tracks"');
+});
+
+test("renaming a child retries under its new owner when its artist is merged away", async () => {
+  let owner = 1;
+  state.handler = (query, params) => {
+    if (query.includes('from "tracks"')) return [[owner]];
+    if (query.endsWith("for key share")) {
+      if (params[0] === 2) return [[2]];
+      owner = 2;
+      return [];
+    }
+    if (query.startsWith('update "tracks"')) return [[5]];
+  };
+
+  await repo.rename("track", 5, "New", "new");
+
+  expect(state.events).toEqual(["begin", "commit"]);
+  expect(state.queries.filter(({ sql }) => sql.endsWith("for key share")).map(({ params }) => params)).toEqual([
+    [1],
+    [2],
+  ]);
+  expect(state.queries.filter(({ sql }) => sql.startsWith('update "tracks"')).map(({ params }) => params)).toEqual([
+    ["New", "new", 5, 2],
+  ]);
 });
 
 test("orphans list and count unscoped catalogue rows in one page", async () => {
@@ -361,17 +474,34 @@ test("orphans list and count unscoped catalogue rows in one page", async () => {
     items: [{ id: 1, name: "Lost", artist: "Artist", createdAt: 100, basePlaycount: 0 }],
     total: 7,
   });
+  const [trackQuery] = state.queries;
+  expect(trackQuery!.sql).toContain('"scrobbles"."track_id" = "tracks"."id"');
+  expect(trackQuery!.sql).toContain('from "recording_mbids"');
+  expect(trackQuery!.sql).toContain('"tracks"."base_playcount" =');
+  expect(trackQuery!.sql).toContain('"tracks"."base_listeners" =');
+  expect(trackQuery!.sql).toContain("union all");
+  expect(trackQuery!.sql).toContain(') "orphan_page" inner join "tracks"');
 
   state.rows = [[3, "A", null, 100, 0, 3]];
   expect((await repo.orphansPage("artist", true, 10)).total).toBe(3);
-  expect(state.queries[1]!.sql).toContain('from "artists"');
-  expect(state.queries[1]!.sql).toContain("not exists");
+  expect(state.queries[1]!.sql).toContain('from "rec_dislikes"');
+  expect(state.queries[1]!.sql).not.toContain('"artists"."base_listeners" =');
+
+  state.rows = [];
+  expect(await repo.orphansPage("album", false, 10)).toEqual({ items: [], total: 0 });
+  expect(state.queries[2]!.sql).toContain('from "now_playing"');
+  expect(state.queries).toHaveLength(3);
 });
 
 test("deleting orphans rechecks them and audits only what is still orphaned", async () => {
   state.handler = (query) => {
-    if (query.includes("for update")) return [[1]];
-    if (query.includes('inner join "artists"')) return [[1, "Lost", "Artist", 3]];
+    if (query.includes("for update")) return [[1], [2]];
+    if (query.includes('inner join "artists"'))
+      return [
+        [1, "Lost", "Artist", 3],
+        [2, "Used", "Artist", 3],
+      ];
+    if (query.startsWith('delete from "tracks"')) return [[1]];
     return [];
   };
 
@@ -381,7 +511,11 @@ test("deleting orphans rechecks them and audits only what is still orphaned", as
 
   expect(state.events).toEqual(["begin", "commit"]);
   expect(state.calls.some((call) => call[0] === "moveRefs")).toBe(false);
-  expect(state.queries.some((query) => query.sql.startsWith('delete from "tracks"'))).toBe(true);
+  expect(state.queries[0]!.sql).toEndWith("for update");
+  expect(state.queries[0]!.sql).not.toContain("not exists");
+  expect(state.queries[2]!.sql).toStartWith('delete from "tracks"');
+  expect(state.queries[2]!.sql).toContain('"scrobbles"."track_id" = "tracks"."id"');
+  expect(state.queries[2]!.sql).toContain('"catalogue_refs"."item_id" = "tracks"."id"');
   expect(state.audits[0]![2]).toEqual({ action: "catalogue.orphans", ids: [1], names: ["Lost by Artist"] });
 });
 

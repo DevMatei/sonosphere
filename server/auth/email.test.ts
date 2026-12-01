@@ -60,11 +60,11 @@ const state = {
   users: new Map<number, typeof baseUser>(),
   tokenByHash: null as Token | null,
   takeRow: null as Token | null,
-  pendingEmail: null as string | null,
   emailTaken: false,
   dueUsers: [] as (typeof baseUser)[],
   purgeIds: [] as number[],
-  deleteAccount: async (_id: number) => true,
+  deleteLockedAccounts: async (_ids: number[]) => {},
+  transactions: 0,
   mails: [] as { queue: string; mail: Mail }[],
   wakes: 0,
   changes: [] as unknown[],
@@ -75,6 +75,8 @@ const state = {
 
 const tx = drizzle(async (sql, params) => {
   state.queries.push({ sql, params });
+  if (sql.startsWith("select set_config")) return { rows: [] };
+  if (sql.includes("pg_notify")) return { rows: [] };
   const user = state.users.get(Number(params[0]));
   if (sql.startsWith('select "id", "username"') && sql.includes('"users"."id" = $1'))
     return { rows: user ? [userRow(user)] : [] };
@@ -85,8 +87,6 @@ const tx = drizzle(async (sql, params) => {
   if (sql.startsWith('select "id", "username"') && sql.includes("order by"))
     return { rows: state.dueUsers.map(userRow) };
   if (sql.startsWith('select "id" from "users"')) return { rows: state.purgeIds.map((id) => [id]) };
-  if (sql.startsWith('select "email" from "email_tokens"'))
-    return { rows: state.pendingEmail === null ? [] : [[state.pendingEmail]] };
   if (sql.startsWith('select "hash", "user_id", "kind", "email"')) {
     const token = state.tokenByHash && state.tokenByHash.hash === params[0] ? state.tokenByHash : null;
     return {
@@ -138,7 +138,10 @@ const tx = drizzle(async (sql, params) => {
 });
 
 Object.defineProperty(tx, "transaction", {
-  value: async (fn: (connection: unknown) => Promise<unknown>) => fn(tx),
+  value: async (fn: (connection: unknown) => Promise<unknown>) => {
+    state.transactions++;
+    return fn(tx);
+  },
 });
 const db = tx;
 
@@ -159,7 +162,10 @@ mock.module("../account/history", () => ({
   },
 }));
 mock.module("../account/repo", () => ({
-  deleteAccount: (id: number) => state.deleteAccount(id),
+  deleteLockedAccountsTx: (connection: unknown, ids: number[]) => {
+    expect(connection).toBe(tx);
+    return state.deleteLockedAccounts(ids);
+  },
 }));
 mock.module("../http", () => ({
   fail: (status: number, key: string) => {
@@ -232,11 +238,11 @@ beforeEach(() => {
   state.users = new Map([[7, { ...baseUser }]]);
   state.tokenByHash = null;
   state.takeRow = null;
-  state.pendingEmail = null;
   state.emailTaken = false;
   state.dueUsers = [];
   state.purgeIds = [];
-  state.deleteAccount = async () => true;
+  state.deleteLockedAccounts = async () => {};
+  state.transactions = 0;
   state.mails = [];
   state.wakes = 0;
   state.changes = [];
@@ -268,13 +274,6 @@ test("a verified account is not sent another verification link", async () => {
   await email.sendVerification(state.users.get(7) as unknown as User, "en");
   expect(state.queries).toEqual([]);
   expect(state.mails).toEqual([]);
-});
-
-test("a pending address change is exposed and absent when there is none", async () => {
-  expect(await email.pendingEmail(7)).toBeNull();
-  state.pendingEmail = "next@example.test";
-  expect(await email.pendingEmail(7)).toBe("next@example.test");
-  expect(state.queries[1]!.params[0]).toBe(7);
 });
 
 test("confirming a malformed or unknown token reports an expired link", async () => {
@@ -376,11 +375,11 @@ test("a known address gets a reset link", async () => {
 
 test("a malformed reset token is refused before any change", async () => {
   await expect(email.resetPassword("bad", "new-hash")).rejects.toMatchObject({
-    status: 400,
+    status: 410,
     key: "resetLinkExpiredWasAlready",
   });
   await expect(email.resetPassword("a".repeat(64), "new-hash")).rejects.toMatchObject({
-    status: 400,
+    status: 410,
     key: "resetLinkExpiredWasAlready",
   });
   expect(state.users.get(7)!.passwordHash).toBe("hash");
@@ -392,14 +391,14 @@ test("a reset is refused for a banned account or an address that changed", async
   state.takeRow = token;
   state.users.get(7)!.banned = true;
   await expect(email.resetPassword(RAW, "new-hash")).rejects.toMatchObject({
-    status: 400,
+    status: 410,
     key: "resetLinkExpiredWasAlready",
   });
 
   state.users.get(7)!.banned = false;
   state.users.get(7)!.email = "changed@example.test";
   await expect(email.resetPassword(RAW, "new-hash")).rejects.toMatchObject({
-    status: 400,
+    status: 410,
     key: "resetLinkExpiredWasAlready",
   });
 });
@@ -455,21 +454,48 @@ test("unverified warnings do nothing when nobody is due", async () => {
   expect(state.wakes).toBe(0);
 });
 
-test("the purge deletes due accounts one at a time and survives failures", async () => {
+test("the purge locks eligible accounts and deletes them together in one transaction", async () => {
   state.purgeIds = [7, 8];
-  const deleted: number[] = [];
-  state.deleteAccount = async (id: number) => {
-    deleted.push(id);
-    if (id === 8) throw new Error("locked");
-    return true;
+  const batches: number[][] = [];
+  state.deleteLockedAccounts = async (ids) => {
+    expect(state.transactions).toBe(1);
+    expect(state.queries[1]!.sql).toEndWith("for update skip locked");
+    batches.push(ids);
   };
   await email.purgeUnverified();
-  expect(deleted).toEqual([7, 8]);
-  expect(state.sentry).toHaveLength(1);
+
+  expect(state.transactions).toBe(1);
+  expect(batches).toEqual([[7, 8]]);
+  const [timeout, select] = state.queries;
+  expect(timeout!.sql).toContain("set_config('transaction_timeout'");
+  expect(timeout!.params).toEqual(["15000ms"]);
+  expect(select!.sql).toContain('"users"."email_verified_at" is null');
+  expect(select!.sql).toContain('"users"."is_admin" =');
+  expect(select!.sql).toContain('"users"."email" not like');
+  expect(select!.sql).toContain('"users"."registered_at" <');
+  expect(select!.sql).toContain('"users"."purge_warned_at" >=');
+  expect(select!.sql).toContain('"users"."purge_warned_at" <=');
+  expect(select!.sql).toContain('order by "users"."registered_at" asc, "users"."id" asc limit');
+  expect(select!.params.at(-1)).toBe(10);
+  expect(state.sentry).toEqual([]);
+});
+
+test("a purge failure is reported once for the whole batch", async () => {
+  const failure = new Error("locked");
+  state.purgeIds = [7, 8];
+  state.deleteLockedAccounts = async () => {
+    throw failure;
+  };
+  await email.purgeUnverified();
+
+  expect(state.transactions).toBe(1);
+  expect(state.sentry).toEqual([failure]);
 });
 
 test("the purge stops when no account is due", async () => {
+  const remove = mock(async (_ids: number[]) => {});
+  state.deleteLockedAccounts = remove;
   await email.purgeUnverified();
-  expect(state.purgeIds).toEqual([]);
+  expect(remove).not.toHaveBeenCalled();
   expect(state.sentry).toEqual([]);
 });

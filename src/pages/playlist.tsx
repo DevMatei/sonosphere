@@ -1,15 +1,18 @@
 import { MoveUpIcon, MoveDownIcon } from "../icons";
-import { useState, type FormEvent } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { t, tx } from "../i18n";
 import { Button, Input, Textarea, useConfirm } from "../kit";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, dur, TITLES, useApi, userUrl, useTitle } from "../lib";
 import { Art, Async, Empty, useAction } from "../ui/base";
-import { TrackList } from "../ui/lists";
+import { TrackList, type TrackRow } from "../ui/lists";
 import { ReportButton } from "../ui/shoutbox";
 import { PlayButton } from "../player";
 import { Hero } from "./music/shared";
 import type { PlaylistOk, PlaylistPage as PlaylistData, PlaylistTrack } from "../../shared/playlists";
+
+type PlaylistRow = PlaylistTrack & { position: number };
+const PlaylistTracks = memo(TrackList<PlaylistRow>);
 
 export function PlaylistPage() {
   const id = useParams().id;
@@ -70,14 +73,15 @@ function PlaylistView({ id }: { id: string }) {
         await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } });
         const p = q.data!;
         const tracks = [...p.tracks, ...extra];
-        const [moved] = tracks.splice(
-          tracks.findIndex((x) => x.entryId === entryId),
-          1
-        );
+        const from = tracks.findIndex((x) => x.entryId === entryId);
+        if (from < 0) {
+          q.reload();
+          return;
+        }
+        const [moved] = tracks.splice(from, 1);
         tracks.splice(to - 1, 0, moved!);
         setExtra([]);
         q.setData({ ...p, tracks });
-        q.reload();
       } finally {
         setReorderPending(false);
       }
@@ -90,10 +94,44 @@ function PlaylistView({ id }: { id: string }) {
       setExtra((prev) => [...prev, ...next.tracks]);
     });
 
+  const entries = q.data?.tracks;
+  const tracks = useMemo(() => [...(entries ?? []), ...extra], [entries, extra]);
+  const rows = useMemo(() => tracks.map((track, i) => ({ ...track, position: i + 1 })), [tracks]);
+  const handlers = useRef({ moveEntry, removeEntry });
+  useLayoutEffect(() => {
+    handlers.current = { moveEntry, removeEntry };
+  });
+  const trackActions = useCallback(
+    (r: TrackRow<PlaylistRow>) =>
+      r._np ? null : (
+        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+          <Button
+            kind="link small"
+            aria-label={t("music.moveUp", { track: r.title })}
+            aria-busy={reorderPending}
+            disabled={reorderPending || r.position === 1}
+            onClick={() => handlers.current.moveEntry(r.entryId, r.position - 1)}
+          >
+            <MoveUpIcon />
+          </Button>
+          <Button
+            kind="link small"
+            aria-label={t("music.moveDown", { track: r.title })}
+            aria-busy={reorderPending}
+            disabled={reorderPending || r.position === tracks.length}
+            onClick={() => handlers.current.moveEntry(r.entryId, r.position + 1)}
+          >
+            <MoveDownIcon />
+          </Button>
+          <RemoveTrackButton key={r.entryId} track={r.title} remove={() => handlers.current.removeEntry(r.entryId)} />
+        </span>
+      ),
+    [tracks.length, reorderPending]
+  );
+
   return (
     <Async q={q}>
       {(p) => {
-        const tracks = [...p.tracks, ...extra];
         const length = dur(tracks.reduce((s, track) => s + track.duration, 0)) || "0:00";
         const sub = (
           <>
@@ -170,43 +208,7 @@ function PlaylistView({ id }: { id: string }) {
               )}
               {reorder.note}
               {tracks.length ? (
-                <TrackList
-                  items={tracks.map((track, i) => ({ ...track, position: i + 1 }))}
-                  numbered
-                  showDuration
-                  actions={
-                    p.mine
-                      ? (r) =>
-                          r._np ? null : (
-                            <div className="inline-flex items-center gap-2 whitespace-nowrap">
-                              <Button
-                                kind="link small"
-                                aria-label={t("music.moveUp", { track: r.title })}
-                                aria-busy={reorderPending}
-                                disabled={reorderPending || r.position === 1}
-                                onClick={() => moveEntry(r.entryId, r.position - 1)}
-                              >
-                                <MoveUpIcon />
-                              </Button>
-                              <Button
-                                kind="link small"
-                                aria-label={t("music.moveDown", { track: r.title })}
-                                aria-busy={reorderPending}
-                                disabled={reorderPending || r.position === tracks.length}
-                                onClick={() => moveEntry(r.entryId, r.position + 1)}
-                              >
-                                <MoveDownIcon />
-                              </Button>
-                              <RemoveTrackButton
-                                key={r.entryId}
-                                track={r.title}
-                                remove={() => removeEntry(r.entryId)}
-                              />
-                            </div>
-                          )
-                      : undefined
-                  }
-                />
+                <PlaylistTracks items={rows} numbered showDuration actions={p.mine ? trackActions : undefined} />
               ) : (
                 <Empty>{p.mine ? t("music.playlistEmptyMine") : t("music.playlistEmpty")}</Empty>
               )}

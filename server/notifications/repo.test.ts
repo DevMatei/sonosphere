@@ -4,14 +4,16 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 const state = {
   queries: [] as string[],
   mail: undefined as Promise<void> | undefined,
+  enrichment: undefined as Promise<void> | undefined,
 };
 
 const db = drizzle(async (sql) => {
   state.queries.push(sql);
-  if (sql.startsWith('with "added" as (insert into "notifications"'))
-    return {
-      rows: [[1, "follow", '{"body":"hello"}', false, 100, 7, "alice", true, "default", null, null, null, [], null]],
-    };
+  if (sql.startsWith('insert into "notifications"')) return { rows: [[1, 7, "follow", 8, null, "{}", false, 100]] };
+  if (sql.startsWith("select ")) {
+    await state.enrichment;
+    return { rows: [] };
+  }
   throw new Error(`Unexpected query: ${sql}`);
 });
 
@@ -47,12 +49,13 @@ test("shape tolerates malformed data", () => {
   expect(shape({ ...row, data: "null", owner: "bob" }).data).toEqual({ owner: "bob" });
 });
 
-test("notify returns without waiting for notification mail", async () => {
+test("notify persists the notification without waiting for enrichment or mail", async () => {
   state.mail = new Promise(() => {});
+  state.enrichment = new Promise(() => {});
   const result = await Promise.race([
     notify(7, "follow", 8, {}, true).then(() => "sent"),
     Bun.sleep(100).then(() => "waited"),
   ]);
   expect(result).toBe("sent");
-  expect(state.queries.some((sql) => sql.startsWith('with "added" as (insert into "notifications"'))).toBe(true);
+  expect(state.queries[0]?.startsWith('insert into "notifications"')).toBe(true);
 });

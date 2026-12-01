@@ -15,7 +15,7 @@ import {
   userTitle,
 } from "../shared/titles";
 import { requireAlbum, requireArtist, requireTag, requireTrack } from "./catalog/service";
-import { listEvents } from "./events/repo";
+import { eventDetails, listEvents } from "./events/repo";
 import { HttpError } from "./http";
 import { findJournal } from "./journals/repo";
 import { getJson, setJson } from "./kv";
@@ -282,14 +282,16 @@ async function lookup(url: URL, resolvedUser?: User | null): Promise<Page> {
   }
   if (family === "event" && !second) {
     const id = idOf(first);
-    const [event] = id ? await listEvents({ id }, undefined, "asc", 1) : [];
+    if (!id) return missing;
+    const [[event], details] = await Promise.all([listEvents({ id }, undefined, "asc", 1), eventDetails(id)]);
     if (!event) return missing;
     const place = [event.venue, event.city, event.country].filter(Boolean).join(", ");
     const performer = event.artists.find((artist) => artist.image);
     const starts = new Date(event.startsAt * 1000);
     return {
       title: event.title,
-      description: summary(event.description) || `See the lineup and event details for ${event.title} at ${place}.`,
+      description:
+        summary(details?.description ?? "") || `See the lineup and event details for ${event.title} at ${place}.`,
       path: `/event/${event.id}`,
       index: true,
       image: performer?.image,
@@ -411,9 +413,8 @@ async function cachedPage(key: string): Promise<Page | undefined> {
 }
 
 export async function pageSeo(url: URL, signedIn: boolean, resolvedUser?: User | null): Promise<Page> {
+  if (signedIn) return defaultPage;
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  const catalog = /^\/(?:music|tag)\/[^/]+/i.test(path);
-  if (catalog && signedIn) return defaultPage;
   // Profile links must reflect the current visibility settings.
   const profile = /^\/user\/[^/]+$/i.test(path);
   const key = pageKey(url);

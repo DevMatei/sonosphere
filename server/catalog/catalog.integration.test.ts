@@ -4,10 +4,16 @@ import {
   artists,
   catalogueMoves,
   images,
+  nowPlaying,
+  obsessions,
   playlistTracks,
+  recordingMbids,
   scrobbles,
   sessions,
   tracks,
+  userAlbums,
+  userArtists,
+  userLastScrobbles,
   userTracks,
   users,
   wikis,
@@ -148,6 +154,7 @@ suite("catalog, image and search integration", () => {
     const { db } = client;
     const { merge } = await import("../admin/catalogue.repo");
     const gallery = await import("../images/gallery");
+    const { createPlaylist } = await import("../playlists/repo");
     const userId = await addUser();
     const source = await metadata.addArtist(`Source ${rid()}`);
     const target = await metadata.addArtist(`Target ${rid()}`);
@@ -168,6 +175,12 @@ suite("catalog, image and search integration", () => {
     const targetSecond = await metadata.addTrack(target, "Another Shared Track", 112);
     const uniqueTrack = await metadata.addTrack(source, "Unique Track", 55);
     await metadata.attachTrack(sourceTrack, sourceAlbum);
+    const playlistId = await createPlaylist(userId, "Merge test", "");
+    const mbid = crypto.randomUUID();
+    await db.insert(playlistTracks).values({ playlistId, trackId: sourceTrack, position: 1, addedAt: 1 });
+    await db.insert(recordingMbids).values({ mbid, trackId: sourceSecond });
+    await db.insert(obsessions).values({ userId, trackId: sourceTrack, createdAt: 1 });
+    await db.insert(nowPlaying).values({ userId, trackId: sourceSecond, startedAt: 1, expiresAt: 1000 });
     await db.insert(wikis).values(
       [
         { itemId: sourceTrack, version: 1, content: "source" },
@@ -176,11 +189,14 @@ suite("catalog, image and search integration", () => {
         { itemId: sourceSecond, version: 1, content: "second source" },
       ].map((wiki) => ({ ...wiki, itemType: "track", createdAt: 1 }))
     );
-    await db.insert(scrobbles).values([
-      { userId, trackId: sourceTrack, artistId: source, albumId: sourceAlbum, playedAt: 100 },
-      { userId, trackId: sourceTrack, artistId: source, albumId: sourceAlbum, playedAt: 101 },
-      { userId, trackId: targetTrack, artistId: target, albumId: targetAlbum, playedAt: 100 },
-    ]);
+    const [saved, moved] = await db
+      .insert(scrobbles)
+      .values([
+        { userId, trackId: targetTrack, artistId: target, albumId: targetAlbum, playedAt: 101, sentTrack: "Saved" },
+        { userId, trackId: sourceTrack, artistId: source, albumId: sourceAlbum, playedAt: 100, sentTrack: "Moved" },
+        { userId, trackId: sourceTrack, artistId: source, albumId: sourceAlbum, playedAt: 101, sentTrack: "Duplicate" },
+      ])
+      .returning({ id: scrobbles.id });
 
     const result = await merge("artist", source, target, { id: null, username: "Regression" }, () => ({
       action: "catalogue.merge",
@@ -210,12 +226,42 @@ suite("catalog, image and search integration", () => {
     ]);
 
     const plays = await db.select().from(scrobbles).where(eq(scrobbles.userId, userId)).orderBy(scrobbles.playedAt);
-    expect(plays.map((play) => [play.trackId, play.artistId, play.albumId, play.playedAt])).toEqual([
-      [targetTrack, target, targetAlbum, 100],
-      [targetTrack, target, targetAlbum, 101],
+    expect(
+      plays.map(({ id, trackId, artistId, albumId, playedAt, sentTrack }) => [
+        id,
+        trackId,
+        artistId,
+        albumId,
+        playedAt,
+        sentTrack,
+      ])
+    ).toEqual([
+      [moved!.id, targetTrack, target, targetAlbum, 100, "Moved"],
+      [saved!.id, targetTrack, target, targetAlbum, 101, "Saved"],
+    ]);
+    expect(await db.select().from(userLastScrobbles).where(eq(userLastScrobbles.userId, userId))).toEqual([
+      { userId, scrobbleId: saved!.id, trackId: targetTrack, artistId: target, playedAt: 101 },
     ]);
     const tallies = await db.select().from(userTracks).where(eq(userTracks.userId, userId));
     expect(tallies).toEqual([expect.objectContaining({ trackId: targetTrack, plays: 2 })]);
+    expect(await db.select().from(userArtists).where(eq(userArtists.userId, userId))).toEqual([
+      expect.objectContaining({ artistId: target, plays: 2 }),
+    ]);
+    expect(await db.select().from(userAlbums).where(eq(userAlbums.userId, userId))).toEqual([
+      expect.objectContaining({ albumId: targetAlbum, plays: 2 }),
+    ]);
+    expect(await db.select().from(playlistTracks).where(eq(playlistTracks.playlistId, playlistId))).toEqual([
+      expect.objectContaining({ trackId: targetTrack, position: 1 }),
+    ]);
+    expect(await db.select().from(recordingMbids).where(eq(recordingMbids.mbid, mbid))).toEqual([
+      { mbid, trackId: targetSecond },
+    ]);
+    expect(await db.select().from(obsessions).where(eq(obsessions.userId, userId))).toEqual([
+      expect.objectContaining({ trackId: targetTrack }),
+    ]);
+    expect(await db.select().from(nowPlaying).where(eq(nowPlaying.userId, userId))).toEqual([
+      expect.objectContaining({ trackId: targetSecond }),
+    ]);
     const moves = await db
       .select()
       .from(catalogueMoves)

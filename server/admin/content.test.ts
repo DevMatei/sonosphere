@@ -66,6 +66,12 @@ mock.module("../moderation/repo", () => ({
     state.calls.push(["page", ...args]);
     return state.page;
   },
+  pagesOf: async (targets: { type: string; id: number }[]) => {
+    for (const { type, id } of targets) state.calls.push(["page", type, id]);
+    const pages = new Map<string, PageRef>();
+    if (state.page) for (const { type, id } of targets) pages.set(`${type}:${id}`, state.page);
+    return pages;
+  },
   reportTarget: async (...args: unknown[]) => {
     state.calls.push(["target", ...args]);
     return state.target;

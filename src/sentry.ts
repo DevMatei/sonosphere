@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/react";
 import { useEffect, type ErrorInfo } from "react";
 import { useLocation, useNavigationType, createRoutesFromChildren, matchRoutes } from "react-router-dom";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
+import { dsn, reportingEnabled, tunnel } from "./reporting";
 
 export function reportRenderError(error: unknown, info: ErrorInfo) {
   Sentry.captureReactException(error, info, {
@@ -9,18 +10,31 @@ export function reportRenderError(error: unknown, info: ErrorInfo) {
   });
 }
 
+export function reportEarlyError(error: unknown) {
+  Sentry.captureException(error);
+}
+
 // the build defines SENTRY_RELEASE; the dev bundler only defines NODE_ENV
 const release = process.env.NODE_ENV === "production" ? process.env.SENTRY_RELEASE : "dev";
 
+function sampleReplay() {
+  const key = "sonosphere:replay-sampled";
+  const sampled = Math.random() < 0.1;
+  try {
+    const previous = sessionStorage.getItem(key);
+    if (previous !== null) return previous === "1";
+    sessionStorage.setItem(key, sampled ? "1" : "0");
+  } catch {}
+  return sampled;
+}
+
 // The entry point runs again during Bun HMR; Replay must retain its existing client.
 if (!Sentry.getClient()) {
-  const dsn = import.meta.env?.VITE_SENTRY_DSN;
-  // local builds run in production mode too; only the live site reports
-  const deployed = location.hostname === "sonosphere.fm";
+  const replaySampled = reportingEnabled && sampleReplay();
   Sentry.init({
-    dsn: dsn ?? (deployed ? "https://871bed67ac8e4f45ad7eaa2c78c19646@rustrak.edideaur.works/2" : undefined),
-    tunnel: dsn ? undefined : "/api/diag",
-    enabled: import.meta.env?.VITE_SENTRY_DISABLED !== "1" && (deployed || !!dsn),
+    dsn,
+    tunnel,
+    enabled: reportingEnabled,
     environment: import.meta.env?.VITE_SENTRY_ENVIRONMENT || process.env.NODE_ENV || "development",
     release,
     integrations: [
@@ -34,8 +48,8 @@ if (!Sentry.getClient()) {
       }),
     ],
     tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
-    replaysSessionSampleRate: 0.1,
-    replaysOnErrorSampleRate: 1.0,
+    replaysSessionSampleRate: replaySampled ? 1.0 : 0,
+    replaysOnErrorSampleRate: 0,
     // Injected by browsers and extensions, or third-party lookups we cannot act on.
     ignoreErrors: [
       /__firefox__/,
@@ -57,13 +71,16 @@ if (!Sentry.getClient()) {
     },
   });
 
-  const loadReplay = () => {
-    void import("./sentry-replay").then(({ addReplay }) => addReplay()).catch(() => {});
-  };
-  const scheduleReplay = () => {
-    if ("requestIdleCallback" in window) requestIdleCallback(loadReplay);
-    else setTimeout(loadReplay, 0);
-  };
-  if (document.readyState === "complete") scheduleReplay();
-  else window.addEventListener("load", scheduleReplay, { once: true });
+  // Errors still report normally; only sampled tabs record a replay or pre-error frames.
+  if (replaySampled) {
+    const loadReplay = () => {
+      void import("./sentry-replay").then(({ addReplay }) => addReplay()).catch(() => {});
+    };
+    const scheduleReplay = () => {
+      if ("requestIdleCallback" in window) requestIdleCallback(loadReplay);
+      else setTimeout(loadReplay, 1000);
+    };
+    if (document.readyState === "complete") scheduleReplay();
+    else window.addEventListener("load", scheduleReplay, { once: true });
+  }
 }

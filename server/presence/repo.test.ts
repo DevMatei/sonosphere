@@ -40,7 +40,7 @@ beforeEach(() => {
   state.queries = [];
 });
 
-test("findLink returns the grant and the user's ban state", async () => {
+test("findLink returns the grant without joining users", async () => {
   state.rows = [
     [
       [
@@ -59,7 +59,6 @@ test("findLink returns the grant and the user's ban state", async () => {
           broken: true,
           createdAt: T - 100,
         }),
-        true,
       ],
     ],
   ];
@@ -78,11 +77,26 @@ test("findLink returns the grant and the user's ban state", async () => {
     branding: false,
     broken: true,
     createdAt: T - 100,
-    banned: true,
   });
   expect(state.queries).toHaveLength(1);
   expect(state.queries[0]!.sql).toContain('from "discord_rich_presence"');
-  expect(state.queries[0]!.sql).toContain('inner join "users"');
+  expect(state.queries[0]!.sql).not.toContain('join "users"');
+  expect(state.queries[0]!.params).toEqual([7]);
+});
+
+test("findLinkStatus reads preferences without the grant tokens", async () => {
+  state.rows = [[["edi", true, false, T, "logo", "artist", "inline", false]]];
+  expect(await repo.findLinkStatus(7)).toEqual({
+    name: "edi",
+    on: true,
+    broken: false,
+    createdAt: T,
+    image: "logo",
+    details: "artist",
+    layout: "inline",
+    branding: false,
+  });
+  expect(state.queries[0]!.sql).not.toContain("token");
   expect(state.queries[0]!.params).toEqual([7]);
 });
 

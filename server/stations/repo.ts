@@ -1,35 +1,64 @@
 import { withLoved } from "../listening/loved";
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
 import { albums, artists, taggings, tracks, userTracks } from "../db/schema";
 import type { StationTrack } from "../../shared/stations";
 
-// A weighted sample of the user's tallies (keys -ln(u)/plays), so what they play most turns up most without sorting every scrobble.
 export async function randomPlays(userId: number, viewerId: number, sample: number): Promise<StationTrack[]> {
-  const picked = db
-    .select({ trackId: userTracks.trackId })
-    .from(userTracks)
-    .where(and(eq(userTracks.userId, userId), gt(userTracks.plays, 0)))
-    .orderBy(sql`-ln(random()) / ${userTracks.plays}`)
-    .limit(sample)
-    .as("x");
+  const favoriteLimit = Math.max(sample * 4, 32);
+  // Weighted sample over a bounded candidate set: the most-played tallies plus random windows of the track ID index.
+  const picked = sql`(
+    WITH favorites AS MATERIALIZED (
+      SELECT track_id, plays FROM ${userTracks}
+      WHERE user_id = ${userId} AND plays > 0
+      ORDER BY plays DESC LIMIT ${favoriteLimit}
+    ),
+    bounds AS (
+      SELECT min(track_id) AS lo, max(track_id) AS hi FROM ${userTracks}
+      WHERE user_id = ${userId}
+    ),
+    starts AS MATERIALIZED (
+      SELECT lo + (random() * GREATEST(hi - lo, 0))::int AS track_id, random() < 0.5 AS forward
+      FROM bounds CROSS JOIN generate_series(1, 24)
+      WHERE lo IS NOT NULL
+    ),
+    candidates AS (
+      SELECT track_id, plays FROM favorites
+      UNION ALL
+      SELECT nearby.track_id, nearby.plays
+      FROM starts CROSS JOIN LATERAL (
+        (SELECT track_id, plays FROM ${userTracks}
+         WHERE user_id = ${userId} AND track_id >= starts.track_id
+         ORDER BY track_id LIMIT 32)
+        UNION ALL
+        (SELECT track_id, plays FROM ${userTracks}
+         WHERE user_id = ${userId} AND track_id <= starts.track_id
+         ORDER BY track_id DESC LIMIT 32)
+      ) nearby
+      WHERE nearby.plays > 0
+    )
+    SELECT track_id FROM candidates
+    GROUP BY track_id, plays
+    ORDER BY -ln(1 - random()) / plays
+    LIMIT ${sample}
+  ) picked`;
   const page = await db
     .select({
       id: tracks.id,
       title: tracks.title,
       duration: tracks.duration,
+      artistId: artists.id,
       artist: artists.name,
       album: albums.title,
       image: trackImage(),
     })
     .from(picked)
-    .innerJoin(tracks, eq(tracks.id, picked.trackId))
+    .innerJoin(tracks, eq(tracks.id, sql`picked.track_id`))
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId));
   return withLoved(page, viewerId, "id");
 }
-
 type ArtistTrack = StationTrack & { artistId: number };
 type Ranked = Omit<ArtistTrack, "loved"> & { rn: number };
 

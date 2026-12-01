@@ -1,6 +1,7 @@
 import { and, count, eq, gt, sql } from "drizzle-orm";
-import { db } from "../db/client";
+import { db, transact } from "../db/client";
 import { reports, users } from "../db/schema";
+import { notifyWatched } from "../discord/repo";
 import { now } from "../util";
 
 const total = async (rows: PromiseLike<{ c: number }[]>) => (await rows)[0]?.c ?? 0;
@@ -28,5 +29,8 @@ export async function fileReport(reporterId: number, targetType: string, targetI
 }
 
 export async function setSuspended(userId: number, suspended: boolean): Promise<void> {
-  await db.update(users).set({ suspended }).where(eq(users.id, userId));
+  await transact(async (tx) => {
+    await tx.update(users).set({ suspended }).where(eq(users.id, userId));
+    await notifyWatched(tx, userId);
+  });
 }

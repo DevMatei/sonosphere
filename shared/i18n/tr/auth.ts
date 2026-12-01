@@ -14,7 +14,6 @@ export default {
   oauthBanned: "Bu hesap yasaklandı.",
   continueWith: "{provider} ile devam et",
   or: "veya",
-  robotFailed: "Robot doğrulaması yüklenemedi. Sayfayı yenileyip tekrar dene.",
   robotRequired: "Robot olmadığını doğrula",
   agreement:
     "Hesap oluşturarak {terms} ve {privacy} metinlerini kabul etmiş ve en az 13 yaşında olduğunu onaylamış olursun.",
@@ -70,4 +69,10 @@ export default {
   connectAllow: "Evet, erişime izin ver",
   connectCancel: "Hayır, iptal et",
   connectMissingKey: "Bu bağlantıda {param} eksik.",
+  resetSentTitle: "E-postanı kontrol et",
+  usernameRules: "3–15 karakter: harfler, rakamlar, - ve _; harfle başlayan",
+  robotLoading: "İnsan doğrulaması yükleniyor...",
+  robotLoadFailed: "İnsan doğrulama işlemi yüklenemedi.",
+  totpCodeHint: "Kimlik doğrulama uygulamanızdaki 6 haneli kodu veya kaydedilmiş kurtarma kodlarınızdan birini girin.",
+  requestNewResetLink: "Yeni bir sıfırlama bağlantısı isteyin",
 } satisfies Translation<typeof en>;

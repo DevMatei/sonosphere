@@ -87,6 +87,7 @@ const state = {
   message: null as MessageRow | null,
   softRow: [] as unknown[][],
   reportRow: [] as unknown[][],
+  reportBatch: [] as unknown[][],
   messages: [] as MessageRow[],
   near: [] as MessageRow[],
   names: new Map<number, string>(),
@@ -118,6 +119,7 @@ const db = drizzle(async (sql, params) => {
   }
   if (query.includes('from "user_equipped"')) return { rows: state.equipped };
   if (query.includes('from "users"')) return { rows: state.people };
+  if (query.includes("join lateral") && query.includes('"report_message"')) return { rows: state.reportBatch };
   if (query.includes('from "dm_threads" "t"')) return { rows: state.threads };
   if (query.includes("distinct on")) return { rows: state.messages };
   if (query.includes('select "dm_messages"."id", "dm_messages"."thread_id", "dm_messages"."deleted_at"'))
@@ -270,13 +272,13 @@ test("listThreads filters by box, clearing and cursor", async () => {
   expect(await repo.listThreads(7, "requests", 500, 20)).toHaveLength(2);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('"dm_threads"."status" =');
+  expect(query!.sql).toContain(`"dm_threads"."status" = 'request'`);
   expect(query!.sql).toContain('"requester_id" <>');
   expect(query!.sql).toContain('"dm_threads"."last_message_id" > case');
   expect(query!.sql).not.toContain("dm_messages");
   expect(query!.sql).toContain('"dm_threads"."last_at" <');
   expect(query!.sql).toContain('order by "dm_threads"."last_at" desc');
-  expect(query!.params).toEqual([7, 7, "request", 7, 7, 500, 20]);
+  expect(query!.params).toEqual([7, 7, 7, 7, 500, 20]);
 });
 
 test("listThreads shows the inbox an accepted thread or one you started", async () => {
@@ -328,18 +330,37 @@ test("unreadCountsFor maps grouped rows back to every requested viewer", async (
   expect(state.queries[0]!.params).toEqual([[7, 8]]);
 });
 
-test("unreadSince counts messages and distinct senders", async () => {
-  state.counts = [[4, 2]];
+test("unreadSinceFor batches digest cutoffs and counts direct and group messages separately", async () => {
+  state.executeRows = [{ id: 8, messages: "5", people: "2" }];
 
-  expect(await repo.unreadSince(7, 100)).toEqual({ messages: 4, people: 2 });
+  const counts = await repo.unreadSinceFor([
+    { id: 7, since: 100 },
+    { id: 8, since: 200 },
+  ]);
 
+  expect(counts).toEqual(new Map([[8, { messages: 5, people: 2 }]]));
+  expect(state.queries).toHaveLength(1);
   const [query] = state.queries;
-  expect(query!.sql).toContain('"m"."created_at" >');
-  expect(query!.params).toEqual([7, 7, 7, 100, "declined", 7, 7]);
+  expect(query!.params).toEqual([
+    [7, 8],
+    [100, 200],
+  ]);
+  expect(query!.sql).toContain("t.user_lo = v.id OR t.user_hi = v.id");
+  expect(query!.sql).toContain("t.status <> 'declined'");
+  expect(query!.sql).toContain("greatest(t.lo_read, t.lo_cleared)");
+  expect(query!.sql).toContain("greatest(t.hi_read, t.hi_cleared)");
+  expect(query!.sql).toContain("g.user_id = v.id");
+  expect(query!.sql).toContain("m.event IS NULL");
+  expect(query!.sql).toContain("greatest(g.read_id, g.cleared_id)");
+  expect(query!.sql.match(/m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since/g)).toHaveLength(2);
+  expect(query!.sql.match(/count\(DISTINCT m.sender_id\)/g)).toHaveLength(2);
+  expect(query!.sql).toContain("UNION ALL");
+  expect(query!.sql).toContain("sum(people)");
 });
 
-test("unreadSince reads zeros without rows", async () => {
-  expect(await repo.unreadSince(7, 100)).toEqual({ messages: 0, people: 0 });
+test("unreadSinceFor skips the query without digest recipients", async () => {
+  expect(await repo.unreadSinceFor([])).toEqual(new Map());
+  expect(state.queries).toEqual([]);
 });
 
 test("setStatus updates only the thread status", async () => {
@@ -469,8 +490,8 @@ test("mentions finds a link still present since the viewer cleared the thread", 
   expect(await repo.mentions(3, 5, "https://example.test")).toBe(true);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('= ANY("dm_messages"."links")');
-  expect(query!.params).toEqual([3, 5, "https://example.test", 1]);
+  expect(query!.sql).toContain('"dm_messages"."links" @>');
+  expect(query!.params).toEqual([3, 5, '{"https://example.test"}', 1]);
 });
 
 test("mentions is false once the message is gone", async () => {
@@ -533,6 +554,25 @@ test("reportedMessageTx returns null when the message does not exist", async () 
   state.reportRow = [];
 
   expect(await repo.reportedMessageTx(db as never, 9)).toBeNull();
+});
+
+test("reportedMessagesTx reads several reports and their authors in two queries", async () => {
+  state.reportBatch = [
+    [105, 3, 8, "reported", 7, 8, 100, 7, "before"],
+    [105, 3, 8, "reported", 7, 8, 105, 8, "reported"],
+    [106, 4, 8, "another", 7, 8, 106, 8, "another"],
+  ];
+  state.people = [
+    [7, "Sam"],
+    [8, "Jo"],
+  ];
+
+  const found = await repo.reportedMessagesTx(db as never, [105, 106]);
+  expect([...found.keys()]).toEqual([105, 106]);
+  expect(found.get(105)?.text).toContain("Sam: before\n>> Jo: reported");
+  expect(found.get(106)?.text).toContain(">> Jo: another");
+  expect(state.queries).toHaveLength(2);
+  expect(state.queries[0]!.params).toEqual([11, 105, 106]);
 });
 
 test("threadOfTx reads a thread inside the transaction", async () => {

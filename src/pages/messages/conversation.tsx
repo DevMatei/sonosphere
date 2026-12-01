@@ -7,8 +7,18 @@ import { api, invalidate, invalidateAll, mutate, useApi, useAuth, useLive, userU
 import { useAction } from "../../ui/base";
 import { ReportButton } from "../../ui/shoutbox";
 import { Username } from "../../ui/username";
+import { updateUnreadCounts } from "../../unread";
 import type { DmAccepted, DmCounts, DmDone, DmReacted, DmSent, DmUnsent, DmUser } from "../../../shared/dm";
-import { type ListReply, type ThreadReply, INBOX, REQUESTS, applyDmEvent, place, threadPath } from "../../dm";
+import {
+  type ListReply,
+  type ThreadReply,
+  INBOX,
+  REQUESTS,
+  applyDmEvent,
+  place,
+  refreshUnblockedUser,
+  threadPath,
+} from "../../dm";
 import {
   Blocked,
   Bubble,
@@ -19,6 +29,7 @@ import {
   moreButton,
   setBlocked,
   useMarkRead,
+  JumpToLatest,
   useMessagePane,
   useTypingScroll,
 } from "./shared";
@@ -55,7 +66,7 @@ function DirectTyping({
 
 export function Conversation({ id, back }: { id: number; back: string }) {
   const q = useApi<ThreadReply>(threadPath(id));
-  const { me, setMe } = useAuth();
+  const { me } = useAuth();
   const nav = useNavigate();
   const [picked, setPicked] = useState(0);
   const [reporting, setReporting] = useState(0);
@@ -65,8 +76,12 @@ export function Conversation({ id, back }: { id: number; back: string }) {
   const thread = d?.thread;
   const myId = me!.id;
   const username = thread?.user.username ?? "";
-  const { scroller, older, loadOlder, lastId } = useMessagePane(threadPath(id), d);
-  const counted = (r: { counts: DmCounts }) => setMe({ ...me!, dm: r.counts });
+  const { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest } = useMessagePane(
+    threadPath(id),
+    d,
+    myId
+  );
+  const counted = (r: { counts: DmCounts }) => updateUnreadCounts(myId, { dm: r.counts });
   const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
   const who = useCallback((uid: number) => (uid === myId ? t("messages.you") : username), [myId, username]);
 
@@ -161,8 +176,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
 
   const unblock = async () => {
     await setBlocked(other.username, false);
-    invalidateAll();
-    q.reload();
+    refreshUnblockedUser(other.username, threadPath(id));
   };
 
   const canReact = thread.status === "active" && d.can && !d.blocked;
@@ -253,8 +267,8 @@ export function Conversation({ id, back }: { id: number; back: string }) {
           )}
         </DropdownMenu>
       </Head>
-      <div className="dm-scroll" ref={scroller}>
-        <Older more={d.more} older={older} loadOlder={loadOlder} />
+      <div className="dm-scroll" ref={scroller} onScroll={onScroll}>
+        <Older more={d.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
         {!d.more && (
           <p className="dm-start muted small">{tx("messages.startWith", { name: <Username user={other} /> })}</p>
         )}
@@ -290,6 +304,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
         <DirectTyping id={id} myId={myId} other={other} scroller={scroller} />
       </div>
       {requestAction.note}
+      <JumpToLatest show={unseen} onJump={jumpToLatest} />
       {footer}
       {reporting > 0 && <ReportButton type="dm" id={reporting} open onClose={() => setReporting(0)} />}
     </>

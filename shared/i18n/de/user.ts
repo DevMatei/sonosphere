@@ -282,4 +282,8 @@ export default {
   discardDraft: "Wirf sie weg",
   latestScrobbles: "Neueste Scrobbles",
   firstLibraryPage: "Erste Seite",
+  artistHistoryLink: {
+    one: "{plays} Scrobble von {artist}, Hörverlauf öffnen",
+    other: "{plays} Scrobbles von {artist}, Hörverlauf öffnen",
+  },
 } satisfies Translation<typeof en>;

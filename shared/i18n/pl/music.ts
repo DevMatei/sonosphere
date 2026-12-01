@@ -383,4 +383,6 @@ export default {
   searchPlaylists: "Wyszukaj listy odtwarzania",
   noMatchingPlaylists: "Brak pasujących list odtwarzania.",
   loadMoreTracks: "Pobierz więcej utworów",
+  imageOf: "Obraz {position} z {total}",
+  mainImageOf: "Zdjęcie {position} z {total}, zdjęcie główne",
 } satisfies Translation<typeof en>;

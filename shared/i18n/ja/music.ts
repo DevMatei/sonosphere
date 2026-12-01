@@ -344,4 +344,6 @@ export default {
   searchPlaylists: "プレイリストを検索",
   noMatchingPlaylists: "一致するプレイリストはありません。",
   loadMoreTracks: "さらに曲を読み込む",
+  imageOf: "{total}枚のうち{position}枚目",
+  mainImageOf: "画像 {position}（全{total}枚中）、メイン画像",
 } satisfies Translation<typeof en>;

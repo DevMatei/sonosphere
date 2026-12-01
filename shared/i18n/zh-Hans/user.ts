@@ -270,4 +270,8 @@ export default {
   discardDraft: "把它们扔掉",
   latestScrobbles: "最新播放记录",
   firstLibraryPage: "首页",
+  artistHistoryLink: {
+    one: "{plays} {artist}的播放记录，打开收听历史记录",
+    other: "{plays} 的 {artist} 条 scrobble 记录，打开收听历史记录",
+  },
 } satisfies Translation<typeof en>;

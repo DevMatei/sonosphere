@@ -185,9 +185,6 @@ export default {
   tabBrowse: "수정 및 병합",
   tabOrphans: "고아 항목",
   tabTags: "태그",
-  duplicatesIntro:
-    "대소문자, 악센트, 문장 부호, “the”나 “&”만 다른 이름의 아티스트예요. 남길 하나를 고르면 나머지는 트랙, 앨범, 스크로블, 태그, 위키 기록, 담벼락 글과 함께 병합돼요. 제목이 같은 트랙과 앨범은 하나로 합쳐져요.",
-  noDuplicates: "중복으로 보이는 항목이 없어요.",
   mergedArtistsInto: { other: "아티스트 {count}명을 {name}(으)로 병합했어요." },
   mergeInto: "{name}(으)로 병합",
   mergeCount: "{count}개 병합",
@@ -813,4 +810,7 @@ export default {
     other:
       "앨범 페이지, 태그, 위키 및 게시판이 삭제됩니다. 앨범은 사라지지만, 해당 앨범의 {count} 스크로블 기록과 수록곡은 그대로 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
   },
+  duplicatePickerIntro: "중복된 아티스트를 검색한 후, 각각을 선택하고, 유지할 아티스트를 골라주세요.",
+  pickArtistToKeep: "보관할 아티스트를 선택하세요",
+  removeSelectedArtist: "선택 영역에서 {name}을 제거하세요",
 } satisfies Translation<typeof en>;

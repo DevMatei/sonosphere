@@ -15,7 +15,6 @@ export default {
   oauthBanned: "このアカウントは利用停止されています。",
   continueWith: "{provider}で続ける",
   or: "または",
-  robotFailed: "ロボット確認を読み込めませんでした。ページを再読み込みしてもう一度お試しください。",
   robotRequired: "ロボットでないことの確認を完了してください",
   agreement: "アカウントを作成すると、{terms}と{privacy}に同意し、13歳以上であることを確認したものとみなされます。",
   termsLink: "利用規約",
@@ -68,4 +67,10 @@ export default {
   connectAllow: "はい、許可します",
   connectCancel: "いいえ、キャンセル",
   connectMissingKey: "このリンクには{param}がありません。",
+  resetSentTitle: "メールを確認してください",
+  usernameRules: "3～15文字：英字、数字、- および _。先頭は英字でなければならない",
+  robotLoading: "人間による確認中...",
+  robotLoadFailed: "手動による確認が読み込めませんでした。",
+  totpCodeHint: "認証アプリに表示されている6桁のコード、または保存済みの復旧コードのいずれかを入力してください。",
+  requestNewResetLink: "新しいリセットリンクをリクエストする",
 } satisfies Translation<typeof en>;

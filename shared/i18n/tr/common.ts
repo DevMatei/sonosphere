@@ -258,4 +258,5 @@ export default {
   home: "Ana Sayfa",
   mainNavigation: "Ana Sayfa",
   sonosphereHome: "Sonosphere ana sayfası",
+  moreNavigation: "Diğer sayfalar",
 } satisfies Translation<typeof en>;

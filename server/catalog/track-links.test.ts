@@ -60,15 +60,10 @@ const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async (input: Re
 const { refreshTrackLinks, resolveTrackLinks } = await import("./track-links");
 
 const song = { artist: "Artist", title: "Song", album: "Album", duration: 200 };
-const linkKey = (s: typeof song) =>
-  `track-links:${digest(
-    JSON.stringify([
-      norm(s.artist),
-      norm(s.title).replace(/\s+[([]feat\. .+[)\]]$/, ""),
-      s.album ? norm(s.album) : null,
-      s.duration,
-    ])
-  )}`;
+const searchKey = `track-links:${digest(JSON.stringify([norm(song.artist), norm(song.title)]))}`;
+const linkKey = "track-links:apple:456:123";
+const candidate = { trackId: 123, collectionId: 456, album: "album", duration: 200 };
+const appleLink = { appleMusic: "https://music.apple.com/us/album/456?i=123" };
 const result = (overrides: Record<string, unknown> = {}) => ({
   kind: "song",
   trackName: "Song",
@@ -107,8 +102,9 @@ afterAll(() => {
 });
 
 test("a cached answer is returned without asking either service", async () => {
-  const cached = { appleMusic: "https://music.apple.com/us/album/1?i=2", spotify: "https://open.spotify.com/track/x" };
-  state.cache.set(linkKey(song), cached);
+  const cached = { ...appleLink, spotify: "https://open.spotify.com/track/x" };
+  state.cache.set(searchKey, { candidates: [candidate], searchedAt: Date.now() - DAY });
+  state.cache.set(linkKey, cached);
 
   expect(await resolveTrackLinks(song)).toEqual(cached);
   expect(state.fetches).toEqual([]);
@@ -116,7 +112,7 @@ test("a cached answer is returned without asking either service", async () => {
 });
 
 test("a cached empty answer is not looked up again", async () => {
-  state.cache.set(linkKey(song), {});
+  state.cache.set(searchKey, { candidates: [], searchedAt: Date.now() });
 
   expect(await resolveTrackLinks(song)).toEqual({});
   expect(state.fetches).toEqual([]);
@@ -133,8 +129,11 @@ test("a cold cache answers immediately and resolves the links in the background"
   expect(await resolveTrackLinks(song)).toEqual({});
   expect(state.fetches).toHaveLength(1);
 
-  for (let i = 0; i < 200 && !state.cache.has(linkKey(song)); i++) await Bun.sleep(1);
-  expect(state.sets).toEqual([{ key: linkKey(song), value: links, ttl: 90 * DAY }]);
+  for (let i = 0; i < 200 && !state.cache.has(linkKey); i++) await Bun.sleep(1);
+  expect(state.sets).toEqual([
+    { key: searchKey, value: { candidates: [candidate], searchedAt: expect.any(Number) }, ttl: 90 * DAY },
+    { key: linkKey, value: links, ttl: 90 * DAY },
+  ]);
   expect(await resolveTrackLinks(song)).toEqual(links);
   expect(state.fetches).toHaveLength(2);
 });
@@ -145,17 +144,54 @@ test("a cold cache keeps one background lookup for concurrent requests", async (
   expect(await Promise.all([resolveTrackLinks(song), resolveTrackLinks(song)])).toEqual([{}, {}]);
   expect(state.fetches).toHaveLength(1);
 
-  for (let i = 0; i < 200 && !state.cache.has(linkKey(song)); i++) await Bun.sleep(1);
-  expect(state.cache.has(linkKey(song))).toBe(true);
+  for (let i = 0; i < 200 && !state.cache.has(searchKey); i++) await Bun.sleep(1);
+  expect(state.cache.has(searchKey)).toBe(true);
 });
 
-test("casing, spacing and featured credits share a normalized cache key", async () => {
-  const cached = { appleMusic: "https://music.apple.com/us/album/1?i=2" };
-  state.cache.set(linkKey(song), cached);
+test("normalized spellings and compatible album and duration variants share the cached answer", async () => {
+  state.cache.set(searchKey, { candidates: [candidate], searchedAt: Date.now() });
+  state.cache.set(linkKey, appleLink);
 
-  expect(await resolveTrackLinks({ ...song, artist: "  ARTIST ", album: "ALBUM", title: "song" })).toEqual(cached);
-  expect(await resolveTrackLinks({ ...song, title: "Song (feat. Someone Else)" })).toEqual(cached);
+  expect(
+    await resolveTrackLinks({ ...song, artist: "  ARTIST ", album: "Edition", title: "song", duration: 203 })
+  ).toEqual(appleLink);
+  expect(await resolveTrackLinks({ ...song, title: "Song (feat. Someone Else)" })).toEqual(appleLink);
   expect(state.fetches).toEqual([]);
+});
+
+test("a duration miss does not hide another recording or reuse its cached links", async () => {
+  const live = { ...song, album: "Live", duration: 250 };
+  const miss = { ...song, duration: 225 };
+  const liveKey = "track-links:apple:20:2";
+  const liveLink = { appleMusic: "https://music.apple.com/us/album/20?i=2" };
+  state.search = {
+    body: {
+      results: [result(), result({ collectionName: "Live", trackTimeMillis: 250_000, trackId: 2, collectionId: 20 })],
+    },
+  };
+
+  expect(await refreshTrackLinks(miss)).toEqual({});
+  expect(await Promise.all([resolveTrackLinks(song), resolveTrackLinks(live), resolveTrackLinks(live)])).toEqual([
+    {},
+    {},
+    {},
+  ]);
+  for (let i = 0; i < 200 && !(state.cache.has(linkKey) && state.cache.has(liveKey)); i++) await Bun.sleep(1);
+
+  expect(await resolveTrackLinks(song)).toEqual(appleLink);
+  expect(await resolveTrackLinks(live)).toEqual(liveLink);
+  expect(await resolveTrackLinks(miss)).toEqual({});
+  expect(state.fetches).toHaveLength(3);
+});
+
+test("a duration miss against an older search can find another recording", async () => {
+  state.cache.set(searchKey, { candidates: [{ ...candidate, duration: 250 }], searchedAt: Date.now() - DAY });
+  state.search = { body: { results: [result()] } };
+
+  expect(await resolveTrackLinks(song)).toEqual({});
+  for (let i = 0; i < 200 && !state.cache.has(linkKey); i++) await Bun.sleep(1);
+  expect(await resolveTrackLinks(song)).toEqual(appleLink);
+  expect(state.fetches).toHaveLength(2);
 });
 
 test("cache keys are short digests rather than raw spellings", async () => {
@@ -185,14 +221,15 @@ test("a match returns the Apple link and every validated platform link", async (
 
   const search = new URL(state.fetches[0]!);
   expect(search.origin).toBe("https://itunes.apple.com");
-  expect(search.searchParams.get("term")).toBe("Song Artist");
+  expect(search.searchParams.get("term")).toBe("song artist");
   expect(search.searchParams.get("entity")).toBe("song");
   expect(search.searchParams.get("country")).toBe("US");
   expect(search.searchParams.get("limit")).toBe("50");
   expect(state.fetches[1]).toBe("https://link.binimum.org/api/v1/resolve/apple_music/123");
   expect(state.sets).toEqual([
+    { key: searchKey, value: { candidates: [candidate], searchedAt: expect.any(Number) }, ttl: 90 * DAY },
     {
-      key: linkKey(song),
+      key: linkKey,
       value: {
         appleMusic: "https://music.apple.com/us/album/456?i=123",
         spotify: `https://open.spotify.com/track/${"a".repeat(22)}`,
@@ -217,7 +254,7 @@ test("no match is remembered for a day", async () => {
   state.search = { body: { results: [] } };
 
   expect(await refreshTrackLinks(song)).toEqual({});
-  expect(state.sets).toEqual([{ key: linkKey(song), value: {}, ttl: DAY }]);
+  expect(state.sets).toEqual([{ key: searchKey, value: { candidates: [], searchedAt: expect.any(Number) }, ttl: DAY }]);
   expect(state.fetches).toHaveLength(1);
 });
 
@@ -231,6 +268,7 @@ test("tracks of another kind, artist or title are ignored", async () => {
         result({ trackId: "123" }),
         result({ collectionId: 1.5 }),
         result({ trackName: 5 }),
+        result({ trackTimeMillis: "200000" }),
       ],
     },
   };
@@ -263,6 +301,12 @@ test("the album match wins over a closer duration", async () => {
   expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/20?i=2",
   });
+
+  const other = { ...song, album: "OTHER ALBUM" };
+  expect(await resolveTrackLinks(other)).toEqual({});
+  for (let i = 0; i < 200 && !state.cache.has("track-links:apple:10:1"); i++) await Bun.sleep(1);
+  expect(await resolveTrackLinks(other)).toEqual({ appleMusic: "https://music.apple.com/us/album/10?i=1" });
+  expect(state.fetches).toHaveLength(3);
 });
 
 test("without a known album the closest duration wins", async () => {
@@ -321,7 +365,7 @@ test("a resolution service failure keeps the Apple link for an hour", async () =
 
   const links = { appleMusic: "https://music.apple.com/us/album/456?i=123" };
   expect(await refreshTrackLinks(song)).toEqual(links);
-  expect(state.sets).toEqual([{ key: linkKey(song), value: links, ttl: HOUR }]);
+  expect(state.sets.at(-1)).toEqual({ key: linkKey, value: links, ttl: HOUR });
 });
 
 test("a resolution service that does not know the track caches the Apple link for longer", async () => {
@@ -330,7 +374,7 @@ test("a resolution service that does not know the track caches the Apple link fo
 
   const links = { appleMusic: "https://music.apple.com/us/album/456?i=123" };
   expect(await refreshTrackLinks(song)).toEqual(links);
-  expect(state.sets).toEqual([{ key: linkKey(song), value: links, ttl: 90 * DAY }]);
+  expect(state.sets.at(-1)).toEqual({ key: linkKey, value: links, ttl: 90 * DAY });
 });
 
 test("a network failure asking the resolver keeps the Apple link for an hour", async () => {
@@ -340,7 +384,7 @@ test("a network failure asking the resolver keeps the Apple link for an hour", a
   expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/456?i=123",
   });
-  expect(state.sets[0]!.ttl).toBe(HOUR);
+  expect(state.sets.at(-1)?.ttl).toBe(HOUR);
 });
 
 test("malformed platform ids are left out", async () => {
@@ -352,7 +396,7 @@ test("malformed platform ids are left out", async () => {
   expect(await refreshTrackLinks(song)).toEqual({
     appleMusic: "https://music.apple.com/us/album/456?i=123",
   });
-  expect(state.sets[0]!.ttl).toBe(90 * DAY);
+  expect(state.sets.at(-1)?.ttl).toBe(90 * DAY);
 });
 
 test("an unreadable resolver body keeps the Apple link", async () => {

@@ -349,4 +349,6 @@ export default {
   searchPlaylists: "Çalma listelerini ara",
   noMatchingPlaylists: "Eşleşen çalma listesi bulunamadı.",
   loadMoreTracks: "Daha fazla parça yükle",
+  imageOf: "{total}'in {position} numaralı görüntüsü",
+  mainImageOf: "{total}'in {position} numaralı görüntüsü, ana görüntü",
 } satisfies Translation<typeof en>;

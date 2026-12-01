@@ -202,9 +202,6 @@ export default {
   tabBrowse: "Editare și unire",
   tabOrphans: "Orfane",
   tabTags: "Etichete",
-  duplicatesIntro:
-    "Artiști ale căror nume diferă doar prin majuscule, diacritice, punctuație, „the” sau „&”. Alege-l pe cel care rămâne; ceilalți sunt uniți în el, cu piesele, albumele, scrobble-urile, etichetele, istoricul wiki și postările de pe perete. Piesele și albumele cu același titlu sunt combinate.",
-  noDuplicates: "Niciun duplicat probabil.",
   mergedArtistsInto: {
     one: "Am unit {count} artist în {name}.",
     few: "Am unit {count} artiști în {name}.",
@@ -925,4 +922,8 @@ export default {
     other:
       "Pagina albumului, etichetele sale, pagina wiki și peretele vor fi șterse. Scrobblurile {count} și piesele sale vor rămâne, fără album. Această acțiune nu poate fi anulată.",
   },
+  duplicatePickerIntro:
+    "Caută artiștii care apar de două ori, selectează-i pe fiecare, apoi alege artistul pe care vrei să-l păstrezi.",
+  pickArtistToKeep: "Alege artistul pe care vrei să-l păstrezi",
+  removeSelectedArtist: "Elimină {name} din selecție",
 } satisfies Translation<typeof en>;

@@ -190,9 +190,6 @@ export default {
   tabBrowse: "Redigera och slå ihop",
   tabOrphans: "Föräldralösa",
   tabTags: "Taggar",
-  duplicatesIntro:
-    "Artister vars namn bara skiljer sig i versaler, accenter, skiljetecken, ”the” eller ”&”. Välj den som ska behållas; resten slås ihop med den, tillsammans med sina låtar, album, scrobblingar, taggar, wikihistorik och vägginlägg. Låtar och album med samma titel slås samman.",
-  noDuplicates: "Inga troliga dubbletter.",
   mergedArtistsInto: {
     one: "Slog ihop {count} artist med {name}.",
     other: "Slog ihop {count} artister med {name}.",
@@ -852,4 +849,8 @@ export default {
     other:
       "Albumsidan, dess taggar, wiki och vägg tas bort. Dess {count} scrobbles och dess spår finns kvar, utan album. Detta går inte att ångra.",
   },
+  duplicatePickerIntro:
+    "Sök efter dubbla artister, markera var och en av dem och välj sedan vilken artist du vill behålla.",
+  pickArtistToKeep: "Välj den artist du vill behålla",
+  removeSelectedArtist: "Ta bort {name} från markeringen",
 } satisfies Translation<typeof en>;

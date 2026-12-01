@@ -252,9 +252,10 @@ test("username status and changes require a signed-in account", async () => {
   expect(await (await request("/api/me/username")).json()).toEqual(state.status);
   expect(state.calls).toEqual(["status:7"]);
 
+  state.updatedUser = { ...member, username: "NewName" };
   const changed = await request("/api/me/username", "POST", { username: "newname" });
-  expect(await changed.json()).toEqual({ user: state.meUser });
-  expect(state.calls).toEqual(["status:7", "change:7:7:newname:false", "me:7:7"]);
+  expect(await changed.json()).toEqual({ id: 7, username: "NewName" });
+  expect(state.calls).toEqual(["status:7", "change:7:7:newname:false"]);
   expect(state.profiles).toEqual([7]);
 
   state.user = null;
@@ -273,15 +274,17 @@ test("a username change needs a confirmed, unsuspended account", async () => {
 
   state.user = member;
   state.actor = admin;
-  await request("/api/me/username", "POST", { username: "newname" });
-  expect(state.calls).toContain("change:7:1:newname:false");
+  state.updatedUser = { ...member, username: "newname" };
+  const response = await request("/api/me/username", "POST", { username: "newname" });
+  expect(await response.json()).toEqual({ id: 7, username: "newname" });
+  expect(state.calls).toEqual(["change:7:1:newname:false"]);
 });
 
 test("undoing a username change marks it as an undo", async () => {
   state.updatedUser = { ...member, username: "oldname" };
   const response = await request("/api/me/username/undo", "POST", {});
-  expect(await response.json()).toEqual({ user: state.meUser });
-  expect(state.calls).toContain("change:7:7:undefined:true");
+  expect(await response.json()).toEqual({ id: 7, username: "oldname" });
+  expect(state.calls).toEqual(["change:7:7:undefined:true"]);
   expect(state.profiles).toEqual([7]);
 });
 
@@ -324,7 +327,9 @@ test("privacy-only changes are stored directly without confirmation", async () =
     theme: "dark",
     emailMuted: ["follow", "unknown"],
   });
-  expect(await response.json()).toEqual({ user: state.meUser });
+  expect(await response.json()).toEqual({
+    user: { id: member.id, hideRecent: true, theme: "dark", emailMuted: ["follow"] },
+  });
   const update = state.updates[0]!;
   expect(update.fields).toMatchObject({ hideRecent: true, theme: "dark", emailMuted: "follow" });
   expect(state.emailChanges).toEqual([]);
@@ -342,8 +347,10 @@ test("public changes need a confirmed address", async () => {
 test("public changes are checked again under the profile lock", async () => {
   state.updatedUser = { ...member, realname: "New Name" };
   const response = await request("/api/me", "PATCH", { realname: "New Name", country: "US", pronouns: "they" });
-  expect(await response.json()).toEqual({ user: state.meUser });
-  expect(state.calls).toContain("lock");
+  expect(await response.json()).toEqual({
+    user: { id: member.id, realname: "New Name", country: "United States", pronouns: "they" },
+  });
+  expect(state.calls).toEqual(["lock"]);
   expect(state.updates[0]!.fields).toMatchObject({
     realname: "New Name",
     country: "United States",
@@ -372,11 +379,10 @@ test("changing the email address verifies ownership, uniqueness and bans", async
   expect((await request("/api/me", "PATCH", { email: "new@example.test" })).status).toBe(429);
 });
 
-test("an email change queues a confirmation and restarts the digest clock", async () => {
+test("an email change queues approval and returns only the pending address", async () => {
   state.rateResults = [0, 0];
-  state.updatedUser = { ...member, email: "new@example.test" };
   const response = await request("/api/me", "PATCH", { email: "New@Example.TEST" });
-  expect(await response.json()).toEqual({ user: state.meUser });
+  expect(await response.json()).toEqual({ user: { id: member.id, pendingEmail: "new@example.test" } });
   expect(state.emailChanges).toEqual([{ user: member, email: "new@example.test" }]);
   expect(state.updates[0]!.fields.digestAt).toBeUndefined();
   expect(state.woken).toBe(1);
@@ -400,8 +406,34 @@ test("a profile change made while credentials changed is refused", async () => {
 test("switching digest frequency resets its clock", async () => {
   state.updatedUser = { ...member, emailNotify: "daily" };
   const response = await request("/api/me", "PATCH", { emailNotify: "daily" });
-  expect(await response.json()).toEqual({ user: state.meUser });
+  expect(await response.json()).toEqual({ user: { id: member.id, emailNotify: "daily" } });
   expect(state.updates[0]!.fields.digestAt).toEqual(expect.any(Number));
+});
+
+test("returns only submitted profile fields for the effective viewer while impersonating", async () => {
+  state.actor = admin;
+  const response = await request("/api/me", "PATCH", {
+    links: [{ label: " Site ", url: " https://example.test/ " }],
+    profileAccent: null,
+    profileAccentEnd: null,
+    notifyPopups: false,
+    emailMuted: [],
+    locale: "",
+    playbackOrder: ["spotify", "music", "youtube"],
+  });
+  expect(await response.json()).toEqual({
+    user: {
+      id: member.id,
+      links: [{ label: "Site", url: "https://example.test/" }],
+      profileAccent: null,
+      profileAccentEnd: null,
+      notifyPopups: false,
+      emailMuted: [],
+      locale: "",
+      playbackOrder: ["spotify", "music", "youtube"],
+    },
+  });
+  expect(state.calls).toEqual(["lock"]);
 });
 
 test("stopping impersonation returns the actor and clears the cookie", async () => {

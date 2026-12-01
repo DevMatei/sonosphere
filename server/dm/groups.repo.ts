@@ -1,10 +1,12 @@
 import {
+  aliasedTable,
   and,
   asc,
   between,
   count,
   desc,
   eq,
+  exists,
   getTableColumns,
   gt,
   inArray,
@@ -13,16 +15,26 @@ import {
   lt,
   max,
   ne,
+  notExists,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
 import { db, type Conn, type Tx } from "../db/client";
-import { blocks, dmGroupMembers, dmGroupMessages, dmGroupReactions, dmGroups, dmThreads, users } from "../db/schema";
+import {
+  blocks,
+  dmGroupMembers,
+  dmGroupMessages,
+  dmGroupReactions,
+  dmGroups,
+  dmThreads,
+  follows,
+  users,
+} from "../db/schema";
 import { fail } from "../http";
 import { first } from "../util";
 import { styleCols, withCosmetics } from "../users/appearance";
 import type { DmReaction, DmUser, ReportedMessage } from "../../shared/dm";
-import type { User } from "../users/repo";
 
 export type Group = typeof dmGroups.$inferSelect;
 export type Member = typeof dmGroupMembers.$inferSelect;
@@ -107,22 +119,43 @@ export const listGroups = (
     .limit(limit);
 
 // The people someone has an accepted conversation with, which is who they may add to a group.
-export async function contacts(
-  userId: number
-): Promise<(Pick<DmUser, "id" | "username" | "realname" | "image"> & Pick<User, "banned" | "dmPolicy">)[]> {
+export async function contacts(userId: number, members: number[], admin: boolean): Promise<DmUser[]> {
   const other = sql`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.userHi} else ${dmThreads.userLo} end`;
+  const people = [...new Set([userId, ...members])];
+  const blocked = db
+    .select({ id: blocks.blockerId })
+    .from(blocks)
+    .where(
+      or(
+        and(eq(blocks.blockerId, users.id), inArray(blocks.blockedId, people)),
+        and(eq(blocks.blockedId, users.id), inArray(blocks.blockerId, people))
+      )
+    );
+  const followsViewer = db
+    .select({ id: follows.followerId })
+    .from(follows)
+    .where(and(eq(follows.followerId, users.id), eq(follows.followeeId, userId)));
   return db
     .select({
       id: users.id,
       username: users.username,
       realname: users.realname,
       image: users.imageId,
-      banned: users.banned,
-      dmPolicy: users.dmPolicy,
     })
     .from(dmThreads)
     .innerJoin(users, eq(users.id, other))
-    .where(and(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)), eq(dmThreads.status, "active")))
+    .where(
+      and(
+        or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)),
+        eq(dmThreads.status, "active"),
+        eq(users.banned, false),
+        notInArray(users.id, people),
+        notExists(blocked),
+        admin
+          ? undefined
+          : and(ne(users.dmPolicy, "nobody"), or(ne(users.dmPolicy, "following"), exists(followsViewer)))
+      )
+    )
     .orderBy(desc(dmThreads.lastAt))
     .limit(200);
 }
@@ -195,6 +228,9 @@ export async function unreadByGroup(groupIds: number[], userId: number): Promise
   return new Map(rows.map((r) => [r.id, r.c]));
 }
 
+export const unreadGroupsCount = (userId: number) =>
+  db.$count(dmGroupMembers, and(eq(dmGroupMembers.userId, userId), gt(dmGroupMembers.unread, 0)));
+
 export async function unreadGroups(userId: number): Promise<number> {
   return (
     await db
@@ -217,26 +253,6 @@ export async function unreadGroupsFor(userIds: number[]): Promise<Map<number, nu
     `)),
   ];
   return new Map(rows.map((row) => [row.id, Number(row.c)]));
-}
-
-export async function unreadSince(userId: number, since: number): Promise<{ messages: number; people: number }> {
-  const rows = await db
-    .select({ sender: dmGroupMessages.senderId, c: count() })
-    .from(dmGroupMessages)
-    .innerJoin(dmGroupMembers, eq(dmGroupMembers.groupId, dmGroupMessages.groupId))
-    .where(
-      and(
-        eq(dmGroupMembers.userId, userId),
-        ne(dmGroupMessages.senderId, userId),
-        isNull(dmGroupMessages.deletedAt),
-        isNull(dmGroupMessages.event),
-        gt(dmGroupMessages.createdAt, since),
-        gt(dmGroupMessages.id, dmGroupMembers.readId),
-        gt(dmGroupMessages.id, dmGroupMembers.clearedId)
-      )
-    )
-    .groupBy(dmGroupMessages.senderId);
-  return { messages: rows.reduce((n, r) => n + r.c, 0), people: rows.length };
 }
 
 const topIn = async (conn: Conn, groupId: number): Promise<number> =>
@@ -373,15 +389,24 @@ export async function longestMemberTx(tx: Tx, groupId: number): Promise<{ id: nu
   return rows[0] ?? null;
 }
 
-// Run before deleting a user: their groups pass to the longest-standing other member, or go if no one is left.
 export async function handOffGroupsTx(tx: Tx, userId: number): Promise<void> {
-  const heir = sql`(SELECT m.user_id FROM ${dmGroupMembers} m WHERE m.group_id = ${dmGroups.id} AND m.user_id <> ${userId}
-    ORDER BY m.joined_at, m.user_id LIMIT 1)`;
+  await handOffGroupsForUsersTx(tx, [userId]);
+}
+
+// Run before deleting users: their groups pass to the longest-standing remaining member.
+export async function handOffGroupsForUsersTx(tx: Tx, userIds: number[]): Promise<void> {
+  const heir = tx
+    .select({ id: dmGroupMembers.userId })
+    .from(dmGroupMembers)
+    .where(and(eq(dmGroupMembers.groupId, dmGroups.id), notInArray(dmGroupMembers.userId, userIds)))
+    .orderBy(asc(dmGroupMembers.joinedAt), asc(dmGroupMembers.userId))
+    .limit(1);
+  const departingOwners = inArray(dmGroups.ownerId, userIds);
   await tx
     .update(dmGroups)
-    .set({ ownerId: sql`coalesce(${heir}, ${dmGroups.ownerId})` })
-    .where(eq(dmGroups.ownerId, userId));
-  await tx.delete(dmGroups).where(eq(dmGroups.ownerId, userId));
+    .set({ ownerId: sql`coalesce((${heir}), ${dmGroups.ownerId})` })
+    .where(departingOwners);
+  await tx.delete(dmGroups).where(departingOwners);
 }
 
 // Also moves the group to the top and marks it read for the sender.
@@ -472,22 +497,32 @@ export async function reportedMessageTx(conn: Conn, id: number): Promise<Reporte
       .where(and(eq(dmGroupMessages.id, id), isNull(dmGroupMessages.event)))
   )[0];
   if (!m) return null;
-  const near = await conn
-    .select(messageColumns)
-    .from(dmGroupMessages)
-    .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
-    .where(and(eq(dmGroupMessages.groupId, m.groupId), between(dmGroupMessages.id, m.id - 200, m.id + 200)))
-    .orderBy(asc(dmGroupMessages.id));
-  const at = near.findIndex((x) => x.id === m.id);
-  const lines = near.slice(Math.max(0, at - 5), at + 6).map((x) => {
+  const adjacent = (before: boolean) =>
+    conn
+      .select(messageColumns)
+      .from(dmGroupMessages)
+      .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
+      .where(
+        and(
+          eq(dmGroupMessages.groupId, m.groupId),
+          before ? between(dmGroupMessages.id, m.id - 200, m.id - 1) : between(dmGroupMessages.id, m.id + 1, m.id + 200)
+        )
+      )
+      .orderBy(before ? desc(dmGroupMessages.id) : asc(dmGroupMessages.id))
+      .limit(5);
+  const [before, after, people] = await Promise.all([
+    adjacent(true),
+    adjacent(false),
+    conn
+      .select({ id: dmGroupMembers.userId, username: users.username })
+      .from(dmGroupMembers)
+      .innerJoin(users, eq(users.id, dmGroupMembers.userId))
+      .where(eq(dmGroupMembers.groupId, m.groupId)),
+  ]);
+  const lines = [...before.reverse(), m, ...after].map((x) => {
     const marker = x.id === m.id ? ">> " : "";
     return x.event ? `${marker}(${x.body})` : `${marker}${x.name}: ${x.body}`;
   });
-  const people = await conn
-    .select({ id: dmGroupMembers.userId, username: users.username })
-    .from(dmGroupMembers)
-    .innerJoin(users, eq(users.id, dmGroupMembers.userId))
-    .where(eq(dmGroupMembers.groupId, m.groupId));
   const title = m.title ? `"${m.title}"` : "a group chat";
   return {
     authorId: m.senderId,
@@ -498,4 +533,79 @@ export async function reportedMessageTx(conn: Conn, id: number): Promise<Reporte
     where: `Message in ${title} with ${people.map((p) => p.username).join(", ")}`,
     link: null,
   };
+}
+
+export async function reportedMessagesTx(conn: Conn, ids: number[]): Promise<Map<number, ReportedMessage>> {
+  if (!ids.length) return new Map();
+  const target = aliasedTable(dmGroupMessages, "report_message");
+  const nearSide = (before: boolean) =>
+    conn
+      .select({
+        id: dmGroupMessages.id,
+        body: dmGroupMessages.body,
+        event: dmGroupMessages.event,
+        name: users.username,
+      })
+      .from(dmGroupMessages)
+      .innerJoin(users, eq(users.id, dmGroupMessages.senderId))
+      .where(
+        and(
+          eq(dmGroupMessages.groupId, target.groupId),
+          before
+            ? between(dmGroupMessages.id, sql`${target.id} - 200`, sql`${target.id} - 1`)
+            : between(dmGroupMessages.id, sql`${target.id} + 1`, sql`${target.id} + 200`)
+        )
+      )
+      .orderBy(before ? desc(dmGroupMessages.id) : asc(dmGroupMessages.id))
+      .limit(5);
+  const near = nearSide(true).unionAll(nearSide(false)).as("near");
+  const rows = await conn
+    .select({
+      id: target.id,
+      groupId: target.groupId,
+      senderId: target.senderId,
+      name: users.username,
+      body: target.body,
+      title: dmGroups.title,
+      near: { id: near.id, body: near.body, event: near.event, name: near.name },
+    })
+    .from(target)
+    .innerJoin(users, eq(users.id, target.senderId))
+    .innerJoin(dmGroups, eq(dmGroups.id, target.groupId))
+    .leftJoinLateral(near, sql`true`)
+    .where(and(inArray(target.id, ids), isNull(target.event)))
+    .orderBy(asc(target.id), asc(near.id));
+  if (!rows.length) return new Map();
+
+  const groupIds = [...new Set(rows.map((r) => r.groupId))];
+  const people = await conn
+    .select({ groupId: dmGroupMembers.groupId, id: dmGroupMembers.userId, username: users.username })
+    .from(dmGroupMembers)
+    .innerJoin(users, eq(users.id, dmGroupMembers.userId))
+    .where(inArray(dmGroupMembers.groupId, groupIds));
+  const members = Map.groupBy(people, (p) => p.groupId);
+  return new Map(
+    [...Map.groupBy(rows, (row) => row.id)].map(([id, group]) => {
+      const m = group[0]!;
+      const nearby = group.flatMap(({ near }) => (near ? [near] : []));
+      const before = nearby.filter((row) => row.id < id);
+      const after = nearby.filter((row) => row.id > id);
+      const line = (row: (typeof nearby)[number]) => (row.event ? `(${row.body})` : `${row.name}: ${row.body}`);
+      const lines = [...before.map(line), `>> ${m.name}: ${m.body}`, ...after.map(line)];
+      const people = members.get(m.groupId) ?? [];
+      const title = m.title ? `"${m.title}"` : "a group chat";
+      return [
+        id,
+        {
+          authorId: m.senderId,
+          author: m.name,
+          participants: people.map((p) => p.id),
+          threadId: m.groupId,
+          text: `${m.body}\n\n--- conversation around it ---\n${lines.join("\n")}`,
+          where: `Message in ${title} with ${people.map((p) => p.username).join(", ")}`,
+          link: null,
+        },
+      ];
+    })
+  );
 }

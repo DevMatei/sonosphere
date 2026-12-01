@@ -165,4 +165,6 @@ export default {
   edited: "editat",
   editPost: "Editează postarea ta",
   saveEdit: "Salvare",
+  earlierFailed: "Nu s-au putut încărca mesajele anterioare.",
+  newMessagesBelow: "Mesajele noi se află mai jos",
 } satisfies Translation<typeof en>;

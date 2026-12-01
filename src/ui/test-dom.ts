@@ -11,6 +11,10 @@ export function setupDom(markup = "<!doctype html><html><body><div id='root'></d
   if (prototype && typeof prototype.getBoundingClientRect !== "function") {
     prototype.getBoundingClientRect = () => rect();
   }
+  if (prototype && typeof prototype.attachEvent !== "function") {
+    prototype.attachEvent = () => {};
+    prototype.detachEvent = () => {};
+  }
   const textarea = (parsed as unknown as { HTMLTextAreaElement?: { prototype: Record<string, unknown> } })
     .HTMLTextAreaElement;
   if (textarea && typeof textarea.prototype.select !== "function") {

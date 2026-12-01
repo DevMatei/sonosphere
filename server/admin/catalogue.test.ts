@@ -81,11 +81,11 @@ mock.module("./catalogue.repo", () => ({
   },
   search: async (...args: unknown[]) => {
     state.calls.push(["search", ...args]);
-    return state.searchItems;
+    return { items: state.searchItems, total: state.searchTotal };
   },
-  searchCount: async (...args: unknown[]) => {
-    state.calls.push(["searchCount", ...args]);
-    return state.searchTotal;
+  searchDuplicateArtists: async (...args: unknown[]) => {
+    state.calls.push(["searchDuplicateArtists", ...args]);
+    return state.counts;
   },
   artistNames: async (...args: unknown[]) => {
     state.calls.push(["artistNames"]);
@@ -224,10 +224,7 @@ test("catalogue search defaults to artists and matches everything without a term
 
   expect(response.status).toBe(200);
   expect(body).toMatchObject({ items: state.searchItems, total: 1, limit: 25, page: 1, offset: 0 });
-  expect(state.calls).toEqual([
-    ["search", "artist", "%", { limit: 25, page: 1, offset: 0 }],
-    ["searchCount", "artist", "%"],
-  ]);
+  expect(state.calls).toEqual([["search", "artist", "%", { limit: 25, page: 1, offset: 0 }]]);
 });
 
 test("catalogue search normalises the term and validates the kind", async () => {
@@ -238,6 +235,21 @@ test("catalogue search normalises the term and validates the kind", async () => 
   const invalid = await request("/api/admin/catalogue/search?kind=label");
   expect(invalid.status).toBe(400);
   expect(await invalid.json()).toEqual({ error: "Pick artist, album or track" });
+});
+
+test("the duplicate artist picker skips blank searches and requests bounded matches", async () => {
+  const blank = await request("/api/admin/catalogue/artist-search?q=%20%20");
+  expect(await blank.json()).toEqual({ items: [] });
+  expect(state.calls).toEqual([]);
+
+  state.counts = [{ id: 2, name: "Beatles", scrobbles: 9, tracks: 1, albums: 1 }];
+  const response = await request("/api/admin/catalogue/artist-search?q=%20BEATLES%20&limit=10000");
+  expect(await response.json()).toEqual({ items: state.counts });
+  expect(state.calls).toEqual([["searchDuplicateArtists", "beatles", 25]]);
+
+  state.user = moderator;
+  const forbidden = await request("/api/admin/catalogue/artist-search?q=beatles");
+  expect(forbidden.status).toBe(403);
 });
 
 test("duplicate artists group loose spellings and sort by size, then by scrobbles", async () => {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Button, Input } from "../kit";
 import { api, useApi, useAuth } from "../lib";
 import { Link } from "react-router-dom";
@@ -17,23 +17,35 @@ function CodeField({
   code,
   onChange,
   focus = false,
+  hint,
 }: {
   code: string;
   onChange: (code: string) => void;
   focus?: boolean;
+  hint?: string;
 }) {
+  const hintId = useId();
   return (
-    <label>
-      {t("features.code")}
-      <Input
-        value={code}
-        onChange={(e) => onChange(e.target.value.trim())}
-        autoComplete="one-time-code"
-        maxLength={16}
-        required
-        autoFocus={focus}
-      />
-    </label>
+    <>
+      <label>
+        {t("features.code")}
+        <Input
+          aria-label={t("features.code")}
+          value={code}
+          onChange={(e) => onChange(e.target.value.trim())}
+          autoComplete="one-time-code"
+          maxLength={16}
+          required
+          autoFocus={focus}
+          aria-describedby={hint ? hintId : undefined}
+        />
+      </label>
+      {hint && (
+        <p id={hintId} className="muted small">
+          {hint}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -47,7 +59,7 @@ export function TotpChallenge({ onLogin }: { onLogin: (result: Session & { next:
   return (
     <form className="form card" onSubmit={submit}>
       <h2>{t("features.twoFactor")}</h2>
-      <CodeField code={code} onChange={setCode} focus />
+      <CodeField code={code} onChange={setCode} focus hint={t("auth.totpCodeHint")} />
       {act.note}
       <Button kind="btn" loading={act.busy}>
         {t("auth.logIn")}

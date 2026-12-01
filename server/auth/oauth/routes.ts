@@ -12,13 +12,13 @@ import { clean, digest, rid } from "../../util";
 import * as Sentry from "@sentry/bun";
 import { loginBanned } from "../ips";
 import { emailTaken } from "../repo";
-import { fitsUsername } from "../../account/username-policy";
+import { fitsUsername } from "../../../shared/users";
 import { checkNewAccount, createAccount, me, startSession } from "../service";
 import { PROVIDERS, providerById, providerLabel, type Provider } from "./providers";
 import { startLogin } from "../totp";
 import * as repo from "./repo";
 import { creditInvite } from "../../invites/routes";
-import { syncRoles } from "../../discord/roles";
+import { syncMemberRole } from "../../discord/roles";
 import { safeNext, type Logins, type OAuthCreated, type OAuthPending, type Ok } from "../../../shared/auth";
 import { logger } from "../../../shared/log";
 
@@ -121,7 +121,8 @@ router.get("/api/auth/oauth/:provider/callback", async (c) => {
       await oauthStep("oauth.add_link", () =>
         repo.addLink({ provider: p.id, subject: who.subject, name: who.name }, userId)
       );
-      if (p.id === "discord") syncRoles().catch((e) => log.error("Discord role sync failed", { error: e }));
+      if (p.id === "discord")
+        void syncMemberRole(who.subject, userId).catch((e) => log.error("Discord role sync failed", { error: e }));
     }
     return go(c, `/settings/account?linked=${p.id}`);
   }
@@ -202,22 +203,22 @@ router.post<OAuthCreated>("/api/auth/oauth/complete", async (c) => {
   await limit(`signup:${ipOf(c.req)}`, 5, 3600, "tooManySignups");
   const t = hexCookie(c.req, "oauth_ticket");
   const key = `oauth:pending:${digest(t)}`;
-  const pd = (t && (await getJson<Pending>(key))) || bad("signUpExpiredStartAgain");
+  const pd = (t && (await takeJson<Pending>(key))) || bad("signUpExpiredStartAgain");
   const username = clean(c.body.username, 15);
-  await checkNewAccount(username, pd.email, ipOf(c.req));
-  if (await repo.findLink(pd.provider, pd.subject)) {
-    bad("providerAlreadyConnected", { provider: providerLabel(pd.provider) });
-  }
-  if (!(await takeJson<Pending>(key))) bad("signUpExpiredStartAgain");
-  const link = { provider: pd.provider, subject: pd.subject, name: pd.name };
-  // the provider confirmed the address, so it counts as confirmed here
-  const u = await createAccount(username, pd.email, "", requestLocale(c.req), true, link).catch(async (e) => {
-    // nothing was created, so the same sign-up can be tried again, perhaps with another username
+  const restore = async (e: unknown): Promise<never> => {
     await setJson(key, pd, PENDING_LIFE * 1000);
     throw e;
-  });
+  };
+  await checkNewAccount(username, pd.email, ipOf(c.req)).catch(restore);
+  if (await repo.findLink(pd.provider, pd.subject).catch(restore)) {
+    bad("providerAlreadyConnected", { provider: providerLabel(pd.provider) });
+  }
+  const link = { provider: pd.provider, subject: pd.subject, name: pd.name };
+  // the provider confirmed the address, so it counts as confirmed here
+  const u = await createAccount(username, pd.email, "", requestLocale(c.req), true, link).catch(restore);
   await creditInvite(c, u.id);
-  if (pd.provider === "discord") syncRoles().catch((e) => log.error("Discord role sync failed", { error: e }));
+  if (pd.provider === "discord")
+    void syncMemberRole(pd.subject, u.id).catch((e) => log.error("Discord role sync failed", { error: e }));
   c.headers.append("Set-Cookie", cookie("oauth_ticket", "", 0));
   await startSession(c.headers, u.id, c.req);
   return { user: await me(u), next: pd.next };

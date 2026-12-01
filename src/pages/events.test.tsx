@@ -56,8 +56,6 @@ const event: EventSummary = {
   startsAt: 1800000000,
   timezone: "Europe/Berlin",
   timeKnown: true,
-  description: "",
-  url: "",
   creator: null,
   source: "user",
   going: 4,

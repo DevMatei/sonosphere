@@ -32,6 +32,8 @@ export default {
   reactionFailed: "Could not update reaction. Try again.",
   loading: "Loading…",
   showEarlier: "Show earlier messages",
+  newMessagesBelow: "New messages below",
+  earlierFailed: "Couldn't load earlier messages.",
   backToMessages: "Back to messages",
   wantsToMessage: "{name} wants to message you.",
   wontKnow: "They won't know you've seen this unless you accept. Declining is silent.",

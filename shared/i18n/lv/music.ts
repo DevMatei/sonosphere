@@ -364,4 +364,6 @@ export default {
   searchPlaylists: "Meklēt atskaņošanas sarakstus",
   noMatchingPlaylists: "Nav atbilstošu atskaņošanas sarakstu.",
   loadMoreTracks: "Ielādēt vairāk dziesmu",
+  imageOf: "Attēls {position} no {total}",
+  mainImageOf: "Attēls {position} no {total}, galvenais attēls",
 } satisfies Translation<typeof en>;

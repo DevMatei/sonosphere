@@ -98,3 +98,25 @@ body {
   font-family: var(--display);
   letter-spacing: -0.02em;
 }
+
+.reference-failed {
+  max-width: 640px;
+  margin: 48px auto;
+  padding-inline: 20px;
+  color: var(--ink);
+}
+
+.reference-failed a {
+  color: var(--link);
+}
+
+.reference-failed button {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1.5px solid var(--ink);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

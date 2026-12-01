@@ -14,7 +14,6 @@ export default {
   oauthBanned: "تم حظر هذا الحساب.",
   continueWith: "المتابعة باستخدام {provider}",
   or: "أو",
-  robotFailed: "تعذّر تحميل التحقق من الروبوت. حدّث الصفحة وحاول مجددًا.",
   robotRequired: "أكمل التحقق من أنك لست روبوتًا",
   agreement: "بإنشاء حساب فإنك توافق على {terms} و{privacy}، وتؤكد أن عمرك 13 عامًا على الأقل.",
   termsLink: "شروط الخدمة",
@@ -67,4 +66,10 @@ export default {
   connectAllow: "نعم، اسمح بالوصول",
   connectCancel: "لا، إلغاء",
   connectMissingKey: "هذا الرابط ينقصه {param}.",
+  resetSentTitle: "تحقق من بريدك الإلكتروني",
+  usernameRules: "3–15 حرفًا: أحرف وأرقام و- و_، على أن يبدأ الاسم بحرف",
+  robotLoading: "جاري تحميل عملية التحقق البشري...",
+  robotLoadFailed: "تعذر تحميل عنصر التحقق البشري.",
+  totpCodeHint: "أدخل الرمز المكون من 6 أرقام من تطبيق المصادقة الخاص بك، أو أحد رموز الاسترداد المحفوظة لديك.",
+  requestNewResetLink: "اطلب رابط إعادة تعيين جديدًا",
 } satisfies Translation<typeof en>;

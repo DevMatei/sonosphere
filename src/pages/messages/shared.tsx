@@ -177,27 +177,57 @@ export const moreButton = () =>
 type Paged<M> = { messages: M[]; more: boolean };
 
 // Stick to the newest message, but hold the view still when earlier messages are prepended.
-export function useMessagePane<M extends { id: number }, T extends Paged<M>>(path: string, data: T | null) {
+const nearBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+
+export function useMessagePane<M extends { id: number; from: number }, T extends Paged<M>>(
+  path: string,
+  data: T | null,
+  myId: number
+) {
   const scroller = useRef<HTMLDivElement>(null);
   const keep = useRef<number | null>(null);
+  const pinned = useRef(true);
+  const seenLast = useRef(0);
   const [older, setOlder] = useState(false);
-  const lastId = data?.messages.at(-1)?.id ?? 0;
+  const [olderFailed, setOlderFailed] = useState(false);
+  const [unseen, setUnseen] = useState(false);
+  const last = data?.messages.at(-1);
+  const lastId = last?.id ?? 0;
   const firstId = data?.messages[0]?.id ?? 0;
 
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    const arrived = seenLast.current !== 0 && lastId !== seenLast.current;
+    seenLast.current = lastId;
     if (keep.current != null) {
       el.scrollTop = el.scrollHeight - keep.current;
       keep.current = null;
-    } else {
+    } else if (!arrived || pinned.current || last?.from === myId) {
       el.scrollTop = el.scrollHeight;
+      setUnseen(false);
+    } else {
+      setUnseen(true);
     }
   }, [lastId, firstId]);
+
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    pinned.current = nearBottom(el);
+    if (pinned.current) setUnseen(false);
+  };
+
+  const jumpToLatest = () => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    setUnseen(false);
+  };
 
   const loadOlder = async () => {
     if (older) return;
     setOlder(true);
+    setOlderFailed(false);
     try {
       const r = await api<T>(`${path}?before=${firstId}`);
       const el = scroller.current;
@@ -206,12 +236,14 @@ export function useMessagePane<M extends { id: number }, T extends Paged<M>>(pat
         const earlier = r.messages.filter((m) => !x.messages.some((y) => y.id === m.id));
         return { ...x, messages: [...earlier, ...x.messages], more: r.more };
       });
+    } catch {
+      setOlderFailed(true);
     } finally {
       setOlder(false);
     }
   };
 
-  return { scroller, older, loadOlder, lastId };
+  return { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest };
 }
 
 export function useTypingScroll(scroller: RefObject<HTMLDivElement | null>, count: number) {
@@ -220,7 +252,7 @@ export function useTypingScroll(scroller: RefObject<HTMLDivElement | null>, coun
     if (previous.current === count) return;
     previous.current = count;
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && nearBottom(el)) el.scrollTop = el.scrollHeight;
   }, [count, scroller]);
 }
 
@@ -291,18 +323,26 @@ function linked(parts: string[]) {
 }
 
 const previews = new Map<string, Promise<DmLinkPreview | null>>();
+const PREVIEW_LIMIT = 128;
 
 function previewOf(key: string): Promise<DmLinkPreview | null> {
-  let req = previews.get(key);
-  if (!req) {
-    req = api<DmLink>(`/dm/link?${key}`).then(
-      (r) => r.preview,
-      () => {
-        previews.delete(key);
-        return null;
-      }
-    );
-    previews.set(key, req);
+  const cached = previews.get(key);
+  if (cached) {
+    previews.delete(key);
+    previews.set(key, cached);
+    return cached;
+  }
+  const req = api<DmLink>(`/dm/link?${key}`).then(
+    (r) => r.preview,
+    () => {
+      if (previews.get(key) === req) previews.delete(key);
+      return null;
+    }
+  );
+  previews.set(key, req);
+  if (previews.size > PREVIEW_LIMIT) {
+    const oldest = previews.keys().next();
+    if (!oldest.done) previews.delete(oldest.value);
   }
   return req;
 }
@@ -460,12 +500,39 @@ export const DayDivider = ({ prev, at }: { prev: Msg | undefined; at: number }) 
     </div>
   ) : null;
 
-export function Older({ more, older, loadOlder }: { more: boolean; older: boolean; loadOlder: () => void }) {
+export function JumpToLatest({ show, onJump }: { show: boolean; onJump: () => void }) {
+  if (!show) return null;
+  return (
+    <Button kind="btn small dm-jump" type="button" onClick={onJump}>
+      {t("messages.newMessagesBelow")}
+    </Button>
+  );
+}
+
+export function Older({
+  more,
+  older,
+  failed = false,
+  loadOlder,
+}: {
+  more: boolean;
+  older: boolean;
+  failed?: boolean;
+  loadOlder: () => void;
+}) {
   if (!more) return null;
+  let label = t("messages.showEarlier");
+  if (older) label = t("messages.loading");
+  else if (failed) label = t("common.tryAgain");
   return (
     <div className="dm-older">
+      {failed && !older && (
+        <p className="form-error small" role="alert">
+          {t("messages.earlierFailed")}
+        </p>
+      )}
       <Button kind="link small" type="button" onClick={loadOlder}>
-        {older ? t("messages.loading") : t("messages.showEarlier")}
+        {label}
       </Button>
     </div>
   );

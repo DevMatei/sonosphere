@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Input, useConfirm } from "../../kit";
-import { api, date, useApi, useAuth, type Ok } from "../../lib";
+import { api, date, mergeProfile, useApi, useAuth, type Ok } from "../../lib";
 import { t } from "../../i18n";
 import { oauthError, OAuthMark, oauthStart } from "../../ui/oauth";
 import { Section, useAction } from "../../ui/base";
@@ -94,7 +94,8 @@ function SignInMethods() {
 export function AccountSettings() {
   const { me, setMe, refresh } = useAuth();
   const nav = useNavigate();
-  const [email, setEmail] = useState(me!.email);
+  const [emailDraft, setEmailDraft] = useState<string | null>(null);
+  const email = emailDraft ?? me!.email;
   const [pw, setPw] = useState({ current: "", next: "" });
   const [del, setDel] = useState("");
   const resend = useAction();
@@ -114,8 +115,8 @@ export function AccountSettings() {
     emailAct.run(async () => {
       if (email.trim().toLowerCase() === me!.email) return t("settings.emailSame");
       const u = (await api<ProfileSaved>("/me", { method: "PATCH", body: { email } })).user;
-      setMe(u);
-      setEmail(u.email);
+      setMe(mergeProfile(me, u));
+      setEmailDraft(null);
       return t("settings.emailApproveFirst", { email: u.pendingEmail ?? email });
     });
   };
@@ -178,7 +179,7 @@ export function AccountSettings() {
           {resend.note}
           <label>
             {t("settings.emailAddress")}
-            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <Input type="email" value={email} onChange={(e) => setEmailDraft(e.target.value)} required />
           </label>
           {emailAct.note}
           <Button kind="btn" loading={emailAct.busy}>

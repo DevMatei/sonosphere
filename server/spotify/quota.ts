@@ -77,7 +77,7 @@ async function releaseUnused(clientId: string, group: Group, at: number, entry: 
 /** Takes one prepaid slot. A batch never crosses a counter window boundary. */
 export async function reserve(clientId: string, group: Group): Promise<Reservation | null> {
   const key = batchKey(clientId, group);
-  for (;;) {
+  for (let round = 0; round < 2; round++) {
     let cached = batches.get(key);
     if (!cached || cached.until <= Date.now()) {
       const at = now();
@@ -99,6 +99,7 @@ export async function reserve(clientId: string, group: Group): Promise<Reservati
     batch.used.day++;
     return { used: { ...batch.used }, ceilings: batch.ceilings };
   }
+  return null;
 }
 
 const canRaise = (c: Ceiling, w: Window, used: number) =>

@@ -9,7 +9,11 @@ type Watched = { discordId: string; userId: number; spotify: boolean };
 
 const state = {
   watched: [] as Watched[],
-  watchedCalls: 0,
+  watchedCalls: [] as (number[] | undefined)[],
+  watchedFailure: false,
+  holdWatched: undefined as Promise<void> | undefined,
+  changed: (_userId: number) => {},
+  reconnect: () => {},
   optins: new Map<number, Optin>(),
   optinCalls: [] as { userId: number; on: boolean }[],
   ids: new Map<number, string>(),
@@ -58,9 +62,18 @@ mock.module("../listening/service", () => ({
   },
 }));
 mock.module("./repo", () => ({
-  watched: async () => {
-    state.watchedCalls++;
-    return state.watched;
+  listenWatched: async (changed: (userId: number) => void, reconnect: () => void) => {
+    state.changed = changed;
+    state.reconnect = reconnect;
+    reconnect();
+    return { unlisten: async () => {} };
+  },
+  watched: async (userIds?: number[]) => {
+    state.watchedCalls.push(userIds);
+    if (state.watchedFailure) throw new Error("Database unavailable");
+    const snapshot = state.watched.filter((member) => !userIds || userIds.includes(member.userId));
+    await state.holdWatched;
+    return snapshot;
   },
   findOptin: async (userId: number) => state.optins.get(userId) ?? null,
   discordIdOf: async (userId: number) => state.ids.get(userId) ?? null,
@@ -108,6 +121,7 @@ const flush = async (count = 10) => {
 };
 
 beforeAll(async () => {
+  jest.useFakeTimers();
   state.watched = [
     { discordId: "discord-7", userId: 7, spotify: false },
     { discordId: "discord-8", userId: 8, spotify: true },
@@ -117,10 +131,11 @@ beforeAll(async () => {
   service.startDiscord();
   await ready;
   expect(state.exclusiveNames).toEqual(["discord-presence"]);
+  expect(state.watchedCalls).toEqual([undefined]);
 });
 
 beforeEach(() => {
-  state.watchedCalls = 0;
+  state.watchedCalls = [];
   state.optins.clear();
   state.optinCalls = [];
   state.cache.clear();
@@ -140,6 +155,16 @@ afterAll(() => {
   jest.useRealTimers();
   const g = globalThis as { __spinDiscord?: ReturnType<typeof setInterval> };
   clearInterval(g.__spinDiscord);
+});
+
+test("an idle watcher does not reload the member list", async () => {
+  try {
+    jest.advanceTimersByTime(180_000);
+    await flush();
+    expect(state.watchedCalls).toEqual([]);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("status explains an unlinked account without asking Discord", async () => {
@@ -195,18 +220,77 @@ test("a Discord failure surfaces instead of reporting the member absent", async 
   expect(state.cache.has("discord-member:discord-7")).toBe(false);
 });
 
-test("toggling writes the opt-in, refreshes members and returns the new status", async () => {
+test("toggling writes the opt-in and returns status without reading the whole watch list", async () => {
   state.cache.set("discord-member:discord-7", { in: true, refreshAt: Date.now() + 60_000 });
 
   expect(await service.toggle(7, true)).toMatchObject({ on: true, lastPlayAt: null });
   expect(state.optinCalls).toEqual([{ userId: 7, on: true }]);
-  expect(state.watchedCalls).toBe(1);
+  expect(state.watchedCalls).toEqual([]);
 
   expect(await service.toggle(7, false)).toMatchObject({ on: false });
   expect(state.optinCalls).toEqual([
     { userId: 7, on: true },
     { userId: 7, on: false },
   ]);
+});
+
+test("notifications apply only the affected membership updates and drop removed listeners", async () => {
+  const member = { discordId: "discord-9", userId: 9, spotify: false };
+  const presence = {
+    userId: member.discordId,
+    activities: [{ type: 2, name: "YouTube Music", details: "Track", state: "Artist" }],
+  };
+  state.listener!.presence(presence);
+  expect(state.nowPlaying).toEqual([]);
+
+  state.watched.push(member);
+  state.changed(member.userId);
+  await flush();
+  state.listener!.presence(presence);
+  await flush();
+  expect(state.nowPlaying).toHaveLength(1);
+
+  state.watched = state.watched.filter((row) => row !== member);
+  state.changed(member.userId);
+  await flush();
+  state.listener!.presence(presence);
+  expect(state.watchedCalls).toEqual([[9], [9]]);
+  expect(state.cleared).toEqual([{ userId: 9, trackId: 42 }]);
+  expect(state.nowPlaying).toHaveLength(1);
+});
+
+test("changes arriving during a membership read are processed after it", async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  state.holdWatched = promise;
+  state.changed(7);
+  state.changed(7);
+  state.changed(8);
+  expect(state.watchedCalls).toEqual([[7]]);
+  state.holdWatched = undefined;
+  resolve();
+  await flush();
+  expect(state.watchedCalls).toEqual([[7], [7, 8]]);
+});
+
+test("a reconnect reconciles missed changes and a failed reload retries", async () => {
+  jest.useFakeTimers();
+  try {
+    state.watchedFailure = true;
+    state.changed(7);
+    await flush();
+    expect(state.watchedCalls).toEqual([[7]]);
+    state.watchedFailure = false;
+    jest.advanceTimersByTime(5000);
+    await flush();
+    expect(state.watchedCalls).toEqual([[7], undefined]);
+
+    state.reconnect();
+    await flush();
+    expect(state.watchedCalls).toEqual([[7], undefined, undefined]);
+  } finally {
+    state.watchedFailure = false;
+    jest.useRealTimers();
+  }
 });
 
 test("non-listening, own-app, unlinked and Spotify activities are ignored", async () => {

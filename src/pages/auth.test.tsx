@@ -23,7 +23,9 @@ mock.module("../lib", () => ({
   useTitle: () => {},
 }));
 
-const { AuthPage, ForgotPage, OAuthJoinPage, ResetPage, VerifyPage } = await import("./auth");
+const { AuthPage, OAuthJoinPage } = await import("./auth");
+const { ForgotPage, ResetPage } = await import("./account-recovery");
+const { VerifyPage } = await import("./verify");
 
 const pending: OAuthPending = { provider: "Discord", username: "pending-user", email: "edi@example.com" };
 
@@ -68,6 +70,14 @@ test("the join form asks for an email and links the agreement", () => {
   expect($("a[href='/privacy']").text()).toBe("Privacy Policy");
   expect($("a[href='/login']").text()).toBe("Log in");
   expect($("a[href='/forgot']").length).toBe(0);
+});
+
+test("the join username field is described by its rules", () => {
+  const $ = render("/join", <AuthPage mode="join" />);
+  const rules = $("input[aria-label='Username']").attr("aria-describedby")?.split(" ") ?? [];
+  const hint = rules.map((id) => $(`[id='${id}']`).text()).join(" ");
+  expect(hint).toBe("3–15 characters: letters, numbers, - and _, starting with a letter");
+  expect($("input[aria-label='Username or email']").length).toBe(0);
 });
 
 test("OAuth failures are shown above the form", () => {
@@ -115,6 +125,13 @@ test("verify without a token points at the missing code", () => {
   expect($("h1").text()).toBe("Confirm your email");
   expect($("[role='alert']").text()).toBe("This link is missing its code. Open the link from the email again.");
   expect($("a[href='/login']").text()).toBe("Log in");
+});
+
+test("verify with a token reports progress in a persistent status region", () => {
+  const $ = render(`/verify?token=${"a".repeat(64)}`, <VerifyPage />);
+  expect($("[role='status']").text()).toBe("Confirming...");
+  expect($("[role='status']").attr("hidden")).toBeUndefined();
+  expect($("[role='alert']").length).toBe(0);
 });
 
 test("signed-in visitors are redirected away from the login form", () => {

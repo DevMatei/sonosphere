@@ -22,6 +22,12 @@ main {
   grid-template-columns: minmax(0, 3fr) minmax(12rem, 1fr);
   gap: 2rem;
 }
+.docs-columns > nav {
+  grid-area: 1 / 2;
+}
+.docs-columns > article {
+  grid-area: 1 / 1;
+}
 a {
   color: var(--link);
   overflow-wrap: anywhere;
@@ -44,12 +50,16 @@ pre {
 .note {
   color: var(--muted);
 }
-aside ul {
+.docs-columns > nav ul {
   list-style: none;
   padding: 0;
 }
 @media (max-width: 45rem) {
   .docs-columns {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .docs-columns > nav,
+  .docs-columns > article {
+    grid-area: auto;
   }
 }

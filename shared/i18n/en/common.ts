@@ -86,6 +86,7 @@ export default {
   navHome: "Home",
   navCharts: "Charts",
   navEvents: "Events",
+  moreNavigation: "More pages",
   logIn: "Log in",
   join: "Join",
   userMenu: "{name} menu",

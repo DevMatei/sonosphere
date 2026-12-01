@@ -8,7 +8,7 @@ export type ChangelogEntry = {
 };
 
 export type Changelog = {
-  items: ChangelogPost[];
+  items: (ChangelogPost & { truncated?: boolean })[];
   total: number;
   limit: number;
 };

@@ -12,7 +12,7 @@ const creator = {
   isAdmin: false,
 } as Viewer;
 
-const summary: EventSummary = {
+const summary: EventSummary & { description: string; url: string } = {
   id: 12,
   title: "Show",
   venue: "Venue",
@@ -70,6 +70,7 @@ mock.module("../shouts/repo", () => ({
   shoutCount: async () => state.shouts,
 }));
 mock.module("./repo", () => ({
+  eventDetails: async () => ({ description: summary.description, url: summary.url }),
   createEvent: async (event: unknown, artists: string[], creatorId: number) => {
     state.created = [event, artists, creatorId];
     return 12;

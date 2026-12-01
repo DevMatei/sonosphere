@@ -1,5 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, inArray } from "drizzle-orm";
 import { transact } from "../db/client";
+import { pairsIn } from "../db/dialect";
 import { userCosmetics, userEquipped, users } from "../db/schema";
 import { inviteGrant, INVITE_GRANT_NOTE, seedCatalog } from "../cosmetics/catalog";
 import { now } from "../util";
@@ -22,16 +23,32 @@ export async function syncInviteCosmetics() {
       .from(userCosmetics)
       .where(inviteGrant)
       .orderBy(userCosmetics.userId);
-    for (const r of held.filter((r) => !wanted.has(key(r)))) {
-      await tx.select({ id: users.id }).from(users).where(eq(users.id, r.userId)).for("no key update");
-      const [revoked] = await tx
-        .delete(userCosmetics)
-        .where(and(eq(userCosmetics.userId, r.userId), eq(userCosmetics.cosmeticId, r.cosmeticId), inviteGrant))
-        .returning({ cosmeticId: userCosmetics.cosmeticId });
-      if (!revoked) continue;
+    const revocations = Map.groupBy(
+      held.filter((r) => !wanted.has(key(r))),
+      (r) => r.userId
+    );
+    const ids = [...revocations.keys()];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const batch = ids.slice(i, i + 1000);
       await tx
-        .delete(userEquipped)
-        .where(and(eq(userEquipped.userId, r.userId), eq(userEquipped.cosmeticId, r.cosmeticId)));
+        .select({ id: users.id })
+        .from(users)
+        .where(inArray(users.id, batch))
+        .orderBy(users.id)
+        .for("no key update");
+      const pairs = batch.flatMap((id) => revocations.get(id)!.map((r) => [id, r.cosmeticId] as const));
+      const revoked = await tx
+        .delete(userCosmetics)
+        .where(and(pairsIn(userCosmetics.userId, userCosmetics.cosmeticId, pairs), inviteGrant))
+        .returning({ userId: userCosmetics.userId, cosmeticId: userCosmetics.cosmeticId });
+      if (!revoked.length) continue;
+      await tx.delete(userEquipped).where(
+        pairsIn(
+          userEquipped.userId,
+          userEquipped.cosmeticId,
+          revoked.map((r) => [r.userId, r.cosmeticId])
+        )
+      );
     }
     if (want.length)
       await tx

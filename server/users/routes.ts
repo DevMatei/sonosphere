@@ -7,6 +7,7 @@ import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
 import { notifiedSince, notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
+import { followingListeningChanged } from "../realtime";
 import { artistLibrary, profileCore, profileDetails } from "./profile";
 import * as repo from "./repo";
 import { canSee, canSeeCharts, hiddenFrom, requireUser, requireVisibleUser } from "./service";
@@ -189,8 +190,13 @@ router.post<FollowResult>("/api/follow", async (c) => {
   if (t.id === u.id) bad("cantFollowYourself");
   if (follow) confirmed(u);
   if (follow && (await repo.blockedEither(u.id, t.id))) fail(403, "cantFollowUser");
-  if (!follow) await repo.unfollow(u.id, t.id);
-  else if ((await repo.follow(u.id, t.id)) && !(await notifiedSince(t.id, "follow", u.id, now() - REFOLLOW_QUIET)))
-    await notify(t.id, "follow", u.id, {}, true);
+  if (!follow) {
+    await repo.unfollow(u.id, t.id);
+    followingListeningChanged(u.id);
+  } else if (await repo.follow(u.id, t.id)) {
+    followingListeningChanged(u.id);
+    if (!(await notifiedSince(t.id, "follow", u.id, now() - REFOLLOW_QUIET)))
+      await notify(t.id, "follow", u.id, {}, true);
+  }
   return { isFollowing: follow };
 });

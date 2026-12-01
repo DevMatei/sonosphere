@@ -22,7 +22,8 @@ import {
   users,
 } from "../db/schema";
 import type { TopTrack } from "../../shared/listening";
-import { now } from "../util";
+import { now, rid } from "../util";
+import { getJson, setJson } from "../kv";
 import { publicCols } from "../users/repo";
 import { SCROBBLE_CHANGE_LOCK } from "../listening/change-lock";
 
@@ -361,6 +362,22 @@ export async function neighbourRows(userId: number, limit: number) {
     .limit(limit);
 }
 
+export async function neighbourScore(userId: number, neighbourId: number): Promise<number | null> {
+  const [row] = await db
+    .select({ score: userNeighbours.score })
+    .from(userNeighbours)
+    .innerJoin(users, eq(users.id, userNeighbours.neighbourId))
+    .where(
+      and(
+        eq(userNeighbours.userId, userId),
+        eq(userNeighbours.neighbourId, neighbourId),
+        eq(users.privateListening, false),
+        eq(users.banned, false)
+      )
+    );
+  return row?.score ?? null;
+}
+
 type SharedArtist = { name: string; image: string | null; weight: number };
 
 export async function sharedArtistsByNeighbour(userId: number, neighbourIds: number[], limit: number) {
@@ -435,13 +452,15 @@ export async function dislikes(userId: number) {
     .where(eq(recDislikes.userId, userId));
 }
 
+const dislikeVersionKey = (userId: number) => `rec-dislikes:version:${userId}`;
+export const dislikeVersion = (userId: number) => getJson<string>(dislikeVersionKey(userId));
+
 export async function setDislike(userId: number, kind: string, itemId: number, artistId: number, on: boolean) {
   const key = and(eq(recDislikes.userId, userId), eq(recDislikes.kind, kind), eq(recDislikes.itemId, itemId));
-  if (!on) {
-    await db.delete(recDislikes).where(key);
-    return;
-  }
-  await db.insert(recDislikes).values({ userId, kind, itemId, artistId, createdAt: now() }).onConflictDoNothing();
+  if (on)
+    await db.insert(recDislikes).values({ userId, kind, itemId, artistId, createdAt: now() }).onConflictDoNothing();
+  else await db.delete(recDislikes).where(key);
+  await setJson(dislikeVersionKey(userId), rid(12), 24 * 3600_000);
 }
 
 export async function similarFor(artistIds: number[]) {
@@ -475,14 +494,33 @@ export async function sessionNeighbours(
   sample: number,
   gap: number
 ): Promise<{ total: number; rows: { id: number; w: number }[] }> {
+  if (gap <= 0) return { total: 0, rows: [] };
+  // Only edges from the last play of one second to the first of the next can score either sampled endpoint.
   const rows = await rowsOf<{ id: number; w: number }>(sql`
-    WITH s AS (SELECT user_id, played_at FROM ${scrobbles} WHERE artist_id = ${artistId} ORDER BY played_at DESC LIMIT ${sample}),
-    nb AS (
-      SELECT s.user_id AS u, (SELECT x.artist_id FROM ${scrobbles} x WHERE x.user_id = s.user_id AND x.played_at > s.played_at AND x.played_at <= s.played_at + ${gap} ORDER BY x.played_at LIMIT 1) AS b FROM s
-      UNION ALL
-      SELECT s.user_id, (SELECT x.artist_id FROM ${scrobbles} x WHERE x.user_id = s.user_id AND x.played_at < s.played_at AND x.played_at >= s.played_at - ${gap} ORDER BY x.played_at DESC LIMIT 1) FROM s),
-    per AS (SELECT b, COUNT(*) AS n FROM nb WHERE b IS NOT NULL AND b != ${artistId} GROUP BY b, u)
-    SELECT b AS id, SUM(ln(1 + n)) AS w FROM per GROUP BY b`);
+    WITH sampled AS (
+      SELECT user_id, played_at FROM ${scrobbles}
+      WHERE artist_id = ${artistId} ORDER BY played_at DESC LIMIT ${sample}
+    ), samples AS (
+      SELECT user_id, played_at, COUNT(*) AS plays FROM sampled GROUP BY user_id, played_at
+    ), spans AS (
+      SELECT user_id, unnest(range_agg(int8range(played_at::bigint - ${gap}, played_at::bigint + ${gap}, '[]'))) AS span
+      FROM samples GROUP BY user_id
+    ), adjacent AS (
+      SELECT x.user_id, x.played_at, x.artist_id,
+        LEAD(x.played_at) OVER w AS next_at, LEAD(x.artist_id) OVER w AS next_artist
+      FROM spans
+      JOIN ${scrobbles} x ON x.user_id = spans.user_id
+        AND x.played_at >= lower(spans.span) AND x.played_at < upper(spans.span)
+      WINDOW w AS (PARTITION BY x.user_id ORDER BY x.played_at, x.id)
+    ), per_listener AS (
+      SELECT nb.artist_id, a.user_id, SUM(s.plays)::bigint AS n
+      FROM adjacent a
+      CROSS JOIN LATERAL (VALUES (a.played_at, a.next_artist), (a.next_at, a.artist_id)) nb(sample_at, artist_id)
+      JOIN samples s ON s.user_id = a.user_id AND s.played_at = nb.sample_at
+      WHERE a.next_at > a.played_at AND a.next_at::bigint - a.played_at <= ${gap} AND nb.artist_id != ${artistId}
+      GROUP BY nb.artist_id, a.user_id
+    )
+    SELECT artist_id AS id, SUM(ln(1 + n)) AS w FROM per_listener GROUP BY artist_id`);
   return { total: rows.reduce((t, r) => t + r.w, 0), rows };
 }
 

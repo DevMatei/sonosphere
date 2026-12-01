@@ -190,9 +190,6 @@ export default {
   tabBrowse: "Editar e mesclar",
   tabOrphans: "Órfãos",
   tabTags: "Tags",
-  duplicatesIntro:
-    "Artistas cujos nomes só diferem em maiúsculas, acentos, pontuação, “the” ou “&”. Escolha o que fica; os outros são mesclados nele com suas faixas, álbuns, scrobbles, tags, histórico da wiki e recados no mural. Faixas e álbuns com o mesmo título são combinados.",
-  noDuplicates: "Nenhum provável duplicado.",
   mergedArtistsInto: { one: "{count} artista mesclado em {name}.", other: "{count} artistas mesclados em {name}." },
   mergeInto: "Mesclar em {name}",
   mergeCount: "Mesclar {count}",
@@ -846,4 +843,8 @@ export default {
     other:
       "A página do álbum, suas tags, a wiki e o mural serão excluídos. Seus {count} scrobbles e suas faixas permanecerão, sem o álbum. Essa ação não pode ser revertida.",
   },
+  duplicatePickerIntro:
+    "Procure por artistas duplicados, selecione cada um deles e, em seguida, escolha o artista que deseja manter.",
+  pickArtistToKeep: "Escolha o artista que você quer manter",
+  removeSelectedArtist: "Remova {name} da seleção",
 } satisfies Translation<typeof en>;

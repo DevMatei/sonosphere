@@ -14,7 +14,6 @@ export default {
   oauthBanned: "Esta cuenta ha sido suspendida.",
   continueWith: "Continuar con {provider}",
   or: "o",
-  robotFailed: "No se pudo cargar la verificación anti-robots. Recarga la página e inténtalo de nuevo.",
   robotRequired: "Completa la verificación de que no eres un robot",
   agreement: "Al crear una cuenta aceptas los {terms} y la {privacy}, y confirmas que tienes al menos 13 años.",
   termsLink: "Términos del servicio",
@@ -69,4 +68,11 @@ export default {
   connectAllow: "Sí, permitir acceso",
   connectCancel: "No, cancelar",
   connectMissingKey: "A este enlace le falta {param}.",
+  resetSentTitle: "Revisa tu correo electrónico",
+  usernameRules: "De 3 a 15 caracteres: letras, números, «-» y «_», y debe empezar por una letra",
+  robotLoading: "Cargando la verificación manual...",
+  robotLoadFailed: "No se ha podido cargar la verificación manual.",
+  totpCodeHint:
+    "Introduce el código de 6 dígitos de tu aplicación de autenticación o uno de tus códigos de recuperación guardados.",
+  requestNewResetLink: "Solicitar un nuevo enlace de restablecimiento",
 } satisfies Translation<typeof en>;

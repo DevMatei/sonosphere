@@ -70,14 +70,14 @@ test("sends unconfirmed accounts to the account tab", () => {
   expect($(".section h2").first().text()).toBe(t("settings.onScreenAlerts"));
 });
 
-test("immediately blocks every preference control while a save is pending", () => {
+test("keeps preferences editable while changes are queued", () => {
   busy = true;
   const $ = render(makeMe({ emailNotify: "daily" }));
-  expect(useAction).toHaveBeenCalledWith({ immediate: true });
+  expect(useAction).not.toHaveBeenCalled();
   const controls = $("input[type=checkbox], button[role=combobox]");
   expect(controls.length).toBe(6);
   controls.each((_, el) => {
-    expect($(el).attr("aria-disabled")).toBe("true");
+    expect($(el).attr("aria-disabled")).not.toBe("true");
   });
 });
 

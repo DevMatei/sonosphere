@@ -10,6 +10,7 @@ const state = {
   sets: [] as { key: string; value: unknown; ttl: number }[],
   limits: [] as string[],
   limitFails: false,
+  lookups: [] as string[],
   fetches: [] as { url: string; headers: Headers }[],
   responses: [] as (Response | Error)[],
   converted: [] as Uint8Array[],
@@ -20,6 +21,12 @@ const state = {
 
 const url = "https://8.8.8.8/page";
 
+mock.module("node:dns/promises", () => ({
+  lookup: async (host: string) => {
+    state.lookups.push(host);
+    return [{ address: "8.8.8.8", family: 4 }];
+  },
+}));
 mock.module("../http", () => ({
   limit: async (key: string) => {
     state.limits.push(key);
@@ -34,10 +41,10 @@ mock.module("../kv", () => ({
   },
 }));
 mock.module("../images/process", () => ({
-  convert: async (data: Uint8Array) => {
+  convertPreview: async (data: Uint8Array) => {
     state.converted.push(data);
     if (state.convertFails) throw new Error("not an image");
-    return { width: 1, height: 1, large: data, small: state.small };
+    return state.small;
   },
 }));
 mock.module("../images/remote", () => ({
@@ -82,6 +89,7 @@ beforeEach(() => {
   state.sets = [];
   state.limits = [];
   state.limitFails = false;
+  state.lookups = [];
   state.fetches = [];
   state.responses = [];
   state.converted = [];
@@ -200,6 +208,24 @@ test("a relative image resolves against the final URL after redirects", async ()
 
   expect(result.preview!.image).toBe(digest("https://8.8.8.8/pic.png").slice(0, 32));
   expect(state.fetches.map((f) => f.url)).toEqual([url, "https://8.8.8.8/next"]);
+});
+
+test("redirects on the same host share a DNS check and use the checked address", async () => {
+  state.shared = true;
+  state.responses.push(
+    new Response(null, { status: 302, headers: { location: "/next" } }),
+    html("<title>Next</title>")
+  );
+  const url = "https://news.example/page";
+
+  expect(await linkFor(me, new URLSearchParams({ url, thread: "3" }))).toMatchObject({
+    preview: { url, title: "Next", site: "news.example" },
+  });
+  expect(state.lookups).toEqual(["news.example"]);
+  expect(state.fetches.map(({ url, headers }) => [url, headers.get("host")])).toEqual([
+    ["https://8.8.8.8/page", "news.example"],
+    ["https://8.8.8.8/next", "news.example"],
+  ]);
 });
 
 test("a non-HTML answer or a page without a title has no preview", async () => {

@@ -340,4 +340,8 @@ export default {
   discardDraft: "Удалить их",
   latestScrobbles: "Последние записи",
   firstLibraryPage: "Первая страница",
+  artistHistoryLink: {
+    one: "{plays} добавить запись о прослушивании {artist}, открыть историю прослушивания",
+    other: "{plays} скробблов {artist}, открыть историю прослушивания",
+  },
 } satisfies Translation<typeof en>;

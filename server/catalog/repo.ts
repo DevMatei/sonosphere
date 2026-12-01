@@ -109,8 +109,14 @@ export const findAlbum = (artist: string, title: string): Promise<AlbumWithArtis
       .limit(1)
   );
 
-export const findTrack = (artist: string, title: string): Promise<TrackWithArtist | null> =>
-  first(
+export const findTrack = (
+  artist: string,
+  title: string,
+  alias?: { artist: string; title: string }
+): Promise<TrackWithArtist | null> => {
+  const matches = (a: string, t: string) => and(eq(artists.nameNorm, norm(a)), eq(tracks.titleNorm, norm(t)))!;
+  const exact = matches(artist, title);
+  return first(
     db
       .select({
         ...getTableColumns(tracks),
@@ -122,9 +128,11 @@ export const findTrack = (artist: string, title: string): Promise<TrackWithArtis
       .from(tracks)
       .innerJoin(artists, eq(artists.id, tracks.artistId))
       .leftJoin(albums, eq(albums.id, tracks.albumId))
-      .where(and(eq(artists.nameNorm, norm(artist)), eq(tracks.titleNorm, norm(title))))
+      .where(alias ? or(exact, matches(alias.artist, alias.title)) : exact)
+      .orderBy(...(alias ? [desc(exact)] : []))
       .limit(1)
   );
+};
 
 export async function findTracks(pairs: { artist: string; title: string }[]): Promise<Map<string, TrackWithArtist>> {
   if (!pairs.length) return new Map();
@@ -197,27 +205,21 @@ async function heard(artistId: number, mbid: string): Promise<boolean | null> {
     .limit(1);
   if (conflict?.mbid === mbid) return false;
 
-  const batchSize = 2000;
-  let after: string | undefined;
-  // The catalog and MusicBrainz use separate database connections.
-  while (true) {
-    const recordings: { mbid: string }[] = await db
-      .select({ mbid: recordingMbids.mbid })
-      .from(recordingMbids)
-      .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
-      .where(and(eq(tracks.artistId, artistId), after === undefined ? undefined : gt(recordingMbids.mbid, after)))
-      .orderBy(asc(recordingMbids.mbid))
-      .limit(batchSize);
-    if (!recordings.length) break;
-
-    const confirmed = await creditsAny(
-      recordings.map((r) => r.mbid),
-      mbid
-    ).catch(() => null);
-    if (confirmed !== false) return confirmed;
-    if (recordings.length < batchSize) break;
-    after = recordings[recordings.length - 1]!.mbid;
-  }
+  const cap = 10_000;
+  const recordings = await db
+    .select({ mbid: recordingMbids.mbid })
+    .from(recordingMbids)
+    .innerJoin(tracks, eq(tracks.id, recordingMbids.trackId))
+    .where(eq(tracks.artistId, artistId))
+    .orderBy(asc(recordingMbids.mbid))
+    .limit(cap + 1);
+  const confirmed = await creditsAny(
+    recordings.slice(0, cap).map((r) => r.mbid),
+    mbid
+  ).catch(() => null);
+  if (confirmed !== false) return confirmed;
+  // An incomplete sample cannot justify replacing the stored artist MBID.
+  if (recordings.length > cap) return null;
   await db
     .insert(artistMbidConflicts)
     .values({ artistId, mbid })
@@ -889,19 +891,13 @@ const releases = (artistId: number, singles: boolean) =>
     singles ? eq(albums.releaseType, "single") : or(isNull(albums.releaseType), ne(albums.releaseType, "single"))
   );
 
-export async function singleTitlesByArtist(artistIds: number[]): Promise<Map<number, string[]>> {
-  const byArtist = new Map<number, string[]>();
-  if (!artistIds.length) return byArtist;
+export async function singleAlbumIds(albumIds: number[]): Promise<Set<number>> {
+  if (!albumIds.length) return new Set();
   const rows = await db
-    .select({ artistId: albums.artistId, title: albums.title })
+    .select({ id: albums.id })
     .from(albums)
-    .where(and(inArray(albums.artistId, artistIds), eq(albums.releaseType, "single")));
-  for (const { artistId, title } of rows) {
-    const titles = byArtist.get(artistId);
-    if (titles) titles.push(title);
-    else byArtist.set(artistId, [title]);
-  }
-  return byArtist;
+    .where(and(inArray(albums.id, albumIds), eq(albums.releaseType, "single")));
+  return new Set(rows.map((row) => row.id));
 }
 
 export async function releaseDates(albumIds: number[]): Promise<Map<number, string | null>> {

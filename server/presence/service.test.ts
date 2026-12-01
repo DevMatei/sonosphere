@@ -55,7 +55,7 @@ const state = {
 };
 
 const stopIfDone = () => {
-  if (state.done?.()) (globalThis as { __spinPresenceRun?: object }).__spinPresenceRun = {};
+  if (state.done?.()) (globalThis as { __spinPresenceStop?: () => void }).__spinPresenceStop?.();
 };
 
 mock.module("@sentry/bun", () => ({
@@ -148,6 +148,7 @@ mock.module("./api", () => ({
 }));
 mock.module("./repo", () => ({
   findLink: async () => state.link,
+  findLinkStatus: async () => state.link,
   playingLinks: async () => state.playing,
   playingLink: async (userId: number) => state.playing.filter(({ link }) => link.userId === userId).slice(0, 1),
   updateLink: async (userId: number, patch: Record<string, unknown>) => {
@@ -216,8 +217,8 @@ const waitFor = async (condition: () => boolean, tries = 200) => {
 };
 
 const finishHold = async () => {
-  const g = globalThis as { __spinPresenceRun?: object; __spinPresenceHold?: Promise<void> };
-  g.__spinPresenceRun = {};
+  const g = globalThis as { __spinPresenceStop?: () => void; __spinPresenceHold?: Promise<void> };
+  g.__spinPresenceStop?.();
   await g.__spinPresenceHold;
 };
 
@@ -261,11 +262,11 @@ beforeEach(() => {
 afterEach(async () => {
   const g = globalThis as {
     __spinPresence?: ReturnType<typeof setInterval>;
-    __spinPresenceRun?: object;
+    __spinPresenceStop?: () => void;
     __spinPresenceHold?: Promise<void>;
   };
   clearInterval(g.__spinPresence);
-  g.__spinPresenceRun = {};
+  g.__spinPresenceStop?.();
   await g.__spinPresenceHold?.catch(() => {});
 });
 

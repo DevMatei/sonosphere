@@ -157,4 +157,6 @@ export default {
   edited: "düzenlendi",
   editPost: "Gönderini düzenle",
   saveEdit: "Kaydet",
+  earlierFailed: "Önceki mesajlar yüklenemedi.",
+  newMessagesBelow: "Aşağıda yeni mesajlar var",
 } satisfies Translation<typeof en>;

@@ -10,6 +10,7 @@
   --np: light-dark(#1a299f, #ffd257);
   --black: light-dark(#17150f, #08090b);
   --on-accent: #fff;
+  --primary-hover: light-dark(#1a299f, #3d4fe6);
   --on-sun: #17150f;
   --bar: light-dark(#2438d6, #101114);
   --bar-hover: light-dark(#1a299f, #242529);

@@ -78,6 +78,8 @@ test("the challenge asks for a code, not a password", () => {
   expect($("form input").attr("autocomplete")).toBe("one-time-code");
   expect($("form input").attr("autofocus")).toBeDefined();
   expect($("form button").text()).toBe("Log in");
+  const hint = $(`[id='${$("form input").attr("aria-describedby")}']`).text();
+  expect(hint).toBe("Enter the 6-digit code from your authenticator app, or one of your saved recovery codes.");
 });
 
 test("the password prompt links to account settings", () => {

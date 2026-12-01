@@ -154,4 +154,6 @@ export default {
   edited: "編集済み",
   editPost: "投稿を編集する",
   saveEdit: "保存",
+  earlierFailed: "以前のメッセージを読み込めませんでした。",
+  newMessagesBelow: "以下の新しいメッセージ",
 } satisfies Translation<typeof en>;

@@ -1,4 +1,4 @@
-import { CloseIcon, RightIcon, SearchIcon, Spinner } from "./icons";
+import { CloseIcon, RightIcon, SearchIcon, MoreIcon, Spinner } from "./icons";
 import { registerPwa } from "./pwa";
 import {
   Component,
@@ -6,12 +6,15 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
+  useRef,
   useState,
   type ComponentProps,
   type ErrorInfo,
   type FocusEvent,
   type FormEvent,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import { Theme } from "@astryxdesign/core/theme";
 import { LinkProvider } from "@astryxdesign/core/Link";
@@ -26,8 +29,22 @@ import type { FeatureNamespace } from "../shared/i18n/client";
 import { Button, isServerLink, RouteLink } from "./kit";
 import { createRoot } from "react-dom/client";
 import { PageMetadata } from "./page-metadata";
+import { isSettingsTab, settingsTabs } from "./pages/settings/tabs";
+import { setUnreadViewer, updateUnreadCounts, useUnread } from "./unread";
+import { captureEarlyErrors, captureRenderError, scheduleReporting } from "./reporting";
 import { isFailedBuildLink, isStaleBuild, recoverAsset } from "./asset-recovery";
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  NavLink,
+  Route,
+  createRoutesFromElements,
+  useLocation,
+  useNavigate,
+  useParams,
+  useRoutes,
+} from "react-router-dom";
 import {
   clock,
   api,
@@ -40,14 +57,13 @@ import {
   prefetch,
   qs,
   refreshListening,
-  useApi,
   useAuth,
   useLive,
+  useSelfNowPlaying,
   userUrl,
   type Me,
 } from "./lib";
-import type { MeResponse } from "../shared/auth";
-import type { UserRecent } from "../shared/users";
+import type { MeResponse, ShellSession } from "../shared/auth";
 import { DISCORD_INVITE } from "../shared/discord";
 import { reportStart, reportType } from "../shared/listening";
 import { logger } from "../shared/log";
@@ -101,7 +117,9 @@ const modules = {
   connect: translatedPage(() => import("./pages/connect"), "auth", "settings"),
   onboarding: translatedPage(() => import("./pages/onboarding"), "onboarding", "player", "settings", "music"),
   invites: translatedPage(() => import("./pages/invites"), "auth", "settings"),
-  changelog: translatedPage(() => import("./pages/changelog"), "dev"),
+  changelog: translatedPage(() => import("./pages/changelog"), "dev", "music"),
+  recovery: translatedPage(() => import("./pages/account-recovery"), "auth", "settings"),
+  verify: translatedPage(() => import("./pages/verify"), "auth", "settings"),
   terms: () => import("./pages/terms"),
   privacy: () => import("./pages/privacy"),
   guidelines: () => import("./pages/guidelines"),
@@ -126,9 +144,9 @@ const EventEdit = lazy(() => modules.eventEdit().then((m) => ({ default: m.Event
 const PlaylistPage = lazy(() => modules.playlist().then((m) => ({ default: m.PlaylistPage })));
 const AuthPage = lazy(() => modules.auth().then((m) => ({ default: m.AuthPage })));
 const OAuthJoinPage = lazy(() => modules.auth().then((m) => ({ default: m.OAuthJoinPage })));
-const ForgotPage = lazy(() => modules.auth().then((m) => ({ default: m.ForgotPage })));
-const ResetPage = lazy(() => modules.auth().then((m) => ({ default: m.ResetPage })));
-const VerifyPage = lazy(() => modules.auth().then((m) => ({ default: m.VerifyPage })));
+const ForgotPage = lazy(() => modules.recovery().then((m) => ({ default: m.ForgotPage })));
+const ResetPage = lazy(() => modules.recovery().then((m) => ({ default: m.ResetPage })));
+const VerifyPage = lazy(() => modules.verify().then((m) => ({ default: m.VerifyPage })));
 const Settings = lazy(() => modules.settings().then((m) => ({ default: m.Settings })));
 const Inbox = lazy(() => modules.inbox().then((m) => ({ default: m.Inbox })));
 const Recommended = lazy(() => modules.recommended().then((m) => ({ default: m.Recommended })));
@@ -143,7 +161,9 @@ const Terms = lazy(modules.terms);
 const PrivacyPolicy = lazy(modules.privacy);
 const Guidelines = lazy(modules.guidelines);
 
-const AccountMenu = lazy(() => import("./ui/account-menu"));
+const loadAccountMenu = () => import("./ui/account-menu");
+const warmAccountMenu = () => void loadAccountMenu();
+const AccountMenu = lazy(loadAccountMenu);
 const AdminPage = lazy(() => modules.admin().then(async (m) => (await m.ready, m)));
 
 function HeaderAnnouncement() {
@@ -154,10 +174,12 @@ function HeaderAnnouncement() {
 
 function Header() {
   const { me } = useAuth();
+  const { unread, dm } = useUnread(me);
   const nav = useNavigate();
   const loc = useLocation();
   const [term, setTerm] = useState("");
   const [open, setOpen] = useState(false);
+  const [menuWanted, setMenuWanted] = useState(false);
 
   const close = () => {
     setTerm("");
@@ -208,17 +230,14 @@ function Header() {
       </header>
     );
 
-  const dmCount = me ? me.dm.unread + me.dm.requests : 0;
-  const badge = me ? me.unread + dmCount : 0;
+  const badge = unread + dm.unread + dm.requests;
   const menuButton = me && {
     label: t("common.userMenu", { name: me.username }),
     variant: "ghost" as const,
     className: menuToggle,
     children: (
       <>
-        <Suspense fallback={<NavAvatar me={me} playing={false} />}>
-          <NavAvatarLive me={me} />
-        </Suspense>
+        <NavAvatar me={me} />
         {badge > 0 && <b className="dot">{badge}</b>}
       </>
     ),
@@ -240,11 +259,18 @@ function Header() {
           <NavLink to="/charts">{t("common.navCharts")}</NavLink>
           <NavLink to="/events">{t("common.navEvents")}</NavLink>
           {me && menuButton ? (
-            <Suspense fallback={<AButton {...menuButton} type="button" />}>
-              <AccountMenu viewer={me} button={menuButton} />
-            </Suspense>
+            menuWanted ? (
+              <Suspense fallback={<AButton {...menuButton} type="button" />}>
+                <AccountMenu viewer={me} button={menuButton} initiallyOpen />
+              </Suspense>
+            ) : (
+              <span className="contents" onPointerEnter={warmAccountMenu} onFocus={warmAccountMenu}>
+                <AButton {...menuButton} type="button" aria-haspopup="menu" onClick={() => setMenuWanted(true)} />
+              </span>
+            )
           ) : (
             <>
+              <GuestNavMore />
               <NavLink to="/login">{t("common.logIn")}</NavLink>
               <Link to="/join" className="join">
                 {t("common.join")}
@@ -261,7 +287,8 @@ const searchForm = "flex items-center gap-0 h-[54px]";
 const searchInput =
   "flex-1 min-w-0 h-[38px] bg-site-card text-site-ink border-none outline-none [font-family:inherit] " +
   "[line-height:inherit] text-[16px] font-normal px-3.5 max-[700px]:px-3 [box-shadow:inset_0_1px_3px_rgba(23,21,15,.22)] " +
-  "placeholder:text-site-muted";
+  "placeholder:text-site-muted focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 " +
+  "focus-visible:outline-site-sun";
 const searchButton = "flex-none grid place-items-center h-[38px] border-none cursor-pointer [&_svg]:size-[18px]";
 const searchClose =
   "order-3 w-10 ms-1.5 bg-transparent text-white opacity-80 hover:opacity-100 focus-visible:opacity-100";
@@ -269,17 +296,61 @@ const searchGo = "order-2 w-11 bg-site-sun text-site-on-sun hover:bg-site-sun-da
 
 const navSearch =
   "inline-flex items-center justify-center size-10 p-0 text-white text-[19px] rounded-[50%] hover:bg-site-bar-hover";
-const NavAvatar = ({ me, playing }: { me: Me; playing: boolean }) => (
-  <span className="nav-avatar" data-now-playing={playing ? "on" : "off"}>
-    <span className="avatar" style={{ width: 30, height: 30 }}>
-      <Art image={me.image} kind="user" />
-    </span>
-  </span>
-);
+function GuestNavMore() {
+  const id = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <div
+      className="guest-more"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        close();
+        toggle.current?.focus();
+      }}
+    >
+      <button
+        ref={toggle}
+        type="button"
+        className="guest-more-toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={t("common.moreNavigation")}
+        onClick={() => setOpen(!open)}
+      >
+        <MoreIcon />
+      </button>
+      {open && (
+        <ul id={id} className="guest-more-list">
+          <li>
+            <NavLink to="/charts" onClick={close}>
+              {t("common.navCharts")}
+            </NavLink>
+          </li>
+          <li>
+            <NavLink to="/events" onClick={close}>
+              {t("common.navEvents")}
+            </NavLink>
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
 
-function NavAvatarLive({ me }: { me: Me }) {
-  const recent = useApi<UserRecent>(`/user/recent${qs({ name: me.username, limit: 5 })}`);
-  return <NavAvatar me={me} playing={!!recent.data && "nowPlaying" in recent.data && !!recent.data.nowPlaying} />;
+function NavAvatar({ me }: { me: Me }) {
+  const playing = useSelfNowPlaying(me.id);
+  return (
+    <span className="nav-avatar" data-now-playing={playing ? "on" : "off"}>
+      <span className="avatar" style={{ width: 30, height: 30 }}>
+        <Art image={me.image} kind="user" loading="eager" />
+      </span>
+    </span>
+  );
 }
 
 const menuToggle =
@@ -494,50 +565,110 @@ function apiFor(pathname: string): string | null {
   return null;
 }
 
-const chunkSections: Record<string, () => Promise<unknown>> = {
-  charts: modules.charts,
-  leaderboards: modules.leaderboards,
-  music: modules.charts,
-  search: modules.search,
-  tag: modules.tag,
-  user: modules.user,
-  events: modules.events,
-  event: modules.event,
-  playlist: modules.playlist,
-  login: modules.auth,
-  join: modules.auth,
-  forgot: modules.auth,
-  reset: modules.auth,
-  verify: modules.auth,
-  settings: modules.settings,
-  moderation: modules.admin,
-  admin: modules.admin,
-  inbox: modules.inbox,
-  messages: modules.messages,
-  recommended: modules.recommended,
-  import: modules.importPage,
-  scrobble: modules.scrobble,
-  connect: modules.connect,
-  welcome: modules.onboarding,
-  invites: modules.invites,
-  invite: modules.invites,
-  changelog: modules.changelog,
-  terms: modules.terms,
-  privacy: modules.privacy,
-  guidelines: modules.guidelines,
+const routeEntries: Record<string, string> = {
+  charts: "music/charts",
+  leaderboards: "music/leaderboard",
+  music: "music/charts",
+  search: "music/search",
+  tag: "music/tag",
+  user: "user/index",
+  events: "events",
+  event: "event-detail",
+  playlist: "playlist",
+  login: "auth",
+  join: "auth",
+  forgot: "account-recovery",
+  reset: "account-recovery",
+  verify: "verify",
+  settings: "settings",
+  inbox: "inbox",
+  messages: "messages",
+  recommended: "recommended",
+  import: "import",
+  scrobble: "scrobble",
+  connect: "connect",
+  welcome: "onboarding",
+  invites: "invites",
+  invite: "invites",
+  changelog: "changelog",
+  terms: "terms",
+  privacy: "privacy",
+  guidelines: "guidelines",
 };
 
-function chunkFor(pathname: string): (() => Promise<unknown>) | null {
+function routeEntryFor(pathname: string) {
   const p = pathname.split("/").filter(Boolean);
-  if (!p.length) return modules.home;
-  if (p[0] === "charts" && p[1] === "maker") return modules.chartMaker;
-  if (p[0] === "events" && p[1] === "add") return modules.eventAdd;
-  if (p[0] === "event" && p[1] && p[2] === "edit") return modules.eventEdit;
+  if (!p.length) return "music/home";
+  if (p[0] === "charts" && p[1] === "maker") return "music/chart-maker";
+  if (p[0] === "events" && p[1] === "add") return "event-add";
+  if (p[0] === "event" && p[1] && p[2] === "edit") return "event-edit";
   if (p[0] === "music" && p[1]) {
-    if (p[2] === "_" && p[3]) return modules.track;
-    return p[2] && !p[2].startsWith("+") ? modules.album : modules.artist;
+    if (p[2] === "_" && p[3]) return "music/track";
+    return p[2] && !p[2].startsWith("+") ? "music/album" : "music/artist";
   }
-  return chunkSections[p[0]] ?? null;
+  return Object.hasOwn(routeEntries, p[0]) ? routeEntries[p[0]] : undefined;
+}
+
+function chunkFor(pathname: string) {
+  const entry = routeEntryFor(pathname);
+  const routes: Record<string, () => Promise<unknown>> = {
+    "music/home": modules.home,
+    "music/artist": modules.artist,
+    "music/album": modules.album,
+    "music/track": modules.track,
+    "music/charts": modules.charts,
+    "music/leaderboard": modules.leaderboards,
+    "music/chart-maker": modules.chartMaker,
+    "music/search": modules.search,
+    "music/tag": modules.tag,
+    "user/index": modules.user,
+    messages: modules.messages,
+    events: modules.events,
+    "event-detail": modules.event,
+    "event-add": modules.eventAdd,
+    "event-edit": modules.eventEdit,
+    playlist: modules.playlist,
+    auth: modules.auth,
+    "account-recovery": modules.recovery,
+    verify: modules.verify,
+    settings: modules.settings,
+    inbox: modules.inbox,
+    recommended: modules.recommended,
+    import: modules.importPage,
+    scrobble: modules.scrobble,
+    connect: modules.connect,
+    onboarding: modules.onboarding,
+    invites: modules.invites,
+    changelog: modules.changelog,
+    terms: modules.terms,
+    privacy: modules.privacy,
+    guidelines: modules.guidelines,
+  };
+  return entry ? routes[entry] : undefined;
+}
+
+let routeAssets: Promise<Record<string, string[]> | null> | undefined;
+const hinted = new Set<string>();
+
+function prefetchRouteAssets(pathname: string) {
+  if (process.env.NODE_ENV !== "production") return;
+  const entry = routeEntryFor(pathname);
+  if (!entry) return;
+  routeAssets ??= fetch("/route-assets.json", { priority: "low" })
+    .then((response) => (response.ok ? response.json() : null))
+    .catch(() => null);
+  void routeAssets.then((manifest) => {
+    if (!manifest || !Object.hasOwn(manifest, entry)) return;
+    for (const path of manifest[entry]) {
+      if (hinted.has(path)) continue;
+      hinted.add(path);
+      const link = document.createElement("link");
+      link.rel = "prefetch";
+      link.href = path;
+      link.crossOrigin = "anonymous";
+      document.head.append(link);
+    }
+  });
 }
 
 // Keys must match the ones the tabs in src/pages/user/ build; a mismatch only costs a wasted request.
@@ -545,13 +676,6 @@ function userTabApi(p: string[], sp: URLSearchParams, name: string): string[] {
   const page = Number(sp.get("page")) || 1;
   const period = sp.get("period");
   switch (p[2]) {
-    case undefined: {
-      const tops = ["artists", "albums", "tracks"].map((kind) => {
-        const limit = kind === "tracks" ? 10 : 8;
-        return `/user/top${qs({ name, kind, period: period || "7day", limit })}`;
-      });
-      return [`/user/recent${qs({ name, limit: 10 })}`, ...tops];
-    }
     case "library": {
       if (p[3] === "music" || sp.get("from") || sp.get("to")) return [];
       const params = { name, page, limit: 50, period: period || "overall" };
@@ -610,260 +734,279 @@ function Staff() {
   return <AdminPage />;
 }
 
+function SettingsRoute() {
+  const { tab = "profile" } = useParams();
+  if (isSettingsTab(tab)) {
+    // The lazy tab reports a failed import through the route's error boundary.
+    void settingsTabs[tab]().catch(() => {});
+  }
+  return <Settings tab={tab} />;
+}
+
+const U = (tab: ComponentProps<typeof UserPage>["tab"]) => <UserPage tab={tab} />;
+const pages = createRoutesFromElements(
+  <>
+    <Route path="/" element={<Home />} />
+    <Route path="/charts" element={<Charts />} />
+    <Route path="/charts/maker" element={<ChartMaker />} />
+    <Route path="/leaderboards" element={<LeaderboardsPage />} />
+    <Route path="/leaderboards/:board" element={<LeaderboardsPage />} />
+    <Route path="/music" element={<Charts />} />
+    <Route path="/search" element={<SearchPage />} />
+    <Route path="/music/:artist" element={<ArtistPage tab="overview" />} />
+    <Route path="/music/:artist/+tracks" element={<ArtistPage tab="tracks" />} />
+    <Route path="/music/:artist/+albums" element={<ArtistPage tab="albums" />} />
+    <Route path="/music/:artist/+similar" element={<ArtistPage tab="similar" />} />
+    <Route path="/music/:artist/+images" element={<ArtistPage tab="images" />} />
+    <Route path="/music/:artist/+images/:image" element={<ArtistPage tab="images" />} />
+    <Route path="/music/:artist/+wiki" element={<ArtistPage tab="wiki" />} />
+    <Route path="/music/:artist/+listeners" element={<ArtistPage tab="listeners" />} />
+    <Route path="/music/:artist/+shoutbox" element={<ArtistPage tab="shoutbox" />} />
+    <Route path="/music/:artist/+wall" element={<ArtistPage tab="shoutbox" />} />
+    <Route path="/music/:artist/:album" element={<AlbumPage tab="overview" />} />
+    <Route path="/music/:artist/:album/+images" element={<AlbumPage tab="images" />} />
+    <Route path="/music/:artist/:album/+images/:image" element={<AlbumPage tab="images" />} />
+    <Route path="/music/:artist/:album/+wiki" element={<AlbumPage tab="wiki" />} />
+    <Route path="/music/:artist/_/:track" element={<TrackPage tab="overview" />} />
+    <Route path="/music/:artist/_/:track/+wiki" element={<TrackPage tab="wiki" />} />
+    <Route path="/tag/:tag" element={<TagPage tab="overview" />} />
+    <Route path="/tag/:tag/+wiki" element={<TagPage tab="wiki" />} />
+    <Route path="/user/:name" element={U("overview")} />
+    <Route path="/user/:name/library" element={U("library")} />
+    <Route path="/user/:name/library/music/:artist" element={U("library-artist")} />
+    <Route path="/user/:name/library/:kind" element={U("library")} />
+    <Route path="/user/:name/listening-report" element={U("report")} />
+    <Route path="/user/:name/listening-report/:type" element={U("report")} />
+    <Route path="/user/:name/journal" element={U("journal")} />
+    <Route path="/user/:name/journal/new" element={U("journal-new")} />
+    <Route path="/user/:name/journal/:post" element={U("journal-post")} />
+    <Route path="/user/:name/journal/:post/edit" element={U("journal-edit")} />
+    {(
+      [
+        "following",
+        "followers",
+        "loved",
+        "obsessions",
+        "playlists",
+        "events",
+        "neighbours",
+        "tags",
+        "shoutbox",
+        "cosmetics",
+      ] as const
+    ).map((tab) => (
+      <Route key={tab} path={`/user/:name/${tab}`} element={U(tab)} />
+    ))}
+    <Route path="/user/:name/wall" element={U("shoutbox")} />
+    <Route path="/user/:name/earworms" element={U("obsessions")} />
+    <Route path="/user/:name/soundalikes" element={U("neighbours")} />
+    <Route path="/events" element={<EventsPage />} />
+    <Route
+      path="/events/add"
+      element={
+        <Private>
+          <EventAdd />
+        </Private>
+      }
+    />
+    <Route path="/event/:id" element={<EventPage />} />
+    <Route
+      path="/event/:id/edit"
+      element={
+        <Private>
+          <EventEdit />
+        </Private>
+      }
+    />
+    <Route path="/playlist/:id" element={<PlaylistPage />} />
+    <Route path="/login" element={<AuthPage mode="login" />} />
+    <Route path="/join" element={<AuthPage mode="join" />} />
+    <Route path="/join/oauth" element={<OAuthJoinPage />} />
+    <Route path="/forgot" element={<ForgotPage />} />
+    <Route path="/reset" element={<ResetPage />} />
+    <Route path="/verify" element={<VerifyPage />} />
+    <Route
+      path="/settings"
+      element={
+        <Private>
+          <SettingsRoute />
+        </Private>
+      }
+    />
+    <Route
+      path="/settings/:tab"
+      element={
+        <Private>
+          <SettingsRoute />
+        </Private>
+      }
+    />
+    <Route path="/moderation" element={<Navigate to="/admin/reports" replace />} />
+    <Route
+      path="/admin/*"
+      element={
+        <Private>
+          <Staff />
+        </Private>
+      }
+    />
+    <Route
+      path="/inbox"
+      element={
+        <Private>
+          <Inbox />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages"
+      element={
+        <Private>
+          <MessagesPage view="inbox" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/requests"
+      element={
+        <Private>
+          <MessagesPage view="requests" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/to/:name"
+      element={
+        <Private>
+          <MessagesPage view="new" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/new"
+      element={
+        <Private>
+          <MessagesPage view="compose" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/g/:id"
+      element={
+        <Private>
+          <MessagesPage view="group" />
+        </Private>
+      }
+    />
+    <Route
+      path="/messages/:id"
+      element={
+        <Private>
+          <MessagesPage view="thread" />
+        </Private>
+      }
+    />
+    <Route
+      path="/recommended"
+      element={
+        <Private>
+          <Recommended />
+        </Private>
+      }
+    />
+    <Route
+      path="/import"
+      element={
+        <Private>
+          <ImportPage />
+        </Private>
+      }
+    />
+    <Route
+      path="/scrobble"
+      element={
+        <Private>
+          <ScrobblePage />
+        </Private>
+      }
+    />
+    <Route
+      path="/connect"
+      element={
+        <Private>
+          <Connect />
+        </Private>
+      }
+    />
+    <Route
+      path="/welcome"
+      element={
+        <Private>
+          <Onboarding />
+        </Private>
+      }
+    />
+    <Route path="/invites" element={<Invites />} />
+    <Route path="/invite/:name" element={<InviteLanding />} />
+    <Route path="/changelog" element={<Changelog />} />
+    <Route path="/terms" element={<Terms />} />
+    <Route path="/privacy" element={<PrivacyPolicy />} />
+    <Route path="/guidelines" element={<Guidelines />} />
+    <Route path="*" element={<NotFound />} />
+  </>
+);
+
 function Pages() {
-  const U = (tab: ComponentProps<typeof UserPage>["tab"]) => <UserPage tab={tab} />;
-  return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/charts" element={<Charts />} />
-      <Route path="/charts/maker" element={<ChartMaker />} />
-      <Route path="/leaderboards" element={<LeaderboardsPage />} />
-      <Route path="/leaderboards/:board" element={<LeaderboardsPage />} />
-      <Route path="/music" element={<Charts />} />
-      <Route path="/search" element={<SearchPage />} />
-      <Route path="/music/:artist" element={<ArtistPage tab="overview" />} />
-      <Route path="/music/:artist/+tracks" element={<ArtistPage tab="tracks" />} />
-      <Route path="/music/:artist/+albums" element={<ArtistPage tab="albums" />} />
-      <Route path="/music/:artist/+similar" element={<ArtistPage tab="similar" />} />
-      <Route path="/music/:artist/+images" element={<ArtistPage tab="images" />} />
-      <Route path="/music/:artist/+images/:image" element={<ArtistPage tab="images" />} />
-      <Route path="/music/:artist/+wiki" element={<ArtistPage tab="wiki" />} />
-      <Route path="/music/:artist/+listeners" element={<ArtistPage tab="listeners" />} />
-      <Route path="/music/:artist/+shoutbox" element={<ArtistPage tab="shoutbox" />} />
-      <Route path="/music/:artist/+wall" element={<ArtistPage tab="shoutbox" />} />
-      <Route path="/music/:artist/:album" element={<AlbumPage tab="overview" />} />
-      <Route path="/music/:artist/:album/+images" element={<AlbumPage tab="images" />} />
-      <Route path="/music/:artist/:album/+images/:image" element={<AlbumPage tab="images" />} />
-      <Route path="/music/:artist/:album/+wiki" element={<AlbumPage tab="wiki" />} />
-      <Route path="/music/:artist/_/:track" element={<TrackPage tab="overview" />} />
-      <Route path="/music/:artist/_/:track/+wiki" element={<TrackPage tab="wiki" />} />
-      <Route path="/tag/:tag" element={<TagPage tab="overview" />} />
-      <Route path="/tag/:tag/+wiki" element={<TagPage tab="wiki" />} />
-      <Route path="/user/:name" element={U("overview")} />
-      <Route path="/user/:name/library" element={U("library")} />
-      <Route path="/user/:name/library/music/:artist" element={U("library-artist")} />
-      <Route path="/user/:name/library/:kind" element={U("library")} />
-      <Route path="/user/:name/listening-report" element={U("report")} />
-      <Route path="/user/:name/listening-report/:type" element={U("report")} />
-      <Route path="/user/:name/journal" element={U("journal")} />
-      <Route path="/user/:name/journal/new" element={U("journal-new")} />
-      <Route path="/user/:name/journal/:post" element={U("journal-post")} />
-      <Route path="/user/:name/journal/:post/edit" element={U("journal-edit")} />
-      {(
-        [
-          "following",
-          "followers",
-          "loved",
-          "obsessions",
-          "playlists",
-          "events",
-          "neighbours",
-          "tags",
-          "shoutbox",
-          "cosmetics",
-        ] as const
-      ).map((tab) => (
-        <Route key={tab} path={`/user/:name/${tab}`} element={U(tab)} />
-      ))}
-      <Route path="/user/:name/wall" element={U("shoutbox")} />
-      <Route path="/user/:name/earworms" element={U("obsessions")} />
-      <Route path="/user/:name/soundalikes" element={U("neighbours")} />
-      <Route path="/events" element={<EventsPage />} />
-      <Route
-        path="/events/add"
-        element={
-          <Private>
-            <EventAdd />
-          </Private>
-        }
-      />
-      <Route path="/event/:id" element={<EventPage />} />
-      <Route
-        path="/event/:id/edit"
-        element={
-          <Private>
-            <EventEdit />
-          </Private>
-        }
-      />
-      <Route path="/playlist/:id" element={<PlaylistPage />} />
-      <Route path="/login" element={<AuthPage mode="login" />} />
-      <Route path="/join" element={<AuthPage mode="join" />} />
-      <Route path="/join/oauth" element={<OAuthJoinPage />} />
-      <Route path="/forgot" element={<ForgotPage />} />
-      <Route path="/reset" element={<ResetPage />} />
-      <Route path="/verify" element={<VerifyPage />} />
-      <Route
-        path="/settings"
-        element={
-          <Private>
-            <Settings />
-          </Private>
-        }
-      />
-      <Route
-        path="/settings/:tab"
-        element={
-          <Private>
-            <Settings />
-          </Private>
-        }
-      />
-      <Route path="/moderation" element={<Navigate to="/admin/reports" replace />} />
-      <Route
-        path="/admin/*"
-        element={
-          <Private>
-            <Staff />
-          </Private>
-        }
-      />
-      <Route
-        path="/inbox"
-        element={
-          <Private>
-            <Inbox />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages"
-        element={
-          <Private>
-            <MessagesPage view="inbox" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/requests"
-        element={
-          <Private>
-            <MessagesPage view="requests" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/to/:name"
-        element={
-          <Private>
-            <MessagesPage view="new" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/new"
-        element={
-          <Private>
-            <MessagesPage view="compose" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/g/:id"
-        element={
-          <Private>
-            <MessagesPage view="group" />
-          </Private>
-        }
-      />
-      <Route
-        path="/messages/:id"
-        element={
-          <Private>
-            <MessagesPage view="thread" />
-          </Private>
-        }
-      />
-      <Route
-        path="/recommended"
-        element={
-          <Private>
-            <Recommended />
-          </Private>
-        }
-      />
-      <Route
-        path="/import"
-        element={
-          <Private>
-            <ImportPage />
-          </Private>
-        }
-      />
-      <Route
-        path="/scrobble"
-        element={
-          <Private>
-            <ScrobblePage />
-          </Private>
-        }
-      />
-      <Route
-        path="/connect"
-        element={
-          <Private>
-            <Connect />
-          </Private>
-        }
-      />
-      <Route
-        path="/welcome"
-        element={
-          <Private>
-            <Onboarding />
-          </Private>
-        }
-      />
-      <Route path="/invites" element={<Invites />} />
-      <Route path="/invite/:name" element={<InviteLanding />} />
-      <Route path="/changelog" element={<Changelog />} />
-      <Route path="/terms" element={<Terms />} />
-      <Route path="/privacy" element={<PrivacyPolicy />} />
-      <Route path="/guidelines" element={<Guidelines />} />
-      <Route path="*" element={<NotFound />} />
-    </Routes>
-  );
+  useEffect(scheduleReporting, []);
+  return useRoutes(pages);
 }
 
 function LookAhead() {
   const { pathname, search } = useLocation();
+  const cancelOnNavigation = useRef<() => void>(undefined);
 
   useEffect(() => {
     const root = document.getElementById("root");
     if (!root) return;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let source: "pointer" | "focus" | undefined;
+    let intent: { anchor: HTMLAnchorElement; source: "pointer" | "focus" } | undefined;
     let pending: string | undefined;
     const cancel = () => {
       clearTimeout(timer);
-      source = undefined;
+      intent = undefined;
       if (pending) cancelPrefetch(pending);
       pending = undefined;
     };
     const onIntent = (event: Event) => {
-      const nextSource = event.type.startsWith("pointer") ? "pointer" : "focus";
-      if (event.type !== "pointerover" && event.type !== "focusin") {
-        if (source === nextSource) cancel();
-        return;
-      }
+      const source = event.type.startsWith("pointer") ? "pointer" : "focus";
       const target = event.target;
       if (!(target instanceof Element)) return;
+      if (event.type !== "pointerover" && event.type !== "focusin") {
+        if (intent?.source !== source || !intent.anchor.contains(target)) return;
+        const related = "relatedTarget" in event ? event.relatedTarget : null;
+        if (!(related instanceof Node && intent.anchor.contains(related))) cancel();
+        return;
+      }
+      const anchor = target.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement) || anchor === intent?.anchor || !root.contains(anchor)) return;
+      const { pathname, search } = anchor;
+      if (
+        !canPrefetch() ||
+        anchor.origin !== location.origin ||
+        anchor.target ||
+        anchor.hasAttribute("download") ||
+        isServerLink(pathname) ||
+        pathname.startsWith("/api/") ||
+        pathname + search === location.pathname + location.search
+      )
+        return;
       cancel();
-      source = nextSource;
-      // Resolve the link only after the pointer or focus settles.
+      intent = { anchor, source };
       timer = setTimeout(() => {
-        source = undefined;
-        if (!canPrefetch() || !root.contains(target)) return;
-        const a = target.closest("a[href]");
-        if (!(a instanceof HTMLAnchorElement) || a.origin !== location.origin || a.target || a.hasAttribute("download"))
-          return;
-        if (isServerLink(a.pathname) || a.pathname.startsWith("/api/") || a.pathname + a.search === pathname + search)
-          return;
-        chunkFor(a.pathname)?.().catch((e) => {
-          log.debug("could not prefetch page chunk", { path: a.pathname, error: e });
-        });
-        const path = apiFor(a.pathname);
+        if (!canPrefetch() || !root.contains(anchor)) return;
+        prefetchRouteAssets(pathname);
+        const path = apiFor(pathname);
         if (path) {
           pending = path;
           prefetch(path, { artwork: true });
@@ -872,70 +1015,77 @@ function LookAhead() {
     };
     const events = ["pointerover", "pointerout", "pointercancel", "focusin", "focusout"];
     for (const event of events) root.addEventListener(event, onIntent, { passive: true });
+    cancelOnNavigation.current = cancel;
     return () => {
+      cancelOnNavigation.current = undefined;
       cancel();
       for (const event of events) root.removeEventListener(event, onIntent);
     };
-  }, [pathname, search]);
+  }, []);
+
+  useEffect(() => cancelOnNavigation.current?.(), [pathname, search]);
 
   return null;
 }
 
 for (const path of apisFor(location.pathname + location.search)) prefetch(path);
 
-// Keyed on the path so a page that is still loading shows a spinner instead of the previous page.
-// Messages loads its own panes, so moving around inside it keeps the page.
+function routeFamily(pathname: string) {
+  const [, family, name] = pathname.split("/");
+  if (family === "messages" || family === "settings") return `/${family}`;
+  if (family === "user" && name) return `/user/${name}`;
+  if (family === "music" || family === "tag") return pathname.split("/+", 1)[0]!;
+  return pathname;
+}
+
 function Routed() {
   const { pathname } = useLocation();
-  const key = pathname.startsWith("/messages") ? "/messages" : pathname;
   return (
-    <Suspense key={key} fallback={<Spinner page />}>
+    <Suspense key={routeFamily(pathname)} fallback={<Spinner page />}>
       <Pages />
     </Suspense>
   );
 }
 
-// The server embeds the /api/me response in the page (server/app.ts); in development it is fetched.
-const boot = (window as { __ME?: MeResponse }).__ME;
+const boot = (window as { __ME?: ShellSession }).__ME;
 
 function App() {
-  const [me, setMeRaw] = useState<Me | null>(() => boot?.user ?? null);
-  const [ready, setReady] = useState(!!boot);
+  const [me, setMeRaw] = useState<Me | null | undefined>(boot?.user === null ? null : undefined);
+  const ready = me !== undefined;
+  const [sessionError, setSessionError] = useState(false);
   const pageTheme = usePageTheme();
   const themePref = me?.theme ?? pageTheme;
-  useEffect(() => {
-    void import("./sentry").catch((e) => {
-      log.debug("could not load error reporting", { error: e });
-    });
-  }, []);
-
   // Wait for the session check, or a signed-in reload would forget the remembered theme.
   useEffect(() => {
     if (ready) applyTheme(themePref);
   }, [themePref, ready]);
 
   // API responses depend on the viewer, so a change of viewer refetches everything.
-  const setMe = useCallback((m: Me | null) => {
+  const setMe = useCallback((value: SetStateAction<Me | null>) => {
+    if (typeof value !== "function") setUnreadViewer(value);
     setMeRaw((prev) => {
-      if ((prev?.username ?? null) !== (m?.username ?? null)) invalidateAll();
-      return m;
+      const next = typeof value === "function" ? value(prev ?? null) : value;
+      const previousId = prev === undefined ? boot?.user?.id : prev?.id;
+      if (previousId !== next?.id || (prev && prev.username !== next?.username)) invalidateAll();
+      return next;
     });
   }, []);
   const refresh = useCallback(() => {
+    setSessionError(false);
     api<MeResponse>("/me")
       .then((r) => {
         sessionRefreshFailed = false;
         setMe(r.user);
       })
       .catch((e) => {
+        setSessionError(true);
         if (sessionRefreshFailed) return;
         sessionRefreshFailed = true;
         log.warn("could not refresh session", { error: e });
-      })
-      .finally(() => setReady(true));
+      });
   }, [setMe]);
   useEffect(() => {
-    if (!boot) refresh();
+    if (boot?.user !== null) refresh();
   }, [refresh]);
 
   useEffect(() => {
@@ -967,18 +1117,15 @@ function App() {
       return;
     }
     if (e.t === "notification") {
-      const unread = e.unread;
-      setMeRaw((m) => m && { ...m, unread });
+      if (me) updateUnreadCounts(me.id, { unread: e.unread });
       return;
     }
     applyDmEvent(e);
-    if ("counts" in e) {
-      const counts = e.counts;
-      setMeRaw((m) => m && { ...m, dm: counts });
-    }
+    if (me && "counts" in e) updateUnreadCounts(me.id, { dm: e.counts });
   });
 
-  if (!ready)
+  // Keep the signed-in UI gated until its roles, banners and appearance are known.
+  if (me === undefined)
     return (
       <>
         <header className="site-header bg-site-bar">
@@ -988,7 +1135,16 @@ function App() {
             </span>
           </div>
         </header>
-        <Spinner page />
+        {sessionError ? (
+          <main className="wrap">
+            <p role="alert">{t("common.somethingWrong")}</p>
+            <button type="button" className="btn" onClick={refresh}>
+              {t("common.tryAgain")}
+            </button>
+          </main>
+        ) : (
+          <Spinner page />
+        )}
       </>
     );
   return (
@@ -1031,11 +1187,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }> {
       recoverAsset();
       return;
     }
-    void import("./sentry")
-      .then(({ reportRenderError }) => reportRenderError(error, info))
-      .catch((e) => {
-        log.warn("could not report render error", { error: e });
-      });
+    captureRenderError(error, info);
   }
 
   render() {
@@ -1066,6 +1218,7 @@ if (!g.__spinAssetRecoveryListening) {
     true
   );
 }
+captureEarlyErrors();
 registerPwa();
 // The guest shell can paint on its own. Wait for the app layout styles before replacing it.
 const stylesheet = document.querySelector<HTMLLinkElement>("#app-styles");

@@ -7,6 +7,7 @@ export function Suggest<T>({
   onChange,
   onPick,
   search,
+  rank,
   text,
   row,
   placeholder,
@@ -16,7 +17,8 @@ export function Suggest<T>({
   value: string;
   onChange: (v: string) => void;
   onPick: (item: T) => void;
-  search: (term: string) => Promise<T[]>;
+  search: (term: string, signal: AbortSignal) => Promise<T[]>;
+  rank?: (items: T[]) => T[];
   text: (item: T) => string;
   row: (item: T) => ReactNode;
   placeholder?: string;
@@ -25,31 +27,30 @@ export function Suggest<T>({
 }) {
   // the rows and the query they answer; rows for an older query are shown but can't be picked
   const [found, setFound] = useState<{ term: string; items: T[] }>({ term: "", items: [] });
-  const items = found.items;
-  const stale = found.term !== value.trim();
+  const term = value.trim();
+  const stale = found.term !== term;
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
-  const seq = useRef(0);
+  const items = open && rank ? rank(found.items) : found.items;
   const id = useId();
   const picked = useRef("");
   useEffect(() => {
-    const term = value.trim();
-    const n = ++seq.current;
     setHi(-1);
-    if (term.length < 2 || value === picked.current) {
-      setFound({ term, items: [] });
+    if (term.length < 2) {
+      if (stale) setFound({ term, items: [] });
       return;
     }
+    if (!open || !stale || value === picked.current) return;
+    const controller = new AbortController();
     const show = (r: T[]) => {
-      if (n !== seq.current) return;
-      setFound({ term, items: r });
+      if (!controller.signal.aborted) setFound({ term, items: r });
     };
-    const timer = setTimeout(() => search(term).then(show, () => show([])), 160);
+    const timer = setTimeout(() => search(term, controller.signal).then(show, () => show([])), 160);
     return () => {
       clearTimeout(timer);
-      seq.current++;
+      controller.abort();
     };
-  }, [value]);
+  }, [open, search, stale, term, value]);
   const pick = (it: T) => {
     picked.current = text(it);
     setFound({ term: "", items: [] });
@@ -115,7 +116,9 @@ export function Suggest<T>({
               role="option"
               aria-selected={i === hi}
               className={i === hi ? "on" : ""}
-              onMouseEnter={() => setHi(i)}
+              onMouseEnter={() => {
+                if (!stale) setHi(i);
+              }}
               onMouseDown={(e) => {
                 e.preventDefault();
                 if (!stale) pick(it);

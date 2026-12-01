@@ -3,7 +3,7 @@ import * as Sentry from "@sentry/bun";
 import { db, transactRetry, type Tx } from "../db/client";
 import { albums, artists, listeningSuspicion, reports, tracks } from "../db/schema";
 import { first, now } from "../util";
-import { listeningPairs } from "./evidence";
+import { addedPlayRanges, listeningPairs } from "./evidence";
 import type { ListeningEvidence } from "../../shared/listening-evidence";
 
 // A scrobble that starts before the one ahead of it could have been played (half the track, at most four minutes)
@@ -89,7 +89,8 @@ export async function weigh(userId: number, added: { id: number; playedAt: numbe
       userId,
       Math.min(...at),
       Math.max(...at),
-      added.map((a) => a.id)
+      added.map((a) => a.id),
+      addedPlayRanges(added)
     );
     const plays = pairs.map((p) => p.current);
     if (!plays.length) return;

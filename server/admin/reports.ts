@@ -1,9 +1,8 @@
 import { bad, missing, oneOf, Router } from "../http";
 import { staff } from "../guards";
 import { configAdminIds, isAdmin, isStaff } from "../site/roles";
-import { findByIds } from "../users/repo";
 import { idList, note, paging } from "./common";
-import { reportTarget, snapshotOf } from "../moderation/repo";
+import { reportTargetKey, reportTargets, snapshotOf } from "../moderation/repo";
 import * as repo from "./reports.repo";
 import type { ReportResolved, ReportsClosed, StaffReport, StaffReportList } from "../../shared/admin";
 import type { ListeningEvidence, ListeningInvestigation } from "../../shared/listening-evidence";
@@ -23,18 +22,16 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
   const pg = paging(c.q);
   const filter = { status, type: oneOf(c.q.get("type"), TYPES), reason: oneOf(c.q.get("reason"), REASONS) };
   const { rows, total } = await repo.listReports(filter, pg.limit, pg.offset);
-  const liveTargets = await Promise.all(rows.map((r) => reportTarget(r.targetType, r.targetId)));
-  const authorIds = [...new Set(liveTargets.flatMap((live) => (live?.authorId ? [live.authorId] : [])))];
-  const authors = new Map((await findByIds(authorIds)).map((u) => [u.id, u]));
   const dmIds = rows.flatMap((r) => (r.targetType === "dm" ? [r.targetId] : []));
   const groupIds = rows.flatMap((r) => (r.targetType === "group" ? [r.targetId] : []));
-  const [removedDm, removedGroup, otherCounts] = await Promise.all([
+  const [{ live: liveTargets, authors }, removedDm, removedGroup, otherCounts] = await Promise.all([
+    reportTargets(rows),
     repo.removedMessages(dmIds),
     repo.removedGroupMessages(groupIds),
     repo.otherOpenCounts(rows),
   ]);
-  const items = rows.map((r, i): StaffReport => {
-    const live = liveTargets[i]!;
+  const items = rows.map((r): StaffReport => {
+    const live = liveTargets.get(reportTargetKey(r));
     const snap = snapshotOf(r.snapshot);
     const author = live?.authorId ? (authors.get(live.authorId) ?? null) : null;
     const isDm = r.targetType === "dm" || r.targetType === "group";

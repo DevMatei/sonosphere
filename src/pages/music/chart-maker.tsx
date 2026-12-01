@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { periodOptions, titleOptions } from "../../charts/constants";
 import { settingsLines } from "../../charts/options";
 import { t } from "../../i18n";
@@ -74,7 +74,7 @@ function shortage(reply: Exclude<ChartReply, { status: "Ok" }>, req: ChartReques
   }[reply.status];
 }
 
-function describe(reply: Extract<ChartReply, { status: "Ok" }>): string {
+function describe(reply: Extract<ChartReply<Blob>, { status: "Ok" }>): string {
   return reply.names
     .map(({ artist, album }, index) =>
       album
@@ -84,9 +84,21 @@ function describe(reply: Extract<ChartReply, { status: "Ok" }>): string {
     .join("");
 }
 
-async function jpegUrl(base64: string): Promise<string> {
-  const response = await fetch(`data:image/jpeg;base64,${base64}`);
-  return URL.createObjectURL(await response.blob());
+async function decodeChart(response: Response): Promise<ChartReply<Blob>> {
+  const type = response.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
+  if (type === "multipart/form-data") {
+    const form = await response.formData();
+    const metadata = form.get("chart");
+    const image = form.get("image");
+    if (typeof metadata !== "string" || !(image instanceof Blob) || image.type !== "image/jpeg")
+      throw new Error("Invalid chart data");
+    return { ...JSON.parse(metadata), image };
+  }
+  if (type !== "application/json") throw new Error("Invalid chart data");
+  const reply: ChartReply = await response.json();
+  if (reply.status !== "Ok") return reply;
+  const image = await fetch(`data:image/jpeg;base64,${reply.image}`);
+  return { ...reply, image: await image.blob() };
 }
 
 function gridSize(value: string) {
@@ -107,6 +119,16 @@ function Fold({ title, open, children }: { title: string; open: boolean; childre
   );
 }
 
+const ChartPlaceholder = memo(function ChartPlaceholder({ cols, rows }: { cols: number; rows: number }) {
+  return (
+    <div className="cm-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }} aria-hidden>
+      {Array.from({ length: cols * rows }, (_, i) => (
+        <span key={i} />
+      ))}
+    </div>
+  );
+});
+
 export function ChartMaker() {
   const { me } = useAuth();
   const [form, setForm] = useState<Form>(INITIAL);
@@ -116,6 +138,7 @@ export function ChartMaker() {
   const [error, setError] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
   const [chart, setChart] = useState<Chart | null>(null);
+  const request = useRef<AbortController | null>(null);
   useTitle(TITLES.chartMaker);
 
   useEffect(() => {
@@ -126,6 +149,7 @@ export function ChartMaker() {
     if (!chart) return;
     return () => URL.revokeObjectURL(chart.url);
   }, [chart]);
+  useEffect(() => () => request.current?.abort(), []);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -137,7 +161,7 @@ export function ChartMaker() {
 
   async function generate(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (request.current) return;
     const width = Number(form.width);
     const height = Number(form.height);
     const sides = [width, height];
@@ -173,25 +197,34 @@ export function ChartMaker() {
     setBusy(true);
     setError(false);
     setStatus(t("music.chartDrawing"));
+    const controller = new AbortController();
+    request.current = controller;
     try {
-      const reply = await api<ChartReply>("/charts", { body: req });
+      const reply = await api<ChartReply<Blob>>("/charts", {
+        body: req,
+        headers: { Accept: "multipart/form-data" },
+        signal: controller.signal,
+        decode: decodeChart,
+      });
+      if (controller.signal.aborted) return;
       if (reply.status !== "Ok") return fail(shortage(reply, req));
       const span = custom ? [form.fromDay, form.toDay].filter(Boolean).join("_") : "";
-      const url = await jpegUrl(reply.image);
+      const description = describe(reply);
       setLines(settingsLines(req));
       setChart({
-        url,
+        url: URL.createObjectURL(reply.image),
         name: `${req.kind === "artists" ? "artist" : "album"}-chart-${width}w-${height}h-${span || req.period}-${req.username}.jpg`,
         width: reply.width,
         height: reply.height,
         count: reply.drawn,
-        description: describe(reply),
+        description,
       });
       setStatus(t("music.chartDone", { count: reply.drawn, width: reply.width, height: reply.height }));
     } catch (cause) {
-      fail(cause instanceof Error ? cause.message : t("music.chartFailed"));
+      if (!controller.signal.aborted) fail(cause instanceof Error ? cause.message : t("music.chartFailed"));
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
+      request.current = null;
     }
   }
 
@@ -304,11 +337,7 @@ export function ChartMaker() {
               {chart ? (
                 <img src={chart.url} width={chart.width} height={chart.height} alt={t("music.chartGenerated")} />
               ) : (
-                <div className="cm-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }} aria-hidden>
-                  {Array.from({ length: cols * rows }, (_, i) => (
-                    <span key={i} />
-                  ))}
-                </div>
+                <ChartPlaceholder cols={cols} rows={rows} />
               )}
             </div>
             {!chart && <p className="text-site-muted">{t("music.chartPlaceholder")}</p>}

@@ -7,7 +7,6 @@ import { logger } from "../../../shared/log";
 import { Link } from "react-router-dom";
 import {
   clock,
-  api,
   artistUrl,
   date,
   prefetch,
@@ -16,6 +15,7 @@ import {
   trackUrl,
   useApi,
   useAuth,
+  useFollowingListening,
   userUrl,
   useTitle,
 } from "../../lib";
@@ -26,12 +26,39 @@ import { EventList } from "../../ui/events";
 import { TagChips } from "../../ui/tags";
 import { StationRow } from "../../player";
 import { HomeTabs, ImportPrompt, mixRecs } from "./shared";
-import type { FriendActivity, FriendLove, Friends, Home as HomeData, Recommended } from "../../../shared/home";
+import type { FriendLove, Friends, Home as HomeData, Recommended } from "../../../shared/home";
 import type { Blasts } from "../../../shared/listening";
 import type { UserRecent } from "../../../shared/users";
 
 const GuestHero = lazy(() => import("./home-hero"));
 const Leaderboard = lazy(() => import("./leaderboard").then((m) => ({ default: m.Leaderboard })));
+
+function HomeLeaderboard() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      setShown(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      setShown(true);
+      observer.disconnect();
+    });
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="min-h-px">
+      {shown && (
+        <Suspense fallback={null}>
+          <Leaderboard />
+        </Suspense>
+      )}
+    </div>
+  );
+}
 
 const WELCOME_KEY = "spin:welcome";
 const log = logger("home");
@@ -70,9 +97,15 @@ function Recs() {
 
 function HomeFeed({ name }: { name: string }) {
   const [hidden, setHidden] = useState(welcomeHidden);
+  const [dismissed, setDismissed] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (dismissed) heading.current?.focus();
+  }, [dismissed]);
 
   const dismiss = () => {
     setHidden(true);
+    setDismissed(true);
     try {
       localStorage.setItem(WELCOME_KEY, "0");
     } catch (e) {
@@ -82,7 +115,11 @@ function HomeFeed({ name }: { name: string }) {
 
   return (
     <>
-      {!hidden && (
+      {hidden ? (
+        <h1 ref={heading} tabIndex={-1} className="sr-only">
+          {t("common.navHome")}
+        </h1>
+      ) : (
         <div className="welcome relative pe-10 mb-6">
           <Button kind="bare welcome-x" aria-label={t("music.dismiss")} onClick={dismiss}>
             <CloseIcon />
@@ -108,75 +145,20 @@ function PlayRows() {
   );
 }
 
-const FRIENDS_EVERY = 30_000;
-let friendsRefreshFailed = false;
-
 function FriendsListening({ me }: { me: string }) {
-  const [friends, setFriends] = useState<FriendActivity[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
-  const retry = useRef<() => void>(() => {});
-  const section = useRef<HTMLElement>(null);
-  const onScreen = useRef(true);
-  useEffect(() => {
-    const el = section.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
-      onScreen.current = true;
-      return;
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      onScreen.current = entry.isIntersecting;
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    let pending = false;
-    const load = async (force = false) => {
-      if (pending || (!force && (document.hidden || !onScreen.current))) return;
-      pending = true;
-      if (force) setStatus("loading");
-      await api<Friends>("/home/friends", { signal: controller.signal })
-        .then((r) => {
-          friendsRefreshFailed = false;
-          if (controller.signal.aborted) return;
-          setFriends(r.items);
-          setStatus("ready");
-        })
-        .catch((e) => {
-          if (controller.signal.aborted) return;
-          setStatus("failed");
-          if (friendsRefreshFailed) return;
-          friendsRefreshFailed = true;
-          log.debug("could not refresh friends listening", { error: e });
-        });
-      pending = false;
-    };
-    const refresh = () => void load();
-    retry.current = () => void load(true);
-    void load(true);
-    const timer = setInterval(refresh, FRIENDS_EVERY);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, []);
+  const { data, error, loading, reload } = useApi<Friends>("/home/friends");
+  useFollowingListening(reload);
+  const friends = data?.items ?? [];
+  const status = error ? "failed" : loading ? "loading" : "ready";
   return (
-    <Section
-      sectionRef={section}
-      title={t("music.friendsListening")}
-      more={`${userUrl(me)}/following`}
-      moreLabel={t("music.following")}
-    >
+    <Section title={t("music.friendsListening")} more={`${userUrl(me)}/following`} moreLabel={t("music.following")}>
       <div role="status">
         {status === "loading" && <p className="muted">{t("common.loading")}</p>}
         {status === "failed" && <p>{t("music.friendsListeningFailed")}</p>}
         {status === "ready" && !friends.length && <p className="muted">{t("music.friendsListeningEmpty")}</p>}
       </div>
       {status === "failed" && (
-        <Button kind="btn ghost" onClick={() => retry.current()}>
+        <Button kind="btn ghost" onClick={reload}>
           {t("common.tryAgain")}
         </Button>
       )}
@@ -302,7 +284,9 @@ function HomeContent({ name }: { name?: string }) {
                     <Suspense fallback={null}>
                       <HomeRecent name={name} />
                     </Suspense>
-                    <FriendsListening key={name} me={name} />
+                    <Suspense fallback={null}>
+                      <FriendsListening key={name} me={name} />
+                    </Suspense>
                   </>
                 )}
                 <Section title={week ? t("music.trendingArtists") : t("music.topArtists")} more="/charts">
@@ -314,9 +298,7 @@ function HomeContent({ name }: { name?: string }) {
                 <Section title={week ? t("music.albumsOnTheRise") : t("music.topAlbums")} more="/charts?kind=albums">
                   <Grid kind="album" items={d.trendingAlbums} />
                 </Section>
-                <Suspense fallback={null}>
-                  <Leaderboard />
-                </Suspense>
+                <HomeLeaderboard />
               </div>
               <aside className="side">
                 {name && <PlayRows />}

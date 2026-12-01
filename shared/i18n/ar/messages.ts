@@ -173,4 +173,6 @@ export default {
   edited: "تم تحريره",
   editPost: "تعديل منشورك",
   saveEdit: "حفظ",
+  earlierFailed: "تعذر تحميل الرسائل السابقة.",
+  newMessagesBelow: "الرسائل الجديدة أدناه",
 } satisfies Translation<typeof en>;

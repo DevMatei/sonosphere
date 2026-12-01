@@ -1,10 +1,9 @@
 import { CheckIcon } from "../../icons";
-import { api, useAuth } from "../../lib";
+import { useAuth } from "../../lib";
 import { t, type MessageKey } from "../../i18n";
-import { changeTheme, type ThemePref } from "../../theme";
+import { saveTheme, type ThemePref } from "../../theme";
 import { Section, useAction } from "../../ui/base";
 import CosmeticsSettings from "../../ui/cosmetics-settings";
-import type { ProfileSaved } from "../../../shared/account";
 import { useSaveProfile } from "./shared";
 
 const THEMES: [ThemePref, MessageKey][] = [
@@ -19,20 +18,9 @@ function ThemeSettings() {
   const profileTheme = useSaveProfile();
   const useProfileTheme = me!.useProfileTheme ?? false;
 
-  // Applied optimistically; rolled back if saving fails.
   const pick = (theme: ThemePref) => {
-    const was = me!;
-    if (theme === was.theme) return;
-    act.run(async () => {
-      await changeTheme(theme, () => setMe({ ...was, theme }));
-      try {
-        const r = await api<ProfileSaved>("/me", { method: "PATCH", body: { theme } });
-        setMe(r.user);
-      } catch (e) {
-        setMe(was);
-        throw e;
-      }
-    });
+    if (!me || theme === me.theme) return;
+    act.run(() => saveTheme(theme, me, setMe));
   };
 
   return (

@@ -1,5 +1,7 @@
 import {
   and,
+  arrayContains,
+  asc,
   between,
   count,
   countDistinct,
@@ -18,7 +20,17 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact, type Conn, type Tx } from "../db/client";
-import { blocks, dmFlags, dmMessages, dmReactions, dmThreads, follows, users } from "../db/schema";
+import {
+  blocks,
+  dmFlags,
+  dmGroupMembers,
+  dmGroupMessages,
+  dmMessages,
+  dmReactions,
+  dmThreads,
+  follows,
+  users,
+} from "../db/schema";
 import { first } from "../util";
 import type { DmCounts, DmReaction, DmUser, ReportedMessage } from "../../shared/dm";
 import { appearanceCols, styleCols, withCosmetics } from "../users/appearance";
@@ -154,7 +166,7 @@ export function listThreads(
 ): Promise<Thread[]> {
   const which =
     box === "requests"
-      ? and(eq(dmThreads.status, "request"), ne(dmThreads.requesterId, userId))
+      ? and(sql`${dmThreads.status} = 'request'`, ne(dmThreads.requesterId, userId))
       : or(eq(dmThreads.status, "active"), eq(dmThreads.requesterId, userId));
   return db
     .select()
@@ -174,14 +186,23 @@ export function listThreads(
 const unreadOf = (userId: number) =>
   sql<number>`case when ${dmThreads.userLo} = ${userId} then ${dmThreads.loUnread} else ${dmThreads.hiUnread} end`;
 
-export async function unreadCounts(userId: number): Promise<DmCounts> {
-  const [row] = await db
+export function unreadCountsQuery(userId: number) {
+  return db
     .select({
-      unread: sql<number>`count(*) filter (where ${dmThreads.status} = 'active' and ${unreadOf(userId)} > 0)`,
-      requests: sql<number>`count(*) filter (where ${dmThreads.status} = 'request' and ${dmThreads.requesterId} <> ${userId} and ${unreadOf(userId)} > 0)`,
+      unread: sql<number>`count(*) filter (where ${dmThreads.status} = 'active' and ${unreadOf(userId)} > 0)`.as(
+        "unread"
+      ),
+      requests:
+        sql<number>`count(*) filter (where ${dmThreads.status} = 'request' and ${dmThreads.requesterId} <> ${userId} and ${unreadOf(userId)} > 0)`.as(
+          "requests"
+        ),
     })
     .from(dmThreads)
     .where(or(eq(dmThreads.userLo, userId), eq(dmThreads.userHi, userId)));
+}
+
+export async function unreadCounts(userId: number): Promise<DmCounts> {
+  const [row] = await unreadCountsQuery(userId);
   return { unread: row?.unread ?? 0, requests: row?.requests ?? 0 };
 }
 
@@ -216,27 +237,44 @@ export async function unreadCountsFor(userIds: number[]): Promise<Map<number, Dm
   return out;
 }
 
-export async function unreadSince(userId: number, since: number): Promise<{ messages: number; people: number }> {
-  const t = alias(dmThreads, "t");
-  const m = alias(dmMessages, "m");
-  const [row] = await db
-    .select({ messages: sql<number>`count(*)::int`, people: sql<number>`count(distinct ${m.senderId})::int` })
-    .from(m)
-    .innerJoin(t, eq(t.id, m.threadId))
-    .where(
-      and(
-        or(eq(t.userLo, userId), eq(t.userHi, userId)),
-        ne(m.senderId, userId),
-        isNull(m.deletedAt),
-        gt(m.createdAt, since),
-        ne(t.status, "declined"),
-        or(
-          and(eq(t.userLo, userId), gt(m.id, t.loRead), gt(m.id, t.loCleared)),
-          and(ne(t.userLo, userId), gt(m.id, t.hiRead), gt(m.id, t.hiCleared))
-        )
-      )
-    );
-  return { messages: row?.messages ?? 0, people: row?.people ?? 0 };
+export type UnreadMessageCounts = { messages: number; people: number };
+
+export async function unreadSinceFor(
+  viewers: { id: number; since: number }[]
+): Promise<Map<number, UnreadMessageCounts>> {
+  if (!viewers.length) return new Map();
+  // Count distinct senders within each source so someone who sent both kinds still counts twice.
+  const rows = await db.execute<UnreadMessageCounts & { id: number }>(sql`
+    WITH viewers AS (
+      SELECT id, since FROM unnest(
+        ${sql.param(viewers.map((v) => v.id))}::int[],
+        ${sql.param(viewers.map((v) => v.since))}::int[]
+      ) AS v(id, since)
+    ),
+    counts AS (
+      SELECT v.id, count(*) AS messages, count(DISTINCT m.sender_id) AS people
+      FROM viewers v
+      JOIN ${dmThreads} t ON t.user_lo = v.id OR t.user_hi = v.id
+      JOIN ${dmMessages} m ON m.thread_id = t.id
+      WHERE t.status <> 'declined'
+        AND m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since
+        AND m.id > CASE WHEN t.user_lo = v.id THEN greatest(t.lo_read, t.lo_cleared)
+                       ELSE greatest(t.hi_read, t.hi_cleared) END
+      GROUP BY v.id
+      UNION ALL
+      SELECT v.id, count(*), count(DISTINCT m.sender_id)
+      FROM viewers v
+      JOIN ${dmGroupMembers} g ON g.user_id = v.id
+      JOIN ${dmGroupMessages} m ON m.group_id = g.group_id
+      WHERE m.sender_id <> v.id AND m.deleted_at IS NULL AND m.created_at > v.since
+        AND m.event IS NULL AND m.id > greatest(g.read_id, g.cleared_id)
+      GROUP BY v.id
+    )
+    SELECT id, sum(messages) AS messages, sum(people) AS people
+    FROM counts
+    GROUP BY id
+  `);
+  return new Map(rows.map(({ id, messages, people }) => [id, { messages: Number(messages), people: Number(people) }]));
 }
 
 export const setStatus = async (threadId: number, status: "active" | "declined"): Promise<void> => {
@@ -359,7 +397,7 @@ export const mentions = async (threadId: number, afterId: number, url: string): 
           eq(dmMessages.threadId, threadId),
           gt(dmMessages.id, afterId),
           isNull(dmMessages.deletedAt),
-          sql`${url} = ANY(${dmMessages.links})`
+          arrayContains(dmMessages.links, [url])
         )
       )
       .limit(1)
@@ -457,6 +495,69 @@ export async function reportedMessageTx(conn: Conn, id: number): Promise<Reporte
     where: `Direct message between ${await name(m.userLo)} and ${await name(m.userHi)}`,
     link: `/admin/messages/${m.threadId}`,
   };
+}
+
+export async function reportedMessagesTx(conn: Conn, ids: number[]): Promise<Map<number, ReportedMessage>> {
+  if (!ids.length) return new Map();
+  const target = alias(dmMessages, "report_message");
+  const near = conn
+    .select({ id: dmMessages.id, sender: dmMessages.senderId, body: dmMessages.body })
+    .from(dmMessages)
+    .where(
+      and(
+        eq(dmMessages.threadId, target.threadId),
+        between(dmMessages.id, sql`${target.id} - 200`, sql`${target.id} + 200`)
+      )
+    )
+    .orderBy(desc(dmMessages.id))
+    .limit(11)
+    .as("near");
+  const rows = await conn
+    .select({
+      id: target.id,
+      threadId: target.threadId,
+      sender: target.senderId,
+      body: target.body,
+      lo: dmThreads.userLo,
+      hi: dmThreads.userHi,
+      near: { id: near.id, sender: near.sender, body: near.body },
+    })
+    .from(target)
+    .innerJoin(dmThreads, eq(dmThreads.id, target.threadId))
+    .innerJoinLateral(near, sql`true`)
+    .where(inArray(target.id, ids))
+    .orderBy(asc(target.id), asc(near.id));
+  if (!rows.length) return new Map();
+
+  const userIds = [...new Set(rows.flatMap((r) => [r.sender, r.lo, r.hi, r.near.sender]))];
+  const people = await conn
+    .select({ id: users.id, name: users.username })
+    .from(users)
+    .where(inArray(users.id, userIds));
+  const names = new Map(people.map(({ id, name }) => [id, name]));
+  const nameOf = (id: number) => names.get(id) ?? "(deleted)";
+  return new Map(
+    [...Map.groupBy(rows, (row) => row.id)].map(([id, group]) => {
+      const { sender, body, threadId, lo, hi } = group[0]!;
+      const position = group.findIndex((row) => row.near.id === id);
+      const lines = group.slice(Math.max(0, position - 5), position + 6).map(({ near }) => {
+        const marker = near.id === id ? ">> " : "";
+        return `${marker}${nameOf(near.sender)}: ${near.body}`;
+      });
+      return [
+        id,
+        {
+          authorId: sender,
+          author: nameOf(sender),
+          participants: [lo, hi],
+          threadId,
+          text: `${body}\n\n--- conversation around it ---\n${lines.join("\n")}`,
+          where: `Direct message between ${nameOf(lo)} and ${nameOf(hi)}`,
+          link: `/admin/messages/${threadId}`,
+        },
+      ];
+    })
+  );
 }
 
 export const threadOfTx = async (tx: Tx, a: number, b: number): Promise<Thread | null> =>

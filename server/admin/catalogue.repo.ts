@@ -18,7 +18,7 @@ import {
   type AnyColumn,
   type SQL,
 } from "drizzle-orm";
-import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { alias, unionAll } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
 import {
   albumFolds,
@@ -59,14 +59,15 @@ import type {
 } from "../../shared/admin-content";
 import { auditTx } from "../site/audit";
 import { bad, missing } from "../http";
-import { now } from "../util";
-import { getOrCreateTrackTx } from "../catalog/repo";
+import { like, now } from "../util";
+import { getOrCreateTracksTx } from "../catalog/repo";
 import { movePairs, moveRefsTx, type ItemMove } from "../catalog/moves";
 import { moveEntriesTx, syncAlbumMainsTx, syncMainTx } from "../images/gallery";
 
 export type Kind = CatalogueKind;
 export type Actor = { id: number | null; username: string };
 type Page = { limit: number; offset: number };
+const SCROBBLE_MOVE_BATCH = 2_000;
 export type CatRow = { id: number; label: string; artist: string | null; artistId: number | null };
 
 const one = sql`1`;
@@ -142,35 +143,45 @@ function matchingReleaseIds(table: typeof albums | typeof tracks, pattern: strin
     );
 }
 
-function searchPage(table: ReturnType<typeof tableOf>, label: AnyPgColumn, filter: SQL, pg: Page) {
-  return db
-    .select({ id: table.id })
-    .from(table)
-    .where(filter)
-    .orderBy(label, table.id)
-    .limit(pg.limit)
-    .offset(pg.offset)
-    .as("search_page");
+function searchPage(kind: Kind, pattern: string, pg: Page) {
+  const table = tableOf(kind);
+  const label = kind === "artist" ? artists.nameNorm : kind === "album" ? albums.titleNorm : tracks.titleNorm;
+  const matchingIds =
+    kind === "artist"
+      ? db.select({ id: artists.id }).from(artists).where(matches(artists.nameNorm, pattern))
+      : matchingReleaseIds(kind === "album" ? albums : tracks, pattern);
+  const matched = db.$with("matching_ids", { id: table.id }).as(matchingIds.getSQL());
+  const page = db
+    .$with("search_page")
+    .as(
+      db
+        .select({ id: table.id })
+        .from(table)
+        .innerJoin(matched, eq(matched.id, table.id))
+        .orderBy(label, table.id)
+        .limit(pg.limit)
+        .offset(pg.offset)
+    );
+  return { matched, page };
 }
 
-export async function search(kind: Kind, pattern: string, pg: Page): Promise<CatalogueItem[]> {
+function searchItems(kind: Kind, page: ReturnType<typeof searchPage>["page"]) {
+  const ids = db.select({ id: page.id }).from(page);
   if (kind === "artist") {
-    const page = searchPage(artists, artists.nameNorm, matches(artists.nameNorm, pattern), pg);
-    const ids = db.select({ id: page.id }).from(page);
     const trackCounts = db
-      .select({ artistId: tracks.artistId, n: count().as("n") })
+      .select({ artistId: tracks.artistId, n: count().as("artist_track_count") })
       .from(tracks)
       .where(inArray(tracks.artistId, ids))
       .groupBy(tracks.artistId)
       .as("artist_track_counts");
     const albumCounts = db
-      .select({ artistId: albums.artistId, n: count().as("n") })
+      .select({ artistId: albums.artistId, n: count().as("artist_album_count") })
       .from(albums)
       .where(inArray(albums.artistId, ids))
       .groupBy(albums.artistId)
       .as("artist_album_counts");
     const plays = db
-      .select({ artistId: userArtists.artistId, n: tallyOf(userArtists.plays).as("n") })
+      .select({ artistId: userArtists.artistId, n: tallyOf(userArtists.plays).as("artist_play_count") })
       .from(userArtists)
       .where(inArray(userArtists.artistId, ids))
       .groupBy(userArtists.artistId)
@@ -179,30 +190,29 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
       .select({
         id: artists.id,
         name: artists.name,
-        artist: nothing,
+        artist: nothing.as("artist"),
         createdAt: artists.createdAt,
-        tracks: sql<number>`coalesce(${trackCounts.n}, 0)`.mapWith(Number),
-        albums: sql<number>`coalesce(${albumCounts.n}, 0)`.mapWith(Number),
-        scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number),
+        tracks: sql<number>`coalesce(${trackCounts.n}, 0)`.mapWith(Number).as("tracks"),
+        albums: sql<number>`coalesce(${albumCounts.n}, 0)`.mapWith(Number).as("albums"),
+        scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number).as("scrobbles"),
+        sortLabel: artists.nameNorm,
       })
       .from(artists)
       .innerJoin(page, eq(page.id, artists.id))
       .leftJoin(trackCounts, eq(trackCounts.artistId, artists.id))
       .leftJoin(albumCounts, eq(albumCounts.artistId, artists.id))
       .leftJoin(plays, eq(plays.artistId, artists.id))
-      .orderBy(artists.nameNorm, artists.id);
+      .as("search_items");
   }
   if (kind === "album") {
-    const page = searchPage(albums, albums.titleNorm, inArray(albums.id, matchingReleaseIds(albums, pattern)), pg);
-    const ids = db.select({ id: page.id }).from(page);
     const plays = db
-      .select({ albumId: userAlbums.albumId, n: tallyOf(userAlbums.plays).as("n") })
+      .select({ albumId: userAlbums.albumId, n: tallyOf(userAlbums.plays).as("album_play_count") })
       .from(userAlbums)
       .where(inArray(userAlbums.albumId, ids))
       .groupBy(userAlbums.albumId)
       .as("album_plays");
     const trackCounts = db
-      .select({ albumId: tracks.albumId, n: count().as("n") })
+      .select({ albumId: tracks.albumId, n: count().as("album_track_count") })
       .from(tracks)
       .where(inArray(tracks.albumId, ids))
       .groupBy(tracks.albumId)
@@ -213,21 +223,20 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
         name: albums.title,
         artist: artists.name,
         createdAt: albums.createdAt,
-        tracks: sql<number>`coalesce(${trackCounts.n}, 0)`.mapWith(Number),
-        albums: nothing,
-        scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number),
+        tracks: sql<number>`coalesce(${trackCounts.n}, 0)`.mapWith(Number).as("tracks"),
+        albums: nothing.as("albums"),
+        scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number).as("scrobbles"),
+        sortLabel: albums.titleNorm,
       })
       .from(albums)
       .innerJoin(artists, eq(artists.id, albums.artistId))
       .innerJoin(page, eq(page.id, albums.id))
       .leftJoin(plays, eq(plays.albumId, albums.id))
       .leftJoin(trackCounts, eq(trackCounts.albumId, albums.id))
-      .orderBy(albums.titleNorm, albums.id);
+      .as("search_items");
   }
-  const page = searchPage(tracks, tracks.titleNorm, inArray(tracks.id, matchingReleaseIds(tracks, pattern)), pg);
-  const ids = db.select({ id: page.id }).from(page);
   const plays = db
-    .select({ trackId: userTracks.trackId, n: tallyOf(userTracks.plays).as("n") })
+    .select({ trackId: userTracks.trackId, n: tallyOf(userTracks.plays).as("track_play_count") })
     .from(userTracks)
     .where(inArray(userTracks.trackId, ids))
     .groupBy(userTracks.trackId)
@@ -238,23 +247,38 @@ export async function search(kind: Kind, pattern: string, pg: Page): Promise<Cat
       name: tracks.title,
       artist: artists.name,
       createdAt: tracks.createdAt,
-      tracks: nothing,
-      albums: nothing,
-      scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number),
+      tracks: nothing.as("tracks"),
+      albums: nothing.as("albums"),
+      scrobbles: sql<number>`coalesce(${plays.n}, 0)`.mapWith(Number).as("scrobbles"),
+      sortLabel: tracks.titleNorm,
     })
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .innerJoin(page, eq(page.id, tracks.id))
     .leftJoin(plays, eq(plays.trackId, tracks.id))
-    .orderBy(tracks.titleNorm, tracks.id);
+    .as("search_items");
 }
 
-export function searchCount(kind: Kind, pattern: string): Promise<number> {
-  if (kind === "artist") {
-    return total(db.select({ c: count() }).from(artists).where(matches(artists.nameNorm, pattern)));
-  }
-  const ids = matchingReleaseIds(kind === "album" ? albums : tracks, pattern).as("matching_ids");
-  return total(db.select({ c: count() }).from(ids));
+export async function search(
+  kind: Kind,
+  pattern: string,
+  pg: Page
+): Promise<{ items: CatalogueItem[]; total: number }> {
+  const { matched, page } = searchPage(kind, pattern, pg);
+  // Start from the count so an out-of-range page still returns the total.
+  const totals = db
+    .select({ n: count().as("total") })
+    .from(matched)
+    .as("search_total");
+  const results = searchItems(kind, page);
+  const { sortLabel, ...item } = results._.selectedFields;
+  const rows = await db
+    .with(matched, page)
+    .select({ item, total: totals.n })
+    .from(totals)
+    .leftJoin(results, sql`true`)
+    .orderBy(sortLabel, results.id);
+  return { items: rows.flatMap(({ item }) => (item ? [item] : [])), total: rows[0]?.total ?? 0 };
 }
 
 export const artistNames = (after: number, limit: number) =>
@@ -265,21 +289,41 @@ export const artistNames = (after: number, limit: number) =>
     .orderBy(asc(artists.id))
     .limit(limit);
 
+export async function searchDuplicateArtists(term: string, limit: number): Promise<DuplicateArtist[]> {
+  const exact = eq(artists.nameNorm, term);
+  const pattern = like(term);
+  // A short contains pattern has no usable trigrams; a word prefix can use the index.
+  const filter = /[\p{L}\p{N}]{3}/u.test(term)
+    ? matches(artists.nameNorm, pattern)
+    : /^[\p{L}\p{N}]/u.test(term)
+      ? matches(artists.nameNorm, pattern.slice(1))
+      : exact;
+  const rows = await db
+    .select({ id: artists.id })
+    .from(artists)
+    .where(filter)
+    .orderBy(desc(exact), artists.nameNorm)
+    .limit(limit);
+  if (!rows.length) return [];
+  const counts = new Map((await artistsWithCounts(rows.map((row) => row.id))).map((artist) => [artist.id, artist]));
+  return rows.flatMap(({ id }) => counts.get(id) ?? []);
+}
+
 export function artistsWithCounts(ids: number[]): Promise<DuplicateArtist[]> {
   const trackCounts = db
-    .select({ artistId: tracks.artistId, n: count().as("n") })
+    .select({ artistId: tracks.artistId, n: count().as("artist_track_count") })
     .from(tracks)
     .where(inArray(tracks.artistId, ids))
     .groupBy(tracks.artistId)
     .as("artist_track_counts");
   const albumCounts = db
-    .select({ artistId: albums.artistId, n: count().as("n") })
+    .select({ artistId: albums.artistId, n: count().as("artist_album_count") })
     .from(albums)
     .where(inArray(albums.artistId, ids))
     .groupBy(albums.artistId)
     .as("artist_album_counts");
   const plays = db
-    .select({ artistId: userArtists.artistId, n: tallyOf(userArtists.plays).as("n") })
+    .select({ artistId: userArtists.artistId, n: tallyOf(userArtists.plays).as("artist_play_count") })
     .from(userArtists)
     .where(inArray(userArtists.artistId, ids))
     .groupBy(userArtists.artistId)
@@ -371,20 +415,33 @@ async function mergeTracksTx(tx: Tx, moves: ItemMove[]) {
   `);
 
   await tx.execute(sql`
-    UPDATE ${scrobbles} play SET track_id = move.target, artist_id = d.artist_id
-    FROM ${pairs} JOIN ${tracks} d ON d.id = move.target
-    WHERE play.track_id = move.source AND NOT EXISTS (
+    MERGE INTO ${scrobbles} AS play
+    USING (
+      SELECT move.source, move.target, d.artist_id
+      FROM ${pairs} JOIN ${tracks} d ON d.id = move.target
+    ) AS move ON play.track_id = move.source
+    WHEN MATCHED AND EXISTS (
       SELECT 1 FROM ${scrobbles} AS saved
       WHERE saved.track_id = move.target AND saved.user_id = play.user_id AND saved.played_at = play.played_at
-    )
+    ) THEN DELETE
+    WHEN MATCHED THEN UPDATE SET track_id = move.target, artist_id = move.artist_id
   `);
-  await tx.execute(sql`DELETE FROM ${scrobbles} play USING ${pairs} WHERE play.track_id = move.source`);
 
   await moveRefsTx(tx, pairs, lovedTracks.trackId, undefined, [lovedTracks.userId]);
   await moveRefsTx(tx, pairs, albumTracks.trackId, undefined, [albumTracks.albumId]);
-  for (const column of [playlistTracks.trackId, recordingMbids.trackId, obsessions.trackId, nowPlaying.trackId]) {
-    await moveRefsTx(tx, pairs, column);
-  }
+  await tx.execute(sql`
+    WITH move AS (SELECT * FROM ${pairs}),
+    moved_playlists AS (
+      UPDATE ${playlistTracks} ref SET track_id = move.target FROM move WHERE ref.track_id = move.source
+    ),
+    moved_recordings AS (
+      UPDATE ${recordingMbids} ref SET track_id = move.target FROM move WHERE ref.track_id = move.source
+    ),
+    moved_obsessions AS (
+      UPDATE ${obsessions} ref SET track_id = move.target FROM move WHERE ref.track_id = move.source
+    )
+    UPDATE ${nowPlaying} ref SET track_id = move.target FROM move WHERE ref.track_id = move.source
+  `);
   await moveItemRefsTx(tx, "track", pairs);
   await tx.execute(sql`
     UPDATE ${tracks} d SET
@@ -425,6 +482,16 @@ async function mergeAlbumsTx(tx: Tx, moves: ItemMove[]) {
   await tx.execute(sql`DELETE FROM ${albums} s USING ${pairs} WHERE s.id = move.source`);
 }
 
+function lockArtistMergeChildren(tx: Tx, table: typeof albums | typeof tracks, src: number, dst: number) {
+  const sourceTitles = tx.select({ title: table.titleNorm }).from(table).where(eq(table.artistId, src));
+  return tx
+    .select({ id: table.id })
+    .from(table)
+    .where(or(eq(table.artistId, src), and(eq(table.artistId, dst), inArray(table.titleNorm, sourceTitles))))
+    .orderBy(table.id)
+    .for("update");
+}
+
 // Albums and tracks the target already has under the same title are merged; the rest move over as they are.
 export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{ merged: number; moved: number }> {
   const rows = await tx
@@ -439,19 +506,8 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
   if (!s) return { merged, moved };
   if (rows.length !== 2) missing("artistNotFound");
 
-  // Use the same item locks as standalone merges and gallery edits before moving child rows.
-  await tx
-    .select({ id: albums.id })
-    .from(albums)
-    .where(inArray(albums.artistId, [src, dst]))
-    .orderBy(albums.id)
-    .for("update");
-  await tx
-    .select({ id: tracks.id })
-    .from(tracks)
-    .where(inArray(tracks.artistId, [src, dst]))
-    .orderBy(tracks.id)
-    .for("update");
+  await lockArtistMergeChildren(tx, albums, src, dst);
+  await lockArtistMergeChildren(tx, tracks, src, dst);
 
   const dstTracks = alias(tracks, "dst_tracks");
   const srcTracks = await tx
@@ -490,23 +546,6 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
       .where(sql`${albums.id} = ANY(${sql.param(movableAlbums)}::int[])`);
     moved += movableAlbums.length;
   }
-
-  await tx.update(scrobbles).set({ artistId: dst }).where(eq(scrobbles.artistId, src));
-
-  const ta = alias(trackArtists, "ta");
-  const dupCredit = tx
-    .select({ one })
-    .from(ta)
-    .where(and(eq(ta.trackId, trackArtists.trackId), eq(ta.artistId, dst)));
-  const leads = tx
-    .select({ one })
-    .from(tracks)
-    .where(and(eq(tracks.id, trackArtists.trackId), eq(tracks.artistId, dst)));
-  await tx
-    .update(trackArtists)
-    .set({ artistId: dst })
-    .where(and(eq(trackArtists.artistId, src), notExists(dupCredit), notExists(leads)));
-  await tx.delete(trackArtists).where(eq(trackArtists.artistId, src));
 
   const o = alias(similarArtists, "o");
   const ea = alias(eventArtists, "ea");
@@ -559,8 +598,34 @@ export async function mergeArtistTx(tx: Tx, src: number, dst: number): Promise<{
     .where(eq(artists.id, dst));
   await syncMainTx(tx, "artist", dst);
   await recordMovesTx(tx, "artist", pairs);
-  await tx.delete(artists).where(eq(artists.id, src));
+
+  const ta = alias(trackArtists, "ta");
+  const dupCredit = tx
+    .select({ one })
+    .from(ta)
+    .where(and(eq(ta.trackId, trackArtists.trackId), eq(ta.artistId, dst)));
+  const leads = tx
+    .select({ one })
+    .from(tracks)
+    .where(and(eq(tracks.id, trackArtists.trackId), eq(tracks.artistId, dst)));
+  await tx
+    .update(trackArtists)
+    .set({ artistId: dst })
+    .where(and(eq(trackArtists.artistId, src), notExists(dupCredit), notExists(leads)));
+  await tx.delete(trackArtists).where(eq(trackArtists.artistId, src));
+
   return { merged, moved };
+}
+
+// History can be millions of rows: move it in short transactions so the merge never holds those locks.
+async function drainArtistScrobbles(src: number, dst: number): Promise<void> {
+  for (;;) {
+    const moved = await db.execute<{ id: number }>(sql`
+      WITH batch AS (SELECT id FROM ${scrobbles} WHERE artist_id = ${src} LIMIT ${SCROBBLE_MOVE_BATCH})
+      UPDATE ${scrobbles} s SET artist_id = ${dst} FROM batch WHERE s.id = batch.id
+      RETURNING s.id`);
+    if (!moved.length) return;
+  }
 }
 
 export const tracklist = (albumId: number): Promise<TracklistTrack[]> =>
@@ -636,9 +701,12 @@ export async function setTracklist(
   const albumId = album.id;
   await transact(async (tx) => {
     await tx.select({ id: albums.id }).from(albums).where(eq(albums.id, albumId)).for("update");
-    const trackIds: number[] = [];
-    for (const e of entries)
-      trackIds.push(typeof e === "number" ? e : await getOrCreateTrackTx(tx, album.artistId!, e));
+    const resolved = await getOrCreateTracksTx(
+      tx,
+      entries.flatMap((entry) => (typeof entry === "string" ? [{ artistId: album.artistId!, title: entry }] : []))
+    );
+    let next = 0;
+    const trackIds = entries.map((entry) => (typeof entry === "number" ? entry : resolved[next++]!));
     if (new Set(trackIds).size !== trackIds.length) bad("trackListedTwice");
     await tx.delete(albumTracks).where(eq(albumTracks.albumId, albumId));
     if (trackIds.length) {
@@ -668,7 +736,7 @@ export async function merge(
   actor: Actor,
   entry: (detail: MergeDetail) => AuditEntry
 ): Promise<{ detail: MergeDetail; artists: number[] }> {
-  return transactRetry(async (tx) => {
+  const result = await transactRetry(async (tx) => {
     let detail: MergeDetail = {};
     let changed = [dst];
     if (kind === "artist") {
@@ -695,6 +763,11 @@ export async function merge(
     await auditTx(tx, actor, entry(detail));
     return { detail, artists: [...new Set(changed)] };
   });
+  if (kind === "artist") {
+    await drainArtistScrobbles(src, dst);
+    await db.delete(artists).where(eq(artists.id, src));
+  }
+  return result;
 }
 
 // For albums and tracks, a clash is only with the same artist.
@@ -717,130 +790,102 @@ export async function nameClash(kind: Kind, row: CatRow, nameNorm: string): Prom
 }
 
 export async function rename(kind: Kind, id: number, name: string, nameNorm: string): Promise<void> {
-  if (kind === "artist") await db.update(artists).set({ name, nameNorm }).where(eq(artists.id, id));
-  else if (kind === "album") await db.update(albums).set({ title: name, titleNorm: nameNorm }).where(eq(albums.id, id));
-  else await db.update(tracks).set({ title: name, titleNorm: nameNorm }).where(eq(tracks.id, id));
+  if (kind === "artist") {
+    await db.update(artists).set({ name, nameNorm }).where(eq(artists.id, id));
+    return;
+  }
+  const table = kind === "album" ? albums : tracks;
+  await transact(async (tx) => {
+    for (;;) {
+      const [row] = await tx.select({ artistId: table.artistId }).from(table).where(eq(table.id, id));
+      if (!row) return;
+      // Artist merges must see a stable set of matching titles, including titles with no match yet.
+      const [owner] = await tx
+        .select({ id: artists.id })
+        .from(artists)
+        .where(eq(artists.id, row.artistId))
+        .for("key share");
+      if (!owner) continue;
+      const [renamed] = await tx
+        .update(table)
+        .set({ title: name, titleNorm: nameNorm })
+        .where(and(eq(table.id, id), eq(table.artistId, owner.id)))
+        .returning({ id: table.id });
+      if (renamed) return;
+    }
+  });
 }
 
-const unused = (column: AnyColumn, by: AnyColumn) => notExists(db.select({ one }).from(by.table).where(eq(by, column)));
+const orphanReferences = {
+  track: [
+    lovedTracks.trackId,
+    playlistTracks.trackId,
+    obsessions.trackId,
+    nowPlaying.trackId,
+    albumTracks.trackId,
+    trackArtists.trackId,
+    recordingMbids.trackId,
+  ],
+  album: [tracks.albumId, albumTracks.albumId, nowPlaying.albumId],
+  artist: [
+    tracks.artistId,
+    albums.artistId,
+    eventArtists.artistId,
+    trackArtists.artistId,
+    albumFolds.artistId,
+    recDislikes.artistId,
+  ],
+};
 
-const unreferenced = (type: Kind, id: AnyColumn) =>
-  and(
-    notExists(
-      db
-        .select({ one })
-        .from(taggings)
-        .where(and(eq(taggings.itemType, type), eq(taggings.itemId, id)))
-    ),
-    notExists(
-      db
-        .select({ one })
-        .from(wikis)
-        .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id)))
-    ),
-    notExists(
-      db
-        .select({ one })
-        .from(shouts)
-        .where(and(eq(shouts.targetType, type), eq(shouts.targetId, id)))
-    )
-  );
-
-// Items that came with imported play counts only qualify when `imported` is set.
-function orphan(kind: Kind, imported: boolean): SQL | undefined {
+function orphan(kind: Kind, imported: boolean) {
   const table = tableOf(kind);
-  const fresh = imported ? undefined : and(eq(table.basePlaycount, 0), eq(table.baseListeners, 0));
-  if (kind === "track") {
-    return and(
-      unused(tracks.id, scrobbles.trackId),
-      unused(tracks.id, lovedTracks.trackId),
-      unused(tracks.id, playlistTracks.trackId),
-      unused(tracks.id, obsessions.trackId),
-      unused(tracks.id, nowPlaying.trackId),
-      unused(tracks.id, albumTracks.trackId),
-      unused(tracks.id, trackArtists.trackId),
-      unused(tracks.id, recordingMbids.trackId),
-      unreferenced("track", tracks.id),
-      fresh
-    );
-  }
-  if (kind === "album") {
-    return and(
-      unused(albums.id, scrobbles.albumId),
-      unused(albums.id, tracks.albumId),
-      unused(albums.id, albumTracks.albumId),
-      unused(albums.id, nowPlaying.albumId),
-      unreferenced("album", albums.id),
-      fresh
-    );
-  }
+  const playRef = kind === "track" ? scrobbles.trackId : kind === "album" ? scrobbles.albumId : scrobbles.artistId;
+  const refs = unionAll(
+    db.select({ id: taggings.itemId }).from(taggings).where(eq(taggings.itemType, kind)),
+    db.select({ id: wikis.itemId }).from(wikis).where(eq(wikis.itemType, kind)),
+    db.select({ id: shouts.targetId }).from(shouts).where(eq(shouts.targetType, kind)),
+    ...orphanReferences[kind].map((id) => db.select({ id: sql<number>`${id}`.as("id") }).from(id.table))
+  ).as("catalogue_refs");
+
+  // Keep the large scrobble table separate so PostgreSQL can use its reference index.
   return and(
-    unused(artists.id, tracks.artistId),
-    unused(artists.id, albums.artistId),
-    unused(artists.id, scrobbles.artistId),
-    unused(artists.id, eventArtists.artistId),
-    unused(artists.id, trackArtists.artistId),
-    unused(artists.id, albumFolds.artistId),
-    unused(artists.id, recDislikes.artistId),
-    unreferenced("artist", artists.id),
-    fresh
+    imported ? undefined : and(eq(table.basePlaycount, 0), eq(table.baseListeners, 0)),
+    notExists(db.select({ one }).from(scrobbles).where(eq(playRef, table.id))),
+    notExists(db.select({ one }).from(refs).where(eq(refs.id, table.id)))
   );
 }
 
-/** The page carries its own total, so the orphan predicate is not scanned twice. */
 export async function orphansPage(
   kind: Kind,
   imported: boolean,
   limit: number
 ): Promise<{ items: OrphanItem[]; total: number }> {
-  const windowed = sql<number>`count(*) OVER ()::int`.as("total");
-  if (kind === "artist") {
-    const rows = await db
-      .select({
-        id: artists.id,
-        name: artists.name,
-        artist: nothing,
-        createdAt: artists.createdAt,
-        basePlaycount: artists.basePlaycount,
-        total: windowed,
-      })
-      .from(artists)
-      .where(orphan(kind, imported))
-      .orderBy(desc(artists.createdAt))
-      .limit(limit);
-    return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
-  }
-  if (kind === "album") {
-    const rows = await db
-      .select({
-        id: albums.id,
-        name: albums.title,
-        artist: artists.name,
-        createdAt: albums.createdAt,
-        basePlaycount: albums.basePlaycount,
-        total: windowed,
-      })
-      .from(albums)
-      .innerJoin(artists, eq(artists.id, albums.artistId))
-      .where(orphan(kind, imported))
-      .orderBy(desc(albums.createdAt))
-      .limit(limit);
-    return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
-  }
-  const rows = await db
+  const table = tableOf(kind);
+  const order = [desc(table.createdAt), desc(table.id)];
+  const page = db
     .select({
-      id: tracks.id,
-      name: tracks.title,
-      artist: artists.name,
-      createdAt: tracks.createdAt,
-      basePlaycount: tracks.basePlaycount,
-      total: windowed,
+      id: table.id,
+      total: sql<number>`count(*) OVER ()::int`.as("total"),
     })
-    .from(tracks)
-    .innerJoin(artists, eq(artists.id, tracks.artistId))
+    .from(table)
     .where(orphan(kind, imported))
-    .orderBy(desc(tracks.createdAt))
-    .limit(limit);
+    .orderBy(...order)
+    .limit(limit)
+    .as("orphan_page");
+  const release = "artistId" in table;
+  const query = db
+    .select({
+      id: table.id,
+      name: release ? table.title : table.name,
+      artist: release ? artists.name : nothing,
+      createdAt: table.createdAt,
+      basePlaycount: table.basePlaycount,
+      total: page.total,
+    })
+    .from(page)
+    .innerJoin(table, eq(table.id, page.id))
+    .$dynamic();
+  const rows = await (release ? query.innerJoin(artists, eq(artists.id, table.artistId)) : query).orderBy(...order);
   return { items: rows.map(({ total: _, ...item }) => item), total: rows[0]?.total ?? 0 };
 }
 
@@ -853,20 +898,26 @@ export async function deleteOrphans(
 ): Promise<number> {
   return transact(async (tx) => {
     const table = tableOf(kind);
-    const rows = await tx
+    // Take the locks before the recheck so its snapshot includes references committed while waiting.
+    const locked = await tx
       .select({ id: table.id })
       .from(table)
-      .where(and(inArray(table.id, ids), orphan(kind, true)))
+      .where(inArray(table.id, ids))
       .orderBy(table.id)
       .for("update");
-    const still = rows.map((r) => r.id);
+    const candidates = locked.map((r) => r.id);
+    if (!candidates.length) return 0;
+    const found = await catRowsTx(tx, kind, candidates);
+    const deleted = await tx
+      .delete(table)
+      .where(and(inArray(table.id, candidates), orphan(kind, true)))
+      .returning({ id: table.id });
+    const still = deleted.map((r) => r.id).sort((a, b) => a - b);
     if (!still.length) return 0;
-    const found = await catRowsTx(tx, kind, still);
     const names = still.flatMap((id) => {
       const row = found.get(id);
       return row ? [describe(row)] : [];
     });
-    await tx.delete(table).where(inArray(table.id, still));
     if (kind === "artist") {
       await tx
         .delete(similarArtists)

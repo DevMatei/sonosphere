@@ -15,8 +15,6 @@ const event = (overrides: Partial<EventSummary> = {}): EventSummary => ({
   startsAt: 1700000000,
   timezone: "UTC",
   timeKnown: true,
-  description: "",
-  url: "",
   creator: null,
   source: "manual",
   going: 12,

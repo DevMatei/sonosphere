@@ -189,9 +189,6 @@ export default {
   tabBrowse: "編集と統合",
   tabOrphans: "孤立項目",
   tabTags: "タグ",
-  duplicatesIntro:
-    "大文字小文字、アクセント、句読点、「the」や「&」だけが違う名前のアーティストです。残すものを選ぶと、残りはトラック、アルバム、スクロブル、タグ、Wiki の履歴、ウォール投稿ごと統合されます。同じタイトルのトラックやアルバムは1つにまとめられます。",
-  noDuplicates: "重複の可能性があるものはありません。",
   mergedArtistsInto: { other: "{count} 件のアーティストを {name} に統合しました。" },
   mergeInto: "{name} に統合",
   mergeCount: "{count} 件を統合",
@@ -826,4 +823,7 @@ export default {
     other:
       "アルバムのページ、そのタグ、Wiki、ウォールが削除されます。その{count}のスクロブルと収録曲は、アルバムなしのまま残ります。この操作は元に戻せません。",
   },
+  duplicatePickerIntro: "重複しているアーティストを検索し、それぞれを選択してから、残すアーティストを選んでください。",
+  pickArtistToKeep: "残したいアーティストを選んでください",
+  removeSelectedArtist: "選択範囲から {name} を削除する",
 } satisfies Translation<typeof en>;

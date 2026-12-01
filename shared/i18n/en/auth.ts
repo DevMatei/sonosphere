@@ -11,7 +11,8 @@ export default {
   oauthBanned: "This account has been banned.",
   continueWith: "Continue with {provider}",
   or: "or",
-  robotFailed: "The robot check could not load. Refresh the page and try again.",
+  robotLoading: "Loading the human check...",
+  robotLoadFailed: "The human check could not load.",
   robotRequired: "Complete the check that you are not a robot",
   agreement: "By creating an account you agree to the {terms} and {privacy}, and confirm you are at least 13.",
   termsLink: "Terms of Service",
@@ -32,6 +33,9 @@ export default {
   oauthUsernameHint:
     "3 to 15 characters: letters, numbers, - and _, starting with a letter. You can set a password later in Settings, which some scrobbler apps need.",
   resetTitle: "Reset your password",
+  resetSentTitle: "Check your email",
+  totpCodeHint: "Enter the 6-digit code from your authenticator app, or one of your saved recovery codes.",
+  usernameRules: "3–15 characters: letters, numbers, - and _, starting with a letter",
   resetSent: "If an account uses {email}, a link to choose a new password is on its way. It works for one hour.",
   resetSpam:
     "Nothing after a few minutes? Check your spam folder, or make sure you used the address you signed up with.",
@@ -44,6 +48,7 @@ export default {
   savePassword: "Save password",
   resetMissingCode: "This link is missing its code. Open the link from the email again, or {link}.",
   askForNewOne: "ask for a new one",
+  requestNewResetLink: "Request a new reset link",
   verifyMissingCode: "This link is missing its code. Open the link from the email again.",
   confirming: "Confirming...",
   emailChangeApproved: "Email change approved. Follow the verification link sent to your new address to finish.",

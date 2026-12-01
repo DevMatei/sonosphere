@@ -21,7 +21,7 @@ mock.module("../../lib", () => ({
     setData: () => {},
   }),
 }));
-mock.module("../auth", () => ({
+mock.module("../../ui/turnstile", () => ({
   useTurnstile: () => ({ view: <span id="robot-check" />, check: async () => "token" }),
 }));
 

@@ -1,4 +1,4 @@
-import { Arrow, RightIcon } from "../../icons";
+import { Arrow, RightIcon, Spinner } from "../../icons";
 import { FeedLinks } from "../../ui/feed-links";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
@@ -15,7 +15,6 @@ import {
   invalidateAll,
   dec,
   num,
-  prefetch,
   qs,
   trackUrl,
   useApi,
@@ -42,7 +41,7 @@ import { ProfileCosmetics } from "../../ui/profile-cosmetics";
 import { ProfileShellTheme, profileAccentStyle } from "../../ui/profile-accent";
 import type { BlockResult } from "../../../shared/blocks";
 import type { UserEvents as UserEventList } from "../../../shared/events";
-import { reportType, type TopAlbum, type TopArtist, type TopTrack } from "../../../shared/listening";
+import { reportType, type RecentTrack, type TopAlbum, type TopArtist, type TopTrack } from "../../../shared/listening";
 import type { SuspendResult } from "../../../shared/reports";
 import type { ProfileCore as Profile, ProfileDetails, UserRecent, UserTop } from "../../../shared/users";
 import type { TasteLabel } from "../../../shared/recommend";
@@ -424,7 +423,7 @@ function Earworm({ name, obsession: o }: { name: string; obsession: ProfileDetai
   return (
     <Section title={t("user.currentEarworm")} more={`${userUrl(name)}/earworms`} moreLabel={t("user.all")}>
       <div className="obsession">
-        <Link to={trackUrl(o.artist, o.title)}>
+        <Link to={trackUrl(o.artist, o.title)} tabIndex={-1} aria-hidden="true">
           <Art image={o.image} />
         </Link>
         <div>
@@ -480,16 +479,13 @@ function Compatibility({ taste }: { taste: NonNullable<ProfileDetails["taste"]> 
   );
 }
 
+const renderScrobbleMenu = (row: RecentTrack) => <ScrobbleMenu row={row} />;
+
 function RecentTracks({ d, u, mine }: { d: UserRecent; u: Profile; mine: boolean }) {
   if ("hidden" in d) return <Empty>{tx("user.recentPrivate", { name: <Username user={u} /> })}</Empty>;
   if (d.items.length || d.nowPlaying)
     return (
-      <TrackList
-        items={d.items}
-        nowPlaying={d.nowPlaying}
-        time
-        timeActions={mine ? (r) => <ScrobbleMenu row={r} /> : undefined}
-      />
+      <TrackList items={d.items} nowPlaying={d.nowPlaying} time timeActions={mine ? renderScrobbleMenu : undefined} />
     );
   if (!mine) return <Empty>{t("user.noScrobbles")}</Empty>;
   return (
@@ -508,6 +504,27 @@ function RecentTracks({ d, u, mine }: { d: UserRecent; u: Profile; mine: boolean
   );
 }
 
+function OverviewRecent({ u, mine }: { u: Profile; mine: boolean }) {
+  const q = useApi<UserRecent>(`/user/recent${qs({ name: u.username, limit: 10 })}`);
+  return <Async q={q}>{(d) => <RecentTracks d={d} u={u} mine={mine} />}</Async>;
+}
+
+function OverviewTopGrid({ path, kind }: { path: string; kind: "artist" | "album" }) {
+  const q = useApi<UserTop<TopArtist | TopAlbum>>(path);
+  return (
+    <Async q={q}>
+      {(d) => (
+        <Grid kind={kind} cols={4} items={d.items} sub={(item) => t("user.scrobbleCount", { count: item.playcount })} />
+      )}
+    </Async>
+  );
+}
+
+function OverviewTopTracks({ path }: { path: string }) {
+  const q = useApi<UserTop<TopTrack>>(path);
+  return <Async q={q}>{(d) => <TrackList items={d.items} rank={1} count="playcount" />}</Async>;
+}
+
 function OpenOverview({ u, mine }: { u: Profile; mine: boolean }) {
   const base = userUrl(u.username);
   const [sp] = useSearchParams();
@@ -516,53 +533,37 @@ function OpenOverview({ u, mine }: { u: Profile; mine: boolean }) {
     `/user/top${qs({ name: u.username, kind, ...range, limit: kind === "tracks" ? 10 : 8 })}`;
   const library = (kind: string) =>
     `${base}/library/${kind}${qs({ period: range.period, from: sp.get("from"), to: sp.get("to") })}`;
-  const paths = [`/user/recent${qs({ name: u.username, limit: 10 })}`, top("artists"), top("albums"), top("tracks")];
-  // Each useApi waits for its own reply before the next one runs, so ask for all of them (and the wall) up front.
-  for (const p of [...paths, `/shouts${qs({ type: "user", id: u.id, page: 1, limit: 5 })}`]) prefetch(p);
-  const recent = useApi<UserRecent>(paths[0]);
-  const artists = useApi<UserTop<TopArtist>>(paths[1]);
-  const albums = useApi<UserTop<TopAlbum>>(paths[2]);
-  const tracks = useApi<UserTop<TopTrack>>(paths[3]);
-
   return (
     <div className="cols">
       <div className="main">
         <Section title={t("user.recentTracks")} more={`${base}/library`} moreLabel={t("user.moreTracks")}>
-          <Async q={recent}>{(d) => <RecentTracks d={d} u={u} mine={mine} />}</Async>
+          <Suspense fallback={<Spinner />}>
+            <OverviewRecent u={u} mine={mine} />
+          </Suspense>
         </Section>
         <div className="toolbar">
           <h2>{t("user.topMusic")}</h2>
           <DateRange def="7day" />
         </div>
         <Section sub title={t("music.artists")} more={library("artists")}>
-          <Async q={artists}>
-            {(d) => (
-              <Grid
-                kind="artist"
-                cols={4}
-                items={d.items}
-                sub={(a) => t("user.scrobbleCount", { count: a.playcount })}
-              />
-            )}
-          </Async>
+          <Suspense fallback={<Spinner />}>
+            <OverviewTopGrid path={top("artists")} kind="artist" />
+          </Suspense>
         </Section>
         <Section sub title={t("music.albums")} more={library("albums")}>
-          <Async q={albums}>
-            {(d) => (
-              <Grid
-                kind="album"
-                cols={4}
-                items={d.items}
-                sub={(a) => t("user.scrobbleCount", { count: a.playcount })}
-              />
-            )}
-          </Async>
+          <Suspense fallback={<Spinner />}>
+            <OverviewTopGrid path={top("albums")} kind="album" />
+          </Suspense>
         </Section>
         <Section sub title={t("music.tracks")} more={library("tracks")}>
-          <Async q={tracks}>{(d) => <TrackList items={d.items} rank={1} count="playcount" />}</Async>
+          <Suspense fallback={<Spinner />}>
+            <OverviewTopTracks path={top("tracks")} />
+          </Suspense>
         </Section>
         <Section title={t("user.wall")} more={`${base}/wall`} moreLabel={t("user.wholeWall")}>
-          <Shoutbox type="user" id={u.id} limit={5} />
+          <Suspense fallback={<Spinner />}>
+            <Shoutbox type="user" id={u.id} limit={5} />
+          </Suspense>
         </Section>
       </div>
       <aside className="side">

@@ -425,4 +425,6 @@ export default {
   searchPlaylists: "البحث في قوائم التشغيل",
   noMatchingPlaylists: "لا توجد قوائم تشغيل مطابقة.",
   loadMoreTracks: "تحميل المزيد من الأغاني",
+  imageOf: "الصورة {position} من {total}",
+  mainImageOf: "الصورة {position} من {total}، الصورة الرئيسية",
 } satisfies Translation<typeof en>;

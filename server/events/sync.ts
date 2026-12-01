@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { artistIdByMbid, updateArtistMbid } from "../catalog/artist-mbid";
 import { getOrCreateArtistTx } from "../catalog/repo";
 import { db, transact, type Tx } from "../db/client";
@@ -213,16 +213,18 @@ async function upsertPage(input: Found[]): Promise<number[]> {
 
 /** Drops events starting after `from` that the source no longer lists. */
 async function dropGone(source: Found["source"], from: number, kept: string[]) {
-  const listed = await db
-    .select({ id: events.id, sid: events.sourceId })
-    .from(events)
-    .where(and(eq(events.source, source), gte(events.startsAt, from)));
-  const keep = new Set(kept);
-  const drop = listed.filter((g) => !keep.has(g.sid ?? "")).map((g) => g.id);
-  for (let i = 0; i < drop.length; i += 500) {
-    await db.delete(events).where(inArray(events.id, drop.slice(i, i + 500)));
-  }
-  return drop.length;
+  const [result] = await db.execute<{ dropped: number }>(sql`
+    WITH removed AS (
+      DELETE FROM ${events}
+      WHERE ${events.source} = ${source} AND ${events.startsAt} >= ${from}
+        AND NOT EXISTS (
+          SELECT 1 FROM unnest(${sql.param(kept)}::text[]) AS kept(id)
+          WHERE kept.id = coalesce(${events.sourceId}, '')
+        )
+      RETURNING 1
+    )
+    SELECT count(*)::integer AS dropped FROM removed`);
+  return result?.dropped ?? 0;
 }
 
 const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
@@ -257,22 +259,42 @@ async function syncMusicBrainz(): Promise<{ upcoming: number; past: number; drop
   const t = now();
   const soon = t - 2 * 86400;
   const upcoming = await mbdb.events(day(soon), day(t + 548 * 86400));
-  // the past year only for artists we know, so the catalogue doesn't fill with strangers
-  const knownRows = await db.select({ mbid: artists.mbid }).from(artists).where(sql`${artists.mbid} IS NOT NULL`);
-  const known = knownRows.map((r) => r.mbid!);
-  const past = known.length ? await mbdb.events(day(t - 365 * 86400), day(soon - 86400), known) : [];
+  const known = await db
+    .select({ mbid: artists.mbid })
+    .from(artists)
+    .where(and(gt(artists.localListeners, 0), isNotNull(artists.mbid)))
+    .orderBy(desc(artists.localListeners), asc(artists.id))
+    .limit(10_000);
   const added = new Set<number>();
-  const found = [...upcoming, ...past]
-    .filter((e) => e.lineup.length)
-    .map(fromMb)
-    .filter((e) => e !== null);
-  for (let i = 0; i < found.length; i += 100) {
-    for (const id of await upsertPage(found.slice(i, i + 100))) added.add(id);
+  const save = async (rows: typeof upcoming) => {
+    const found = rows
+      .filter((e) => e.lineup.length)
+      .map(fromMb)
+      .filter((e) => e !== null);
+    for (let i = 0; i < found.length; i += 100) {
+      for (const id of await upsertPage(found.slice(i, i + 100))) added.add(id);
+    }
+  };
+  await save(upcoming);
+  const seen = new Set<string>();
+  const size = 2000;
+  for (let offset = 0; offset < known.length; offset += size) {
+    const rows = await mbdb.events(
+      day(t - 365 * 86400),
+      day(soon - 86400),
+      known.slice(offset, offset + size).map((row) => row.mbid!)
+    );
+    const firstSeen = rows.filter((event) => {
+      if (seen.has(event.gid)) return false;
+      seen.add(event.gid);
+      return true;
+    });
+    await save(firstSeen);
   }
   const listed = upcoming.filter((e) => e.lineup.length).map((e) => e.gid);
   const dropped = await dropGone("musicbrainz", soon, listed);
   want("artist", [...added]);
-  return { upcoming: upcoming.length, past: past.length, dropped };
+  return { upcoming: upcoming.length, past: seen.size, dropped };
 }
 
 const TM_KEY = process.env.TICKETMASTER_KEY || "";

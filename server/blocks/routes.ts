@@ -1,5 +1,6 @@
 import { need } from "../guards";
 import { bad, Router, throttle } from "../http";
+import { followingListeningChanged } from "../realtime";
 import { requireUser } from "../users/service";
 import * as repo from "./repo";
 import type { BlockResult, Blocks } from "../../shared/blocks";
@@ -17,5 +18,6 @@ router.post<BlockResult>("/api/block", async (c) => {
   const blocked = c.body.block !== false;
   if (blocked) await repo.block(u.id, t.id);
   else await repo.unblock(u.id, t.id);
+  followingListeningChanged(u.id, t.id);
   return { blocked };
 });

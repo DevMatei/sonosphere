@@ -45,6 +45,9 @@ test("draft save failures stay visible until storage recovers without losing wri
         </MemoryRouter>
       )
     );
+    await act(async () => {
+      await Bun.sleep(550);
+    });
     const warning = () => document.querySelector('[role="alert"]')?.textContent;
     expect(warning()).toBe("user.draftSaveFailed");
     expect(document.querySelector("input")?.value).toBe("My draft");
@@ -55,6 +58,9 @@ test("draft save failures stay visible until storage recovers without losing wri
       await act(async () =>
         document.querySelector("[data-edit]")!.dispatchEvent(new Event("click", { bubbles: true }))
       );
+      await act(async () => {
+        await Bun.sleep(550);
+      });
     };
     await edit();
     expect(warning()).toBe("user.draftSaveFailed");

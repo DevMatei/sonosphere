@@ -104,6 +104,30 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     await Promise.all([pg?.end(), importPg?.end()]);
   });
 
+  test.each([
+    ["America/New_York", "2024-03-10", ["04:59", "05:00", "07:00", "08:00", "08:01"], [{ k: "2024-03-10", c: 3 }]],
+    [
+      "America/Goose_Bay",
+      "2006-10-29",
+      ["02:59", "03:00", "03:01", "04:00", "04:01"],
+      [
+        { k: "2006-10-28", c: 1 },
+        { k: "2006-10-29", c: 2 },
+      ],
+    ],
+  ] as const)("daily series clips partial buckets in %s", async (zone, day, times, expected) => {
+    const user = await listener(`series-${day}`);
+    const at = (time: string) => Date.parse(`${day}T${time}:00Z`) / 1000;
+    await service.scrobbleMany(
+      user.id,
+      times.map((time) => ({ ...song, timestamp: at(time) })),
+      "import"
+    );
+    expect(await repo.series({ userId: user.id, from: at(times[1]), to: at(times[4]) }, "day", zone)).toEqual([
+      ...expected,
+    ]);
+  });
+
   test("validates and deduplicates ingested plays per user, track and second", async () => {
     const user = await listener("ingest");
     const other = await listener("ingest-other");

@@ -2,7 +2,7 @@ import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { db, transact } from "../db/client";
 import { users, wikiLocks, wikis, wikiVersions } from "../db/schema";
 import { first, now } from "../util";
-import type { WikiRevision, WikiVersion } from "../../shared/wiki";
+import type { WikiHistory, WikiRevision, WikiVersion } from "../../shared/wiki";
 
 type WikiLock = {
   itemType: string;
@@ -41,12 +41,20 @@ export const wikiLock = (type: string, id: number): Promise<WikiLock | null> =>
       .limit(1)
   );
 
-export async function wikiHistory(type: string, id: number, limit: number, before?: number): Promise<WikiRevision[]> {
+export async function wikiHistory(
+  type: string,
+  id: number,
+  limit: number,
+  before?: number
+): Promise<WikiHistory["versions"]> {
+  const excerpt = 500;
+  const abbreviated = before === undefined ? sql`row_number() over (order by ${wikis.version} desc) > 1` : sql`true`;
   return db
     .select({
       id: wikis.id,
       version: wikis.version,
-      content: wikis.content,
+      content: sql<string>`case when ${abbreviated} then left(${wikis.content}, ${excerpt}) else ${wikis.content} end`,
+      truncated: sql<boolean>`(${abbreviated}) and length(${wikis.content}) > ${excerpt}`,
       createdAt: wikis.createdAt,
       author: users.username,
     })
@@ -58,6 +66,22 @@ export async function wikiHistory(type: string, id: number, limit: number, befor
     .orderBy(desc(wikis.version))
     .limit(limit);
 }
+
+export const wikiRevision = (type: string, id: number, version: number): Promise<WikiRevision | null> =>
+  first(
+    db
+      .select({
+        id: wikis.id,
+        version: wikis.version,
+        content: wikis.content,
+        createdAt: wikis.createdAt,
+        author: users.username,
+      })
+      .from(wikis)
+      .leftJoin(users, eq(users.id, wikis.authorId))
+      .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id), eq(wikis.version, version)))
+      .limit(1)
+  );
 
 export type WikiAddResult = WikiVersion | "locked" | "conflict";
 

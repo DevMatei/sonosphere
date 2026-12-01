@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { usePlayer, useProgress, type PTrack } from "../player";
 import { Section } from "./base";
 import { t } from "../i18n";
@@ -136,15 +136,26 @@ function useSpotifyClock(track: PTrack, on: boolean): Clock | null {
   return clock;
 }
 
+function LocalLyricsTime({ target, playing }: { target: RefObject<El | null>; playing: boolean }) {
+  const { position } = useProgress();
+  useEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    el.paused = !playing;
+    el.currentTime = position * 1000;
+  }, [target, playing, position]);
+  return null;
+}
+
 export function Lyrics({ track }: { track: PTrack }) {
   const p = usePlayer();
-  const progress = useProgress();
   const ref = useRef<El>(null);
   const [ready, setReady] = useState(false);
   const [found, setFound] = useState<boolean | null>(null);
   const { me } = useAuth();
   const current = p.isCurrent(track) && p.state.status === "ready";
-  const clock = useSpotifyClock(track, !!me && !current && found === true);
+  const spotifyClock = useSpotifyClock(track, !!me && !current && found === true);
+  const clock = current ? null : spotifyClock;
   const following = current || !!clock;
 
   useEffect(() => {
@@ -187,17 +198,38 @@ export function Lyrics({ track }: { track: PTrack }) {
     el.autoScroll = following;
     el.noBlur = !following;
     el.toggleAttribute("data-reading", !following);
-    if (!clock) {
-      el.paused = !(current && p.state.playing);
-      el.currentTime = current ? progress.position * 1000 : 0;
-      return;
+    if (!following) {
+      el.paused = true;
+      el.currentTime = 0;
     }
+  }, [ready, following]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !clock) return;
     el.paused = !clock.playing;
     el.currentTime = clockNow(clock);
     if (!clock.playing) return;
-    const timer = setInterval(() => (el.currentTime = clockNow(clock)), 200);
-    return () => clearInterval(timer);
-  }, [ready, current, following, clock, p.state.playing, progress.position]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sample = () => {
+      if (document.hidden) return;
+      el.currentTime = clockNow(clock);
+      timer = setTimeout(sample, 1000);
+    };
+    const visibility = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      el.currentTime = clockNow(clock);
+      // A second sample starts the element's own interpolated playback clock.
+      timer = setTimeout(sample, 200);
+    };
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [ready, clock]);
 
   useEffect(() => {
     const box = ref.current?.shadowRoot?.querySelector(".lyrics-container");
@@ -225,6 +257,7 @@ export function Lyrics({ track }: { track: PTrack }) {
       <Section title={t("player.lyrics")}>
         <div className="lyrics-box h-[440px] border-y border-site-line overflow-hidden">
           {ready && <am-lyrics ref={ref} />}
+          {ready && current && <LocalLyricsTime target={ref} playing={p.state.playing} />}
         </div>
       </Section>
     </div>

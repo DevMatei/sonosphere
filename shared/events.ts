@@ -13,8 +13,6 @@ export type EventSummary = {
   timezone: string | null;
   /** false when only the date is known */
   timeKnown: boolean;
-  description: string;
-  url: string;
   creator: string | null;
   source: string;
   going: number;
@@ -30,6 +28,8 @@ export type EventList = {
 } & Paging;
 export type UserEvents = { items: EventSummary[] };
 export type EventPage = EventSummary & {
+  description: string;
+  url: string;
   attendees: Record<Attendance, PublicUser[]>;
   mine: boolean;
   shoutCount: number;
@@ -41,5 +41,4 @@ export type AttendResult = { status: Attendance | null };
 export type EventPlace = { name: string; count: number; city?: string; country?: string };
 export type EventPlaces = { items: EventPlace[] };
 
-// An unanchored pattern needs an extractable trigram to avoid scanning the index.
 export const canSuggestEventPlace = (query: string) => /[\p{L}\p{N}]{3}/u.test(query);

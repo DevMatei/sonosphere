@@ -1,0 +1,1 @@
+CREATE INDEX "taggings_user_recent" ON "taggings" USING btree ("user_id","created_at" DESC NULLS LAST,"tag_id" DESC NULLS LAST) WHERE "taggings"."user_id" IS NOT NULL;

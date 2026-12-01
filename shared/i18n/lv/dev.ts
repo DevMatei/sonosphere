@@ -157,4 +157,9 @@ export default {
     "Vēlies, lai jaunie klausīšanās ieraksti tiktu reģistrēti abās vietās? Sadaļā {applications} izveido „Scrobble“ starpnieksaiti. Iestati lietotnes „ListenBrainz“ serveri uz starpnieksaites URL un izmanto savu reālo „ListenBrainz“ tokenu. Esošā vēsture joprojām ir jāimportē.",
   helpNavidromeRelay:
     "Lai nosūtītu jaunus „Navidrome” atskaņojumus gan uz „ListenBrainz”, gan uz „Sonosphere”, iestatiet {option} uz „ListenBrainz” starpniekservera URL, kas norādīts {applications}, un izmantojiet klausītāja reālo „ListenBrainz” identifikatoru.",
+  methodsReference: "API atsauces materiālā varat apskatīt jebkuras metodes parametrus un atbildes",
+  contents: "Saturs",
+  referenceFailed:
+    "Interaktīvo atsauci neizdevās ielādēt. OpenAPI dokuments un rakstiskā dokumentācija joprojām ir pieejama.",
+  tryAgain: "Mēģini vēlreiz",
 } satisfies Translation<typeof en>;

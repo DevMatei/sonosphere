@@ -19,18 +19,19 @@ const stamp = (v: unknown) => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
 };
 
-function lines(text: string): unknown[] {
-  const out: unknown[] = [];
-  for (const line of text.split("\n")) {
-    const s = line.trim();
-    if (!s || s[0] !== "{") continue;
+function* lines(text: string): Generator<unknown> {
+  let start = 0;
+  while (start < text.length) {
+    const newline = text.indexOf("\n", start);
+    const line = text.slice(start, newline === -1 ? text.length : newline).trim();
+    start = newline === -1 ? text.length : newline + 1;
+    if (!line.startsWith("{")) continue;
     try {
-      out.push(JSON.parse(s));
+      yield JSON.parse(line);
     } catch {
       // One broken line must not cost the rest of an export.
     }
   }
-  return out;
 }
 
 function listen(v: unknown): ImportRow | null {

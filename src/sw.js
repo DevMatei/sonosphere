@@ -7,15 +7,24 @@ const IMAGE_PREFIX = "sonosphere-images-";
 const IMAGE_CACHE = `${IMAGE_PREFIX}v1`;
 const IMAGE_LIMIT = 80;
 const IMAGE_BATCH_MS = 50;
-const IMAGE_EXPIRES = "x-sonosphere-expires";
+const IMAGE_EXPIRES = "x-sonosphere-revalidate-after";
+const IMAGE_MAX_FRESHNESS = 24 * 60 * 60 * 1000;
 const OFFLINE = "/offline";
-let latestLocaleRequest = 0;
+const OFFLINE_VERSION = "x-sonosphere-offline-version";
+let latestLocale;
+const localeUpdates = new Map();
 let offlineWrite = Promise.resolve();
 
 function queueOfflineWrite(write) {
   const pending = offlineWrite.then(write);
   offlineWrite = pending.catch(() => {});
   return pending;
+}
+
+function putOffline(cache, response) {
+  const headers = new Headers(response.headers);
+  if (build?.offlineVersion) headers.set(OFFLINE_VERSION, build.offlineVersion);
+  return cache.put(OFFLINE, new Response(response.body, { headers }));
 }
 
 self.addEventListener("install", (event) => {
@@ -26,17 +35,8 @@ self.addEventListener("install", (event) => {
         if (await cache.match(OFFLINE)) return;
         const response = await fetch(OFFLINE, { credentials: "omit", cache: "reload" });
         if (!response.ok) throw new Error("Offline page unavailable");
-        await cache.put(OFFLINE, response);
+        await putOffline(cache, response);
       });
-      if (build) {
-        await Promise.allSettled(
-          build.precache.map(async (path) => {
-            const cache = await caches.open(ASSET_CACHE);
-            const response = await fetchPublic(path);
-            if (isPublicImmutable(response)) await cache.put(path, response);
-          })
-        );
-      }
       await self.skipWaiting();
     })()
   );
@@ -46,23 +46,32 @@ self.addEventListener("install", (event) => {
 self.addEventListener("message", (event) => {
   const lang = event.data && event.data.offlineLocale;
   if (typeof lang !== "string" || !/^[a-zA-Z-]{2,10}$/.test(lang)) return;
-  const request = ++latestLocaleRequest;
-  event.waitUntil(
-    (async () => {
+  latestLocale = lang;
+  if (!localeUpdates.has(lang)) {
+    const pending = queueOfflineWrite(async () => {
+      if (lang !== latestLocale) return;
+      const cache = await caches.open(CACHE);
+      const hit = await cache.match(OFFLINE);
+      if (
+        build?.offlineVersion &&
+        hit?.headers.get(OFFLINE_VERSION) === build.offlineVersion &&
+        hit.headers.get("Content-Language") === lang
+      )
+        return;
       const response = await fetch(`${OFFLINE}?lang=${lang}`, { credentials: "omit", cache: "reload" });
-      if (!response.ok) return;
-      await queueOfflineWrite(async () => {
-        const cache = await caches.open(CACHE);
-        if (request !== latestLocaleRequest) return;
-        await cache.put(OFFLINE, response);
-      });
-    })()
-  );
+      if (response.ok && lang === latestLocale) await putOffline(cache, response);
+    })
+      .catch(() => {})
+      .finally(() => localeUpdates.delete(lang));
+    localeUpdates.set(lang, pending);
+  }
+  event.waitUntil(localeUpdates.get(lang));
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
+      await self.registration.navigationPreload?.enable().catch(() => {});
       const keys = await caches.keys();
       await Promise.all(
         keys
@@ -101,14 +110,15 @@ function isPublicImmutable(response) {
   );
 }
 
-async function cacheAsset(request) {
+async function cacheAsset(event) {
+  const request = event.request;
   try {
     const cache = await caches.open(ASSET_CACHE);
     const hit = await cache.match(request.url);
     if (hit) return hit;
     const response = await fetchPublic(request.url);
     if (!isPublicImmutable(response)) return fetch(request);
-    await cache.put(request.url, response.clone()).catch(() => {});
+    event.waitUntil(cache.put(request.url, response.clone()).catch(() => {}));
     return response;
   } catch {
     return fetch(request);
@@ -122,12 +132,12 @@ let imageOrder = null;
 
 const imageExpired = (response) => {
   const expires = Number(response.headers.get(IMAGE_EXPIRES)) || 0;
-  return expires > 0 && expires <= Date.now();
+  return expires <= Date.now();
 };
 
 function imageTtl(response) {
   const maxAge = /max-age=(\d+)/i.exec(response.headers.get("Cache-Control") || "");
-  return maxAge ? Number(maxAge[1]) * 1000 : 30 * 24 * 60 * 60 * 1000;
+  return maxAge ? Math.min(Number(maxAge[1]) * 1000, IMAGE_MAX_FRESHNESS) : IMAGE_MAX_FRESHNESS;
 }
 
 function stampedImage(response, expires) {
@@ -136,12 +146,10 @@ function stampedImage(response, expires) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-function touchImage(url) {
+function forgetImage(url) {
   if (!imageOrder) return;
   const at = imageOrder.indexOf(url);
-  if (at < 0) return;
-  imageOrder.splice(at, 1);
-  imageOrder.push(url);
+  if (at >= 0) imageOrder.splice(at, 1);
 }
 
 async function pruneImages(cache) {
@@ -162,8 +170,7 @@ async function flushImages(cache) {
     );
     if (imageOrder) {
       for (const [url] of batch) {
-        const at = imageOrder.indexOf(url);
-        if (at >= 0) imageOrder.splice(at, 1);
+        forgetImage(url);
         imageOrder.push(url);
       }
     }
@@ -188,6 +195,11 @@ async function refreshImage(cache, url) {
   imageRefreshing.add(url);
   try {
     const response = await fetchPublic(url, "no-cache");
+    if (response.status === 404 || response.status === 410) {
+      await cache.delete(url);
+      forgetImage(url);
+      return;
+    }
     if (!response.ok || !isPublicImmutable(response)) return;
     await queueImage(cache, url, response, imageTtl(response));
   } catch {
@@ -203,13 +215,14 @@ function serveImage(event) {
       const cache = await caches.open(IMAGE_CACHE);
       const hit = await cache.match(request.url);
       if (hit) {
-        touchImage(request.url);
-        if (imageExpired(hit)) void refreshImage(cache, request.url);
+        forgetImage(request.url);
+        imageOrder?.push(request.url);
+        if (imageExpired(hit)) event.waitUntil(refreshImage(cache, request.url));
         return hit;
       }
-      const response = await fetchPublic(request.url);
+      const response = await fetchPublic(request.url, "no-cache");
       if (response.ok && isPublicImmutable(response)) {
-        await queueImage(cache, request.url, response.clone(), imageTtl(response));
+        event.waitUntil(queueImage(cache, request.url, response.clone(), imageTtl(response)));
       }
       return response;
     })()
@@ -223,7 +236,7 @@ self.addEventListener("fetch", (event) => {
   if (request.mode !== "navigate") {
     if (request.headers.has("Authorization") || request.headers.has("Range")) return;
     if (!url.search && assets.has(url.pathname)) {
-      event.respondWith(cacheAsset(request));
+      event.respondWith(cacheAsset(event));
     } else if (
       build &&
       request.destination === "image" &&
@@ -245,7 +258,8 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     (async () => {
       try {
-        return await fetch(request, { cache: "no-store" });
+        const preload = await event.preloadResponse?.catch(() => undefined);
+        return preload ?? (await fetch(request, { cache: "no-store" }));
       } catch {
         const cache = await caches.open(CACHE);
         return (await cache.match(OFFLINE)) || Response.error();

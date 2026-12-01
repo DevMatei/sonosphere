@@ -43,7 +43,9 @@ test("serves a themed, script-hashed reference page", async () => {
   expect(html).toContain(`<title>${docs.title}</title>`);
   expect(html).toContain(`<a href="/developers">${dev.developers}</a>`);
   expect(html).toContain(`<div id="reference"></div>`);
-  expect(html).toContain(`<noscript><a href="${OPENAPI_PATH}">openapi.json</a></noscript>`);
+  expect(html).toContain(`<a href="${OPENAPI_PATH}">openapi.json</a>
+    </header>`);
+  expect(html).toContain('<div id="reference-failed" class="reference-failed" role="alert" hidden>');
   expect(html).toContain(`url: "${OPENAPI_PATH}"`);
   expect(html).toContain(`<script defer src="${API_REFERENCE_PATH}/${scalarAsset}"></script>`);
 

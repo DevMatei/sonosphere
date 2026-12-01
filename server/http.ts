@@ -104,11 +104,11 @@ export class Router {
     const headers = new Headers({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     try {
       if (req.method !== "GET" && crossSite(req, url)) fail(403, "crossSiteRefused");
-      const { user, actor } = await viewerOf(req);
-      await budget(req, url, user);
       for (const r of this.index.candidates(req.method, url.pathname)) {
         const m = r.re.exec(url.pathname);
         if (!m) continue;
+        const { user, actor } = await viewerOf(req);
+        await budget(req, user, url.pathname);
         // the body and query are left out: they can carry passwords and tokens
         if (req.method !== "GET" && url.pathname !== "/api/me/stop-impersonating" && impersonating(user, actor)) {
           await audit(actor!, {
@@ -158,6 +158,7 @@ export class Router {
         }
         return new Response(JSON.stringify(out), { headers });
       }
+      await budget(req, null);
       return fail(404, "notFound");
     } catch (e) {
       // NaN or an out-of-range number reaches Postgres as a bad value: the input was wrong
@@ -235,16 +236,16 @@ const PER_ADDRESS = [
 ] as const;
 const SLOW = "goingTooFast";
 
-async function budget(req: Request, url: URL, user: Viewer | null): Promise<void> {
+async function budget(req: Request, user: Viewer | null, matchedPath?: string): Promise<void> {
   if (user && isStaff(user)) return;
   const isRead = req.method === "GET";
-  if (isRead && url.pathname.startsWith("/api/image/")) return;
+  if (isRead && matchedPath?.startsWith("/api/image/")) return;
   const ip = ipOf(req);
   const who = user ? `u${user.id}` : `ip${ip}`;
   let rules: readonly (readonly [number, number])[];
   if (isRead) rules = READS[user ? "member" : "visitor"];
   // imports upload in big chunks and have their own limits (listening/imports.ts)
-  else if (user && url.pathname.startsWith("/api/import")) rules = [];
+  else if (user && matchedPath?.startsWith("/api/import")) rules = [];
   else rules = WRITES;
   const kind = isRead ? "r" : "w";
   const wait = await hitWindows([

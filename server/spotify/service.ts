@@ -246,40 +246,50 @@ export async function finishConnect(viewerId: number | null, q: URLSearchParams)
   }
 }
 
-async function accessToken(link: repo.Link, force = false): Promise<string> {
-  const current = unseal(link.accessToken);
-  if (current && !force && link.expiresAt > now() + 60) return current;
+const refreshing = new Map<string, Promise<{ token: string; link: repo.Link }>>();
+
+async function refreshAccessToken(link: repo.Link, force: boolean) {
   // Spotify rotates refresh tokens for PKCE sign-ins, so two refreshes at once would leave one holding a spent
   // token: one refresh per link at a time, each starting from the stored row in case another just refreshed it
-  for (let tries = 0; tries < 30; tries++) {
-    const token = await exclusive(`spotify-refresh:${link.userId}`, 20_000, async () => {
+  for (let tries = 0; tries <= 8; tries++) {
+    const result = await exclusive(`spotify-refresh:${link.userId}`, 20_000, async () => {
       const stored = await repo.findLink(link.userId);
       if (!stored) throw new Revoked("Connect Spotify again to resume importing.");
       if (!repo.sameLink(link, stored)) throw new Stale();
       const fresher = stored.expiresAt > link.expiresAt;
-      Object.assign(link, stored);
-      const cur = unseal(link.accessToken);
-      if (cur && (!force || fresher) && link.expiresAt > now() + 60) return cur;
-      const refresh = unseal(link.refreshToken);
-      if (!refresh || !link.clientId) throw new Revoked("Connect Spotify again to resume importing.");
-      const t = await tokenRequest(link.clientId, { grant_type: "refresh_token", refresh_token: refresh });
-      link.accessToken = seal(t.access);
-      link.expiresAt = now() + t.expiresIn;
-      if (t.refresh) link.refreshToken = seal(t.refresh);
-      if (t.scope) link.scopes = t.scope;
-      const updated = await repo.updateLink(link, {
-        accessToken: link.accessToken,
-        refreshToken: link.refreshToken,
-        expiresAt: link.expiresAt,
-        scopes: link.scopes,
-      });
+      const cur = unseal(stored.accessToken);
+      if (cur && (!force || fresher) && stored.expiresAt > now() + 60) return { token: cur, link: stored };
+      const refresh = unseal(stored.refreshToken);
+      if (!refresh || !stored.clientId) throw new Revoked("Connect Spotify again to resume importing.");
+      const t = await tokenRequest(stored.clientId, { grant_type: "refresh_token", refresh_token: refresh });
+      const values = {
+        accessToken: seal(t.access),
+        refreshToken: t.refresh ? seal(t.refresh) : stored.refreshToken,
+        expiresAt: now() + t.expiresIn,
+        scopes: t.scope || stored.scopes,
+      };
+      const updated = await repo.updateLink(stored, values);
       if (!updated) throw new Stale();
-      return t.access;
+      return { token: t.access, link: { ...stored, ...values } };
     });
-    if (token !== null) return token;
-    await new Promise((r) => setTimeout(r, 300));
+    if (result !== null) return result;
+    if (tries < 8) await Bun.sleep(250);
   }
   throw new Slowed();
+}
+
+async function accessToken(link: repo.Link, force = false): Promise<string> {
+  const current = unseal(link.accessToken);
+  if (current && !force && link.expiresAt > now() + 60) return current;
+  const key = `${link.userId}:${playbackGeneration(link)}:${force}`;
+  let pending = refreshing.get(key);
+  if (!pending) {
+    pending = refreshAccessToken(link, force).finally(() => refreshing.delete(key));
+    refreshing.set(key, pending);
+  }
+  const result = await pending;
+  Object.assign(link, result.link);
+  return result.token;
 }
 
 const authorized = async (link: repo.Link, force = false) => ({
@@ -538,22 +548,10 @@ export async function catalogueGet(path: string, spare = false): Promise<Json | 
     .map((l, i) => ({ l, at: used[i] ?? 0, r: Math.random() }))
     .sort((a, b) => a.at - b.at || a.r - b.r)
     .map((x) => x.l);
-  const until = Date.now() + 5000;
-  const tried = new Set<string>();
-  for (let i = 0; i < order.length; i++) {
-    const link = order[i]!;
-    if (tried.has(link.clientId)) continue;
+  for (const link of order) {
     if (spare && (await getJson<number>(strikeKey(link.clientId)))) continue;
     if (spare && !(await attempt(`spotify-spare:${link.clientId}`, 1, 2000))) continue;
-    if (!(await attempt(`spotify-turn:${link.clientId}`, 1, 400))) {
-      // every free app was just used: wait for the next turn (a few seconds at most)
-      if (!spare && i === order.length - 1 && Date.now() < until) {
-        await new Promise((r) => setTimeout(r, 150));
-        i = -1;
-      }
-      continue;
-    }
-    tried.add(link.clientId);
+    if (!(await attempt(`spotify-turn:${link.clientId}`, 1, 400))) continue;
     await setJson(`spotify-used:${link.clientId}`, Date.now(), 3600_000);
     try {
       const res = await request({ ...link }, path);
@@ -631,27 +629,30 @@ async function fetchPlaying(link: repo.Link): Promise<Fetched | null> {
 export async function playingNow(userId: number): Promise<SpotifyNow> {
   // For shared results, read the link after the fetch so one read also verifies its generation.
   const previous = positions.peek(userId);
-  const last = await previous?.promise;
+  if (previous) {
+    const last = await previous.promise;
+    if (positions.isCurrent(userId, previous) && last && last.at >= Date.now() - POSITION_FRESH) {
+      const identity = await repo.playbackLink(userId);
+      if (!identity || identity.broken) {
+        positions.delete(userId);
+        return { connected: false, playing: null };
+      }
+      if (previous.generation === playbackGeneration(identity) && positions.isCurrent(userId, previous)) {
+        return { connected: true, playing: { ...last, ageMs: Date.now() - last.at } };
+      }
+    }
+  }
   const link = await repo.findLink(userId);
   if (!link || link.broken) {
     positions.delete(userId);
     return { connected: false, playing: null };
   }
   const generation = playbackGeneration(link);
-  if (
-    previous?.generation === generation &&
-    positions.isCurrent(userId, previous) &&
-    last &&
-    last.at >= Date.now() - POSITION_FRESH
-  ) {
-    return { connected: true, playing: { ...last, ageMs: Date.now() - last.at } };
-  }
-
   let cached = positions.get(userId, generation);
   if (cached === previous) cached = undefined;
   if (!cached) cached = positions.set(userId, generation, fetchPlaying(link));
   const result = await cached.promise;
-  const current = await repo.findLink(userId);
+  const current = await repo.playbackLink(userId);
   if (!isPlaybackCurrent(link, current)) {
     if (positions.isCurrent(userId, cached)) positions.delete(userId);
     return { connected: !!current && !current.broken, playing: null };
@@ -708,29 +709,46 @@ async function eachLink(links: repo.Link[], job: (link: repo.Link) => Promise<un
   await Promise.all(Array.from({ length: Math.min(TICK_WORKERS, links.length) }, run));
 }
 
-let busy = false;
-async function tick() {
-  if (busy) return;
-  busy = true;
-  try {
-    // one process polls at a time; the lock is generous since a slow round must not overlap the next
-    await exclusive("spotify", 5 * 60_000, async () => {
-      // a playing track is stale within a minute, while history catches up on later rounds
-      await eachLink(await repo.playingDue(now(), 50), mirrorPlaying);
-      await eachLink(await repo.dueLinks(now(), 25), importRecent);
-      await repo.dropStalePending(now() - PENDING_FOR);
-    });
-  } catch (e) {
-    log.error("Spotify polling loop failed", { error: e });
-    Sentry.captureException(e);
-  } finally {
-    busy = false;
-  }
+const NEXT_POLL = "spotify:next-poll-at";
+const MIN_POLL_MS = 15_000;
+const MAX_POLL_MS = 60_000;
+
+async function pollSpotify(): Promise<number> {
+  const upcoming = await getJson<number>(NEXT_POLL);
+  if (upcoming !== null && upcoming > Date.now()) return upcoming;
+  const next = await exclusive("spotify", 5 * 60_000, async () => {
+    const upcoming = await getJson<number>(NEXT_POLL);
+    if (upcoming !== null && upcoming > Date.now()) return upcoming;
+    await eachLink(await repo.playingDue(now(), 50), mirrorPlaying);
+    await eachLink(await repo.dueLinks(now(), 25), importRecent);
+    await repo.dropStalePending(now() - PENDING_FOR);
+    const due = await repo.nextPollAt();
+    const at = Date.now();
+    const delay = due === null ? MAX_POLL_MS : Math.max(MIN_POLL_MS, Math.min(MAX_POLL_MS, (due + 1) * 1000 - at));
+    await setJson(NEXT_POLL, at + delay, delay);
+    return at + delay;
+  });
+  return next ?? Date.now() + MIN_POLL_MS;
 }
 
 export function startSpotify() {
-  // kept on globalThis so a hot reload replaces the timer instead of adding one
-  const g = globalThis as { __spinSpotify?: ReturnType<typeof setInterval> };
-  clearInterval(g.__spinSpotify);
-  g.__spinSpotify = setInterval(tick, 15_000);
+  const g = globalThis as {
+    __spinSpotify?: ReturnType<typeof setTimeout>;
+    __spinSpotifyTick?: () => Promise<void>;
+  };
+  clearTimeout(g.__spinSpotify);
+  const tick = async () => {
+    let next = Date.now() + MIN_POLL_MS;
+    try {
+      next = await pollSpotify();
+    } catch (e) {
+      log.error("Spotify polling loop failed", { error: e });
+      Sentry.captureException(e);
+      next = Date.now() + MIN_POLL_MS;
+    } finally {
+      if (g.__spinSpotifyTick === tick) g.__spinSpotify = setTimeout(tick, Math.max(0, next - Date.now()));
+    }
+  };
+  g.__spinSpotifyTick = tick;
+  g.__spinSpotify = setTimeout(tick, MIN_POLL_MS);
 }

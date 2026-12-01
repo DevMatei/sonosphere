@@ -143,9 +143,7 @@
 .banner-chart strong,
 .banner-chart span {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .banner-chart span {
   color: var(--muted, light-dark(#6b665c, #9da2c6));

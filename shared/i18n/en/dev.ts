@@ -3,6 +3,10 @@ export default {
   account: "Account",
   apiDocumentation: "API documentation",
   developers: "Developers",
+  contents: "Contents",
+  referenceFailed:
+    "The interactive reference could not load. The OpenAPI document and the written docs are still available.",
+  tryAgain: "Try again",
   onThisPage: "On this page",
 
   apiHeading: "Sonosphere API",
@@ -71,6 +75,7 @@ export default {
   otherApisLb: "ListenBrainz-compatible API",
   otherApisNp: "Now-playing snapshots, SSE and WebSockets",
   methods: "Methods",
+  methodsReference: "Look up parameters and responses for any method in the API reference",
   groupLabel: "{group}:",
   groupAuth: "Auth",
   groupTrack: "Track",

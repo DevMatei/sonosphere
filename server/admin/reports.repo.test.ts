@@ -50,6 +50,7 @@ const reportRow = (id: number) => [
 
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
+  if (query.includes("pg_notify")) return { rows: [] };
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: state.counts.shift() ?? 0 }] };
   if (query.startsWith('update "reports"')) return { rows: state.updatedRows };
   if (query.includes('from "users"')) return { rows: state.userRows };
@@ -108,6 +109,15 @@ mock.module("./common", () => ({
   },
 }));
 mock.module("../moderation/repo", () => ({
+  reportTargetKey: ({ targetType, targetId }: { targetType: string; targetId: number }) => `${targetType}:${targetId}`,
+  reportTargets: async (targets: Iterable<{ targetType: string; targetId: number }>, conn: unknown) => {
+    const rows = [...targets];
+    state.calls.push(["targets", conn, rows.map(({ targetType, targetId }) => [targetType, targetId])]);
+    return {
+      live: new Map(rows.map(({ targetType, targetId }) => [`${targetType}:${targetId}`, state.target])),
+      authors: new Map(),
+    };
+  },
   reportTargetTx: async (...args: unknown[]) => {
     state.calls.push(["target", ...args]);
     return state.target;
@@ -347,7 +357,7 @@ test("dismissAll deduplicates targets and closes every open report about them", 
   expect(await repo.dismissAll(me, [20, 21], "bulk")).toBe(2);
 
   expect(state.events).toEqual(["begin", "commit"]);
-  expect(state.calls).toEqual([["target", tx, "shout", 12]]);
+  expect(state.calls).toEqual([["targets", tx, [["shout", 12]]]]);
   expect(state.manyAudits[0]![2]).toHaveLength(1);
   expect((state.manyAudits[0]![2] as Record<string, unknown>[])[0]).toMatchObject({
     action: "report.dismiss",

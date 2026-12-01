@@ -190,9 +190,6 @@ export default {
   tabBrowse: "Editar y fusionar",
   tabOrphans: "Huérfanos",
   tabTags: "Etiquetas",
-  duplicatesIntro:
-    "Artistas cuyos nombres solo se diferencian en mayúsculas, acentos, puntuación, «the» o «&». Elige el que se conserva; el resto se fusiona en él con sus canciones, álbumes, scrobbles, etiquetas, historial de la wiki y publicaciones del muro. Las canciones y álbumes con el mismo título se combinan.",
-  noDuplicates: "No hay duplicados probables.",
   mergedArtistsInto: {
     one: "Se fusionó {count} artista en {name}.",
     other: "Se fusionaron {count} artistas en {name}.",
@@ -857,4 +854,8 @@ export default {
     other:
       "La página del álbum, sus etiquetas, su wiki y su muro desaparecerán. Sus {count} scrobbles y sus canciones se mantendrán, sin álbum. Esta acción no se puede deshacer.",
   },
+  duplicatePickerIntro:
+    "Busca los artistas duplicados, selecciona cada uno de ellos y, a continuación, elige el artista que quieras conservar.",
+  pickArtistToKeep: "Elige al artista que quieres conservar",
+  removeSelectedArtist: "Eliminar {name} de la selección",
 } satisfies Translation<typeof en>;

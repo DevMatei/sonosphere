@@ -23,16 +23,16 @@ router.get<SearchResults>("/api/search", async (c) => {
   const q = { term, limit: pg.limit, offset: pg.offset };
   const termKey = digest(term);
   // Keep account visibility and listening privacy changes effective even on cache hits.
-  const [result, users] = await Promise.all([
+  const [result, userPage] = await Promise.all([
     cachedSearch(type, q, termKey),
-    type === "all" || type === "users" ? repo.searchUsers({ ...q, limit: q.limit + 1 }) : [],
+    type === "all" || type === "users" ? repo.searchUsers(q) : null,
   ]);
   const tracks = await repo.withLoved(result.tracks, c.user?.id);
   return {
     ...result,
     tracks,
-    users: users.slice(0, q.limit),
-    more: { ...result.more, users: users.length > q.limit },
+    users: userPage?.users ?? [],
+    more: { ...result.more, users: userPage?.more ?? false },
     ...pg,
   };
 });
@@ -90,11 +90,15 @@ function batchKey(termKey: string, mode: "scan" | "ids", kinds: readonly Kind[],
   return `search:batch:${mode}:v2:${termKey}:${kinds.join("+")}:${q.limit}:${q.offset}`;
 }
 
-function cachedSearch(type: string, q: Query, termKey: string): Promise<CatalogResults> {
-  if (!CACHED_TYPES.has(type)) return Promise.resolve(pageCatalog(emptyCandidates(), q));
-  return cached(candidatesKey(termKey, type), () => loadCandidates(type, q.term, termKey)).then((all) =>
-    pageCatalog(all, q)
-  );
+async function cachedSearch(type: string, q: Query, termKey: string): Promise<CatalogResults> {
+  if (!CACHED_TYPES.has(type)) return pageCatalog(emptyCandidates(), q);
+  if (isCandidateKind(type)) {
+    const all = await getJson<Cached<Candidates>>(candidatesKey(termKey, "all"));
+    if (all && all.at + SEARCH_TTL > Date.now()) {
+      return pageCatalog({ ...emptyCandidates(), [type]: all.value[type] }, q);
+    }
+  }
+  return pageCatalog(await cached(candidatesKey(termKey, type), () => loadCandidates(type, q.term, termKey)), q);
 }
 
 // Every page shows its own slice of the same ranked blend of ours and MusicBrainz's, so nothing repeats or goes
@@ -219,6 +223,7 @@ const MAX_RANKED = 400;
 type Kind = repo.CatalogKind;
 const KINDS: Kind[] = ["artists", "albums", "tracks"];
 const CACHED_TYPES = new Set(["all", "tags", ...KINDS]);
+const isCandidateKind = (type: string): type is keyof Candidates => type !== "all" && CACHED_TYPES.has(type);
 
 // Ours and MusicBrainz's for every kind wanted, in one trip to the search index. A missing entry means look elsewhere.
 async function lookUp(kinds: Kind[], q: Query): Promise<Map<string, Hit<unknown>[]>> {

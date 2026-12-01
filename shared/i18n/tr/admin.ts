@@ -190,9 +190,6 @@ export default {
   tabBrowse: "Düzenle ve birleştir",
   tabOrphans: "Sahipsizler",
   tabTags: "Etiketler",
-  duplicatesIntro:
-    "Adları yalnızca büyük/küçük harf, aksan, noktalama, “the” veya “&” ile farklılaşan sanatçılar. Kalacak olanı seç; diğerleri parçaları, albümleri, scrobble'ları, etiketleri, wiki geçmişi ve duvar gönderileriyle birlikte onunla birleştirilir. Aynı adlı parçalar ve albümler birleştirilir.",
-  noDuplicates: "Olası yinelenen yok.",
   mergedArtistsInto: {
     one: "{count} sanatçı “{name}” ile birleştirildi.",
     other: "{count} sanatçı “{name}” ile birleştirildi.",
@@ -850,4 +847,8 @@ export default {
     other:
       "Albüm sayfası, etiketleri, wiki sayfası ve duvar silinecek. Albüm olmadan, albüme ait {count} scrobble kaydı ve parçaları kalacak. Bu işlem geri alınamaz.",
   },
+  duplicatePickerIntro:
+    "Yinelenen sanatçıları arayın, her birini tek tek seçin, ardından saklamak istediğiniz sanatçıyı seçin.",
+  pickArtistToKeep: "Saklamak istediğiniz sanatçıyı seçin",
+  removeSelectedArtist: "Seçimden {name}'ı kaldır",
 } satisfies Translation<typeof en>;

@@ -1,11 +1,9 @@
-import { dmCounts } from "../dm/service";
 import { loginBanned, refuseBannedSignup } from "./ips";
 import { bad, fail } from "../http";
-import { clearAdminClaims, configAdminClaims, roleOf, syncAdmins } from "../site/roles";
+import { clearAdminClaims, configAdminClaims, configAdmins, roleOf, syncAdmins } from "../site/roles";
 import { setting } from "../site/settings";
 import { type User } from "../users/repo";
-import { norm, now, rid } from "../util";
-import { pendingEmail } from "./email";
+import { norm, rid } from "../util";
 import { passwordMatches } from "./password";
 import * as repo from "./repo";
 import type { OAuthLink } from "./oauth/repo";
@@ -15,34 +13,13 @@ import { isLocale, type Locale } from "../../shared/i18n/core";
 import { storedProfileLinks } from "../../shared/profile-links";
 import { checkUsername } from "../account/username-policy";
 import { usernameUnavailable } from "../account/usernames";
-import { appearanceFor } from "../users/appearance";
+import { userAppearance } from "../users/appearance";
 import { parsePlaybackOrder } from "../../shared/playback";
 
-const BADGE_CACHE_MS = 15_000;
-type Badges = { openReports: number; unread: number; dm: Awaited<ReturnType<typeof dmCounts>> };
-const badges = new Map<number, { at: number; value: Badges }>();
-
-export const clearBadgeCache = () => badges.clear();
-
-async function badgeCounts(u: User): Promise<Badges> {
-  const hit = badges.get(u.id);
-  const at = now();
-  if (hit && at - hit.at < BADGE_CACHE_MS) return hit.value;
-  const [openReports, unread, dm] = await Promise.all([
-    u.isAdmin ? repo.openReportCount() : 0,
-    repo.unreadCount(u.id),
-    dmCounts(u.id),
-  ]);
-  if (badges.size > 10_000) for (const [id, entry] of badges) if (at - entry.at >= BADGE_CACHE_MS) badges.delete(id);
-  badges.set(u.id, { at, value: { openReports, unread, dm } });
-  return { openReports, unread, dm };
-}
-
 export async function me(u: User, actor?: User | null): Promise<Me> {
-  const [appearance, badge, pending] = await Promise.all([appearanceFor(u.id), badgeCounts(u), pendingEmail(u.id)]);
-  const { openReports, unread, dm } = badge;
+  const details = await repo.meDetails(u.id, u.isAdmin);
   return {
-    ...appearance,
+    ...userAppearance(details ?? {}),
     id: u.id,
     username: u.username,
     email: u.email,
@@ -61,9 +38,9 @@ export async function me(u: User, actor?: User | null): Promise<Me> {
     admin: u.isAdmin,
     role: roleOf(u),
     suspended: u.suspended,
-    openReports,
-    unread,
-    dm,
+    openReports: details?.openReports ?? 0,
+    unread: details?.unread ?? 0,
+    dm: { unread: details?.dmUnread ?? 0, requests: details?.dmRequests ?? 0 },
     dmPolicy: u.dmPolicy || "requests",
     emailNotify: u.emailNotify,
     emailMuted: u.emailMuted.split(",").filter(Boolean),
@@ -72,7 +49,7 @@ export async function me(u: User, actor?: User | null): Promise<Me> {
     playbackOrder: parsePlaybackOrder(u.playbackOrder),
     useProfileTheme: u.useProfileTheme,
     emailVerified: !!u.emailVerifiedAt,
-    pendingEmail: pending,
+    pendingEmail: details?.pendingEmail ?? null,
     hasPassword: !!u.passwordHash,
     impersonating: actor && actor.id !== u.id ? { by: actor.username } : null,
   };
@@ -125,8 +102,10 @@ export async function createAccount(
 ): Promise<User> {
   const user = await repo.createUser(username, email, passwordHash, locale, emailVerified, link);
   // an account named in ADMIN_USERS becomes staff the moment it exists
-  clearAdminClaims();
-  await syncAdmins();
+  if ((await configAdmins()).includes(norm(username))) {
+    clearAdminClaims();
+    await syncAdmins();
+  }
   return user;
 }
 

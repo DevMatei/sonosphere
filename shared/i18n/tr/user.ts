@@ -288,4 +288,5 @@ export default {
   discardDraft: "Onları atın",
   latestScrobbles: "En son scrobble'lar",
   firstLibraryPage: "İlk sayfa",
+  artistHistoryLink: { other: "{plays} adet {artist} scrobble'ı, dinleme geçmişini aç" },
 } satisfies Translation<typeof en>;

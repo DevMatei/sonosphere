@@ -109,6 +109,8 @@ test("narrowing to one kind shows tags, listeners and paging", () => {
   const $ = render("/search?q=slowdive&type=artists");
   expect(paths).toContain("/search?q=slowdive&type=artists&page=1");
   expect($(".tabs .active").text()).toBe("Artists");
+  expect($(".tabs [aria-pressed='true']").text()).toBe("Artists");
+  expect($(".tabs [aria-pressed='false']").length).toBe(5);
   expect(
     $(".main h2")
       .map((_, h) => $(h).text())
@@ -128,4 +130,18 @@ test("reports when nothing matches", () => {
     "No music found for “zzz”. Anything you scrobble gets added to the catalogue automatically."
   );
   expect($(".main h2").length).toBe(0);
+});
+
+test("a search that matches only listeners and tags shows them instead of an empty state", () => {
+  reply = (path) =>
+    path?.startsWith("/search") ? { ...results, artists: [], albums: [], tracks: [], more: undefined } : null;
+  const $ = render("/search?q=edi");
+  expect($(".state.empty").length).toBe(0);
+  expect(
+    $(".main h2")
+      .map((_, h) => $(h).text())
+      .get()
+  ).toEqual(["Tags", "Listeners"]);
+  expect($(".main a[href='/user/edi']").length).toBeGreaterThan(0);
+  expect($(".side a[href='/user/edi']").length).toBe(0);
 });

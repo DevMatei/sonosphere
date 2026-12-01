@@ -14,7 +14,7 @@ test("resolves every token to a CSS string", () => {
 });
 
 test("resolves colour tuples into light and dark values", () => {
-  expect(sonosphereTheme.tokens["--color-accent"]).toBe("light-dark(#2438d6, #5468ff)");
+  expect(sonosphereTheme.tokens["--color-accent"]).toBe("light-dark(#2438d6, #4a5cf5)");
   expect(sonosphereTheme.tokens["--color-on-accent"]).toBe("light-dark(#ffffff, #ffffff)");
   expect(sonosphereTheme.tokens["--color-background-body"]).toBe("light-dark(#ffffff, #0c0d10)");
   expect(sonosphereTheme.tokens["--color-text-accent"]).toBe("light-dark(#2438d6, #ffd257)");
@@ -22,7 +22,7 @@ test("resolves colour tuples into light and dark values", () => {
 });
 
 test("keeps authored token values for programmatic rendering", () => {
-  expect(sonosphereTheme.__inputTokens?.["--color-accent"]).toEqual(["#2438d6", "#5468ff"]);
+  expect(sonosphereTheme.__inputTokens?.["--color-accent"]).toEqual(["#2438d6", "#4a5cf5"]);
   expect(sonosphereTheme.__inputTokens?.["--color-on-accent"]).toEqual(["#ffffff", "#ffffff"]);
   expect(sonosphereTheme.__inputTokens?.["--shadow-low"]).toBe("0 0 0 transparent");
 });

@@ -210,9 +210,6 @@ export default {
   tabBrowse: "Labot un apvienot",
   tabOrphans: "Neizmantotie",
   tabTags: "Birkas",
-  duplicatesIntro:
-    "Izpildītāji, kuru nosaukumi atšķiras tikai ar burtu reģistru, diakritiskajām zīmēm, pieturzīmēm, „the” vai „&”. Izvēlies, kuru paturēt; pārējie tiek apvienoti ar to kopā ar savām dziesmām, albumiem, skrobļiem, birkām, wiki vēsturi un sienas ierakstiem. Dziesmas un albumi ar vienādu nosaukumu tiek sapludināti.",
-  noDuplicates: "Nav iespējamu dublikātu.",
   mergedArtistsInto: {
     zero: "Ar {name} apvienoti {count} izpildītāji.",
     one: "Ar {name} apvienots {count} izpildītājs.",
@@ -929,4 +926,8 @@ export default {
     other:
       "Albuma lapa, tā atslēgvārdi, wiki un siena tiks dzēsti. Tās {count} skrobēšanas ieraksti un dziesmas paliks, taču bez albuma. Šo darbību nevar atcelt.",
   },
+  duplicatePickerIntro:
+    "Meklējiet atkārtojošos izpildītājus, atlasiet katru no tiem un pēc tam izvēlieties izpildītāju, kuru vēlaties paturēt.",
+  pickArtistToKeep: "Izvēlies mākslinieku, kuru vēlies paturēt",
+  removeSelectedArtist: "No atlasījuma izņemt {name}",
 } satisfies Translation<typeof en>;

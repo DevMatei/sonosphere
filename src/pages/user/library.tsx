@@ -290,11 +290,19 @@ export function Library({ name, mine }: { name: string; mine: boolean }) {
     <>
       <div className="toolbar">
         <nav className="tabs sub">
-          {libraryTabs().map(([p, l]) => (
-            <Link key={p} className={(p.slice(1) || "scrobbles") === kind ? "active" : ""} to={base + p + search}>
-              {l}
-            </Link>
-          ))}
+          {libraryTabs().map(([p, l]) => {
+            const current = (p.slice(1) || "scrobbles") === kind;
+            return (
+              <Link
+                key={p}
+                className={current ? "active" : ""}
+                aria-current={current ? "page" : undefined}
+                to={base + p + search}
+              >
+                {l}
+              </Link>
+            );
+          })}
         </nav>
         {!linkedScrobble && <DateRange />}
       </div>
@@ -344,27 +352,35 @@ function LibraryArtists({ items, name, rank }: { items: TopArtist[]; name: strin
   return (
     <table className="chartlist">
       <tbody>
-        {items.map((a, i) => (
-          <tr key={a.id}>
-            <td className="c-rank">{rank + i}</td>
-            <td className="c-art">
-              <Link to={artistUrl(a.name)} tabIndex={-1}>
-                <Art image={a.image} kind="artist" />
-              </Link>
-            </td>
-            <td className="c-name">
-              <Link className="strong" to={artistUrl(a.name)}>
-                {a.name}
-              </Link>
-            </td>
-            <td className="c-bar">
-              <Link className="bar" to={`${userUrl(name)}/library/music/${enc(a.name)}`}>
-                <span style={{ width: `${(a.playcount / max) * 100}%` }} />
-                <b>{num(a.playcount)}</b> <em>{t("user.scrobblesWord", { count: a.playcount })}</em>
-              </Link>
-            </td>
-          </tr>
-        ))}
+        {items.map((a, i) => {
+          const history = t("user.artistHistoryLink", { count: a.playcount, plays: num(a.playcount), artist: a.name });
+          return (
+            <tr key={a.id}>
+              <td className="c-rank">{rank + i}</td>
+              <td className="c-art">
+                <Link to={artistUrl(a.name)} tabIndex={-1}>
+                  <Art image={a.image} kind="artist" />
+                </Link>
+              </td>
+              <td className="c-name">
+                <Link className="strong" to={artistUrl(a.name)}>
+                  {a.name}
+                </Link>
+              </td>
+              <td className="c-bar">
+                <Link
+                  className="bar"
+                  to={`${userUrl(name)}/library/music/${enc(a.name)}`}
+                  aria-label={history}
+                  title={history}
+                >
+                  <span style={{ width: `${(a.playcount / max) * 100}%` }} />
+                  <b>{num(a.playcount)}</b> <em>{t("user.scrobblesWord", { count: a.playcount })}</em>
+                </Link>
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );

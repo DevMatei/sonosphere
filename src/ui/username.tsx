@@ -1,4 +1,4 @@
-import { Suspense, useEffect, type ComponentProps } from "react";
+import { Suspense, useEffect, useImperativeHandle, useRef, useState, type ComponentProps } from "react";
 import { pixelCollection } from "../../shared/pixel-cosmetics";
 import { PixelSprite } from "./pixel-sprite";
 import { USERNAME_FONTS, type UserAppearance } from "../../shared/username-fonts";
@@ -7,6 +7,42 @@ import { useApi, useAuth } from "../lib";
 type NamedUser = UserAppearance & { username: string | null };
 
 const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@?";
+
+const visibleNames = new Map<Element, () => void>();
+let fontObserver: IntersectionObserver | undefined;
+
+function whenNameVisible(element: Element, load: () => void) {
+  if (typeof IntersectionObserver === "undefined") {
+    load();
+    return;
+  }
+  fontObserver ??= new IntersectionObserver((entries, observer) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      observer.unobserve(target);
+      visibleNames.get(target)?.();
+      visibleNames.delete(target);
+    }
+  });
+  visibleNames.set(element, load);
+  const observer = fontObserver;
+  observer.observe(element);
+  return () => {
+    observer.unobserve(element);
+    visibleNames.delete(element);
+  };
+}
+
+function registerFont(selected: (typeof USERNAME_FONTS)[number]) {
+  const id = `username-font-${selected.id}`;
+  if (document.getElementById(id)) return;
+  const url = "url" in selected ? selected.url : `https://cdn.fonts.coollabs.io/${selected.id}/normal/400-latin.woff2`;
+  const format = "format" in selected ? selected.format : "woff2";
+  const style = document.createElement("style");
+  style.id = id;
+  style.textContent = `@font-face{font-family:'${selected.family}';src:url('${url}') format('${format}');font-display:swap}`;
+  document.head.append(style);
+}
 
 function scrambled(text: string) {
   let changed = 0;
@@ -29,6 +65,7 @@ export function Username({
   name,
   font,
   style,
+  ref,
   ...props
 }: Omit<ComponentProps<"span">, "children"> & {
   user?: NamedUser;
@@ -38,35 +75,34 @@ export function Username({
   const text = name ?? user?.username;
   const { me } = useAuth();
   const known = font ?? user?.usernameFont ?? (text === me?.username ? me?.usernameFont : undefined);
-  const selected = USERNAME_FONTS.find((entry) => entry.id === known);
+  const resolve = text && (known === undefined || (font === undefined && user?.cosmetics === undefined));
+  const selected = resolve ? undefined : USERNAME_FONTS.find((entry) => entry.id === known);
   const family = selected?.family;
+  const target = useRef<HTMLSpanElement>(null);
+  useImperativeHandle(ref, () => target.current!, []);
+  const [activeFamily, setActiveFamily] = useState<string>();
   useEffect(() => {
-    if (!family || !selected) return;
-    const id = `username-font-${selected.id}`;
-    if (document.getElementById(id)) return;
-    if ("url" in selected) {
-      const style = document.createElement("style");
-      style.id = id;
-      style.textContent = `@font-face { font-family: '${family}'; src: url('${selected.url}') format('${selected.format}'); font-display: swap; }`;
-      document.head.append(style);
-      return;
-    }
-    const link = document.createElement("link");
-    link.id = id;
-    link.rel = "stylesheet";
-    link.href = `https://api.fonts.coollabs.io/css2?family=${encodeURIComponent(family).replaceAll("%20", "+")}&display=swap`;
-    document.head.append(link);
+    if (!family || !selected || !target.current) return;
+    return whenNameVisible(target.current, () => {
+      registerFont(selected);
+      setActiveFamily(family);
+    });
   }, [family, selected]);
   const nameEffect = user?.cosmetics?.find((c) => c.slot === "name_fx");
   const pixel = nameEffect && pixelCollection(nameEffect.id);
   return (
     <span
       {...props}
+      ref={target}
       data-name-fx={nameEffect?.id.replace("name.", "")}
       data-name-palette={nameEffect?.options.color}
-      style={family ? { ...style, fontFamily: `"${family}", var(--font-body, sans-serif)` } : style}
+      style={
+        family && family === activeFamily
+          ? { fontSizeAdjust: "from-font", ...style, fontFamily: `"${family}", var(--font-body, sans-serif)` }
+          : style
+      }
     >
-      {(known === undefined || (font === undefined && user?.cosmetics === undefined)) && text ? (
+      {resolve ? (
         <Suspense fallback={text}>
           <ResolvedUsername name={text} />
         </Suspense>

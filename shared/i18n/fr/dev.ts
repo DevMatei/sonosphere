@@ -163,4 +163,10 @@ export default {
     "Vous souhaitez synchroniser vos nouvelles écoutes sur les deux plateformes ? Sous {applications}, créez un lien de relais Scrobble. Configurez le serveur ListenBrainz de l'application avec l'URL du relais et utilisez votre jeton ListenBrainz réel. L'historique existant doit tout de même être importé.",
   helpNavidromeRelay:
     "Pour envoyer les nouvelles lectures Navidrome à la fois à ListenBrainz et à Sonosphere, définissez {option} sur l'URL de relais ListenBrainz indiquée dans {applications} et utilisez le jeton ListenBrainz réel de l'auditeur.",
+  methodsReference:
+    "Consultez les paramètres et les réponses de n'importe quelle méthode dans la documentation de l'API",
+  contents: "Sommaire",
+  referenceFailed:
+    "La référence interactive n'a pas pu être chargée. Le document OpenAPI et la documentation écrite restent disponibles.",
+  tryAgain: "Réessayez",
 } satisfies Translation<typeof en>;

@@ -319,23 +319,20 @@ export async function send(from: User, to: User, rawBody: unknown): Promise<DmSe
           unread: thread.userLo === to.id ? thread.loUnread : thread.hiUnread,
         };
   // a declined request is delivered nowhere
-  const recipientDelivery = recipientData
-    ? (async () => {
-        emit(to.id, {
-          t: "dm",
-          thread: threadDto(thread, to.id, {
-            user: personById.get(from.id) ?? notFound(),
-            last: out.message,
-            unread: recipientData.unread,
-          }),
-          message,
-          counts: recipientData.counts,
-        });
-        await mailMessage(to, from.username, thread.id, thread.status === "request", body);
-      })()
-    : null;
+  if (recipientData) {
+    emit(to.id, {
+      t: "dm",
+      thread: threadDto(thread, to.id, {
+        user: personById.get(from.id) ?? notFound(),
+        last: out.message,
+        unread: recipientData.unread,
+      }),
+      message,
+      counts: recipientData.counts,
+    });
+    void mailMessage(to, from.username, thread.id, thread.status === "request", body);
+  }
   emit(from.id, { t: "dm", thread: senderThread, message, counts: counts.get(from.id)!, accepted });
-  await recipientDelivery;
   return { message, thread: senderThread };
 }
 
@@ -382,9 +379,9 @@ export async function list(
 }
 
 // A first message to a stranger needs the robot check.
-export async function firstContact(from: User, to: User): Promise<boolean> {
+export async function firstContact(from: User, to: User, thread?: repo.Thread | null): Promise<boolean> {
   if (from.isAdmin || from.id === to.id) return false;
-  if (await repo.threadOf(from.id, to.id)) return false;
+  if (thread === undefined ? await repo.threadOf(from.id, to.id) : thread) return false;
   return !(await repo.isFollowing(to.id, from.id));
 }
 
@@ -399,7 +396,7 @@ export async function withUser(locale: Locale, me: User, to: User): Promise<DmWi
     why,
     blocked,
     request: !visible && opens === "request",
-    human: await firstContact(me, to),
+    human: await firstContact(me, to, t),
   };
 }
 
@@ -458,12 +455,13 @@ export async function read(me: User, threadId: unknown, upTo: unknown): Promise<
   // only as far as the browser has shown: a message that lands meanwhile stays unread
   const top = Math.min(repo.seenUpTo(upTo), await repo.topMessageId(t.id));
   const read = await repo.markRead(t.id, s, top);
+  const counts = await dmCounts(me.id);
   if (read !== null && read > (s === "lo" ? t.loRead : t.hiRead)) {
     // no read receipts for requests
     if (t.status === "active") emit(otherId(t, me.id), { t: "dm-read", threadId: t.id, seen: read });
-    emit(me.id, { t: "dm-counts", counts: await dmCounts(me.id) });
+    emit(me.id, { t: "dm-counts", counts });
   }
-  return { ok: true, counts: await dmCounts(me.id) };
+  return { ok: true, counts };
 }
 
 export async function accept(me: User, threadId: unknown): Promise<DmAccepted> {

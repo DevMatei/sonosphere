@@ -240,11 +240,18 @@ export default function MdEditor({
 
   // the toolbar formats the caret is sitting in, as a "|"-joined list of tool keys
   const [on, setOn] = useState("");
+  const lastOn = useRef("");
+  const updateToolbar = useCallback((next: string) => {
+    if (next === lastOn.current) return;
+    lastOn.current = next;
+    setOn(next);
+  }, []);
   const scan = useCallback(() => {
     const el = ref.current;
+    if (!el || document.activeElement !== el) return;
     const s = window.getSelection();
-    if (!el || !s || !s.rangeCount || !el.contains(s.anchorNode) || document.activeElement !== el) {
-      setOn("");
+    if (!s || !s.rangeCount || !el.contains(s.anchorNode)) {
+      updateToolbar("");
       return;
     }
     const found = new Set<string>();
@@ -264,8 +271,8 @@ export default function MdEditor({
         if (n instanceof Element) note(n);
       }
     }
-    setOn([...found].sort().join("|"));
-  }, []);
+    updateToolbar([...found].sort().join("|"));
+  }, [updateToolbar]);
   useEffect(() => {
     document.addEventListener("selectionchange", scan);
     return () => document.removeEventListener("selectionchange", scan);
@@ -487,6 +494,8 @@ export default function MdEditor({
         suppressContentEditableWarning
         style={{ minHeight: `calc(${rows} * 1.6em + 22px)` }}
         onInput={onInput}
+        onFocus={scan}
+        onBlur={() => updateToolbar("")}
         onKeyDown={onKeyDown}
         onCompositionStart={() => {
           clearTimeout(highlightTimer.current);

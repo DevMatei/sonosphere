@@ -1,23 +1,42 @@
 import { fullTitle, titles } from "../shared/titles";
-import { createContext, startTransition, useContext, useDeferredValue, useEffect, useReducer, useRef } from "react";
+import {
+  createContext,
+  startTransition,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useReducer,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+  useSyncExternalStore,
+} from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
+import type { ProfileSaved } from "../shared/account";
 import type { DmClientMessage, DmEvent } from "../shared/dm";
 import type { Me } from "../shared/auth";
-import type { ListenMessage, ListeningEvent } from "../shared/live";
+import type {
+  FollowingListeningEvent,
+  ListenFollowingMessage,
+  ListenMessage,
+  ListeningEvent,
+  SelfNowPlayingEvent,
+} from "../shared/live";
 import type { NotificationEvent } from "../shared/notifications";
 export type { Ok, Me } from "../shared/auth";
 import { locale, t } from "./i18n";
 
-type ApiOptions = {
+type ApiOptions<T> = {
   method?: string;
   body?: unknown;
   raw?: BodyInit;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  decode?: (response: Response) => Promise<T>;
 };
 
 /** `T` is the reply type from shared/; use `Ok` for plain acknowledgements. */
-export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+export async function api<T>(path: string, opts: ApiOptions<T> = {}): Promise<T> {
   const hasJson = opts.body !== undefined;
   const res = await fetch("/api" + path, {
     method: opts.method || (hasJson || opts.raw ? "POST" : "GET"),
@@ -29,6 +48,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   if (res.status === 204) return undefined as T;
   let data: unknown;
   try {
+    if (res.ok && opts.decode) return await opts.decode(res);
     const type = res.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
     if (type !== "application/json" && !type?.endsWith("+json")) throw new Error("Expected JSON");
     data = await res.json();
@@ -76,6 +96,7 @@ type Entry = {
   listeningName?: string;
   refreshOnNowPlaying?: boolean;
   prefetched?: boolean;
+  retryEarlyMissing?: boolean;
 };
 const cache = new Map<string, Entry>();
 const listeningPaths = /^\/user(?:\/details|\/recent|\/top|\/report|\/library\/artist)?$/;
@@ -188,7 +209,13 @@ const FRESHNESS = { live: 20_000, feed: 60_000, page: 5 * 60_000 };
 
 function freshness(path: string): number {
   const endpoint = path.split("?", 1)[0];
-  if (endpoint === "/me" || endpoint === "/notifications" || endpoint.startsWith("/messages")) return FRESHNESS.live;
+  if (
+    endpoint === "/me" ||
+    endpoint === "/notifications" ||
+    endpoint === "/home/friends" ||
+    endpoint.startsWith("/messages")
+  )
+    return FRESHNESS.live;
   if (endpoint === "/home" || endpoint.startsWith("/feed") || endpoint.startsWith("/user")) return FRESHNESS.feed;
   return FRESHNESS.page;
 }
@@ -309,12 +336,40 @@ export function invalidate(path: string) {
   else dropCached(path);
 }
 
+export function invalidateMatching(matches: (path: string) => boolean) {
+  for (const path of cache.keys()) if (matches(path)) invalidate(path);
+}
+
+export function invalidateProfile(username: string) {
+  const name = username.toLowerCase();
+  for (const path of cache.keys()) {
+    const [endpoint, query] = path.split("?", 2);
+    if (
+      endpoint === "/me" ||
+      ((endpoint === "/user" || endpoint === "/user/appearance") &&
+        new URLSearchParams(query).get("name")?.toLowerCase() === name)
+    )
+      invalidate(path);
+  }
+}
+
 /** Read a cached GET. `T` is the reply type from shared/. */
-export function useApi<T>(path: string | null) {
+export function useApi<T>(path: string | null, alongside?: string) {
   const shown = useDeferredValue(path);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const entry = shown ? cache.get(shown) : undefined;
-  if (shown && (!entry || (entry.data === undefined && entry.error === undefined))) throw load(shown).promise;
+  if (entry?.retryEarlyMissing && entry.error?.status === 404) {
+    entry.retryEarlyMissing = false;
+    entry.error = undefined;
+  }
+  if (shown && (!entry || (entry.data === undefined && entry.error === undefined))) {
+    const request = load(shown).promise;
+    if (shown === path && alongside && !cache.has(alongside)) {
+      // A related endpoint can return 404 while the primary request is still importing the entity.
+      load(alongside).retryEarlyMissing = true;
+    }
+    throw request;
+  }
   useEffect(() => {
     if (!shown) return;
     // The entry may have been evicted (e.g. by invalidateAll or refreshListening)
@@ -356,9 +411,23 @@ export function useApi<T>(path: string | null) {
   };
 }
 
-type Auth = { me: Me | null; setMe: (m: Me | null) => void; refresh: () => void };
+type Auth = {
+  me: Me | null;
+  setMe: Dispatch<SetStateAction<Me | null>>;
+  refresh: () => void;
+};
 export const AuthContext = createContext<Auth>({ me: null, setMe: () => {}, refresh: () => {} });
 export const useAuth = () => useContext(AuthContext);
+
+export function mergeProfile(viewer: Me | null, user: ProfileSaved["user"]) {
+  return (current: Me | null) =>
+    current &&
+    current.id === user.id &&
+    current.id === viewer?.id &&
+    current.impersonating?.by === viewer.impersonating?.by
+      ? { ...current, ...user }
+      : current;
+}
 
 export { enc, dec, artistUrl, albumUrl, trackUrl, userUrl, tagUrl } from "../shared/paths";
 export const { artistTitle, journalTitle, releaseTitle, searchTitle, tagTitle, TITLES, userTitle } = titles(
@@ -485,8 +554,13 @@ export function useTitle(title: string | null | undefined) {
 }
 
 // One WebSocket per tab while signed in or viewing listening data.
-export type LiveEvent = DmEvent | ListeningEvent | NotificationEvent | { t: "open"; again: boolean };
-type Outgoing = DmClientMessage | ListenMessage | { t: "ping" };
+export type LiveEvent =
+  | DmEvent
+  | ListeningEvent
+  | FollowingListeningEvent
+  | NotificationEvent
+  | { t: "open"; again: boolean };
+type Outgoing = DmClientMessage | ListenMessage | ListenFollowingMessage | { t: "ping" };
 const liveListeners = new Set<(e: LiveEvent) => void>();
 let sock: WebSocket | null = null;
 let liveWanted = false;
@@ -496,6 +570,32 @@ let liveTimer: ReturnType<typeof setTimeout> | undefined;
 let livePing: ReturnType<typeof setInterval> | undefined;
 let subscriptionTimer: ReturnType<typeof setTimeout> | undefined;
 let listeningNames: string[] = [];
+let selfNowPlaying: SelfNowPlayingEvent | null = null;
+let nowPlayingTimer: ReturnType<typeof setTimeout> | undefined;
+const nowPlayingListeners = new Set<() => void>();
+
+function setSelfNowPlaying(event: SelfNowPlayingEvent | null) {
+  clearTimeout(nowPlayingTimer);
+  const remaining = event?.expiresAt ? event.expiresAt * 1000 - Date.now() : 0;
+  selfNowPlaying = remaining > 0 ? event : null;
+  if (remaining > 0) nowPlayingTimer = setTimeout(() => setSelfNowPlaying(null), remaining);
+  for (const listener of nowPlayingListeners) listener();
+}
+
+function subscribeNowPlaying(listener: () => void) {
+  nowPlayingListeners.add(listener);
+  return () => {
+    nowPlayingListeners.delete(listener);
+  };
+}
+
+export function useSelfNowPlaying(userId: number) {
+  return useSyncExternalStore(
+    subscribeNowPlaying,
+    () => selfNowPlaying?.userId === userId && (selfNowPlaying.expiresAt ?? 0) * 1000 > Date.now()
+  );
+}
+let followingListeningSubscribers = 0;
 
 function scheduleSubscriptions() {
   clearTimeout(subscriptionTimer);
@@ -576,6 +676,7 @@ function liveOpen() {
     const again = liveTries > 0;
     liveTries = 0;
     liveSend({ t: "listen", names: listeningNames });
+    if (followingListeningSubscribers) liveSend({ t: "listen-following", on: true });
     liveEmit({ t: "open", again });
   };
   s.onmessage = (ev) => {
@@ -587,6 +688,17 @@ function liveOpen() {
       return;
     }
     if (m && typeof m === "object" && "t" in m && typeof m.t === "string") {
+      if (m.t === "self-now-playing") {
+        if (
+          liveIdentity &&
+          "userId" in m &&
+          m.userId === liveIdentity &&
+          "expiresAt" in m &&
+          (m.expiresAt === null || (typeof m.expiresAt === "number" && Number.isSafeInteger(m.expiresAt)))
+        )
+          setSelfNowPlaying({ t: m.t, userId: liveIdentity, expiresAt: m.expiresAt });
+        return;
+      }
       if (
         m.t === "listening" &&
         "name" in m &&
@@ -612,6 +724,7 @@ export function liveConnect(on: boolean, identity = 0) {
     const previous = sock;
     sock = null;
     previous?.close();
+    setSelfNowPlaying(null);
   }
   liveWanted = on;
   liveIdentity = identity;
@@ -630,6 +743,18 @@ export function useLive(fn: (e: LiveEvent) => void) {
     liveListeners.add(l);
     return () => {
       liveListeners.delete(l);
+    };
+  }, []);
+}
+
+export function useFollowingListening(refresh: () => void) {
+  useLive((event) => {
+    if (event.t === "following-listening") refresh();
+  });
+  useEffect(() => {
+    if (++followingListeningSubscribers === 1) liveSend({ t: "listen-following", on: true });
+    return () => {
+      if (--followingListeningSubscribers === 0) liveSend({ t: "listen-following", on: false });
     };
   }, []);
 }

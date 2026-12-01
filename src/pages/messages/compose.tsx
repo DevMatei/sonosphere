@@ -51,6 +51,7 @@ function FoundPeople({
       </li>
     );
   }
+  if (q.loading) return <SearchingPeople />;
   const users = (q.data?.users ?? []).filter((u) => !skip.has(u.id));
   if (!hasLocal && !users.length) {
     return (
@@ -93,7 +94,7 @@ export function Compose() {
   const skip = new Set([me!.id, ...picked.map((u) => u.id)]);
   const query = find.trim();
   const searchAll = !!query && !picked.length;
-  const needle = (picked.length ? term : query).toLowerCase();
+  const needle = query.toLowerCase();
   const local = d.users.filter(
     (u) =>
       !skip.has(u.id) &&
@@ -224,7 +225,7 @@ export function Compose() {
           </ul>
         )}
         {picked.length > 0 && needle && !local.length && (
-          <p className="muted small">{t("messages.noMatch", { query: term })}</p>
+          <p className="muted small">{t("messages.noMatch", { query })}</p>
         )}
       </div>
     </>

@@ -409,25 +409,20 @@ test("the friends feed puts now-playing listeners first, then recent plays", asy
   expect(state.calls).toEqual(["openFollowees:7", "friendPlays:2,3,4"]);
 });
 
-test("the friends feed is reused per viewer for half a minute", async () => {
-  state.user = { ...member, id: 8 } as Viewer;
-  state.actor = state.user;
+test("the friends feed returns fresh activity and follow data on each refresh", async () => {
   state.openFollowees = [{ id: 2, username: "older" }] as PublicUser[];
   state.friendPlays = new Map<number, FriendPlay>([
     [2, { nowPlaying: false, track: { title: "Recent", artist: "A", playedAt: 50 } }],
   ]);
 
-  await request("/api/home/friends");
-  await request("/api/home/friends");
-  expect(state.calls.filter((call) => call.startsWith("openFollowees:"))).toHaveLength(1);
+  const loadFeed = async () => (await request("/api/home/friends")).json();
+  expect(await loadFeed()).toMatchObject({ items: [{ user: { id: 2 }, nowPlaying: false }] });
 
-  setSystemTime(new Date(Date.now() + 31_000));
-  try {
-    await request("/api/home/friends");
-  } finally {
-    setSystemTime();
-  }
-  expect(state.calls.filter((call) => call.startsWith("openFollowees:"))).toHaveLength(2);
+  state.friendPlays.set(2, { nowPlaying: true, track: { title: "New", artist: "B" } });
+  expect(await loadFeed()).toMatchObject({ items: [{ user: { id: 2 }, nowPlaying: true, track: { title: "New" } }] });
+
+  state.openFollowees = [];
+  expect(await loadFeed()).toEqual({ items: [] });
 });
 
 test("the home page falls back to all time when the week is quiet", async () => {

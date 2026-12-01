@@ -61,7 +61,7 @@ export async function journalRows(f: ContentFilter, pg: Page) {
       .select({
         id: journals.id,
         title: journals.title,
-        body: sql<string>`left(${journals.body}, 281)`,
+        body: sql<string>`left(${journals.body}, 281)`.as("body"),
         author: users.username,
         createdAt: journals.createdAt,
         updatedAt: journals.updatedAt,

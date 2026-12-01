@@ -5,6 +5,7 @@ import { ChevLeftIcon } from "../../icons";
 import { t } from "../../i18n";
 import { Button, Input, useConfirm } from "../../kit";
 import { api, invalidateAll, mutate, useApi, useAuth, useLive, userUrl } from "../../lib";
+import { updateUnreadCounts } from "../../unread";
 import { Avatar, useAction } from "../../ui/base";
 import { ReportButton } from "../../ui/shoutbox";
 import { UserLabels } from "../../ui/user-labels";
@@ -28,6 +29,7 @@ import {
   Older,
   moreButton,
   useMarkRead,
+  JumpToLatest,
   useMessagePane,
   useTypingScroll,
 } from "./shared";
@@ -76,7 +78,7 @@ function GroupTyping({ id, scroller }: { id: number; scroller: RefObject<HTMLDiv
 export function GroupConversation({ id }: { id: number }) {
   const path = groupPath(id);
   const q = useApi<DmGroupPage>(path);
-  const { me, setMe } = useAuth();
+  const { me } = useAuth();
   const nav = useNavigate();
   const [info, setInfo] = useState(false);
   const [picked, setPicked] = useState(0);
@@ -87,7 +89,10 @@ export function GroupConversation({ id }: { id: number }) {
   const g = d?.group;
   const myId = me!.id;
   const members = g?.members;
-  const { scroller, older, loadOlder, lastId } = useMessagePane<DmGroupMessage, DmGroupPage>(path, d);
+  const { scroller, older, olderFailed, loadOlder, lastId, unseen, onScroll, jumpToLatest } = useMessagePane<
+    DmGroupMessage,
+    DmGroupPage
+  >(path, d, myId);
 
   useLive((e) => {
     if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
@@ -139,7 +144,7 @@ export function GroupConversation({ id }: { id: number }) {
     mutate<DmGroupPage>(path, (x) => ({ ...x, group: { ...x.group, unread: 0 } }));
     mutate<ListReply>(INBOX, (x) => ({ ...x, groups: x.groups.map((i) => (i.id === id ? { ...i, unread: 0 } : i)) }));
     api<DmDone>(`${path}/read`, { body: { upTo: lastId } })
-      .then((r) => setMe({ ...me!, dm: r.counts }))
+      .then((r) => updateUnreadCounts(me!.id, { dm: r.counts }))
       // the unread marks were cleared before asking; a failure puts them back
       .catch(invalidateAll);
   });
@@ -187,8 +192,8 @@ export function GroupConversation({ id }: { id: number }) {
           <GroupInfo key={d.group.id} d={d} onDone={() => setInfo(false)} />
         </div>
       ) : (
-        <div className="dm-scroll" ref={scroller}>
-          <Older more={d.more} older={older} loadOlder={loadOlder} />
+        <div className="dm-scroll" ref={scroller} onScroll={onScroll}>
+          <Older more={d.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
           {!d.more && (
             <p className="dm-start muted small">
               {g.title ? t("messages.startOfGroup", { title: g.title }) : t("messages.startOfThisGroup")}
@@ -248,6 +253,7 @@ export function GroupConversation({ id }: { id: number }) {
           <GroupTyping id={id} scroller={scroller} />
         </div>
       )}
+      {!info && <JumpToLatest show={unseen} onJump={jumpToLatest} />}
       {d.can ? (
         <Activity mode={info ? "hidden" : "visible"}>
           <Composer
@@ -267,7 +273,7 @@ export function GroupConversation({ id }: { id: number }) {
 }
 
 function GroupInfo({ d, onDone }: { d: DmGroupPage; onDone: () => void }) {
-  const { me, setMe } = useAuth();
+  const { me } = useAuth();
   const nav = useNavigate();
   const confirm = useConfirm();
   const act = useAction();
@@ -300,7 +306,7 @@ function GroupInfo({ d, onDone }: { d: DmGroupPage; onDone: () => void }) {
       danger: true,
       run: async () => {
         const r = await api<DmDone>(`${path}/leave`, { body: {} });
-        setMe({ ...me!, dm: r.counts });
+        updateUnreadCounts(me!.id, { dm: r.counts });
         applyDmEvent({ t: "dm-group-gone", groupId: g.id });
         nav("/messages", { replace: true });
       },

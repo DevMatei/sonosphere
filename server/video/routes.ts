@@ -11,9 +11,12 @@ router.get<VideoLookup>("/api/video", async (c) => {
   const artist = clean(c.q.get("artist") || "");
   const track = clean(c.q.get("track") || "");
   if (!artist || !track) bad("artistAndTrackRequiredLower");
+  const mode = c.q.get("mode");
   // only lookups that reach YouTube count, since they spend its quota
   const fetches = c.user ? `video:${c.user.id}` : `video-ip:${ipOf(c.req)}`;
-  return { videoIds: await videosFor(artist, track, () => limit(fetches, c.user ? 120 : 30, 3600)) };
+  return videosFor(artist, track, mode === "cache" || mode === "prefetch" ? mode : "play", () =>
+    limit(fetches, c.user ? 120 : 30, 3600)
+  );
 });
 
 const VIDEO_ID = /^[\w-]{11}$/;

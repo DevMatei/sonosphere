@@ -17,6 +17,7 @@ import { sql } from "drizzle-orm";
 import type { PresenceDetails, PresenceImage, PresenceLayout } from "../../shared/discord";
 import type { ImportRow } from "../../shared/imports";
 import type { UsernameFont } from "../../shared/username-fonts";
+import { imageTextRefs } from "./image-refs";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 const big = (name: string) => bigint(name, { mode: "number" });
@@ -113,6 +114,7 @@ export const users = pgTable(
   },
   (table) => [
     index("users_username_trgm").using("gin", table.usernameNorm.op("gin_trgm_ops")),
+    index("users_about_image_refs").using("gin", imageTextRefs(table.about)),
     index("users_realname_trgm").using("gin", sql`lower(${table.realname}) gin_trgm_ops`),
     index("users_about_trgm").using("gin", table.about.op("gin_trgm_ops")),
     index("users_country_code")
@@ -665,8 +667,11 @@ export const taggings = pgTable(
   (table) => [
     index("taggings_tag").on(table.tagId, table.itemType),
     index("taggings_item").on(table.itemType, table.itemId),
-    index("taggings_user_tag").on(table.userId, table.tagId),
+    index("taggings_user_tag").on(table.userId, table.tagId, table.createdAt.desc(), table.itemType, table.itemId),
     index("taggings_user_item").on(table.userId, table.itemType, table.itemId),
+    index("taggings_user_recent")
+      .on(table.userId, table.createdAt.desc(), table.tagId.desc())
+      .where(sql`${table.userId} IS NOT NULL`),
     uniqueIndex("taggings_unique").on(sql`COALESCE(${table.userId}, 0)`, table.tagId, table.itemType, table.itemId),
     ...kindIndexes("taggings", { artist: table.artistRef, album: table.albumRef, track: table.trackRef }),
   ]
@@ -1063,16 +1068,24 @@ export const relayMirrors = pgTable(
 );
 
 // Accounts start on probation and leave it once they have earned enough trust. Without a cleared row an account is on probation.
-export const userTrust = pgTable("user_trust", {
-  userId: integer("user_id")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  score: integer().default(0).notNull(),
-  checkedAt: integer("checked_at"),
-  clearedAt: integer("cleared_at"),
-  clearedBy: integer("cleared_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
-  held: boolean().default(false).notNull(),
-});
+export const userTrust = pgTable(
+  "user_trust",
+  {
+    userId: integer("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    score: integer().default(0).notNull(),
+    checkedAt: integer("checked_at"),
+    clearedAt: integer("cleared_at"),
+    clearedBy: integer("cleared_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    held: boolean().default(false).notNull(),
+  },
+  (table) => [
+    index("user_trust_probation_due")
+      .on(table.checkedAt, table.userId)
+      .where(sql`${table.checkedAt} is not null and ${table.clearedAt} is null and not ${table.held}`),
+  ]
+);
 
 export const blocks = pgTable(
   "blocks",
@@ -1151,6 +1164,7 @@ export const changelogPosts = pgTable(
   (table) => [
     index("changelog_posts_time").on(table.createdAt, table.id),
     index("changelog_posts_body_trgm").using("gin", table.body.op("gin_trgm_ops")),
+    index("changelog_posts_body_image_refs").using("gin", imageTextRefs(table.body)),
   ]
 );
 
@@ -1327,6 +1341,8 @@ export const dmThreads = pgTable(
   (table) => [
     index("dm_threads_hi").on(table.userHi, table.lastAt),
     index("dm_threads_lo").on(table.userLo, table.lastAt),
+    index("dm_threads_request_hi").on(table.userHi, table.lastAt).where(sql`${table.status} = 'request'`),
+    index("dm_threads_request_lo").on(table.userLo, table.lastAt).where(sql`${table.status} = 'request'`),
     index("dm_threads_requester").on(table.requesterId, table.createdAt),
     unique().on(table.userLo, table.userHi),
   ]

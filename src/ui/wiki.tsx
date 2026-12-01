@@ -8,7 +8,7 @@ import { api, date, qs, useApi, useAuth, userUrl, type ApiError } from "../lib";
 import { Empty, Async, useAction } from "./base";
 import { ReportButton } from "./shoutbox";
 import type { ItemType } from "../../shared/catalog";
-import type { WikiHistory, WikiSaved, WikiVersion } from "../../shared/wiki";
+import type { WikiHistory, WikiRevision, WikiSaved, WikiVersion } from "../../shared/wiki";
 
 export function WikiSummary({
   wiki,
@@ -49,10 +49,12 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
   const [text, setText] = useState("");
   const [base, setBase] = useState(0);
   const [shown, setShown] = useState<number | null>(null);
+  const [revision, setRevision] = useState<WikiRevision | null>(null);
   // pages of history beyond the first, newest first
   const [older, setOlder] = useState<WikiHistory | null>(null);
   const act = useAction();
   const more = useAction();
+  const view = useAction();
   return (
     <Async q={q}>
       {(first) => {
@@ -63,7 +65,15 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
             const page = await api<WikiHistory>(`/wiki${qs({ type, id, before: versions.at(-1)!.version })}`);
             setOlder({ ...page, versions: [...(older?.versions ?? []), ...page.versions] });
           });
-        const current = versions.find((v) => v.version === shown) ?? versions[0];
+        const selected = versions.find((v) => v.version === shown) ?? versions[0];
+        const current = selected?.id === revision?.id && revision ? revision : selected;
+        const show = (v: WikiHistory["versions"][number]) =>
+          view.run(async () => {
+            if (v.truncated && revision?.id !== v.id) {
+              setRevision(await api<WikiRevision>(`/wiki/revision${qs({ type, id, version: v.version })}`));
+            }
+            setShown(v.version);
+          });
         const save = (e: FormEvent) => {
           e.preventDefault();
           act.run(async () => {
@@ -160,7 +170,11 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
                 <ul className="plain">
                   {versions.map((v) => (
                     <li key={v.id}>
-                      <Button kind={"link" + (v === current ? " on" : "")} onClick={() => setShown(v.version)}>
+                      <Button
+                        kind={"link" + (v === selected ? " on" : "")}
+                        disabled={view.busy}
+                        onClick={() => show(v)}
+                      >
                         {t("music.version", { version: v.version })}
                       </Button>{" "}
                       <span className="muted small">
@@ -178,6 +192,7 @@ export function WikiPage({ type, id, title }: { type: ItemType; id: number; titl
                 </Button>
               )}
               {more.note}
+              {view.note}
             </aside>
           </div>
         );

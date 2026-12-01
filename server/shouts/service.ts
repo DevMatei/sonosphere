@@ -10,13 +10,13 @@ import * as repo from "./repo";
 
 export type ShoutTarget = Item | { type: "image"; row: { id: number } };
 
-export function ownerOf(it: ShoutTarget): number | null {
+export function ownerOf(it: repo.ShoutWall): number | null {
   if (it.type === "user") return it.row.id;
   if (it.type === "journal") return it.row.userId;
   return null;
 }
 
-export const wallOpen = (it: ShoutTarget): boolean => it.type !== "user" || it.row.shoutsEnabled;
+export const wallOpen = (it: repo.ShoutWall): boolean => it.type !== "user" || it.row.shoutsEnabled;
 
 async function bodyOf(text: unknown): Promise<string> {
   const body = String(text || "").trim();

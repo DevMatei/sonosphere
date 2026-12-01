@@ -18,9 +18,18 @@ mock.module("./repo", () => ({
 
 const { saveSettings, setting, settings } = await import("./settings");
 
-beforeEach(() => {
+beforeEach(async () => {
+  await saveSettings({});
   state.rows = [];
   state.saved = [];
+});
+
+test("settings reuses a read until a save invalidates it", async () => {
+  expect(await setting("maxShoutLength")).toBe(1000);
+  state.rows = [{ key: "maxShoutLength", value: "500" }];
+  expect(await setting("maxShoutLength")).toBe(1000);
+  await saveSettings({ maxShoutLength: 500 });
+  expect(await setting("maxShoutLength")).toBe(500);
 });
 
 test("an empty store uses the documented defaults", async () => {

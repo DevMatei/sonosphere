@@ -1,3 +1,4 @@
+import onboardingCss from "./onboarding.css" with { type: "text" };
 import { lazy, Suspense, useLayoutEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { t } from "../i18n";
@@ -50,6 +51,10 @@ export function Onboarding() {
 
   const go = (next: Step) => {
     if (leaving) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setStep(next);
+      return;
+    }
     setLeaving(true);
     window.setTimeout(() => {
       setStep(next);
@@ -90,6 +95,9 @@ export function Onboarding() {
   const at = order.indexOf(step);
   return (
     <div className="ob" data-step={step} style={{ top }}>
+      <style href="onboarding" precedence="route">
+        {onboardingCss}
+      </style>
       <Sky />
       <System step={step} />
       {step !== "import" && (

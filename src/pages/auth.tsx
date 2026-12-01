@@ -1,113 +1,15 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Button, Input, Modal } from "../kit";
+import { useId, useState, type ChangeEvent, type FormEvent } from "react";
+import { Button, Input } from "../kit";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api, qs, TITLES, useApi, useAuth, useTitle } from "../lib";
 import { useAction } from "../ui/base";
-import { safeNext, type AuthConfig, type OAuthCreated, type OAuthPending, type Ok } from "../../shared/auth";
+import { safeNext, type AuthConfig, type OAuthCreated, type OAuthPending } from "../../shared/auth";
 import { oauthError as oauthErrorText, OAuthButtons } from "../ui/oauth";
 import { t, tx } from "../i18n";
 import { TotpChallenge } from "../ui/totp";
+import { useTurnstile } from "../ui/turnstile";
 import type { LoginResult } from "../../shared/totp";
-
-type Turnstile = {
-  render: (el: HTMLElement, o: Record<string, unknown>) => string;
-  reset: (id: string) => void;
-  remove: (id: string) => void;
-};
-
-let script: Promise<Turnstile> | null = null;
-
-const loadTurnstile = () =>
-  (script ??= new Promise<Turnstile>((ok, no) => {
-    const s = document.createElement("script");
-    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    s.async = true;
-    s.onload = () => {
-      const turnstile = (window as unknown as { turnstile?: Turnstile }).turnstile;
-      if (turnstile) ok(turnstile);
-      else no(new Error("no turnstile"));
-    };
-    s.onerror = () => {
-      script = null;
-      no(new Error("Turnstile did not load"));
-    };
-    document.head.append(s);
-  }));
-
-export function useTurnstile(action: string) {
-  const { data } = useApi<AuthConfig>("/auth/config");
-  const key = data?.turnstile ?? null;
-  const [pending, setPending] = useState<{ ok: (token: string) => void; no: (e: Error) => void } | null>(null);
-
-  const check = () => (key ? new Promise<string>((ok, no) => setPending({ ok, no })) : Promise.resolve(""));
-
-  const solved = (token: string) => {
-    setPending(null);
-    pending?.ok(token);
-  };
-  const dismissed = () => {
-    setPending(null);
-    pending?.no(new Error(t("auth.robotRequired")));
-  };
-
-  const view =
-    key && pending ? <HumanCheck sitekey={key} action={action} onToken={solved} onClose={dismissed} /> : null;
-
-  return { check, view };
-}
-
-function HumanCheck({
-  sitekey,
-  action,
-  onToken,
-  onClose,
-}: {
-  sitekey: string;
-  action: string;
-  onToken: (token: string) => void;
-  onClose: () => void;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let gone = false;
-    let widget: { t: Turnstile; id: string } | null = null;
-    loadTurnstile().then(
-      (turnstile) => {
-        if (gone || !box.current) return;
-        const theme = document.documentElement.dataset.theme;
-        const id = turnstile.render(box.current, {
-          sitekey,
-          action,
-          size: "flexible",
-          theme: theme === "dark" || theme === "light" ? theme : "auto",
-          callback: onToken,
-          "error-callback": () => setFailed(true),
-        });
-        widget = { t: turnstile, id };
-      },
-      () => setFailed(true)
-    );
-    return () => {
-      gone = true;
-      if (widget) widget.t.remove(widget.id);
-    };
-  }, []);
-
-  return (
-    <Modal title={t("auth.robotRequired")} onClose={onClose} width={380}>
-      <div className="turnstile human-check">
-        <div ref={box} />
-        {failed && (
-          <p className="form-error" role="alert">
-            {t("auth.robotFailed")}
-          </p>
-        )}
-      </div>
-    </Modal>
-  );
-}
+import { fitsUsername } from "../../shared/users";
 
 function Agreement() {
   return (
@@ -140,6 +42,7 @@ export function AuthPage({ mode }: { mode: "login" | "join" }) {
   const config = useApi<AuthConfig>("/auth/config").data;
   const oauthError = oauthErrorText(sp.get("oauth"));
   const login = mode === "login";
+  const rulesId = useId();
   useTitle(login ? TITLES.login : TITLES.join);
   if (me) return <Navigate to={next} replace />;
 
@@ -148,6 +51,7 @@ export function AuthPage({ mode }: { mode: "login" | "join" }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     act.run(async () => {
+      if (!login && !fitsUsername(f.username)) throw new Error(t("auth.usernameRules"));
       const turnstile = await robot.check();
       const r = await api<LoginResult>(`/auth/${login ? "login" : "signup"}`, { body: { ...f, turnstile, next } });
       if ("twoFactor" in r) {
@@ -192,8 +96,14 @@ export function AuthPage({ mode }: { mode: "login" | "join" }) {
             required
             autoFocus
             maxLength={login ? 200 : 15}
+            aria-describedby={login ? undefined : rulesId}
           />
         </label>
+        {!login && (
+          <p id={rulesId} className="muted small">
+            {t("auth.usernameRules")}
+          </p>
+        )}
         {!login && (
           <label>
             {t("auth.email")}
@@ -308,185 +218,6 @@ export function OAuthJoinPage() {
     <div className="wrap page narrow">
       <h1 className="page-title">{t("auth.joinSonosphere")}</h1>
       {body}
-    </div>
-  );
-}
-
-export function ForgotPage() {
-  const [email, setEmail] = useState("");
-  const [sent, setSent] = useState("");
-  const act = useAction();
-  const robot = useTurnstile("forgot");
-  useTitle(TITLES.forgot);
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    act.run(async () => {
-      const turnstile = await robot.check();
-      await api<Ok>("/auth/forgot", { body: { email, turnstile } });
-      setSent(email);
-    });
-  };
-
-  return (
-    <div className="wrap page narrow">
-      <h1 className="page-title">{t("auth.resetTitle")}</h1>
-      {sent ? (
-        <div className="card form">
-          <p>{tx("auth.resetSent", { email: <strong>{sent}</strong> })}</p>
-          <p className="muted small">{t("auth.resetSpam")}</p>
-        </div>
-      ) : (
-        <form className="form card" onSubmit={submit}>
-          <p>{t("auth.resetIntro")}</p>
-          <label>
-            {t("auth.email")}
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              required
-              autoFocus
-            />
-          </label>
-          {robot.view}
-          {act.note}
-          <Button kind="btn" loading={act.busy}>
-            {t("auth.sendResetLink")}
-          </Button>
-        </form>
-      )}
-      <p>
-        <Link to="/login">{t("auth.backToLogIn")}</Link>
-      </p>
-    </div>
-  );
-}
-
-export function ResetPage() {
-  const [sp] = useSearchParams();
-  const token = sp.get("token") || "";
-  const { setMe } = useAuth();
-  const nav = useNavigate();
-  const [pw, setPw] = useState("");
-  const [twoFactor, setTwoFactor] = useState(false);
-  const act = useAction();
-  useTitle(TITLES.reset);
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    act.run(async () => {
-      const r = await api<LoginResult>("/auth/reset", { body: { token, password: pw } });
-      if ("twoFactor" in r) {
-        setPw("");
-        setTwoFactor(true);
-        return;
-      }
-      setMe(r.user);
-      nav("/");
-    });
-  };
-
-  if (twoFactor)
-    return (
-      <div className="wrap page narrow">
-        <TotpChallenge
-          onLogin={(r) => {
-            setMe(r.user);
-            nav(r.next);
-          }}
-        />
-      </div>
-    );
-
-  return (
-    <div className="wrap page narrow">
-      <h1 className="page-title">{t("auth.newPasswordTitle")}</h1>
-      {token ? (
-        <form className="form card" onSubmit={submit}>
-          <label>
-            {t("auth.newPassword")}
-            <Input
-              type="password"
-              value={pw}
-              onChange={(e) => setPw(e.target.value)}
-              autoComplete="new-password"
-              required
-              minLength={8}
-              autoFocus
-            />
-          </label>
-          <p className="muted small">{t("auth.newPasswordHint")}</p>
-          {act.note}
-          <Button kind="btn" loading={act.busy}>
-            {t("auth.savePassword")}
-          </Button>
-        </form>
-      ) : (
-        <div className="card form">
-          <p>{tx("auth.resetMissingCode", { link: <Link to="/forgot">{t("auth.askForNewOne")}</Link> })}</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function VerifyPage() {
-  const [approvalPending, setApprovalPending] = useState(false);
-  const [sp] = useSearchParams();
-  const token = sp.get("token") || "";
-  const { me, refresh } = useAuth();
-  const [state, setState] = useState<"working" | "done" | string>(token ? "working" : t("auth.verifyMissingCode"));
-  useTitle(TITLES.verify);
-  const started = useRef(false);
-
-  useEffect(() => {
-    if (!token || started.current) return;
-    started.current = true;
-    api<Ok & { approvalPending: boolean }>("/auth/verify", { body: { token } }).then(
-      (result) => {
-        setApprovalPending(result.approvalPending);
-        setState("done");
-        refresh();
-      },
-      (e) => setState(e instanceof Error ? e.message : String(e))
-    );
-  }, [token]);
-
-  let body;
-  if (state === "working") {
-    body = <p>{t("auth.confirming")}</p>;
-  } else if (state === "done") {
-    body = (
-      <>
-        <p>{approvalPending ? t("auth.emailChangeApproved") : t("auth.emailConfirmed")}</p>
-        <p>{me ? <Link to="/">{t("auth.goHome")}</Link> : <Link to="/login">{t("auth.logIn")}</Link>}</p>
-      </>
-    );
-  } else {
-    body = (
-      <>
-        <p className="form-error" role="alert">
-          {state}
-        </p>
-        <p>
-          {me ? (
-            tx("auth.sendNewLink", {
-              link: <Link to="/settings/account">{t("auth.accountSettingsLink")}</Link>,
-            })
-          ) : (
-            <Link to="/login">{t("auth.logIn")}</Link>
-          )}
-        </p>
-      </>
-    );
-  }
-
-  return (
-    <div className="wrap page narrow">
-      <h1 className="page-title">{t("auth.confirmEmailTitle")}</h1>
-      <div className="card form">{body}</div>
     </div>
   );
 }

@@ -5,6 +5,10 @@ import type { TagCount } from "./tags";
 import type { ProfileLink } from "./profile-links";
 import type { UserAppearance } from "./username-fonts";
 
+const USERNAME = /^[a-zA-Z][a-zA-Z0-9_-]{0,14}$/;
+
+export const fitsUsername = (name: string, shortest = 3) => USERNAME.test(name) && name.length >= shortest;
+
 export type PublicUser = UserAppearance & {
   id: number;
   username: string;

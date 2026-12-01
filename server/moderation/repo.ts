@@ -15,9 +15,10 @@ import {
   users,
   wikis,
 } from "../db/schema";
-import { reportedMessageTx, softDeleteTx, type Removed } from "../dm/repo";
+import { reportedMessageTx, reportedMessagesTx, softDeleteTx, type Removed } from "../dm/repo";
 import {
   reportedMessageTx as reportedGroupMessageTx,
+  reportedMessagesTx as reportedGroupMessagesTx,
   softDeleteTx as softDeleteGroupTx,
   type GroupRemoved,
 } from "../dm/groups.repo";
@@ -97,7 +98,9 @@ async function pageOfTx(conn: Conn, type: string, id: number): Promise<PageRef |
   return null;
 }
 
-export async function pagesOf(targets: { type: string; id: number }[]): Promise<Map<string, PageRef>> {
+type PageTarget = { type: string; id: number };
+
+export async function pagesOf(targets: PageTarget[], conn: Conn = db): Promise<Map<string, PageRef>> {
   const out = new Map<string, PageRef>();
   const grouped = new Map<string, Set<number>>();
   for (const { type, id } of targets) {
@@ -110,19 +113,19 @@ export async function pagesOf(targets: { type: string; id: number }[]): Promise<
   for (const [type, ids] of grouped) {
     const list = [...ids];
     if (type === "user") {
-      for (const u of await db
+      for (const u of await conn
         .select({ id: users.id, name: users.username })
         .from(users)
         .where(inArray(users.id, list)))
         out.set(key(type, u.id), { label: `${u.name}'s profile`, link: `/user/${encodeURIComponent(u.name)}` });
     } else if (type === "artist") {
-      for (const a of await db
+      for (const a of await conn
         .select({ id: artists.id, name: artists.name })
         .from(artists)
         .where(inArray(artists.id, list)))
         out.set(key(type, a.id), { label: a.name, link: `/music/${urlPart(a.name)}` });
     } else if (type === "album") {
-      for (const a of await db
+      for (const a of await conn
         .select({ id: albums.id, title: albums.title, name: artists.name })
         .from(albums)
         .innerJoin(artists, eq(artists.id, albums.artistId))
@@ -132,7 +135,7 @@ export async function pagesOf(targets: { type: string; id: number }[]): Promise<
           link: `/music/${urlPart(a.name)}/${urlPart(a.title)}`,
         });
     } else if (type === "track") {
-      for (const t of await db
+      for (const t of await conn
         .select({ id: tracks.id, title: tracks.title, name: artists.name })
         .from(tracks)
         .innerJoin(artists, eq(artists.id, tracks.artistId))
@@ -142,22 +145,22 @@ export async function pagesOf(targets: { type: string; id: number }[]): Promise<
           link: `/music/${urlPart(t.name)}/_/${urlPart(t.title)}`,
         });
     } else if (type === "tag") {
-      for (const g of await db.select({ id: tags.id, name: tags.name }).from(tags).where(inArray(tags.id, list)))
+      for (const g of await conn.select({ id: tags.id, name: tags.name }).from(tags).where(inArray(tags.id, list)))
         out.set(key(type, g.id), { label: `the ${g.name} tag`, link: `/tag/${urlPart(g.name)}` });
     } else if (type === "event") {
-      for (const e of await db
+      for (const e of await conn
         .select({ id: events.id, title: events.title })
         .from(events)
         .where(inArray(events.id, list)))
         out.set(key(type, e.id), { label: e.title, link: `/event/${e.id}` });
     } else if (type === "playlist") {
-      for (const p of await db
+      for (const p of await conn
         .select({ id: playlists.id, title: playlists.title })
         .from(playlists)
         .where(inArray(playlists.id, list)))
         out.set(key(type, p.id), { label: `“${p.title}”`, link: `/playlist/${p.id}` });
     } else if (type === "journal") {
-      for (const j of await db
+      for (const j of await conn
         .select({ id: journals.id, title: journals.title, username: users.username })
         .from(journals)
         .innerJoin(users, eq(users.id, journals.userId))
@@ -172,7 +175,7 @@ export async function pagesOf(targets: { type: string; id: number }[]): Promise<
     targets
       .filter(({ type }) => type === "image")
       .map(async ({ type, id }) => {
-        const page = await pageOf(type, id);
+        const page = await pageOfTx(conn, type, id);
         if (page) out.set(key(type, id), page);
       })
   );
@@ -193,121 +196,183 @@ type ReportTarget = {
 };
 
 export async function reportTargetTx(conn: Conn, type: string, id: number): Promise<ReportTarget | null> {
-  const name = async (uid: number | null) => {
-    if (!uid) return null;
-    const [u] = await conn.select({ username: users.username }).from(users).where(eq(users.id, uid));
-    return u?.username ?? null;
-  };
-  if (type === "shout") {
-    const [s] = await conn.select().from(shouts).where(eq(shouts.id, id));
-    // a deleted shout keeps its row with an emptied body
-    if (!s || s.deleted) return null;
-    const page = await pageOfTx(conn, s.targetType, s.targetId);
-    let box = "";
-    if (s.targetType === "user") box = "/shoutbox";
-    else if (s.targetType === "artist") box = "/+shoutbox";
-    return {
-      authorId: s.authorId,
-      author: await name(s.authorId),
-      text: s.body,
-      where: page ? `Shout on ${page.label}` : "Shout",
-      link: page ? page.link + box : null,
-    };
-  }
-  if (type === "wiki") {
-    const [w] = await conn.select().from(wikis).where(eq(wikis.id, id));
-    if (!w) return null;
-    const page = await pageOfTx(conn, w.itemType, w.itemId);
-    return {
-      authorId: w.authorId,
-      author: await name(w.authorId),
-      text: w.content,
-      where: `Wiki for ${page?.label ?? "a deleted page"}, version ${w.version}`,
-      link: page ? `${page.link}/+wiki` : null,
-    };
-  }
-  if (type === "journal") {
-    const [j] = await conn.select().from(journals).where(eq(journals.id, id));
-    if (!j) return null;
-    const page = await pageOfTx(conn, "journal", id);
-    return {
-      authorId: j.userId,
-      author: await name(j.userId),
-      text: `${j.title}\n\n${j.body}`,
-      where: "Journal post",
-      link: page?.link ?? null,
-    };
-  }
-  if (type === "event") {
-    const [e] = await conn.select().from(events).where(eq(events.id, id));
-    if (!e) return null;
-    return {
-      authorId: e.creatorId,
-      author: await name(e.creatorId),
-      text: `${e.title}\n\n${e.description}`,
-      where: "Event",
-      link: `/event/${id}`,
-    };
-  }
-  if (type === "playlist") {
-    const [p] = await conn.select().from(playlists).where(eq(playlists.id, id));
-    if (!p) return null;
-    return {
-      authorId: p.userId,
-      author: await name(p.userId),
-      text: `${p.title}\n\n${p.description}`,
-      where: "Playlist",
-      link: `/playlist/${id}`,
-    };
-  }
-  if (type === "obsession") {
-    const [o] = await conn
-      .select({ userId: obsessions.userId, comment: obsessions.comment, title: tracks.title, artist: artists.name })
-      .from(obsessions)
-      .innerJoin(tracks, eq(tracks.id, obsessions.trackId))
-      .innerJoin(artists, eq(artists.id, tracks.artistId))
-      .where(eq(obsessions.id, id));
-    if (!o) return null;
-    const author = await name(o.userId);
-    return {
-      authorId: o.userId,
-      author,
-      text: `${o.title} by ${o.artist}\n\n${o.comment}`,
-      where: "Earworm",
-      link: author ? `/user/${encodeURIComponent(author)}/earworms` : null,
-    };
-  }
   if (type === "dm" || type === "group") {
-    const m = type === "dm" ? await reportedMessageTx(conn, id) : await reportedGroupMessageTx(conn, id);
-    if (!m) return null;
-    return {
-      authorId: m.authorId,
-      author: m.author,
-      text: m.text,
-      where: m.where,
-      link: m.link,
-      participants: m.participants,
-      threadId: m.threadId,
-    };
+    return type === "dm" ? reportedMessageTx(conn, id) : reportedGroupMessageTx(conn, id);
   }
-  if (type === "user") {
-    const [u] = await conn.select().from(users).where(eq(users.id, id));
-    if (!u) return null;
-    const page = await pageOfTx(conn, "user", id);
-    const links = storedProfileLinks(u.profileLinks).map((l) => (l.label ? `${l.label}: ${l.url}` : l.url));
-    const profile = [u.realname, u.about, ...links].filter(Boolean).join("\n");
-    return {
-      authorId: u.id,
-      author: u.username,
-      text: profile || "(empty profile)",
-      where: "Profile",
-      link: page?.link ?? null,
-    };
-  }
-  return null;
+  const [content] = await reportContents(conn, type, [id]);
+  if (!content) return null;
+  const { authorId, text, page, context } = content;
+  const ref = page ? await pageOfTx(conn, page.type, page.id) : null;
+  const [user] =
+    authorId === null ? [] : await conn.select({ username: users.username }).from(users).where(eq(users.id, authorId));
+  const author = user?.username ?? null;
+  return { authorId, author, text, ...context(ref ?? undefined, author) };
 }
 
 export const reportTarget = (type: string, id: number): Promise<ReportTarget | null> => reportTargetTx(db, type, id);
+
+type ReportContext = Pick<ReportTarget, "where" | "link">;
+type ReportContent = Pick<ReportTarget, "authorId" | "text"> & {
+  id: number;
+  page?: PageTarget;
+  context: (page: PageRef | undefined, author: string | null) => ReportContext;
+};
+
+async function reportContents(conn: Conn, type: string, ids: number[]): Promise<ReportContent[]> {
+  switch (type) {
+    case "shout": {
+      const rows = await conn.select().from(shouts).where(inArray(shouts.id, ids));
+      return rows
+        .filter((s) => !s.deleted)
+        .map((s) => ({
+          id: s.id,
+          authorId: s.authorId,
+          text: s.body,
+          page: { type: s.targetType, id: s.targetId },
+          context: (page) => ({
+            where: page ? `Shout on ${page.label}` : "Shout",
+            link: page
+              ? page.link + (s.targetType === "user" ? "/shoutbox" : s.targetType === "artist" ? "/+shoutbox" : "")
+              : null,
+          }),
+        }));
+    }
+    case "wiki": {
+      const rows = await conn.select().from(wikis).where(inArray(wikis.id, ids));
+      return rows.map((w) => ({
+        id: w.id,
+        authorId: w.authorId,
+        text: w.content,
+        page: { type: w.itemType, id: w.itemId },
+        context: (page) => ({
+          where: `Wiki for ${page?.label ?? "a deleted page"}, version ${w.version}`,
+          link: page ? `${page.link}/+wiki` : null,
+        }),
+      }));
+    }
+    case "journal": {
+      const rows = await conn.select().from(journals).where(inArray(journals.id, ids));
+      return rows.map((j) => ({
+        id: j.id,
+        authorId: j.userId,
+        text: `${j.title}\n\n${j.body}`,
+        context: (_page, author) => ({
+          where: "Journal post",
+          link: author ? `/user/${encodeURIComponent(author)}/journal/${j.id}` : null,
+        }),
+      }));
+    }
+    case "event": {
+      const rows = await conn
+        .select({ id: events.id, creatorId: events.creatorId, title: events.title, description: events.description })
+        .from(events)
+        .where(inArray(events.id, ids));
+      return rows.map(({ id, creatorId, title, description }) => ({
+        id,
+        authorId: creatorId,
+        text: `${title}\n\n${description}`,
+        context: () => ({ where: "Event", link: `/event/${id}` }),
+      }));
+    }
+    case "playlist": {
+      const rows = await conn.select().from(playlists).where(inArray(playlists.id, ids));
+      return rows.map((p) => ({
+        id: p.id,
+        authorId: p.userId,
+        text: `${p.title}\n\n${p.description}`,
+        context: () => ({ where: "Playlist", link: `/playlist/${p.id}` }),
+      }));
+    }
+    case "obsession": {
+      const rows = await conn
+        .select({
+          id: obsessions.id,
+          userId: obsessions.userId,
+          comment: obsessions.comment,
+          title: tracks.title,
+          artist: artists.name,
+        })
+        .from(obsessions)
+        .innerJoin(tracks, eq(tracks.id, obsessions.trackId))
+        .innerJoin(artists, eq(artists.id, tracks.artistId))
+        .where(inArray(obsessions.id, ids));
+      return rows.map((o) => ({
+        id: o.id,
+        authorId: o.userId,
+        text: `${o.title} by ${o.artist}\n\n${o.comment}`,
+        context: (_page, author) => ({
+          where: "Earworm",
+          link: author ? `/user/${encodeURIComponent(author)}/earworms` : null,
+        }),
+      }));
+    }
+    case "user": {
+      const rows = await conn
+        .select({ id: users.id, realname: users.realname, about: users.about, profileLinks: users.profileLinks })
+        .from(users)
+        .where(inArray(users.id, ids));
+      return rows.map((u) => {
+        const links = storedProfileLinks(u.profileLinks).map((l) => (l.label ? `${l.label}: ${l.url}` : l.url));
+        return {
+          id: u.id,
+          authorId: u.id,
+          text: [u.realname, u.about, ...links].filter(Boolean).join("\n") || "(empty profile)",
+          context: (_page, author) => ({
+            where: "Profile",
+            link: author ? `/user/${encodeURIComponent(author)}` : null,
+          }),
+        };
+      });
+    }
+    default:
+      return [];
+  }
+}
+
+type TargetRef = { targetType: string; targetId: number };
+export const reportTargetKey = ({ targetType, targetId }: TargetRef) => `${targetType}:${targetId}`;
+
+export async function reportTargets(targets: Iterable<TargetRef>, conn: Conn = db) {
+  const grouped = new Map<string, Set<number>>();
+  for (const { targetType, targetId } of targets) {
+    let ids = grouped.get(targetType);
+    if (!ids) grouped.set(targetType, (ids = new Set()));
+    ids.add(targetId);
+  }
+  const live = new Map<string, ReportTarget>();
+  const contents = (
+    await Promise.all(
+      [...grouped].map(async ([targetType, keys]) => {
+        const ids = [...keys];
+        if (targetType === "dm" || targetType === "group") {
+          const messages = await (targetType === "dm"
+            ? reportedMessagesTx(conn, ids)
+            : reportedGroupMessagesTx(conn, ids));
+          for (const [targetId, message] of messages) live.set(reportTargetKey({ targetType, targetId }), message);
+          return [];
+        }
+        return (await reportContents(conn, targetType, ids)).map((row) => ({ ...row, targetType }));
+      })
+    )
+  ).flat();
+  const ids = [
+    ...new Set([...contents, ...live.values()].flatMap(({ authorId }) => (authorId === null ? [] : [authorId]))),
+  ];
+  const [people, pages] = await Promise.all([
+    ids.length ? conn.select().from(users).where(inArray(users.id, ids)) : [],
+    pagesOf(
+      contents.flatMap(({ page }) => (page ? [page] : [])),
+      conn
+    ),
+  ]);
+  const authors = new Map(people.map((u) => [u.id, u]));
+  for (const { id, targetType, authorId, text, page, context } of contents) {
+    const author = authorId === null ? null : (authors.get(authorId)?.username ?? null);
+    const ref = page ? pages.get(`${page.type}:${page.id}`) : undefined;
+    live.set(reportTargetKey({ targetType, targetId: id }), { authorId, author, text, ...context(ref, author) });
+  }
+  return { live, authors };
+}
 
 // For a direct message it hides rather than deletes, and returns who to tell: pass that to
 // `announceRemoved` from server/dm/service.ts after commit.

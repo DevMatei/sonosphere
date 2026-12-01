@@ -16,7 +16,7 @@ export const TOKEN = process.env.DISCORD_BOT_TOKEN || "";
 const OWN_APP = process.env.DISCORD_CLIENT_ID || "";
 export const API = "https://discord.com/api/v10";
 const LISTENING = 2;
-const REFRESH_EVERY = 60_000;
+const REFRESH_RETRY_MS = 5000;
 const MEMBER_FOR = 5 * 60_000;
 const KEEP_MEMBERSHIP_FOR = 24 * 60 * 60_000;
 // Other scrobblers usually send the same play around when it ends, so plays are filed a little later and dropped if
@@ -69,14 +69,25 @@ function heard(activities: Activity[], spotify: boolean): Heard | null {
   return null;
 }
 
-let members = new Map<string, repo.Watched>();
+const members = new Map<string, repo.Watched>();
+const membersByUser = new Map<number, repo.Watched>();
 const listening = new Map<number, Listen>();
 
-async function refresh() {
-  members = new Map((await repo.watched()).map((w) => [w.discordId, w]));
-  // someone who switched off (or was suspended) leaves nothing half-heard behind to file later
-  const still = new Set([...members.values()].map((m) => m.userId));
-  for (const [userId, l] of listening) if (!still.has(userId)) drop(userId, l);
+async function refresh(userIds?: number[]) {
+  const rows = await repo.watched(userIds);
+  const updated = new Map(rows.map((member) => [member.userId, member]));
+  for (const userId of userIds ?? membersByUser.keys()) {
+    const previous = membersByUser.get(userId);
+    if (!previous || previous.discordId === updated.get(userId)?.discordId) continue;
+    membersByUser.delete(userId);
+    if (members.get(previous.discordId) === previous) members.delete(previous.discordId);
+    const l = listening.get(userId);
+    if (l) drop(userId, l);
+  }
+  for (const member of rows) {
+    members.set(member.discordId, member);
+    membersByUser.set(member.userId, member);
+  }
 }
 
 function begin(userId: number, h: Heard, t: number) {
@@ -217,8 +228,62 @@ async function lookupMembership(discordId: string, key: string): Promise<boolean
 
 export async function toggle(userId: number, on: boolean): Promise<DiscordStatus> {
   await repo.setOptin(userId, on);
-  await refresh();
   return status(userId);
+}
+
+async function watchMembers() {
+  const changed = new Set<number>();
+  let full = true;
+  let active = false;
+  let stopping = false;
+  let loading: Promise<void> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  async function reload() {
+    try {
+      while (full || changed.size) {
+        const userIds = full ? undefined : [...changed];
+        full = false;
+        changed.clear();
+        await refresh(userIds);
+      }
+    } catch (error) {
+      if (stopping) return;
+      if (!active) throw error;
+      log.error("Could not refresh Discord members", { error });
+      retry = setTimeout(() => {
+        retry = undefined;
+        invalidate();
+      }, REFRESH_RETRY_MS);
+    } finally {
+      loading = undefined;
+    }
+  }
+
+  function invalidate(userId?: number) {
+    if (stopping) return;
+    if (userId === undefined) full = true;
+    else changed.add(userId);
+    if (active && !loading && !retry) loading = reload();
+  }
+
+  const { unlisten } = await repo.listenWatched(invalidate, invalidate);
+  try {
+    await (loading = reload());
+    active = true;
+    if (full || changed.size) loading = reload();
+    await watch(TOKEN, GUILD_ID, { presence: seen, everyone });
+  } finally {
+    stopping = true;
+    clearTimeout(retry);
+    full = false;
+    changed.clear();
+    try {
+      await loading;
+    } finally {
+      await unlisten();
+    }
+  }
 }
 
 let running = false;
@@ -227,18 +292,7 @@ async function hold() {
   running = true;
   try {
     // only one process may hold the connection, or every play would be logged twice
-    await exclusive("discord-presence", 60_000, async () => {
-      await refresh();
-      const refreshing = setInterval(
-        () => refresh().catch((e) => log.error("Could not refresh Discord members", { error: e })),
-        REFRESH_EVERY
-      );
-      try {
-        await watch(TOKEN, GUILD_ID, { presence: seen, everyone });
-      } finally {
-        clearInterval(refreshing);
-      }
-    });
+    await exclusive("discord-presence", 60_000, watchMembers);
   } catch (e) {
     log.error("Discord bot stopped", { error: e });
     Sentry.captureException(e);

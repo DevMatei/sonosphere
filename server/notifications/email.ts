@@ -2,8 +2,7 @@ import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, notInArray, notL
 import { alias } from "drizzle-orm/pg-core";
 import { db, transact } from "../db/client";
 import { notifications, users } from "../db/schema";
-import { unreadSince } from "../dm/repo";
-import { unreadSince as groupUnreadSince } from "../dm/groups.repo";
+import { unreadSinceFor, type UnreadMessageCounts } from "../dm/repo";
 import { attempt, refund } from "../kv";
 import { enqueue, send, SITE_URL } from "../mail";
 import { digestMail, noticeMail, type NoticeLine } from "../mail/templates";
@@ -157,26 +156,35 @@ export async function sendDigests(): Promise<void> {
       .limit(200);
   const [daily, weekly] = await Promise.all([due("daily", PERIOD.daily), due("weekly", PERIOD.weekly)]);
   const dueAt = (u: User) => u.digestAt ?? Number.MAX_SAFE_INTEGER;
-  const pending = [...daily, ...weekly]
-    .sort((a, b) => dueAt(a) - dueAt(b) || a.id - b.id)
-    .slice(0, 200)
-    .values();
+  const dueUsers = [...daily, ...weekly].sort((a, b) => dueAt(a) - dueAt(b) || a.id - b.id).slice(0, 200);
+  const messageRecipients = dueUsers.flatMap((u) =>
+    u.digestAt !== null && !muted(u).has("message") ? [{ id: u.id, since: u.digestAt }] : []
+  );
+  const dm = await unreadSinceFor(messageRecipients).catch((e) => {
+    log.error("Digest message lookup failed", { error: e });
+    Sentry.captureException(e);
+    return null;
+  });
+  const retry = dm === null ? new Set(messageRecipients.map((u) => u.id)) : undefined;
+  const pending = dueUsers.values();
   const work = async () => {
     // Finish in-flight digests, but leave unstarted users due for the next run.
     while (performance.now() < deadline) {
       const next = pending.next();
       if (next.done) return;
-      await queueDigest(next.value, t);
+      const u = next.value;
+      if (retry?.has(u.id)) continue;
+      await queueDigest(u, t, dm?.get(u.id));
     }
   };
   await Promise.all(Array.from({ length: DIGEST_CONCURRENCY }, work));
 }
 
-async function queueDigest(u: User, until: number): Promise<void> {
+async function queueDigest(u: User, until: number, dm: UnreadMessageCounts | undefined): Promise<void> {
   const since = u.digestAt;
   try {
     // First pass after picking a digest: start counting from now.
-    const mail = since === null ? null : await buildDigest(u, since, until);
+    const mail = since === null ? null : await buildDigest(u, since, until, dm);
     await transact(async (tx) => {
       const [claimed] = await tx
         .update(users)
@@ -191,7 +199,7 @@ async function queueDigest(u: User, until: number): Promise<void> {
   }
 }
 
-async function buildDigest(u: User, since: number, until: number) {
+async function buildDigest(u: User, since: number, until: number, dm: UnreadMessageCounts | undefined) {
   const locale = userLocale(u);
   const off = [...muted(u)];
   const unread = and(
@@ -216,15 +224,10 @@ async function buildDigest(u: User, since: number, until: number) {
     describe(u, type, actor, JSON.parse(data) as Record<string, unknown>, owner)
   );
   const lines = described.filter((x) => x !== null);
-  if (!off.includes("message")) {
-    const direct = await unreadSince(u.id, since);
-    const group = await groupUnreadSince(u.id, since);
-    const dm = { messages: direct.messages + group.messages, people: direct.people + group.people };
-    if (dm.messages) {
-      const people = tr(locale, "mail.digestPeople", { count: dm.people });
-      const line = tr(locale, "mail.digestMessages", { count: dm.messages, people });
-      lines.unshift({ line, url: `${SITE_URL}/messages`, button: "" });
-    }
+  if (dm?.messages) {
+    const people = tr(locale, "mail.digestPeople", { count: dm.people });
+    const line = tr(locale, "mail.digestMessages", { count: dm.messages, people });
+    lines.unshift({ line, url: `${SITE_URL}/messages`, button: "" });
   }
   if (!lines.length) return;
   const more = Math.max(0, lines.length - MAX_LINES) + unlisted;

@@ -1,14 +1,17 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { AuthContext } from "./lib";
 import { PlayButton, PlayerProvider, playerStorageKey, usePlayer } from "./player";
 import { t } from "./i18n";
 import type { Me } from "../shared/auth";
+import { setupDom, teardownDom } from "./ui/test-dom";
 
 const storage = new Map<string, string>();
+const writeStorage = mock((key: string, value: string) => storage.set(key, value));
 
 function me(overrides: Partial<Me> = {}): Me {
   return {
@@ -33,11 +36,12 @@ function render(children: ReactNode, user: Me | null = null) {
 
 beforeEach(() => {
   storage.clear();
+  writeStorage.mockClear();
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     value: {
       getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
+      setItem: writeStorage,
       removeItem: (key: string) => storage.delete(key),
     },
   });
@@ -97,6 +101,56 @@ test("corrupt saved state falls back to the empty player", () => {
   const $ = render(<span>page</span>, me());
   expect($(".vplayer").hasClass("off")).toBe(true);
   expect($(".vplayer-meta").length).toBe(0);
+});
+
+test("saves playback changes without rewriting the queue and restores the latest position", async () => {
+  const key = playerStorageKey(null);
+  const queue = Array.from({ length: 100 }, (_, i) => ({ title: `Saved song ${i}`, artist: "Artist", duration: 180 }));
+  storage.set(
+    key,
+    JSON.stringify({ queue, index: 20, position: 42, length: 180, source: "youtube", videoId: "video-1" })
+  );
+  const { window, document } = setupDom();
+  const root = createRoot(document.getElementById("root")!);
+  let seek = (_seconds: number) => {};
+  function Probe() {
+    seek = usePlayer().seek;
+    return null;
+  }
+  try {
+    await act(async () =>
+      root.render(
+        <AuthContext.Provider value={{ me: null, setMe: () => {}, refresh: () => {} }}>
+          <MemoryRouter>
+            <PlayerProvider>
+              <Probe />
+            </PlayerProvider>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      )
+    );
+    window.dispatchEvent(new Event("pagehide"));
+    expect(writeStorage.mock.calls.map(([key]) => key)).toEqual([key]);
+    expect(JSON.parse(storage.get(key)!).queue).toEqual(queue);
+    expect(document.querySelector('script[src="https://www.youtube.com/iframe_api"]')).toBeNull();
+    writeStorage.mockClear();
+
+    await act(async () => seek(70));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(writeStorage.mock.calls.map(([key]) => key)).toEqual([`${key}:playback`]);
+    const snapshot = storage.get(`${key}:playback`)!;
+    expect(snapshot.length).toBeLessThan(storage.get(key)!.length / 10);
+    const playback = JSON.parse(snapshot);
+    expect(playback).not.toHaveProperty("queue");
+    expect(playback.position).toBe(70);
+    expect(render(null)("[role=slider]").attr("aria-valuenow")).toBe("70");
+
+    storage.set(`${key}:playback`, JSON.stringify({ ...playback, revision: "stale" }));
+    expect(render(null)("[role=slider]").attr("aria-valuenow")).toBe("42");
+  } finally {
+    await act(async () => root.unmount());
+    teardownDom();
+  }
 });
 
 test("a guest does not read an account's saved queue", () => {

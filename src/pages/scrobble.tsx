@@ -21,8 +21,16 @@ const presets = (): [string, () => Date][] => [
   [t("player.yesterday"), minsAgo(1440)],
 ];
 
-const search = (q: string, type: "artists" | "albums" | "tracks") =>
-  api<SearchResults>(`/search${qs({ q, type, limit: type === "artists" ? 6 : 12 })}`);
+const search =
+  <K extends "artists" | "albums" | "tracks">(type: K) =>
+  (q: string, signal: AbortSignal) =>
+    api<SearchResults>(`/search${qs({ q, type, limit: type === "artists" ? 6 : 12 })}`, { signal }).then(
+      (r) => r[type]
+    );
+
+const findArtists = search("artists");
+const findAlbums = search("albums");
+const findTracks = search("tracks");
 
 // keyed by account, so a draft typed as one user is never filed for another
 export function ScrobblePage() {
@@ -39,13 +47,10 @@ function ScrobbleForm() {
   // Matches by the artist already typed come first.
   const byTypedArtist = <T extends { artist: string }>(items: T[]) => {
     const a = f.artist.trim().toLowerCase();
-    if (!a) return items;
+    if (!a) return items.slice(0, 6);
     const matches = (x: T) => Number(x.artist.toLowerCase() === a);
-    return [...items].sort((x, y) => matches(y) - matches(x));
+    return [...items].sort((x, y) => matches(y) - matches(x)).slice(0, 6);
   };
-  const findArtists = (q: string) => search(q, "artists").then((r) => r.artists);
-  const findAlbums = (q: string) => search(q, "albums").then((r) => byTypedArtist(r.albums).slice(0, 6));
-  const findTracks = (q: string) => search(q, "tracks").then((r) => byTypedArtist(r.tracks).slice(0, 6));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -77,6 +82,7 @@ function ScrobbleForm() {
                   value={f.track}
                   onChange={(v) => setF({ ...f, track: v })}
                   search={findTracks}
+                  rank={byTypedArtist}
                   text={(t) => t.title}
                   onPick={(t) => setF({ ...f, track: t.title, artist: t.artist, album: t.album || "" })}
                   row={(t) => (
@@ -123,6 +129,7 @@ function ScrobbleForm() {
                     value={f.album}
                     onChange={(v) => setF({ ...f, album: v })}
                     search={findAlbums}
+                    rank={byTypedArtist}
                     text={(a) => a.title}
                     onPick={(a) => setF({ ...f, album: a.title, artist: f.artist.trim() ? f.artist : a.artist })}
                     row={(a) => (

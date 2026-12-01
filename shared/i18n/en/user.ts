@@ -77,6 +77,10 @@ export default {
   topTags: "Top tags",
   library: "Library",
   scrobbleCount: { one: "{count} scrobble", other: "{count} scrobbles" },
+  artistHistoryLink: {
+    one: "{plays} scrobble of {artist}, open listening history",
+    other: "{plays} scrobbles of {artist}, open listening history",
+  },
   scrobblesWord: { one: "scrobble", other: "scrobbles" },
   latestScrobbles: "Latest scrobbles",
   firstLibraryPage: "First page",

@@ -19,6 +19,8 @@ const state = {
   trusted: [] as unknown[][],
   reportRows: [] as unknown[][],
   dmReportRows: [] as unknown[][],
+  dmStartedRows: [] as unknown[][],
+  dmSentRows: [] as unknown[][],
   sessionRows: [] as unknown[][],
   apiRows: [] as unknown[][],
   counts: [] as number[],
@@ -36,7 +38,9 @@ const state = {
 
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
+  if (query.includes("pg_notify")) return { rows: [] };
   if (query.startsWith("select count(*) as count")) return { rows: [{ count: state.counts.shift() ?? 0 }] };
+  if (query.includes(') "page" order by')) return { rows: state.rows };
   if (query.includes('from "user_tracks"') && query.includes('group by "user_tracks"."user_id"')) {
     return { rows: state.plays };
   }
@@ -53,6 +57,8 @@ const tx = drizzle(async (query, params) => {
   if (query.includes('from "reports"') && query.includes('inner join "dm_messages"')) {
     return { rows: state.dmReportRows };
   }
+  if (query.includes("filter (where") && query.includes('from "dm_threads"')) return { rows: state.dmStartedRows };
+  if (query.includes("filter (where") && query.includes('from "dm_messages"')) return { rows: state.dmSentRows };
   if (query.includes('from "reports"')) return { rows: state.reportRows };
   if (query.startsWith('insert into "mod_notes"')) return { rows: [[state.noteId]] };
   if (query.startsWith('delete from "sessions"')) return { rows: state.sessionRows };
@@ -148,6 +154,7 @@ const alice = {
   dmPolicy: "requests",
 } as never;
 const actor = { id: 1, username: "admin" };
+const listUser = [9, "alice", "Alice", null, null, false, 100, false, "user", false, false, true, null, null, null];
 
 beforeEach(() => {
   state.rows = [];
@@ -176,9 +183,8 @@ beforeEach(() => {
 });
 
 test("listUsers maps rows, applies the filter and caches summary values", async () => {
-  state.rows = [
-    [9, "alice", "Alice", null, null, true, 100, false, "user", false, false, true, "sans", "rose", null, "alice", 1],
-  ];
+  const row = [9, "alice", "Alice", null, null, true, 100, false, "user", false, false, true, "sans", "rose", null];
+  state.rows = [[...row, "alice", 1, null]];
   state.plays = [[9, 4]];
   state.logins = [[9, 42]];
   state.reportCounts = [[9, 2]];
@@ -234,6 +240,74 @@ test("listUsers can search email addresses for admins", async () => {
   expect(query.sql).toContain("order by");
 });
 
+test.each([
+  {
+    sort: "scrobbles",
+    aggregate: "user_plays",
+    source: "user_tracks",
+    sortValue: "14",
+    metric: "scrobbles",
+    value: 14,
+  },
+  {
+    sort: "reports",
+    aggregate: "user_reports",
+    source: "report_pairs",
+    sortValue: "0",
+    metric: "openReports",
+    value: 0,
+  },
+  { sort: "login", aggregate: "user_logins", source: "sessions", sortValue: null, metric: "lastLogin", value: null },
+] as const)("listUsers reuses the joined aggregate when sorting by $sort", async (example) => {
+  const { sort, aggregate, source, sortValue, metric, value } = example;
+  state.rows = [[...listUser, sortValue, 12, sort === "reports" ? "0" : null]];
+
+  const result = await repo.listUsers({
+    filter: "all",
+    sort,
+    ascending: false,
+    pattern: "%ali%",
+    searchEmail: false,
+    limit: 5,
+    offset: 10,
+  });
+
+  expect(result.total).toBe(12);
+  expect(result.rows[0]![metric]).toBe(value);
+  const [page, ...details] = state.queries;
+  expect(page!.sql).toContain(`"${aggregate}" on`);
+  expect(page!.sql).toContain('order by "sort_value" desc, "users"."id" desc limit');
+  expect(page!.sql).toEndWith('order by "sort_value" desc, "page"."id" desc');
+  expect(page!.params.slice(-3)).toEqual(["%ali%", 5, 10]);
+  expect(details.some(({ sql }) => sql.includes(`"${source}"`))).toBe(false);
+});
+
+test("listUsers filters and counts reported accounts with the same aggregate", async () => {
+  state.rows = [[...listUser, "14", 1, "2"]];
+
+  const result = await repo.listUsers({
+    filter: "reported",
+    sort: "scrobbles",
+    ascending: true,
+    pattern: null,
+    searchEmail: false,
+    limit: 5,
+    offset: 0,
+  });
+
+  expect(result.rows[0]!.openReports).toBe(2);
+  expect(result.rows[0]!.scrobbles).toBe(14);
+  const [page, ...details] = state.queries;
+  expect(page!.sql).toContain("inner join (select");
+  expect(page!.sql).toContain('"user_reports" on');
+  expect(page!.sql).toContain('coalesce("report_count", 0)');
+  expect(page!.sql).toContain('coalesce("play_count", 0)');
+  expect(page!.sql).toContain(" union ");
+  expect(page!.sql).not.toContain("exists");
+  expect(page!.params.filter((param) => param === "open")).toHaveLength(2);
+  expect(details.some(({ sql }) => sql.includes('"reports"'))).toBe(false);
+});
+
 test("contentCounts returns scrobbles, shouts and journals", async () => {
   state.rows = [[4, 2, 1]];
 
@@ -247,9 +321,7 @@ test("contentCounts returns scrobbles, shouts and journals", async () => {
 });
 
 test("userSummary reads every count and uses the list cache when it is fresh", async () => {
-  state.rows = [
-    [9, "alice", "Alice", null, null, false, 100, false, "user", false, false, true, null, null, null, "alice", 1],
-  ];
+  state.rows = [[...listUser, 100, 1, null]];
   state.plays = [[9, 4]];
   state.logins = [[9, 42]];
   state.reportCounts = [[9, 0]];
@@ -386,7 +458,9 @@ test("userHistory passes the account, profile and thread conditions to auditRows
 
 test("dmActivity reports counts, limits and open reports", async () => {
   state.dmReportRows = [[2]];
-  state.counts = [5, 1, 2, 3, 4, 0];
+  state.dmStartedRows = [[1, 2]];
+  state.dmSentRows = [[4, 3]];
+  state.counts = [5, 0];
 
   expect(await repo.dmActivity(alice, AT)).toEqual({
     muted: false,
@@ -394,13 +468,14 @@ test("dmActivity reports counts, limits and open reports", async () => {
     threads: 5,
     startedDay: 1,
     startedWeek: 2,
-    sent: 3,
-    sentWeek: 4,
+    sent: 4,
+    sentWeek: 3,
     openFlags: 0,
     openReports: 2,
   });
   const started = state.queries.find((query) => query.sql.includes('"dm_threads"."created_at"'));
-  expect(started!.params).toEqual([9, AT - DAY]);
+  expect(started!.params).toEqual([AT - DAY, 9, AT - 7 * DAY]);
+  expect(state.queries).toHaveLength(5);
 });
 
 test("notes are listed, inserted, found and deleted", async () => {
@@ -442,8 +517,8 @@ test("suspension and dm muting update only the target account", async () => {
   expect(state.queries[0]!.params).toEqual([true, 9]);
 
   await repo.setDmMuted(9, false);
-  expect(state.queries[1]!.sql).toContain('update "users"');
-  expect(state.queries[1]!.params).toEqual([false, 9]);
+  const muted = state.queries.filter((query) => query.sql.includes('update "users"'));
+  expect(muted.at(-1)!.params).toEqual([false, 9]);
 });
 
 test("banning marks the address, ends sessions and records the audit entry", async () => {
@@ -492,6 +567,6 @@ test("deleting an account closes reports, removes profile content and hands off 
   expect(state.queries.some((query) => query.sql.includes('delete from "shouts"'))).toBe(true);
   expect(state.queries.some((query) => query.sql.includes('delete from "mod_notes"'))).toBe(true);
   expect(state.handOffs).toEqual([[tx, 9]]);
-  expect(state.queries[state.queries.length - 1]!.sql).toContain('delete from "users"');
+  expect(state.queries.some((query) => query.sql.startsWith('delete from "users"'))).toBe(true);
   expect(state.audits).toEqual([[tx, actor, entry]]);
 });

@@ -147,4 +147,8 @@ export default {
     "רוצים שההאזנות החדשות יופיעו בשני המקומות? תחת {applications}, צרו קישור ממסר ל-Scrobble. הגדירו את שרת ListenBrainz של האפליקציה לכתובת ה-URL של הממסר והשתמשו באסימון ListenBrainz האמיתי שלכם. עדיין יש לייבא את ההיסטוריה הקיימת.",
   helpNavidromeRelay:
     "כדי לשלוח השמעות חדשות מ-Navidrome הן ל-ListenBrainz והן ל-Sonosphere, הגדר את {option} לכתובת ה-URL של השרת הממסר של ListenBrainz המופיע ב-{applications} והשתמש באסימון ListenBrainz האמיתי של המאזין.",
+  methodsReference: "חפש פרמטרים ותגובות עבור כל שיטה במדריך ה-API",
+  contents: "תוכן העניינים",
+  referenceFailed: "לא ניתן היה לטעון את המדריך האינטראקטיבי. מסמך ה-OpenAPI והמסמכים הכתובים עדיין זמינים.",
+  tryAgain: "נסה שוב",
 } satisfies Translation<typeof en>;

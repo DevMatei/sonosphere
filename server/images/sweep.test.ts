@@ -10,9 +10,7 @@ type Removed = { key: string | null; size: number };
 const state = {
   candidates: [] as Candidate[],
   deleteResults: [] as Removed[][],
-  aboutTexts: [] as string[],
-  bodyTexts: [] as string[],
-  refQueries: 0,
+  busy: false,
   queries: [] as Query[],
   events: [] as string[],
   deleteError: null as Error | null,
@@ -22,17 +20,10 @@ const state = {
 
 const tx = drizzle(async (query, params) => {
   state.queries.push({ sql: query, params });
-  if (query.startsWith('select "about" from "users"')) {
-    state.refQueries++;
-    return { rows: state.aboutTexts.map((text) => [text]) };
-  }
-  if (query.startsWith('select "body" from "changelog_posts"')) {
-    state.refQueries++;
-    return { rows: state.bodyTexts.map((text) => [text]) };
-  }
   if (query.startsWith('select "id" from "images"')) {
     const locking = query.endsWith("for update skip locked");
     state.events.push(locking ? "lock" : "select");
+    if (locking && state.busy) return { rows: [] };
     const candidates = locking ? state.candidates.filter(({ id }) => params.includes(id)) : state.candidates;
     return { rows: candidates.map(({ id }) => [id]) };
   }
@@ -77,9 +68,7 @@ const run = () => sweepUnused(conn as unknown as Conn, deleteFiles);
 beforeEach(() => {
   state.candidates = [];
   state.deleteResults = [];
-  state.aboutTexts = [];
-  state.bodyTexts = [];
-  state.refQueries = 0;
+  state.busy = false;
   state.queries = [];
   state.events = [];
   state.deleteError = null;
@@ -103,7 +92,6 @@ test("deletes a conditionally unused row before deleting the returned storage ke
     "delete:img/image-a.webp",
     "delete:img/image-a-s.webp",
   ]);
-  expect(state.refQueries).toBe(4);
   const candidate = state.queries.find(({ sql }) => sql.startsWith('select "id" from "images"'))!;
   expect(candidate.params.at(-1)).toBe(200);
   const lock = state.queries.find(({ sql }) => sql.includes("for update skip locked"))!;
@@ -116,35 +104,29 @@ test("deletes a conditionally unused row before deleting the returned storage ke
   expect(release.params).toEqual([120, 1]);
 });
 
-const id = (n: number) => n.toString(16).padStart(32, "0");
-
-test("text references are collected per sweep and keep linked pictures from deletion", async () => {
-  const first = id(1);
-  const second = id(2);
-  state.candidates = [
-    { id: first, key: "img/image-a" },
-    { id: second, key: "img/image-b" },
-  ];
-  state.aboutTexts = [`About /api/image/${first}?s=small`];
-  state.bodyTexts = [`Changelog /api/image/${second}`];
-  state.deleteResults = [[]];
+test("candidate selection and the post-lock delete both check the indexed text references", async () => {
+  state.candidates = [{ id: "image-a", key: "img/image-a" }];
 
   await run();
 
   expect(state.events).toEqual(["select", "begin", "lock", "delete-row", "commit"]);
-  // one pass over each text source for the candidates plus one recheck inside the transaction
-  expect(state.refQueries).toBe(4);
-  const candidate = state.queries.find(({ sql }) => sql.startsWith('select "id" from "images"'))!;
-  expect(candidate.sql).toContain("not in");
-  const deletion = state.queries.find(({ sql }) => sql.startsWith('delete from "images"'))!;
-  expect(deletion.sql).toContain("not in");
-  expect(deletion.params.slice(0, 4)).toEqual([first, second, first, second]);
-  for (const { sql } of state.queries) {
-    expect(sql).not.toContain("'/api/image/' ||");
+  expect(state.queries).toHaveLength(3);
+  for (const { sql } of [state.queries[0]!, state.queries[2]!]) {
+    expect(sql).toContain('image_text_refs("users"."about") @> ARRAY["images"."id"]');
+    expect(sql).toContain('image_text_refs("changelog_posts"."body") @> ARRAY["images"."id"]');
+    for (const table of ["users", "artists", "albums", "catalogue_images"]) {
+      expect(sql).toContain(`from "${table}"`);
+    }
   }
-  for (const table of ["users", "artists", "albums", "catalogue_images"]) {
-    expect(deletion.sql).toContain(`from "${table}"`);
-  }
+});
+
+test("does not delete a candidate whose row is locked by an attachment", async () => {
+  state.candidates = [{ id: "image-a", key: "img/image-a" }];
+  state.busy = true;
+
+  await run();
+
+  expect(state.events).toEqual(["select", "begin", "lock", "commit"]);
 });
 
 test("a failed conditional delete leaves storage untouched", async () => {

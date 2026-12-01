@@ -1,14 +1,40 @@
 import { and, asc, count, desc, eq, inArray, isNull, notExists, sql, type SQL } from "drizzle-orm";
 import { db, transact, type Conn } from "../db/client";
-import { blocks, events, shouts, users } from "../db/schema";
+import { albums, artists, blocks, events, journals, shouts, tags, tracks, users } from "../db/schema";
 import { missing } from "../http";
 import { publicCols, publicUser } from "../users/repo";
 import { withCosmetics } from "../users/appearance";
 import { first, now } from "../util";
 import { SHOUT_REPLY_LIMIT, type Shout, type ShoutList, type ShoutPath } from "../../shared/shouts";
+import type { ItemType } from "../../shared/catalog";
 import { deleteShoutTx } from "./delete";
 
 export type ShoutRow = typeof shouts.$inferSelect;
+
+const wallItems = { artist: artists, album: albums, track: tracks, tag: tags, event: events };
+type WallItem = keyof typeof wallItems;
+export type ShoutWall =
+  | { type: "user"; row: { id: number; shoutsEnabled: boolean } }
+  | { type: "journal"; row: { id: number; userId: number } }
+  | { type: WallItem | "image"; row: { id: number } };
+
+export async function findWall(type: ItemType, id: number): Promise<ShoutWall | null> {
+  if (type === "user") {
+    const row = await first(
+      db.select({ id: users.id, shoutsEnabled: users.shoutsEnabled }).from(users).where(eq(users.id, id))
+    );
+    return row && { type, row };
+  }
+  if (type === "journal") {
+    const row = await first(
+      db.select({ id: journals.id, userId: journals.userId }).from(journals).where(eq(journals.id, id))
+    );
+    return row && { type, row };
+  }
+  const item = wallItems[type];
+  const row = await first(db.select({ id: item.id }).from(item).where(eq(item.id, id)));
+  return row && { type, row };
+}
 
 function excludeBlockedAuthors(viewerId: number): SQL | undefined {
   if (viewerId === 0) return;

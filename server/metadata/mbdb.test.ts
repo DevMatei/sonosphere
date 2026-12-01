@@ -452,10 +452,54 @@ test("recordingOf maps the most played recording", async () => {
   expect(state.calls[1]!.params).toContainEqual([3]);
 });
 
-test("recorded exposes only the credited title and artist", async () => {
-  state.responses = [[{ id: 3 }], [{ mbid, title: "Song", artist: "Artist", artistMbid: "artist-mbid" }]];
+const sentRecording = { artist: "Uploader", title: "Artist - Don't Stop" };
+const splitRecording = { artist: "Artist", title: "Don't Stop" };
 
-  expect(await mbdb.recorded("Artist", "Song")).toEqual({ artist: "Artist", title: "Song" });
+test("recordingCorrection checks both pairs in two queries and returns the credited names", async () => {
+  state.responses = [[{ split: [3], sent: [7] }], [{ title: "Don’t Stop", artist: "Credited Artist" }]];
+
+  expect(await mbdb.recordingCorrection(sentRecording, splitRecording)).toEqual({
+    title: "Don't Stop",
+    artist: "Credited Artist",
+  });
+  expect(state.calls).toHaveLength(2);
+  const [credits, recordings] = state.calls;
+  expect(credits!.params).toContain(splitRecording.artist);
+  expect(credits!.params).toContain(sentRecording.artist);
+  expect(recordings!.params).toEqual([
+    [3],
+    splitRecording.title,
+    splitRecording.title,
+    splitRecording.title,
+    [7],
+    sentRecording.title,
+    sentRecording.title,
+    sentRecording.title,
+  ]);
+  expect(recordings!.text).toContain("AND NOT EXISTS (SELECT 1");
+  expect(recordings!.text).toContain("ORDER BY rt.n DESC LIMIT 1");
+});
+
+test("recordingCorrection preserves the submitted names when the guarded query returns no row", async () => {
+  state.responses = [[{ split: [3], sent: [7] }], []];
+
+  expect(await mbdb.recordingCorrection(sentRecording, splitRecording)).toBeNull();
+  expect(state.calls).toHaveLength(2);
+});
+
+test("recordingCorrection can rewrite when the submitted artist has no credits", async () => {
+  state.responses = [[{ split: [3], sent: [] }], [{ title: "Don't Stop", artist: "Artist" }]];
+
+  expect(await mbdb.recordingCorrection(sentRecording, splitRecording)).toEqual(splitRecording);
+  expect(state.calls).toHaveLength(2);
+  expect(state.calls[1]!.text).not.toContain("NOT EXISTS");
+});
+
+test("recordingCorrection does not query recordings without a split artist credit", async () => {
+  state.responses = [[{ split: [], sent: [7] }]];
+
+  expect(await mbdb.recordingCorrection(sentRecording, splitRecording)).toBeNull();
+  expect(state.calls).toHaveLength(1);
 });
 
 test("track returns null when the artist has no recording with that title", async () => {

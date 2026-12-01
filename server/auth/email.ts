@@ -1,10 +1,11 @@
 import * as Sentry from "@sentry/bun";
-import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { UNVERIFIED_DAYS } from "../../shared/auth";
 import { db, type Conn, type Tx } from "../db/client";
 import { apiSessions, apiTokens, emailTokens, oauthAccounts, sessions, users } from "../db/schema";
+import { notifyWatched } from "../discord/repo";
 import { recordChange } from "../account/history";
-import { deleteAccount } from "../account/repo";
+import { deleteLockedAccountsTx } from "../account/repo";
 import { bad, fail } from "../http";
 import { userLocale } from "../i18n";
 import { isLocale, type Locale } from "../../shared/i18n/core";
@@ -52,23 +53,6 @@ async function take(token: unknown, kinds: Kind[], conn: Conn = db) {
     )
     .returning();
   return row ? (row as typeof row & { kind: Kind }) : null;
-}
-
-export async function pendingEmail(userId: number): Promise<string | null> {
-  const row = await first(
-    db
-      .select({ email: emailTokens.email })
-      .from(emailTokens)
-      .where(
-        and(
-          eq(emailTokens.userId, userId),
-          inArray(emailTokens.kind, ["change-confirm", "change-approve"]),
-          gt(emailTokens.expiresAt, now())
-        )
-      )
-      .limit(1)
-  );
-  return row?.email ?? null;
 }
 
 export async function sendVerification(u: User, fallback: Locale): Promise<void> {
@@ -145,7 +129,7 @@ export async function confirmEmail(token: unknown): Promise<{ user: User; approv
     const old = t.oldEmail;
     if (old !== t.email) await send(mail.emailChangedMail(userLocale(u), old, u.username, t.email));
   }
-  return { user: (await findById(u.id))!, approvalPending: false };
+  return { user: u, approvalPending: false };
 }
 
 // Silent either way, so addresses cannot be probed.
@@ -156,7 +140,7 @@ export async function requestReset(email: string): Promise<void> {
 }
 
 export async function resetPassword(token: unknown, passwordHash: string): Promise<User> {
-  const expired = () => fail(400, "resetLinkExpiredWasAlready");
+  const expired = () => fail(410, "resetLinkExpiredWasAlready");
   const u = await db.transaction(async (tx) => {
     if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) return expired();
     const [pending] = await tx
@@ -176,7 +160,13 @@ export async function resetPassword(token: unknown, passwordHash: string): Promi
     await tx.delete(apiSessions).where(eq(apiSessions.userId, user.id));
     await tx.delete(apiTokens).where(eq(apiTokens.userId, user.id));
     // whoever signed up before the owner proved the address may have left a way back in
-    if (!user.emailVerifiedAt) await tx.delete(oauthAccounts).where(eq(oauthAccounts.userId, user.id));
+    if (!user.emailVerifiedAt) {
+      const links = await tx
+        .delete(oauthAccounts)
+        .where(eq(oauthAccounts.userId, user.id))
+        .returning({ provider: oauthAccounts.provider });
+      if (links.some((link) => link.provider === "discord")) await notifyWatched(tx, user.id);
+    }
     return user;
   });
   await (u.passwordHash ? passwordChanged(u) : passwordSet(u));
@@ -262,25 +252,27 @@ export async function purgeUnverified(): Promise<void> {
     gte(users.purgeWarnedAt, sql`${users.registeredAt} + ${FINAL_WARNING}`),
     lte(users.purgeWarnedAt, at - DAY)
   );
-  const due = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eligible)
-    .orderBy(asc(users.registeredAt), asc(users.id))
-    .limit(PURGE_BATCH_SIZE);
-  if (!due.length) return;
-
-  log.info("Purging unconfirmed accounts", { count: due.length });
-  let purged = 0;
-  let failed = 0;
-  for (const u of due) {
-    try {
-      if (await deleteAccount(u.id, eligible, PURGE_TIMEOUT_MS)) purged++;
-    } catch (e) {
-      failed++;
-      log.error("Could not purge unconfirmed account", { userId: u.id, error: e });
-      Sentry.captureException(e);
-    }
+  try {
+    const purged = await db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('transaction_timeout', ${`${PURGE_TIMEOUT_MS}ms`}, true)`);
+      const due = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eligible)
+        .orderBy(asc(users.registeredAt), asc(users.id))
+        .limit(PURGE_BATCH_SIZE)
+        .for("update", { skipLocked: true });
+      if (due.length) {
+        await deleteLockedAccountsTx(
+          tx,
+          due.map((u) => u.id)
+        );
+      }
+      return due.length;
+    });
+    if (purged) log.info("Unconfirmed account purge finished", { purged });
+  } catch (e) {
+    log.error("Could not purge unconfirmed accounts", { error: e });
+    Sentry.captureException(e);
   }
-  log.info("Unconfirmed account purge finished", { purged, skipped: due.length - purged - failed, failed });
 }

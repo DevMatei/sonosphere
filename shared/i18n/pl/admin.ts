@@ -270,9 +270,6 @@ export default {
   tabBrowse: "Edycja i scalanie",
   tabOrphans: "Osierocone",
   tabTags: "Tagi",
-  duplicatesIntro:
-    "Wykonawcy, których nazwy różnią się tylko wielkością liter, akcentami, interpunkcją, „the” lub „&”. Wybierz tego, który zostaje; pozostali zostaną z nim scaleni razem z utworami, albumami, scrobblami, tagami, historią wiki i wpisami na tablicy. Utwory i albumy o tym samym tytule zostaną połączone.",
-  noDuplicates: "Brak prawdopodobnych duplikatów.",
   mergedArtistsInto: {
     one: "Scalono {count} wykonawcę z {name}.",
     few: "Scalono {count} wykonawców z {name}.",
@@ -1048,4 +1045,8 @@ export default {
     other:
       "Strona albumu, jego tagi, strona wiki i tablica znikną. Jego {count} scrobble i utwory pozostaną, ale bez albumu. Czynności tej nie można cofnąć.",
   },
+  duplicatePickerIntro:
+    "Wyszukaj powtarzających się wykonawców, zaznacz każdego z nich, a następnie wybierz wykonawcę, którego chcesz zachować.",
+  pickArtistToKeep: "Wybierz wykonawcę, którego chcesz zachować",
+  removeSelectedArtist: "Usuń {name} z zaznaczenia",
 } satisfies Translation<typeof en>;

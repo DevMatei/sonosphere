@@ -155,4 +155,9 @@ export default {
     "Vill du ha nya lyssningar på båda platserna? Skapa en Scrobble-relälänk under {applications}. Ställ in appens ListenBrainz-server på relä-URL:en och använd ditt riktiga ListenBrainz-token. Befintlig historik måste fortfarande importeras.",
   helpNavidromeRelay:
     "För att skicka nya Navidrome-uppspelningar till både ListenBrainz och Sonosphere ska du ställa in {option} till ListenBrainz-relä-URL:en från {applications} och använda lyssnarens riktiga ListenBrainz-token.",
+  methodsReference: "Sök upp parametrar och returvärden för valfri metod i API-referensen",
+  contents: "Innehållsförteckning",
+  referenceFailed:
+    "Den interaktiva referensen kunde inte laddas. OpenAPI-dokumentet och den skriftliga dokumentationen finns fortfarande tillgängliga.",
+  tryAgain: "Försök igen",
 } satisfies Translation<typeof en>;

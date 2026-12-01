@@ -5,7 +5,15 @@ import { Username } from "./username";
 
 type Post = { id?: number; title: string; body: string; author: string; createdAt: number };
 
-export function ChangelogArticle({ post, actions }: { post: Post; actions?: ReactNode }) {
+export function ChangelogArticle({
+  post,
+  actions,
+  afterBody,
+}: {
+  post: Post;
+  actions?: ReactNode;
+  afterBody?: ReactNode;
+}) {
   return (
     <article id={post.id ? `post-${post.id}` : undefined} className="border-b border-site-line py-7">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -18,6 +26,7 @@ export function ChangelogArticle({ post, actions }: { post: Post; actions?: Reac
         <Username name={post.author} />
       </p>
       <Markdown text={post.body} images className="prose max-w-[68ch] [overflow-wrap:anywhere]" />
+      {afterBody}
     </article>
   );
 }

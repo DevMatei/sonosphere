@@ -57,8 +57,8 @@ export async function unscramble(artist: string, track: string): Promise<{ artis
   if (!mbdb.available()) return null;
   let found: { artist: string; track: string } | null = null;
   try {
-    const real = await mbdb.recorded(m[1]!, m[2]!);
-    if (real && !(await mbdb.recorded(artist, track))) found = { artist: real.artist, track: real.title };
+    const real = await mbdb.recordingCorrection({ artist, title: track }, { artist: m[1]!, title: m[2]! });
+    if (real) found = { artist: real.artist, track: real.title };
   } catch (e) {
     if (mbdb.isConnectionError(e)) mbdb.pause(e);
     else {
@@ -235,6 +235,22 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
  * current one.
  */
 export async function report(userId: number, type: ReportType, offset: number, z: Zone, viewerId = 0): Promise<Report> {
+  if (type !== "all") return loadReport(userId, type, offset, z, viewerId);
+  const key = `listening-report:all:${userId}:${viewerId}:${z.name ?? z.minutes}`;
+  const cached = await getJson<Report>(key);
+  if (cached) return cached;
+  const result = await loadReport(userId, type, 0, z, viewerId);
+  await setJson(key, result, 3 * 60_000);
+  return result;
+}
+
+async function loadReport(
+  userId: number,
+  type: ReportType,
+  offset: number,
+  z: Zone,
+  viewerId: number
+): Promise<Report> {
   const localNow = localDay(z);
   let start: number;
   let end: number;

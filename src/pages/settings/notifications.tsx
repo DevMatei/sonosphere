@@ -1,10 +1,11 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Input, Select } from "../../kit";
 import { useAuth } from "../../lib";
 import { t, tx, type MessageKey } from "../../i18n";
 import { Section } from "../../ui/base";
 import { EMAIL_KINDS, EMAIL_MODES, type EmailKind } from "../../../shared/notifications";
-import { CheckOption, useSaveProfile } from "./shared";
+import { CheckOption, useQueuedProfileSave } from "./shared";
 
 const EMAIL_MODE_LABELS: Record<(typeof EMAIL_MODES)[number][0], MessageKey> = {
   instant: "settings.emailInstant",
@@ -22,12 +23,16 @@ const EMAIL_KIND_LABELS: Record<EmailKind, MessageKey> = {
 
 export function NotificationSettings() {
   const { me } = useAuth();
-  const { act, save } = useSaveProfile({ immediate: true });
-  const off = me!.emailNotify === "off";
-  const muted = new Set(me!.emailMuted);
+  const { note, queue } = useQueuedProfileSave();
+  const [notifyPopups, setNotifyPopups] = useState(me!.notifyPopups);
+  const [emailNotify, setEmailNotify] = useState(me!.emailNotify);
+  const [emailMuted, setEmailMuted] = useState(me!.emailMuted);
+  const off = emailNotify === "off";
+  const muted = new Set(emailMuted);
   const toggle = (k: string, on: boolean) => {
-    const emailMuted = on ? me!.emailMuted.filter((x) => x !== k) : [...me!.emailMuted, k];
-    save({ emailMuted });
+    const next = on ? emailMuted.filter((x) => x !== k) : [...emailMuted, k];
+    setEmailMuted(next);
+    queue({ emailMuted: next });
   };
   return (
     <>
@@ -35,9 +40,11 @@ export function NotificationSettings() {
         <div className="form">
           <CheckOption
             title={t("settings.notifyPopups")}
-            checked={me!.notifyPopups}
-            disabled={act.busy}
-            onChange={(notifyPopups) => save({ notifyPopups })}
+            checked={notifyPopups}
+            onChange={(on) => {
+              setNotifyPopups(on);
+              queue({ notifyPopups: on });
+            }}
           >
             {t("settings.notifyPopupsHint")}
           </CheckOption>
@@ -57,15 +64,17 @@ export function NotificationSettings() {
             {t("settings.sendMeEmails")}
             <Select
               label={t("settings.emailFrequency")}
-              value={me!.emailNotify}
-              disabled={act.busy}
-              onChange={(v) => save({ emailNotify: v })}
+              value={emailNotify}
+              onChange={(v) => {
+                setEmailNotify(v);
+                queue({ emailNotify: v });
+              }}
               options={EMAIL_MODES.map(([v]) => [v, t(EMAIL_MODE_LABELS[v])])}
             />
           </label>
-          {me!.emailNotify !== "instant" && !off && (
+          {emailNotify !== "instant" && !off && (
             <p className="muted small">
-              {me!.emailNotify === "daily" ? t("settings.digestDaily") : t("settings.digestWeekly")}
+              {emailNotify === "daily" ? t("settings.digestDaily") : t("settings.digestWeekly")}
             </p>
           )}
           <p className="field-label">{t("settings.emailMeWhen")}</p>
@@ -74,13 +83,13 @@ export function NotificationSettings() {
               <Input
                 type="checkbox"
                 checked={!off && !muted.has(k)}
-                disabled={off || act.busy}
+                disabled={off}
                 onChange={(e) => toggle(k, e.target.checked)}
               />{" "}
               {t(EMAIL_KIND_LABELS[k])}
             </label>
           ))}
-          {act.note}
+          {note}
         </div>
       </Section>
     </>

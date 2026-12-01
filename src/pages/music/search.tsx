@@ -19,39 +19,48 @@ const types = () => [
   ["users", t("music.listeners")],
 ];
 
-export function SearchPage() {
-  const [sp] = useSearchParams();
-  const term = sp.get("q") || "";
-  const page = Number(sp.get("page")) || 1;
-  const [type, setType] = useParam("type", "all");
-  const q = useApi<SearchResults>(term ? `/search${qs({ q: term, type, page })}` : null);
-  useTitle(searchTitle(term));
-  const nav = useNavigate();
-  const [box, setBox] = useState(term);
-  useEffect(() => setBox(term), [term]);
+const noMusic = (d: SearchResults) => !d.artists.length && !d.albums.length && !d.tracks.length;
 
-  const go = (e: FormEvent) => {
+function SearchForm({ term, className }: { term: string; className: string }) {
+  const nav = useNavigate();
+  const [draft, setDraft] = useState(term);
+  useEffect(() => setDraft(term), [term]);
+
+  const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (box.trim()) nav(`/search?q=${encodeURIComponent(box.trim())}`);
+    const query = draft.trim();
+    if (query) nav(`/search?q=${encodeURIComponent(query)}`);
   };
 
-  const field = (className: string) => (
-    <form className={className} onSubmit={go} role="search">
+  return (
+    <form className={className} onSubmit={submit} role="search">
       <SearchField
         clearable
-        value={box}
-        onChange={setBox}
+        value={draft}
+        onChange={setDraft}
+        label={t("music.searchHeading")}
         placeholder={t("music.searchPlaceholder")}
         autoFocus={!term}
       />
     </form>
   );
+}
+
+export function SearchPage() {
+  const [sp] = useSearchParams();
+  const term = sp.get("q") || "";
+  const [type, setType] = useParam("type", "all");
+  const page = type === "all" ? 1 : Number(sp.get("page")) || 1;
+  const q = useApi<SearchResults>(term ? `/search${qs({ q: term, type, page })}` : null);
+  useTitle(searchTitle(term));
 
   if (!term) {
     return (
       <div className="wrap page">
         <h1 className="page-title center">{t("music.searchHeading")}</h1>
-        <div className="max-w-[640px] mx-auto">{field("max-w-[720px] mb-6")}</div>
+        <div className="max-w-[640px] mx-auto">
+          <SearchForm term={term} className="max-w-[720px] mb-6" />
+        </div>
       </div>
     );
   }
@@ -68,10 +77,10 @@ export function SearchPage() {
         </p>
       );
     };
-    const inMain = allType ? [d.artists, d.albums, d.tracks] : [d.artists, d.albums, d.tracks, d.tags, d.users];
+    const social = !allType || noMusic(d);
     return (
       <>
-        {inMain.every((x) => !x.length) && (
+        {[d.artists, d.albums, d.tracks, d.tags, d.users].every((x) => !x.length) && (
           <Empty>{allType ? t("music.noMusicFound", { term }) : t("music.noResultsFound", { term })}</Empty>
         )}
         {d.artists.length > 0 && (
@@ -92,12 +101,12 @@ export function SearchPage() {
             {more("tracks", t("music.moreTracks"))}
           </Section>
         )}
-        {!allType && d.tags.length > 0 && (
+        {social && d.tags.length > 0 && (
           <Section title={t("music.tags")}>
             <TagChips tags={d.tags} />
           </Section>
         )}
-        {!allType && d.users.length > 0 && (
+        {social && d.users.length > 0 && (
           <Section title={t("music.listeners")}>
             <UserList items={d.users} />
           </Section>
@@ -118,7 +127,7 @@ export function SearchPage() {
       </div>
       <TopTabs>
         {types().map(([k, l]) => (
-          <Button key={k} kind={k === type ? "active" : ""} onClick={() => setType(k)}>
+          <Button key={k} kind={k === type ? "active" : ""} aria-pressed={k === type} onClick={() => setType(k)}>
             {l}
           </Button>
         ))}
@@ -126,16 +135,16 @@ export function SearchPage() {
       <div className="wrap search-page">
         <div className="cols">
           <div className="main">
-            {field("mb-7")}
+            <SearchForm term={term} className="mb-7" />
             <Async q={q}>{results}</Async>
           </div>
           <aside className="side">
-            {type === "all" && q.data && q.data.tags.length > 0 && (
+            {type === "all" && q.data && !noMusic(q.data) && q.data.tags.length > 0 && (
               <Section title={t("music.tags")}>
                 <TagChips tags={q.data.tags} />
               </Section>
             )}
-            {type === "all" && q.data && q.data.users.length > 0 && (
+            {type === "all" && q.data && !noMusic(q.data) && q.data.users.length > 0 && (
               <Section title={t("music.listeners")}>
                 <UserList items={q.data.users.slice(0, 5)} avatar={40} />
               </Section>

@@ -52,12 +52,12 @@ function catalogBranch(kind: CatalogKind, term: string, where: SQL, tail: SQL): 
   if (kind === "albums")
     return sql`(SELECT 'albums' AS kind, ${albums.id} AS id, ${albums.title} AS title,
       ${artists.name} AS artist, NULL::text AS album, ${albums.imageId} AS image,
-      (${albums.baseListeners} + (
-        SELECT count(*) FROM ${userAlbums} WHERE ${userAlbums.albumId} = ${albums.id}
-      ))::bigint AS listeners,
+      (${albums.baseListeners} + count(${userAlbums.albumId}))::bigint AS listeners,
       NULL::integer AS duration, NULL::bigint AS playcount,
       (${albums.titleNorm} = ${term})::int AS exact, 0::float8 AS sim
-      FROM ${albums} JOIN ${artists} ON ${artists.id} = ${albums.artistId} WHERE ${where} ${tail})`;
+      FROM ${albums} JOIN ${artists} ON ${artists.id} = ${albums.artistId}
+      LEFT JOIN ${userAlbums} ON ${userAlbums.albumId} = ${albums.id}
+      WHERE ${where} GROUP BY ${albums.id}, ${artists.id} ${tail})`;
   return sql`(SELECT 'tracks' AS kind, ${tracks.id} AS id, ${tracks.title} AS title,
     ${artists.name} AS artist, ${albums.title} AS album, ${trackImage()} AS image,
     (${tracks.baseListeners} + ${tracks.localListeners})::bigint AS listeners,
@@ -152,7 +152,11 @@ export function searchTags({ term, limit, offset }: Query): Promise<TagCount[]> 
     .offset(offset);
 }
 
-export async function searchUsers({ term, limit, offset }: Query): Promise<FoundUser[]> {
+const SEARCH_PLAYCOUNT_TTL = 30_000;
+const SEARCH_PLAYCOUNT_LIMIT = 2048;
+const searchPlaycounts = new Map<number, { count: number; expires: number }>();
+
+export async function searchUsers({ term, limit, offset }: Query): Promise<{ users: FoundUser[]; more: boolean }> {
   const realname = sql`lower(${users.realname})`;
   const pattern = like(term);
   const named = or(matches(users.usernameNorm, pattern), matches(realname, pattern));
@@ -162,9 +166,33 @@ export async function searchUsers({ term, limit, offset }: Query): Promise<Found
     .from(users)
     .where(and(named, eq(users.banned, false)))
     .orderBy(desc(sql`coalesce(${exact}, false)`), users.id)
-    .limit(limit)
+    .limit(limit + 1)
     .offset(offset);
 
-  const counts = await playcounts(rows.filter((row) => !row.privateListening).map((row) => row.id));
-  return withCosmetics(rows.map(({ privateListening, ...row }) => ({ ...row, playcount: counts.get(row.id) ?? 0 })));
+  const page = rows.slice(0, limit);
+  const counts = new Map<number, number>();
+  const missing: number[] = [];
+  const at = Date.now();
+  for (const row of page) {
+    if (row.privateListening) continue;
+    const cached = searchPlaycounts.get(row.id);
+    if (cached && cached.expires > at) counts.set(row.id, cached.count);
+    else missing.push(row.id);
+  }
+  if (missing.length) {
+    const fresh = await playcounts(missing);
+    for (const id of missing) {
+      const count = fresh.get(id) ?? 0;
+      counts.set(id, count);
+      searchPlaycounts.delete(id);
+      searchPlaycounts.set(id, { count, expires: at + SEARCH_PLAYCOUNT_TTL });
+    }
+    while (searchPlaycounts.size > SEARCH_PLAYCOUNT_LIMIT) {
+      searchPlaycounts.delete(searchPlaycounts.keys().next().value!);
+    }
+  }
+  const found = await withCosmetics(
+    page.map(({ privateListening, ...row }) => ({ ...row, playcount: counts.get(row.id) ?? 0 }))
+  );
+  return { users: found, more: rows.length > limit };
 }

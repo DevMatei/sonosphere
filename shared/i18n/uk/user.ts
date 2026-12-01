@@ -334,4 +334,8 @@ export default {
   discardDraft: "Викиньте їх",
   latestScrobbles: "Останні записи",
   firstLibraryPage: "Перша сторінка",
+  artistHistoryLink: {
+    one: "{plays} додати запис про {artist}, відкрити історію прослуховування",
+    other: "{plays} записів {artist}, відкрити історію прослуховування",
+  },
 } satisfies Translation<typeof en>;

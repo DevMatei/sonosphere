@@ -139,7 +139,9 @@ function TagInput({
         <div className="tag-field" onMouseDown={focusField}>
           {mine.map((tag) => (
             <span key={tag} className="tag-token">
-              {tag}
+              <span className="tag-token-label" title={tag}>
+                {tag}
+              </span>
               <button
                 type="button"
                 aria-label={t("music.removeTag", { tag })}

@@ -14,7 +14,6 @@ export default {
   oauthBanned: "Šis konts ir bloķēts.",
   continueWith: "Turpināt ar {provider}",
   or: "vai",
-  robotFailed: "Robotu pārbaudi neizdevās ielādēt. Atsvaidzini lapu un mēģini vēlreiz.",
   robotRequired: "Apstiprini, ka neesi robots",
   agreement: "Izveidojot kontu, tu piekrīti {terms} un {privacy} un apliecini, ka tev ir vismaz 13 gadi.",
   termsLink: "Lietošanas noteikumiem",
@@ -68,4 +67,11 @@ export default {
   connectAllow: "Jā, atļaut piekļuvi",
   connectCancel: "Nē, atcelt",
   connectMissingKey: "Šai saitei trūkst {param}.",
+  resetSentTitle: "Pārbaudi savu e-pastu",
+  usernameRules: "3–15 rakstzīmes: burti, cipari, simboli „-“ un „_“, sākot ar burtu",
+  robotLoading: "Tiek veikta cilvēka pārbaude...",
+  robotLoadFailed: "Neizdevās ielādēt cilvēka pārbaudi.",
+  totpCodeHint:
+    "Ievadiet 6 ciparu kodu no savas autentifikatora lietotnes vai vienu no saglabātajiem atjaunošanas kodiem.",
+  requestNewResetLink: "Pieprasīt jaunu atjaunošanas saiti",
 } satisfies Translation<typeof en>;
