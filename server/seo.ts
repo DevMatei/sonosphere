@@ -404,9 +404,7 @@ async function cachedPage(key: string): Promise<Page | undefined> {
 }
 
 export async function pageSeo(url: URL, signedIn: boolean, resolvedUser?: User | null): Promise<Page> {
-  const path = url.pathname.replace(/\/+$/, "") || "/";
-  const catalog = /^\/(?:music|tag)\/[^/]+/i.test(path);
-  if (catalog && signedIn) return defaultPage;
+  if (signedIn) return defaultPage;
   const key = pageKey(url);
   const cached = await cachedPage(key);
   if (cached) return cached;
