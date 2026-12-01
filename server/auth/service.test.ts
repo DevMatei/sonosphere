@@ -118,6 +118,7 @@ mock.module("../site/roles", () => ({
   clearAdminClaims: () => {},
   roleOf: (u: typeof base | null) => (u?.isAdmin ? (u.role === "moderator" ? "moderator" : "admin") : "user"),
   configAdminClaims: async () => new Map([...state.admins].map((name, index) => [name, index + 1])),
+  configAdmins: async () => [...state.admins],
   syncAdmins: async () => {
     state.synced++;
   },
@@ -300,12 +301,18 @@ test("a banned address or email cannot sign up", async () => {
   });
 });
 
-test("creating an account syncs admins and returns the inserted row", async () => {
+test("creating an ordinary account returns the inserted row without refreshing claims", async () => {
   const user = await service.createAccount("newuser", "new@example.test", "hash", "en");
   expect(user.id).toBe(42);
   expect(user.username).toBe("member");
-  expect(state.synced).toBe(1);
+  expect(state.synced).toBe(0);
   expect(state.calls).toEqual(["create-user"]);
+});
+
+test("creating an account named in the admin configuration refreshes claims", async () => {
+  state.admins.add("newuser");
+  await service.createAccount("newuser", "new@example.test", "hash", "en");
+  expect(state.synced).toBe(1);
 });
 
 test("signing up rejects a short password before any other work", async () => {

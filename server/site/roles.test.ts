@@ -26,6 +26,7 @@ mock.module("./repo", () => ({
     state.promoted.push(ids);
   },
   adminCount: async () => 0,
+  clearAdminClaims: () => {},
   setRole: async () => {},
 }));
 
