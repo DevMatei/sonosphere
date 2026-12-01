@@ -452,17 +452,40 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
     return { items: await rows, total: total_ };
   }
   const w = within(s);
+  const plays = db
+    .$with("window_track_plays")
+    .as(
+      db
+        .select({ trackId: scrobbles.trackId, playcount: played, listeners: heardBy })
+        .from(scrobbles)
+        .where(w)
+        .groupBy(scrobbles.trackId)
+    );
+  const page = db.$with("window_track_page").as(
+    db
+      .select({ id: plays.trackId, playcount: plays.playcount, listeners: plays.listeners })
+      .from(plays)
+      .innerJoin(tracks, eq(tracks.id, plays.trackId))
+      .orderBy(
+        ...(s.global ? [desc(plays.listeners), desc(plays.playcount)] : [desc(plays.playcount), desc(plays.listeners)]),
+        tracks.title,
+        tracks.id
+      )
+      .limit(limit)
+      .offset(offset)
+  );
   const items = db
-    .select({ ...trackColsFor(s.viewerId), playcount: played, listeners: heardBy })
-    .from(scrobbles)
-    .innerJoin(tracks, eq(tracks.id, scrobbles.trackId))
+    .with(plays, page)
+    .select({ ...trackColsFor(s.viewerId), playcount: page.playcount, listeners: page.listeners })
+    .from(page)
+    .innerJoin(tracks, eq(tracks.id, page.id))
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .where(w)
-    .groupBy(tracks.id, artists.id, albums.id)
-    .orderBy(...ranked(s), tracks.title, tracks.id)
-    .limit(limit)
-    .offset(offset);
+    .orderBy(
+      ...(s.global ? [desc(page.listeners), desc(page.playcount)] : [desc(page.playcount), desc(page.listeners)]),
+      tracks.title,
+      tracks.id
+    );
   const count_ = db
     .select({ c: countDistinct(scrobbles.trackId) })
     .from(scrobbles)
