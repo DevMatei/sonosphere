@@ -1,6 +1,6 @@
 // Members of the Sonosphere Discord get a role for linking their account, and one for how many people they invited.
 import { exclusive } from "../kv";
-import { inviteCounts } from "../invites/repo";
+import { inviteCount, inviteCounts } from "../invites/repo";
 import * as repo from "./repo";
 import { API, GUILD_ID, TOKEN } from "./service";
 import { INVITE_TIERS, LINKED_ROLE, tierFor } from "../../shared/invites";
@@ -8,7 +8,7 @@ import { inParallel } from "../util";
 
 type Member = { user: { id: string; bot?: boolean }; roles: string[] };
 
-async function call(method: string, path: string, body?: unknown): Promise<Response> {
+async function call(method: string, path: string, body?: unknown, allowMissing = false): Promise<Response> {
   for (;;) {
     const res = await fetch(`${API}${path}`, {
       method,
@@ -17,7 +17,8 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
       signal: AbortSignal.timeout(10_000),
     });
     if (res.status !== 429) {
-      if (!res.ok) throw new Error(`Discord ${method} ${path.split("?")[0]} answered ${res.status}`);
+      if (!res.ok && !(allowMissing && res.status === 404))
+        throw new Error(`Discord ${method} ${path.split("?")[0]} answered ${res.status}`);
       return res;
     }
     const { retry_after } = (await res.json()) as { retry_after: number };
@@ -63,33 +64,51 @@ async function members(): Promise<Member[]> {
 }
 
 const CONCURRENCY = 4;
+type ManagedRoles = repo.RoleIds & { beta?: string };
+
+function wantedRoles(member: Member, ids: ManagedRoles, linked: boolean, tier: number): string[] | null {
+  const desired = new Set<string>();
+  if (linked) desired.add(ids.linked);
+  if (tier >= 0) desired.add(ids.tiers[tier]!);
+  // Staff also give out beta access by hand.
+  if (ids.beta && INVITE_TIERS[tier]?.earlyAccess) desired.add(ids.beta);
+  const next = new Set(member.roles);
+  for (const role of [ids.linked, ...ids.tiers]) if (!desired.has(role)) next.delete(role);
+  for (const role of desired) next.add(role);
+  return next.size === member.roles.length && member.roles.every((role) => next.has(role)) ? null : [...next];
+}
+
+export async function syncMemberRole(discordId: string, userId: number): Promise<void> {
+  if (!TOKEN) return;
+  const ids = await repo.roleIds();
+  if (!ids) return;
+  const path = `/guilds/${GUILD_ID}/members/${encodeURIComponent(discordId)}`;
+  const response = await call("GET", path, undefined, true);
+  if (response.status === 404) return;
+  const member = (await response.json()) as Member;
+  if (member.user.bot) return;
+  const tier = tierFor(await inviteCount(userId));
+  let beta: string | undefined;
+  if (INVITE_TIERS[tier]?.earlyAccess) {
+    const roles = (await (await call("GET", `/guilds/${GUILD_ID}/roles`)).json()) as { id: string; name: string }[];
+    beta = roles.find((role) => role.name.toLowerCase() === "beta")?.id;
+  }
+  const roles = wantedRoles(member, { ...ids, beta }, true, tier);
+  if (roles) await call("PATCH", path, { roles });
+}
 
 export async function syncRoles() {
   if (!TOKEN) return;
   await exclusive("discord-roles", 5 * 60_000, async () => {
     const ids = await ensureRoles();
-    const managed = new Set([ids.linked, ...ids.tiers]);
     const [linked, counts, everyone] = await Promise.all([repo.linkedAccounts(), inviteCounts(), members()]);
     const jobs: (() => Promise<unknown>)[] = [];
     for (const m of everyone) {
       if (m.user.bot) continue;
       const userId = linked.get(m.user.id);
       const tier = userId ? tierFor(counts.get(userId) ?? 0) : -1;
-      const desired = new Set<string>();
-      if (userId) {
-        desired.add(ids.linked);
-        if (tier >= 0) desired.add(ids.tiers[tier]!);
-      }
-      // Staff hand out beta by hand too, so the sync only ever adds it.
-      if (ids.beta && INVITE_TIERS[tier]?.earlyAccess) desired.add(ids.beta);
-      const next = new Set(m.roles);
-      for (const role of managed) {
-        if (desired.has(role)) next.add(role);
-        else next.delete(role);
-      }
-      for (const role of desired) next.add(role);
-      if (next.size === m.roles.length && m.roles.every((role) => next.has(role))) continue;
-      const roleIds = [...next];
+      const roleIds = wantedRoles(m, ids, !!userId, tier);
+      if (!roleIds) continue;
       jobs.push(() => call("PATCH", `/guilds/${GUILD_ID}/members/${m.user.id}`, { roles: roleIds }));
     }
     await inParallel(CONCURRENCY, jobs);

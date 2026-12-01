@@ -181,8 +181,8 @@ mock.module("../../invites/routes", () => ({
   },
 }));
 mock.module("../../discord/roles", () => ({
-  syncRoles: async () => {
-    state.calls.push("sync-roles");
+  syncMemberRole: async (subject: string, userId: number) => {
+    state.calls.push(`sync-role:${subject}:${userId}`);
   },
 }));
 
@@ -441,7 +441,7 @@ test("linking a provider stores the link and returns to settings", async () => {
   );
   expect(response.headers.get("location")).toBe("/settings/account?linked=discord");
   expect(state.added).toEqual([{ link: { provider: "discord", subject: "s-1", name: "Alice" }, userId: 7 }]);
-  expect(state.calls).toEqual(["sync-roles"]);
+  expect(state.calls).toEqual(["sync-role:s-1:7"]);
 });
 
 test("linking refuses a provider account owned by someone else or an existing provider", async () => {

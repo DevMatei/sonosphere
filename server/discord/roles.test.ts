@@ -13,7 +13,10 @@ let peak = 0;
 mock.module("../kv", () => ({
   exclusive: async (_name: string, _ttl: number, job: () => Promise<void>) => job(),
 }));
-mock.module("../invites/repo", () => ({ inviteCounts: async () => counts }));
+mock.module("../invites/repo", () => ({
+  inviteCount: async (userId: number) => counts.get(userId) ?? 0,
+  inviteCounts: async () => counts,
+}));
 mock.module("./repo", () => ({
   roleIds: async () => ({ linked: "linked", tiers: ["t0", "t1", "t2"] }),
   saveRoleIds: async () => {},
@@ -35,6 +38,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     ]);
   }
   if (init?.method === "GET" && url.pathname === "/guilds/guild/members") return Response.json(members);
+  if (init?.method === "GET" && url.pathname.startsWith("/guilds/guild/members/")) {
+    const member = members.find((row) => url.pathname.endsWith(`/${row.user.id}`));
+    return member ? Response.json(member) : new Response(null, { status: 404 });
+  }
   const roles = init?.body ? (JSON.parse(String(init.body)) as { roles: string[] }).roles : undefined;
   requests.push({ path: url.pathname, roles });
   active++;
@@ -44,7 +51,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return new Response(null, { status: failing.has(url.pathname.split("/").pop()!) ? 403 : 200 });
 }) as typeof fetch;
 
-const { syncRoles } = await import("./roles");
+const { syncMemberRole, syncRoles } = await import("./roles");
 
 beforeEach(() => {
   linked.clear();
@@ -58,6 +65,12 @@ beforeEach(() => {
 
 afterAll(() => {
   globalThis.fetch = originalFetch;
+});
+
+test("the targeted sync updates only the linked member", async () => {
+  members.push({ user: { id: "member" }, roles: ["custom"] }, { user: { id: "other" }, roles: [] });
+  await syncMemberRole("member", 7);
+  expect(requests).toEqual([{ path: "/guilds/guild/members/member", roles: ["custom", "linked"] }]);
 });
 
 test("patches each changed member once and leaves unmanaged roles alone", async () => {

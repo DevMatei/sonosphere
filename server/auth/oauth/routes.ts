@@ -18,7 +18,7 @@ import { PROVIDERS, providerById, providerLabel, type Provider } from "./provide
 import { startLogin } from "../totp";
 import * as repo from "./repo";
 import { creditInvite } from "../../invites/routes";
-import { syncRoles } from "../../discord/roles";
+import { syncMemberRole } from "../../discord/roles";
 import { safeNext, type Logins, type OAuthCreated, type OAuthPending, type Ok } from "../../../shared/auth";
 import { logger } from "../../../shared/log";
 
@@ -121,7 +121,8 @@ router.get("/api/auth/oauth/:provider/callback", async (c) => {
       await oauthStep("oauth.add_link", () =>
         repo.addLink({ provider: p.id, subject: who.subject, name: who.name }, userId)
       );
-      if (p.id === "discord") syncRoles().catch((e) => log.error("Discord role sync failed", { error: e }));
+      if (p.id === "discord")
+        void syncMemberRole(who.subject, userId).catch((e) => log.error("Discord role sync failed", { error: e }));
     }
     return go(c, `/settings/account?linked=${p.id}`);
   }
@@ -217,7 +218,8 @@ router.post<OAuthCreated>("/api/auth/oauth/complete", async (c) => {
     throw e;
   });
   await creditInvite(c, u.id);
-  if (pd.provider === "discord") syncRoles().catch((e) => log.error("Discord role sync failed", { error: e }));
+  if (pd.provider === "discord")
+    void syncMemberRole(pd.subject, u.id).catch((e) => log.error("Discord role sync failed", { error: e }));
   c.headers.append("Set-Cookie", cookie("oauth_ticket", "", 0));
   await startSession(c.headers, u.id, c.req);
   return { user: await me(u), next: pd.next };
