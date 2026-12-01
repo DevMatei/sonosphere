@@ -79,6 +79,8 @@ const modules = {
   eventEdit: () => import("./pages/event-edit"),
   playlist: () => import("./pages/playlist"),
   auth: () => import("./pages/auth"),
+  recovery: () => import("./pages/account-recovery"),
+  verify: () => import("./pages/verify"),
   settings: () => import("./pages/settings"),
   inbox: () => import("./pages/inbox"),
   recommended: () => import("./pages/recommended"),
@@ -112,9 +114,9 @@ const EventEdit = lazy(() => modules.eventEdit().then((m) => ({ default: m.Event
 const PlaylistPage = lazy(() => modules.playlist().then((m) => ({ default: m.PlaylistPage })));
 const AuthPage = lazy(() => modules.auth().then((m) => ({ default: m.AuthPage })));
 const OAuthJoinPage = lazy(() => modules.auth().then((m) => ({ default: m.OAuthJoinPage })));
-const ForgotPage = lazy(() => modules.auth().then((m) => ({ default: m.ForgotPage })));
-const ResetPage = lazy(() => modules.auth().then((m) => ({ default: m.ResetPage })));
-const VerifyPage = lazy(() => modules.auth().then((m) => ({ default: m.VerifyPage })));
+const ForgotPage = lazy(() => modules.recovery().then((m) => ({ default: m.ForgotPage })));
+const ResetPage = lazy(() => modules.recovery().then((m) => ({ default: m.ResetPage })));
+const VerifyPage = lazy(() => modules.verify().then((m) => ({ default: m.VerifyPage })));
 const Settings = lazy(() => modules.settings().then((m) => ({ default: m.Settings })));
 const Inbox = lazy(() => modules.inbox().then((m) => ({ default: m.Inbox })));
 const Recommended = lazy(() => modules.recommended().then((m) => ({ default: m.Recommended })));
@@ -545,9 +547,9 @@ const chunkSections: Record<string, () => Promise<unknown>> = {
   playlist: modules.playlist,
   login: modules.auth,
   join: modules.auth,
-  forgot: modules.auth,
-  reset: modules.auth,
-  verify: modules.auth,
+  forgot: modules.recovery,
+  reset: modules.recovery,
+  verify: modules.verify,
   settings: modules.settings,
   moderation: modules.admin,
   admin: modules.admin,

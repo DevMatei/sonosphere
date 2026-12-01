@@ -1,7 +1,7 @@
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { t } from "../../i18n";
 import { api, invalidateAll, mutate, useApi } from "../../lib";
-import { useTurnstile } from "../auth";
+import { useTurnstile } from "../../ui/turnstile";
 import type { DmSent, DmWith } from "../../../shared/dm";
 import { place } from "../../dm";
 import { Blocked, Composer, Head, setBlocked } from "./shared";

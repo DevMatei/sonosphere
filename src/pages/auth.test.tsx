@@ -22,7 +22,9 @@ mock.module("../lib", () => ({
   useTitle: () => {},
 }));
 
-const { AuthPage, ForgotPage, OAuthJoinPage, ResetPage, VerifyPage } = await import("./auth");
+const { AuthPage, OAuthJoinPage } = await import("./auth");
+const { ForgotPage, ResetPage } = await import("./account-recovery");
+const { VerifyPage } = await import("./verify");
 
 const pending: OAuthPending = { provider: "Discord", username: "pending-user", email: "edi@example.com" };
 
