@@ -898,6 +898,9 @@ function App() {
       return m;
     });
   }, []);
+  const updateUnread = useCallback((userId: number, unread: number) => {
+    setMeRaw((me) => (me?.id === userId && me.unread !== unread ? { ...me, unread } : me));
+  }, []);
   const refresh = useCallback(() => {
     api<MeResponse>("/me")
       .then((r) => {
@@ -971,7 +974,7 @@ function App() {
   return (
     <Theme theme={sonosphereTheme} mode={themePref}>
       <LinkProvider component={RouteLink}>
-        <AuthContext.Provider value={{ me, setMe, refresh }}>
+        <AuthContext.Provider value={{ me, setMe, updateUnread, refresh }}>
           <BrowserRouter>
             <PersonalShellTheme />
             <Favicon />

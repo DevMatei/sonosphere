@@ -356,7 +356,12 @@ export function useApi<T>(path: string | null) {
   };
 }
 
-type Auth = { me: Me | null; setMe: (m: Me | null) => void; refresh: () => void };
+type Auth = {
+  me: Me | null;
+  setMe: (m: Me | null) => void;
+  updateUnread?: (userId: number, unread: number) => void;
+  refresh: () => void;
+};
 export const AuthContext = createContext<Auth>({ me: null, setMe: () => {}, refresh: () => {} });
 export const useAuth = () => useContext(AuthContext);
 

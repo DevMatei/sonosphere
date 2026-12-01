@@ -1,5 +1,6 @@
 import { need } from "../guards";
 import { paging, Router } from "../http";
+import { unreadCount } from "../auth/repo";
 import * as repo from "./repo";
 import type { Notifications, NotificationsRead } from "../../shared/notifications";
 
@@ -16,6 +17,7 @@ router.get<Notifications>("/api/notifications", async (c) => {
 router.post<NotificationsRead>("/api/notifications/read", async (c) => {
   const raw: unknown[] = Array.isArray(c.body.ids) ? c.body.ids : [];
   const ids = raw.map(Number).filter(Number.isSafeInteger).slice(0, 200);
-  await repo.markRead(need(c).id, ids);
-  return { ok: true };
+  const { id } = need(c);
+  await repo.markRead(id, ids);
+  return { ok: true, unread: await unreadCount(id) };
 });
