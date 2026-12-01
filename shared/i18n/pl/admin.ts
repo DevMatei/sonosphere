@@ -1104,4 +1104,9 @@ export default {
   accessAllow: "Zezwól",
   accessDeny: "Odrzuć",
   accessEffective: "Rzeczywiste uprawnienia",
+  accessRoleDirectory: "Role",
+  accessRoleDetails: "Szczegóły dotyczące stanowiska",
+  accessBuiltInRole: "Wbudowana rola",
+  accessCustomRole: "Rola niestandardowa",
+  accessSaveRole: "Zapisz rolę",
 } satisfies Translation<typeof en>;

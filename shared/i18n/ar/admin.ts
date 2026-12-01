@@ -1173,4 +1173,9 @@ export default {
   accessAllow: "السماح",
   accessDeny: "رفض",
   accessEffective: "الأذونات السارية",
+  accessRoleDirectory: "الأدوار",
+  accessRoleDetails: "تفاصيل الوظيفة",
+  accessBuiltInRole: "دور مدمج",
+  accessCustomRole: "دور مخصص",
+  accessSaveRole: "حفظ الدور",
 } satisfies Translation<typeof en>;

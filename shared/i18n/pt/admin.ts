@@ -902,4 +902,9 @@ export default {
   accessAllow: "Permitir",
   accessDeny: "Negar",
   accessEffective: "Permissões efetivas",
+  accessRoleDirectory: "Funções",
+  accessRoleDetails: "Detalhes da função",
+  accessBuiltInRole: "Função integrada",
+  accessCustomRole: "Função personalizada",
+  accessSaveRole: "Salvar função",
 } satisfies Translation<typeof en>;

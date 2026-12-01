@@ -852,4 +852,9 @@ export default {
   accessAllow: "允许",
   accessDeny: "拒绝",
   accessEffective: "有效权限",
+  accessRoleDirectory: "角色",
+  accessRoleDetails: "职位详情",
+  accessBuiltInRole: "内置角色",
+  accessCustomRole: "自定义角色",
+  accessSaveRole: "保存角色",
 } satisfies Translation<typeof en>;

@@ -906,4 +906,9 @@ export default {
   accessAllow: "İzin ver",
   accessDeny: "Reddet",
   accessEffective: "Etkili izinler",
+  accessRoleDirectory: "Görevler",
+  accessRoleDetails: "Görev ayrıntıları",
+  accessBuiltInRole: "Yerleşik rol",
+  accessCustomRole: "Özel rol",
+  accessSaveRole: "Rolü kaydet",
 } satisfies Translation<typeof en>;

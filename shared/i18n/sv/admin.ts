@@ -908,4 +908,9 @@ export default {
   accessAllow: "Tillåt",
   accessDeny: "Förneka",
   accessEffective: "Gällande behörigheter",
+  accessRoleDirectory: "Roller",
+  accessRoleDetails: "Information om tjänsten",
+  accessBuiltInRole: "Inbyggd roll",
+  accessCustomRole: "Anpassad roll",
+  accessSaveRole: "Spara roll",
 } satisfies Translation<typeof en>;

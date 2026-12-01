@@ -868,4 +868,9 @@ export default {
   accessAllow: "허용",
   accessDeny: "거부",
   accessEffective: "유효한 권한",
+  accessRoleDirectory: "역할",
+  accessRoleDetails: "역할 상세 정보",
+  accessBuiltInRole: "내장 역할",
+  accessCustomRole: "사용자 정의 역할",
+  accessSaveRole: "역할 저장",
 } satisfies Translation<typeof en>;

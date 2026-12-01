@@ -881,4 +881,9 @@ export default {
   accessAllow: "許可する",
   accessDeny: "拒否する",
   accessEffective: "有効なアクセス権限",
+  accessRoleDirectory: "役割",
+  accessRoleDetails: "職務内容",
+  accessBuiltInRole: "組み込みロール",
+  accessCustomRole: "カスタムロール",
+  accessSaveRole: "ロールを保存",
 } satisfies Translation<typeof en>;

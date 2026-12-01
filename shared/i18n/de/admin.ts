@@ -914,4 +914,9 @@ export default {
   accessAllow: "Zulassen",
   accessDeny: "Ablehnen",
   accessEffective: "Effektive Berechtigungen",
+  accessRoleDirectory: "Rollen",
+  accessRoleDetails: "Details zur Stelle",
+  accessBuiltInRole: "Vordefinierte Rolle",
+  accessCustomRole: "Benutzerdefinierte Rolle",
+  accessSaveRole: "Rolle speichern",
 } satisfies Translation<typeof en>;

@@ -907,4 +907,9 @@ export default {
   accessAllow: "Consenti",
   accessDeny: "Negare",
   accessEffective: "Permessi effettivi",
+  accessRoleDirectory: "Ruoli",
+  accessRoleDetails: "Dettagli sul ruolo",
+  accessBuiltInRole: "Ruolo predefinito",
+  accessCustomRole: "Ruolo personalizzato",
+  accessSaveRole: "Salva ruolo",
 } satisfies Translation<typeof en>;

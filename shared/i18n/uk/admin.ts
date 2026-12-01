@@ -1064,4 +1064,9 @@ export default {
   accessAllow: "Дозволити",
   accessDeny: "Відхилити",
   accessEffective: "Дійсні права доступу",
+  accessRoleDirectory: "Ролі",
+  accessRoleDetails: "Опис посади",
+  accessBuiltInRole: "Вбудована роль",
+  accessCustomRole: "Налаштована роль",
+  accessSaveRole: "Зберегти роль",
 } satisfies Translation<typeof en>;

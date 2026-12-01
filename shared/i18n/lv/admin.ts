@@ -985,4 +985,9 @@ export default {
   accessAllow: "Atļaut",
   accessDeny: "Noliegt",
   accessEffective: "Spēkā esošās atļaujas",
+  accessRoleDirectory: "Lomas",
+  accessRoleDetails: "Amata apraksts",
+  accessBuiltInRole: "Iebūvēta loma",
+  accessCustomRole: "Pielāgota loma",
+  accessSaveRole: "Saglabāt lomu",
 } satisfies Translation<typeof en>;

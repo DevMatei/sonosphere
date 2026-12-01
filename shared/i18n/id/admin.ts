@@ -896,4 +896,9 @@ export default {
   accessAllow: "Izinkan",
   accessDeny: "Menolak",
   accessEffective: "Izin yang berlaku",
+  accessRoleDirectory: "Peran",
+  accessRoleDetails: "Rincian peran",
+  accessBuiltInRole: "Peran bawaan",
+  accessCustomRole: "Peran khusus",
+  accessSaveRole: "Simpan peran",
 } satisfies Translation<typeof en>;

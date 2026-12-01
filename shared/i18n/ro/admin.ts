@@ -981,4 +981,9 @@ export default {
   accessAllow: "Permiteți",
   accessDeny: "Respinge",
   accessEffective: "Permisiuni efective",
+  accessRoleDirectory: "Roluri",
+  accessRoleDetails: "Detalii privind postul",
+  accessBuiltInRole: "Rol încorporat",
+  accessCustomRole: "Rol personalizat",
+  accessSaveRole: "Salvează rolul",
 } satisfies Translation<typeof en>;

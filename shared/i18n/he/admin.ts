@@ -906,4 +906,9 @@ export default {
   accessAllow: "לאפשר",
   accessDeny: "להכחיש",
   accessEffective: "הרשאות בתוקף",
+  accessRoleDirectory: "תפקידים",
+  accessRoleDetails: "פרטי התפקיד",
+  accessBuiltInRole: "תפקיד מובנה",
+  accessCustomRole: "תפקיד מותאם אישית",
+  accessSaveRole: "שמור תפקיד",
 } satisfies Translation<typeof en>;
