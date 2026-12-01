@@ -28,15 +28,6 @@ self.addEventListener("install", (event) => {
         if (!response.ok) throw new Error("Offline page unavailable");
         await cache.put(OFFLINE, response);
       });
-      if (build) {
-        await Promise.allSettled(
-          build.precache.map(async (path) => {
-            const cache = await caches.open(ASSET_CACHE);
-            const response = await fetchPublic(path);
-            if (isPublicImmutable(response)) await cache.put(path, response);
-          })
-        );
-      }
       await self.skipWaiting();
     })()
   );

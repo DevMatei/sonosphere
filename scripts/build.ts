@@ -177,17 +177,7 @@ const publicAssets = new Set(
     (name) => name.startsWith("assets/") && !staffOnly.has(name) && !staff.includes(name)
   )
 );
-const precache = new Set([...publicAssets].filter((name) => html.includes(`"/${name}"`)));
-for (const { path } of criticalFaces) precache.add(path.slice(1));
-for (const name of precache) {
-  for (const imported of metaOutputs.get(`${out}/${name}`)?.imports ?? []) {
-    if (imported.kind !== "import-statement") continue;
-    const target = imported.path.replace(/^\.?\//, "").replace(/^dist\//, "");
-    if (publicAssets.has(target)) precache.add(target);
-  }
-}
-const paths = (names: Set<string>) => [...names].sort().map((name) => `/${name}`);
-const assetConfig = { assets: paths(publicAssets), precache: paths(precache) };
+const assetConfig = { assets: [...publicAssets].sort().map((name) => `/${name}`) };
 const sw = await Bun.file("src/sw.js").text();
 const cacheVersion = Bun.hash(sw + JSON.stringify(assetConfig)).toString(36);
 await Bun.write(
