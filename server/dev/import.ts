@@ -2,7 +2,6 @@ import * as cheerio from "cheerio";
 import type { AnyNode } from "domhandler";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import { queueChanged } from "../recommend/repo";
 import { refreshTaste } from "../recommend/worker";
 import { clean, norm, now, rid } from "../util";
 import { logger } from "../../shared/log";
@@ -713,8 +712,7 @@ export async function importPages(dir = IMPORT_DIR, print: (s: string) => void =
   };
   await load(work);
 
-  await queueChanged();
-  while (await refreshTaste()) {}
+  while (await refreshTaste(2000)) {}
 
   print(`Imported ${root}`);
   print(

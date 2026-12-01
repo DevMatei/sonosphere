@@ -138,17 +138,20 @@ let queuedMark = -1;
 
 /** Processes due work with a soft time budget. Returns true when there may be more left to do. */
 export async function refreshTaste(budgetMs = 200): Promise<boolean> {
-  // The queue is a watermark over the scrobble log, so it is only worth re-reading when the log grew.
-  const mark = await repo.scrobbleMark();
-  if (mark !== queuedMark) {
-    queuedMark = mark;
-    await repo.queueChanged();
-  }
   const deadline = performance.now() + budgetMs;
   const expired = () => performance.now() >= deadline;
+  // The queue is a watermark over the scrobble log, so it is only worth re-reading when the log grew.
+  const mark = await repo.scrobbleMark();
+  if (expired()) return true;
+  let moreChanges = false;
+  if (mark !== queuedMark) {
+    moreChanges = await repo.queueChanged(deadline - performance.now());
+    if (!moreChanges) queuedMark = mark;
+  }
+  if (expired()) return true;
   for (;;) {
     const batch = await repo.due(50);
-    if (!batch.length) return false;
+    if (!batch.length) return moreChanges;
     // norms first, so items in the batch are compared using each other's fresh figures
     await repo.refreshNorms(
       "artist",

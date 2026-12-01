@@ -75,15 +75,21 @@ test("due claims each queue item for one worker", async () => {
   expect(query!.params).toEqual([300, 50]);
 });
 
-test("queueChanged fills the first queue in one scan", async () => {
-  state.rows = [[], [], [[0]]];
+test("queueChanged captures a short fence and only queues a bounded ID range", async () => {
+  state.rows = [[{ mark: null, last: 10_000 }]];
 
-  expect(await repo.queueChanged()).toBe(0);
+  expect(await repo.queueChanged(200)).toBe(true);
 
   const queues = state.queries.filter((q) => q.sql.toLowerCase().includes('insert into "taste_queue"'));
   expect(queues).toHaveLength(1);
-  expect(queues[0]!.sql).toContain("GROUPING SETS");
-  expect(queues[0]!.params).toEqual([expect.any(Number)]);
+  expect(state.queries[0]!.sql).toContain("pg_try_advisory_xact_lock");
+  expect(queues[0]!.sql).not.toContain("advisory");
+  expect(queues[0]!.params).toEqual([0, 2000, expect.any(Number)]);
+});
+
+test("queueChanged does not wait for active scrobble writers", async () => {
+  expect(await repo.queueChanged(200)).toBe(true);
+  expect(state.queries).toHaveLength(1);
 });
 
 test("saveSimilar stores each computed match once in canonical order", async () => {

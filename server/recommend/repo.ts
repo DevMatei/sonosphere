@@ -31,6 +31,7 @@ type Kind = "artist" | "user";
 // log-scaled so one obsessive listener does not outweigh many casual ones
 const weight = (plays: unknown) => sql`ln(1 + ${plays})`;
 const WATERMARK = "taste_watermark";
+const QUEUE_CHANGE_IDS = 2_000;
 // a fan's plays past this depth add little to an overlap
 const FAN_DEPTH = 500;
 // shared artists sit high in both libraries
@@ -45,42 +46,48 @@ const idList = (ids: number[]) =>
     sql`, `
   );
 
-/** Queues every artist and user scrobbled since the last call. Returns how many scrobbles were new. */
-export async function queueChanged(): Promise<number> {
-  return transact(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SCROBBLE_CHANGE_LOCK})`);
-    const mark = (await tx.select({ value: meta.value }).from(meta).where(eq(meta.key, WATERMARK)))[0];
-    const last = (await tx.select({ id: maxScrobbleId }).from(scrobbles))[0]?.id ?? 0;
+/** Queues one bounded scrobble range and reports whether more ranges may be waiting. */
+export async function queueChanged(budgetMs: number): Promise<boolean> {
+  const [fence] = await transact((tx) =>
+    tx.execute<{ mark: string | null; last: number }>(sql`
+    WITH fence AS MATERIALIZED (SELECT pg_try_advisory_xact_lock(${SCROBBLE_CHANGE_LOCK}) AS held)
+    SELECT (SELECT value FROM ${meta} WHERE key = ${WATERMARK}) AS mark,
+           (SELECT ${maxScrobbleId} FROM ${scrobbles}) AS last
+    FROM fence WHERE held
+  `)
+  );
+  if (!fence) return true;
+  const from = Number(fence.mark) || 0;
+  const to = Math.min(fence.last, from + QUEUE_CHANGE_IDS);
+  if (to <= from) return false;
+
+  await transact(async (tx) => {
+    await tx.execute(sql`SELECT set_config('statement_timeout', ${`${Math.max(1, Math.floor(budgetMs))}ms`}, true)`);
     const at = now();
-    if (!mark) {
-      // first run: everything with any listening is due
-      await tx.execute(sql`
-        INSERT INTO ${tasteQueue} (kind, id, queued_at)
-        SELECT CASE GROUPING(${userArtists.artistId}) WHEN 0 THEN 'artist' ELSE 'user' END,
-               COALESCE(${userArtists.artistId}, ${userArtists.userId}), ${at}::integer
-        FROM ${userArtists}
-        GROUP BY GROUPING SETS ((${userArtists.artistId}), (${userArtists.userId}))
-        ON CONFLICT DO NOTHING
-      `);
+    await tx.execute(sql`
+      WITH plays AS MATERIALIZED (
+        SELECT user_id, artist_id, track_id FROM ${scrobbles} WHERE id > ${from} AND id <= ${to}
+      ), changed AS (
+        SELECT 'artist' AS kind, artist_id AS id FROM plays
+        UNION SELECT 'artist', c.artist_id FROM plays p JOIN ${trackArtists} c ON c.track_id = p.track_id
+        UNION SELECT 'user', user_id FROM plays
+      )
+      INSERT INTO ${tasteQueue} (kind, id, queued_at)
+      SELECT kind, id, ${at}::integer FROM changed ON CONFLICT DO NOTHING
+    `);
+    if (fence.mark === null) {
+      await tx
+        .insert(meta)
+        .values({ key: WATERMARK, value: String(to) })
+        .onConflictDoNothing();
     } else {
-      const from = Number(mark.value) || 0;
-      if (last <= from) return 0;
-      await tx.execute(sql`
-        INSERT INTO ${tasteQueue} (kind, id, queued_at)
-        SELECT CASE GROUPING(${scrobbles.artistId}) WHEN 0 THEN 'artist' ELSE 'user' END,
-               COALESCE(${scrobbles.artistId}, ${scrobbles.userId}), ${at}::integer
-        FROM ${scrobbles}
-        WHERE ${scrobbles.id} > ${from} AND ${scrobbles.id} <= ${last}
-        GROUP BY GROUPING SETS ((${scrobbles.artistId}), (${scrobbles.userId}))
-        ON CONFLICT DO NOTHING
-      `);
+      await tx
+        .update(meta)
+        .set({ value: String(to) })
+        .where(and(eq(meta.key, WATERMARK), eq(meta.value, fence.mark)));
     }
-    await tx
-      .insert(meta)
-      .values({ key: WATERMARK, value: String(last) })
-      .onConflictDoUpdate({ target: meta.key, set: { value: String(last) } });
-    return last - (Number(mark?.value) || 0);
   });
+  return to < fence.last;
 }
 
 export async function queue(kind: Kind, id: number) {
