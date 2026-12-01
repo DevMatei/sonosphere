@@ -324,10 +324,12 @@ test("trackList adds per-track stats and the viewer's loved flags in position or
   ]);
   const [query] = state.queries;
   expect(query!.sql).toContain('from "album_tracks"');
-  expect(query!.sql).toContain('"user_tracks"."track_id" in (select');
+  expect(query!.sql).toContain('"tracks"."base_playcount" + "tracks"."local_playcount"');
+  expect(query!.sql).toContain('"tracks"."base_listeners" + "tracks"."local_listeners"');
+  expect(query!.sql).not.toContain('"user_tracks"');
   expect(query!.sql).toContain('order by "album_tracks"."position"');
   expect(query!.sql).toContain("limit");
-  expect(query!.params).toEqual([5, 5, 200]);
+  expect(query!.params).toEqual([5, 200]);
 });
 
 test("albumsWithTrack returns each album with the artist label", async () => {

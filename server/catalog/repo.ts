@@ -1007,37 +1007,21 @@ type TrackListRow = {
 };
 
 export async function trackList(albumId: number, viewerId: number, limit = 200): Promise<TrackListRow[]> {
-  const albumTrackIds = db
-    .select({ trackId: albumTracks.trackId })
-    .from(albumTracks)
-    .where(eq(albumTracks.albumId, albumId));
-  const stats = db
-    .select({
-      trackId: userTracks.trackId,
-      plays: sql<number>`SUM(${userTracks.plays})`.as("plays"),
-      listeners: count().as("listeners"),
-    })
-    .from(userTracks)
-    .where(inArray(userTracks.trackId, albumTrackIds))
-    .groupBy(userTracks.trackId)
-    .as("stats");
-  const rows = await db
+  return db
     .select({
       position: albumTracks.position,
       id: tracks.id,
       title: tracks.title,
       duration: tracks.duration,
-      playcount: sql<number>`(COALESCE(${stats.plays}, 0) + ${tracks.basePlaycount})`,
-      listeners: sql<number>`(COALESCE(${stats.listeners}, 0) + ${tracks.baseListeners})`,
+      playcount: sql<number>`(${tracks.basePlaycount} + ${tracks.localPlaycount})`,
+      listeners: sql<number>`(${tracks.baseListeners} + ${tracks.localListeners})`,
       loved: lovedBy(viewerId),
     })
     .from(albumTracks)
     .innerJoin(tracks, eq(tracks.id, albumTracks.trackId))
-    .leftJoin(stats, eq(stats.trackId, tracks.id))
     .where(eq(albumTracks.albumId, albumId))
     .orderBy(albumTracks.position)
     .limit(limit);
-  return rows;
 }
 
 export async function albumsWithTrack(trackId: number, artist: string, limit = 24): Promise<TrackAlbum[]> {
