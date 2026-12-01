@@ -175,7 +175,7 @@ const wholeSite = (s: Scope) => !!s.global && !s.userId && !s.albumId && !s.trac
 const oneListener = (s: Scope) => !!s.userId && !s.albumId && !s.trackId && !s.artistIds && allTime(s);
 
 /** Plays (pc) and listeners (ls) per item from the running totals, limited to the artists asked for, if any. */
-function tallies(kind: Kind, s: Scope) {
+function tallies(kind: "artists" | "albums", s: Scope) {
   const ids = s.artistId ? [s.artistId] : s.artistIds;
   if (kind === "artists") {
     return db
@@ -189,39 +189,21 @@ function tallies(kind: Kind, s: Scope) {
       .groupBy(userArtists.artistId)
       .as("x");
   }
-  if (kind === "albums") {
-    const ofArtists =
-      ids &&
-      db
-        .select({ id: albums.id })
-        .from(albums)
-        .where(or(inArray(albums.artistId, ids), directly(s, "album")));
-    return db
-      .select({
-        k: sql<number>`${userAlbums.albumId}`.as("k"),
-        ls: count().as("ls"),
-        pc: sql<number>`SUM(${userAlbums.plays})`.as("pc"),
-      })
-      .from(userAlbums)
-      .where(ofArtists && inArray(userAlbums.albumId, ofArtists))
-      .groupBy(userAlbums.albumId)
-      .as("x");
-  }
   const ofArtists =
     ids &&
     db
-      .select({ id: tracks.id })
-      .from(tracks)
-      .where(or(tracksBy(ids), directly(s, "track")));
+      .select({ id: albums.id })
+      .from(albums)
+      .where(or(inArray(albums.artistId, ids), directly(s, "album")));
   return db
     .select({
-      k: sql<number>`${userTracks.trackId}`.as("k"),
+      k: sql<number>`${userAlbums.albumId}`.as("k"),
       ls: count().as("ls"),
-      pc: sql<number>`SUM(${userTracks.plays})`.as("pc"),
+      pc: sql<number>`SUM(${userAlbums.plays})`.as("pc"),
     })
-    .from(userTracks)
-    .where(ofArtists && inArray(userTracks.trackId, ofArtists))
-    .groupBy(userTracks.trackId)
+    .from(userAlbums)
+    .where(ofArtists && inArray(userAlbums.albumId, ofArtists))
+    .groupBy(userAlbums.albumId)
     .as("x");
 }
 type Tallies = ReturnType<typeof tallies>;
@@ -421,75 +403,32 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
           ...(s.alsoTagged ? [taggedAs(s.alsoTagged, "track")] : [])
         )
       );
-    const candidates = db.$with("track_candidates").as(
-      db
-        .select({
-          id: tracks.id,
-          title: tracks.title,
-          basePlaycount: tracks.basePlaycount,
-          baseListeners: tracks.baseListeners,
-        })
-        .from(tracks)
-        .where(eligible)
+    const playcount = sql<number>`${tracks.basePlaycount} + ${tracks.localPlaycount}`.as("playcount");
+    const listeners = sql<number>`${tracks.baseListeners} + ${tracks.localListeners}`.as("listeners");
+    const where = and(
+      eligible,
+      or(gt(tracks.baseListeners, 0), gt(tracks.basePlaycount, 0), gt(tracks.localListeners, 0))
     );
-    const x = db
-      .select({
-        trackId: userTracks.trackId,
-        pc: sql<number>`SUM(${userTracks.plays})`.as("pc"),
-        ls: count().as("ls"),
-      })
-      .from(userTracks)
-      .where(inArray(userTracks.trackId, db.select({ id: candidates.id }).from(candidates)))
-      .groupBy(userTracks.trackId)
-      .as("track_totals");
-    const playcount = sql<number>`${candidates.basePlaycount} + COALESCE(${x.pc}, 0)`.as("playcount");
-    const listeners = sql<number>`${candidates.baseListeners} + COALESCE(${x.ls}, 0)`.as("listeners");
-    const hasBase = or(gt(candidates.baseListeners, 0), gt(candidates.basePlaycount, 0));
-    const page = db.$with("ranked_track_page").as(
-      db
-        .select({ id: candidates.id, playcount, listeners })
-        .from(candidates)
-        .leftJoin(x, eq(x.trackId, candidates.id))
-        .where(or(hasBase, isNotNull(x.pc)))
-        .orderBy(desc(listeners), desc(playcount), candidates.title, candidates.id)
-        .limit(limit)
-        .offset(offset)
-    );
-    if (ids) {
-      const items = db
-        .with(candidates, page)
-        .select({ ...trackColsFor(s.viewerId), playcount: page.playcount, listeners: page.listeners })
-        .from(page)
-        .innerJoin(tracks, eq(tracks.id, page.id))
-        .innerJoin(artists, eq(artists.id, tracks.artistId))
-        .leftJoin(albums, eq(albums.id, tracks.albumId))
-        .orderBy(desc(page.listeners), desc(page.playcount), tracks.title, tracks.id);
-      const count_ = db
-        .with(candidates)
-        .select({ c: count() })
-        .from(candidates)
-        .leftJoin(x, eq(x.trackId, candidates.id))
-        .where(or(hasBase, isNotNull(x.pc)));
-      const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
-      return { items: await rows, total: total_ };
-    }
-    const all = tallies("tracks", s);
-    const c = catalogued(tracks, tracksBy, all, s);
+    const page = db
+      .$with("ranked_track_page")
+      .as(
+        db
+          .select({ id: tracks.id, playcount, listeners })
+          .from(tracks)
+          .where(where)
+          .orderBy(desc(listeners), desc(playcount), tracks.title, tracks.id)
+          .limit(limit)
+          .offset(offset)
+      );
     const items = db
-      .select({ ...trackColsFor(s.viewerId), playcount: c.playcount, listeners: c.listeners })
-      .from(tracks)
+      .with(page)
+      .select({ ...trackColsFor(s.viewerId), playcount: page.playcount, listeners: page.listeners })
+      .from(page)
+      .innerJoin(tracks, eq(tracks.id, page.id))
       .innerJoin(artists, eq(artists.id, tracks.artistId))
       .leftJoin(albums, eq(albums.id, tracks.albumId))
-      .leftJoin(all, eq(all.k, tracks.id))
-      .where(c.where)
-      .orderBy(desc(c.listeners), desc(c.playcount), tracks.title, tracks.id)
-      .limit(limit)
-      .offset(offset);
-    const count_ = db
-      .select({ c: count() })
-      .from(tracks)
-      .leftJoin(all, eq(all.k, tracks.id))
-      .where(or(gt(tracks.baseListeners, 0), gt(tracks.basePlaycount, 0), isNotNull(all.pc)));
+      .orderBy(desc(page.listeners), desc(page.playcount), tracks.title, tracks.id);
+    const count_ = db.select({ c: count() }).from(tracks).where(where);
     const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
     return { items: await rows, total: total_ };
   }
