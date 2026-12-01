@@ -17,6 +17,7 @@ import {
 import { counts, series, topArtists, topTracks } from "../listening/repo";
 import { canSee, requireVisibleUser } from "../users/service";
 import { FOREVER } from "../listening/period";
+import { inParallel } from "../util";
 import { gather, type ChartItem } from "./data";
 import type { RenderCell, RenderJob } from "./render";
 import type { CardJob } from "./year-card";
@@ -175,11 +176,13 @@ async function thumbnail(id: string, small: boolean): Promise<string | null> {
 async function cells(items: ChartItem[], req: ChartRequest, size: number, locale: Locale): Promise<RenderCell[]> {
   const words = await music(locale);
   const small = size <= 320;
-  return Promise.all(
-    items.map(async (item, index) => {
+  const onlyAlbums = req.kind === "albums" && req.artist.trim();
+  const loaded: RenderCell[] = [];
+  await inParallel(
+    6,
+    items.map((item, index) => async () => {
       const pic = item.image && !item.censored ? await thumbnail(item.image, small) : null;
-      const onlyAlbums = req.kind === "albums" && req.artist.trim();
-      return {
+      loaded[index] = {
         index,
         top: req.kind === "artists" ? item.artist : onlyAlbums ? item.album : item.artist,
         bottom: req.kind === "albums" && !onlyAlbums ? item.album : null,
@@ -190,6 +193,7 @@ async function cells(items: ChartItem[], req: ChartRequest, size: number, locale
       };
     })
   );
+  return loaded;
 }
 
 // Decoding pictures and drawing runs in its own process, with no environment and a hard time limit.
