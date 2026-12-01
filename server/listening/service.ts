@@ -328,6 +328,19 @@ export async function currentStreak(userId: number, z: Zone): Promise<number> {
   return streak;
 }
 
+const STREAK_CACHE_MS = 3 * 60_000;
+type StreakSummary = Awaited<ReturnType<typeof repo.streakSummary>>;
+
+/** All-time streaks walk the listener's whole history, so the result is shared for a few minutes per day. */
+async function streakSummary(userId: number, clock: string | number, today: string): Promise<StreakSummary> {
+  const key = `streak-summary:${userId}:${clock}:${today}`;
+  const cached = await getJson<StreakSummary>(key);
+  if (cached) return cached;
+  const summary = await repo.streakSummary(userId, clock);
+  await setJson(key, summary, STREAK_CACHE_MS);
+  return summary;
+}
+
 /** Daily scrobbles for one calendar year plus all-time streaks, in the listener's time zone. */
 export async function stats(userId: number, offset: number, z: Zone, viewerId = 0): Promise<ListeningStats> {
   const localNow = localDay(z);
@@ -348,7 +361,7 @@ export async function stats(userId: number, offset: number, z: Zone, viewerId = 
   };
   const [rows, summary, topArtists] = await Promise.all([
     repo.series(dayScope, "day", clock),
-    repo.streakSummary(userId, clock),
+    streakSummary(userId, clock, today),
     repo.topArtists(scope, 10),
   ]);
   const days = rows.map((r) => ({ date: String(r.k), count: r.c })).filter((d) => d.date.startsWith(`${year}-`));

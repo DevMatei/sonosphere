@@ -17,6 +17,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { db, transact, type Tx } from "../db/client";
+import { pairsIn } from "../db/dialect";
 import {
   albumFolds,
   albums,
@@ -127,8 +128,12 @@ export const findTrack = (artist: string, title: string): Promise<TrackWithArtis
 
 export async function findTracks(pairs: { artist: string; title: string }[]): Promise<Map<string, TrackWithArtist>> {
   if (!pairs.length) return new Map();
-  const artistNorms = [...new Set(pairs.map((p) => norm(p.artist)))];
-  const titleNorms = [...new Set(pairs.map((p) => norm(p.title)))];
+  const wanted = new Map<string, [string, string]>();
+  for (const pair of pairs) {
+    const normed: [string, string] = [norm(pair.artist), norm(pair.title)];
+    const key = JSON.stringify(normed);
+    if (!wanted.has(key)) wanted.set(key, normed);
+  }
   const rows = await db
     .select({
       ...getTableColumns(tracks),
@@ -140,7 +145,8 @@ export async function findTracks(pairs: { artist: string; title: string }[]): Pr
     .from(tracks)
     .innerJoin(artists, eq(artists.id, tracks.artistId))
     .leftJoin(albums, eq(albums.id, tracks.albumId))
-    .where(and(inArray(artists.nameNorm, artistNorms), inArray(tracks.titleNorm, titleNorms)));
+    // The pairs themselves, not their artist and title sets: those would multiply into every combination.
+    .where(pairsIn(artists.nameNorm, tracks.titleNorm, [...wanted.values()]));
   const found = new Map<string, TrackWithArtist>();
   for (const row of rows) {
     const key = JSON.stringify([norm(row.artist), norm(row.title)]);

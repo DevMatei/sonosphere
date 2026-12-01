@@ -13,7 +13,6 @@ import {
   isNotNull,
   lt,
   lte,
-  max,
   min,
   or,
   sql,
@@ -22,7 +21,7 @@ import {
 import { playImage, trackImage } from "../catalog/art";
 import { union } from "drizzle-orm/pg-core";
 import { db, transact, transactRetry, type Conn, type Tx } from "../db/client";
-import { localTimestamp, timeBucket, type Bucket } from "../db/dialect";
+import { localTimestamp, pairsIn, timeBucket, type Bucket } from "../db/dialect";
 import { exclusive, getJson, setJson } from "../kv";
 import {
   albumFolds,
@@ -1141,7 +1140,21 @@ async function resolvePlayArtists(
     );
     part.forEach(([nameNorm], i) => byKey.set(`${nameNorm}\n`, ids[i]!));
   }
-  for (const [key, { name, mbid }] of mbids) byKey.set(key, await getOrCreateArtistTx(tx, name, mbid, evidence));
+  if (mbids.size) {
+    // An id we already hold identifies the artist outright, so one lookup covers the whole batch; only
+    // genuinely new artists need the per-artist resolution.
+    const known = new Map<string, number>();
+    for (const part of batches([...new Set([...mbids.values()].map((v) => v.mbid))])) {
+      const rows = await tx
+        .select({ id: artists.id, mbid: artists.mbid })
+        .from(artists)
+        .where(inArray(artists.mbid, part));
+      for (const row of rows) if (row.mbid && !known.has(row.mbid)) known.set(row.mbid, row.id);
+    }
+    for (const [key, { name, mbid }] of mbids) {
+      byKey.set(key, known.get(mbid) ?? (await getOrCreateArtistTx(tx, name, mbid, evidence)));
+    }
+  }
   return byKey;
 }
 
@@ -1149,17 +1162,17 @@ type AlbumWant = { key: string; artistId: number; title: string; titleNorm: stri
 
 async function loadAlbums(tx: Tx, wants: AlbumWant[], byKey: Map<string, number>): Promise<void> {
   for (const part of batches(wants)) {
-    const artistIds = [...new Set(part.map((w) => w.artistId))];
-    const titleNorms = [...new Set(part.map((w) => w.titleNorm))];
+    // The pairs, not the sets: a batch of 1,000 plays must not read every artist × title combination.
+    const pairs = part.map((w) => [w.artistId, w.titleNorm] as const);
     const wanted = new Set(part.map((w) => w.key));
     const found = await tx
       .select({ id: albums.id, artistId: albums.artistId, titleNorm: albums.titleNorm })
       .from(albums)
-      .where(and(inArray(albums.artistId, artistIds), inArray(albums.titleNorm, titleNorms)));
+      .where(pairsIn(albums.artistId, albums.titleNorm, pairs));
     const folded = await tx
       .select({ albumId: albumFolds.albumId, artistId: albumFolds.artistId, titleNorm: albumFolds.titleNorm })
       .from(albumFolds)
-      .where(and(inArray(albumFolds.artistId, artistIds), inArray(albumFolds.titleNorm, titleNorms)));
+      .where(pairsIn(albumFolds.artistId, albumFolds.titleNorm, pairs));
     for (const row of found) {
       const key = pairKey(row.artistId, row.titleNorm);
       if (wanted.has(key)) byKey.set(key, row.id);
@@ -1214,8 +1227,6 @@ type TrackTotals = { id: number; albumId: number | null; duration: number };
 
 async function loadTracks(tx: Tx, wants: TrackWant[], byKey: Map<string, TrackTotals>): Promise<void> {
   for (const part of batches(wants)) {
-    const artistIds = [...new Set(part.map((w) => w.artistId))];
-    const titleNorms = [...new Set(part.map((w) => w.titleNorm))];
     const wanted = new Set(part.map((w) => w.key));
     const rows = await tx
       .select({
@@ -1226,7 +1237,13 @@ async function loadTracks(tx: Tx, wants: TrackWant[], byKey: Map<string, TrackTo
         duration: tracks.duration,
       })
       .from(tracks)
-      .where(and(inArray(tracks.artistId, artistIds), inArray(tracks.titleNorm, titleNorms)));
+      .where(
+        pairsIn(
+          tracks.artistId,
+          tracks.titleNorm,
+          part.map((w) => [w.artistId, w.titleNorm] as const)
+        )
+      );
     for (const row of rows) {
       const key = pairKey(row.artistId, row.titleNorm);
       if (wanted.has(key)) byKey.set(key, { id: row.id, albumId: row.albumId, duration: row.duration });
@@ -1308,31 +1325,25 @@ async function linkAlbums(tx: Tx, links: Map<string, { albumId: number; trackId:
     `);
   }
   const albumIds = [...new Set(all.map((l) => l.albumId))];
-  const trackIds = [...new Set(all.map((l) => l.trackId))];
   const locked = new Set<number>();
+  const listed = new Set<string>();
+  const next = new Map<number, number>();
   for (const part of batches(albumIds)) {
     const rows = await tx
       .select({ id: albums.id, tracklistLocked: albums.tracklistLocked })
       .from(albums)
       .where(inArray(albums.id, part));
     for (const row of rows) if (row.tracklistLocked) locked.add(row.id);
-  }
-  const listed = new Set<string>();
-  for (const part of batches(albumIds)) {
-    const rows = await tx
-      .select({ albumId: albumTracks.albumId, trackId: albumTracks.trackId })
+    // The album's tracklist answers both "already listed" and "next position" in one read.
+    const listings = await tx
+      .select({ albumId: albumTracks.albumId, trackId: albumTracks.trackId, position: albumTracks.position })
       .from(albumTracks)
-      .where(and(inArray(albumTracks.albumId, part), inArray(albumTracks.trackId, trackIds)));
-    for (const row of rows) listed.add(`${row.albumId}:${row.trackId}`);
-  }
-  const next = new Map<number, number>();
-  for (const part of batches(albumIds)) {
-    const rows = await tx
-      .select({ albumId: albumTracks.albumId, position: max(albumTracks.position) })
-      .from(albumTracks)
-      .where(inArray(albumTracks.albumId, part))
-      .groupBy(albumTracks.albumId);
-    for (const row of rows) next.set(row.albumId, Number(row.position ?? 0) + 1);
+      .where(inArray(albumTracks.albumId, part));
+    for (const listing of listings) {
+      listed.add(`${listing.albumId}:${listing.trackId}`);
+      const position = next.get(listing.albumId) ?? 1;
+      if (listing.position >= position) next.set(listing.albumId, listing.position + 1);
+    }
   }
   const rows: { albumId: number; trackId: number; position: number }[] = [];
   for (const link of all.toSorted((a, b) => a.albumId - b.albumId || a.trackId - b.trackId)) {
@@ -1710,15 +1721,19 @@ export async function tracksOnlyPlayed(
   since: number,
   limit: number
 ): Promise<number[]> {
-  const edge =
-    side === "after" ? gte(min(scrobbles.playedAt), since) : and(lt(max(scrobbles.playedAt), since), gte(count(), 3));
+  // The tally already counts the plays, so the history is only probed for the side of `since` that decides the
+  // track, through the (track_id, played_at) index, instead of being grouped in full.
+  const decided = sql`NOT EXISTS (
+    SELECT 1 FROM ${scrobbles}
+    WHERE ${scrobbles.userId} = ${userId}
+      AND ${scrobbles.trackId} = ${userTracks.trackId}
+      AND ${scrobbles.playedAt} ${side === "after" ? sql`<` : sql`>=`} ${since}
+  )`;
   const rows = await db
-    .select({ id: scrobbles.trackId })
-    .from(scrobbles)
-    .where(eq(scrobbles.userId, userId))
-    .groupBy(scrobbles.trackId)
-    .having(edge)
-    .orderBy(desc(count()))
+    .select({ id: userTracks.trackId })
+    .from(userTracks)
+    .where(and(eq(userTracks.userId, userId), side === "before" ? gte(userTracks.plays, 3) : undefined, decided))
+    .orderBy(desc(userTracks.plays))
     .limit(limit);
   return rows.map((r) => r.id);
 }
@@ -1811,7 +1826,9 @@ async function rebuildTallies(conn: Conn = db, run: TxRunner = transactRetry): P
       sql`, `
     )})`;
     await run(async (tx) => {
-      await tx.execute(sql`LOCK TABLE ${scrobbles}, ${trackArtists} IN SHARE ROW EXCLUSIVE MODE`);
+      // The same advisory lock scrobble writes take in shared mode: a chunk never races ingestion, but the
+      // tables stay open to readers and the next chunk waits for no full-table lock.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${SCROBBLE_CHANGE_LOCK})`);
       await tx.delete(userArtists).where(inArray(userArtists.userId, chunk));
       await tx.execute(sql`
         INSERT INTO ${userArtists} (user_id, artist_id, plays)
@@ -2023,9 +2040,20 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit): Promise<nu
     const replaceAlbum = edit.scope === "album" || (edit.scope === "track" && albumEdited);
     const replacement = replaceAlbum && edit.album ? await getOrCreateAlbumTx(tx, artistId, edit.album) : null;
 
+    // Albums that follow the artist move to the corrected one. Resolving them before the locked batches keeps
+    // the row-lock window free of catalogue writes.
+    const movedAlbums = new Map<number, number>();
+    if (!replaceAlbum && artistId !== src.artistId) {
+      const moving = await tx
+        .selectDistinct({ id: albums.id, title: albums.title })
+        .from(scrobbles)
+        .innerJoin(albums, eq(albums.id, scrobbles.albumId))
+        .where(and(eq(scrobbles.userId, src.userId), shared, eq(albums.artistId, src.artistId)));
+      for (const album of moving) movedAlbums.set(album.id, await getOrCreateAlbumTx(tx, artistId, album.title));
+    }
+
     let changed = 0;
     let after: number | undefined;
-    const movedAlbums = new Map<number, number>();
     const newTracks = new Map<string, number>();
     while (true) {
       const rows = await tx

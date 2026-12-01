@@ -21,6 +21,22 @@ export function timeBucket(seconds: AnyColumn, bucket: Bucket, clock: string | n
   return sql<number>`((${shifted} + 259200) / 604800)`;
 }
 
+type PairValue = number | string;
+const pairValue = (value: PairValue) => (typeof value === "number" ? sql`${value}::int` : sql`${value}::text`);
+
+/** `(a, b) IN ((x1, y1), ...)`: the requested pairs only, not the cross product of their sets. */
+export function pairsIn(
+  a: AnyColumn | SQL,
+  b: AnyColumn | SQL,
+  pairs: readonly (readonly [PairValue, PairValue])[]
+): SQL {
+  const values = sql.join(
+    pairs.map(([x, y]) => sql`(${pairValue(x)}, ${pairValue(y)})`),
+    sql`, `
+  );
+  return sql`(${a}, ${b}) IN (${values})`;
+}
+
 export const flag = (condition: SQL): SQL<number> => sql<number>`(CASE WHEN ${condition} THEN 1 ELSE 0 END)`;
 
 export const jsonField = (column: AnyColumn, key: string): SQL<string | null> =>
