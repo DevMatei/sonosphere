@@ -357,7 +357,13 @@ function ShoutThread({
               </Button>
             )}
             {(s.replyCount > 0 || expanded) && (
-              <Button type="button" kind="link small" onClick={() => setExpanded(!expanded)}>
+              <Button
+                type="button"
+                kind="link small"
+                aria-expanded={expanded}
+                aria-controls={`shout-replies-${s.id}`}
+                onClick={() => setExpanded(!expanded)}
+              >
                 {expanded ? t("messages.hideReplies") : t("messages.showReplies", { count: s.replyCount })}
               </Button>
             )}
@@ -385,8 +391,12 @@ function ShoutThread({
           {act.note}
         </div>
       </div>
-      {expanded && (
-        <div className={depth < 3 ? "ms-3 ps-3 border-s border-site-line mt-3" : "mt-3"}>
+      <div
+        id={`shout-replies-${s.id}`}
+        hidden={!expanded}
+        className={depth < 3 ? "ms-3 ps-3 border-s border-site-line mt-3" : "mt-3"}
+      >
+        {expanded && (
           <Async q={replies}>
             {(d) => (
               <>
@@ -423,8 +433,8 @@ function ShoutThread({
               </>
             )}
           </Async>
-        </div>
-      )}
+        )}
+      </div>
     </li>
   );
 }
