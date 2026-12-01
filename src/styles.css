@@ -10387,3 +10387,19 @@ html[data-profile-shell="custom"] :focus-visible {
     gap: 0.5rem;
   }
 }
+.wiki-diff li {
+  min-height: 1.5em;
+  padding-inline: 0.5em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wiki-diff-added {
+  background: color-mix(in srgb, var(--ok) 12%, var(--bg));
+  border-inline-start: 2px solid var(--ok);
+}
+
+.wiki-diff-removed {
+  background: color-mix(in srgb, var(--bad) 12%, var(--bg));
+  border-inline-start: 2px solid var(--bad);
+}

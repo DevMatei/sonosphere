@@ -21,6 +21,7 @@ mock.module("../lib", () => ({
 }));
 
 const { WikiPage, WikiSummary } = await import("./wiki");
+const { WikiDiff } = await import("./wiki-diff");
 
 function render(children: Parameters<typeof renderToStaticMarkup>[0], me: Me | null = null) {
   return load(
@@ -42,6 +43,22 @@ const history: WikiHistory = {
     { id: 8, version: 1, content: "Early draft.", createdAt: 1_600_000_000, author: null },
   ],
 };
+
+test("a wiki diff shows literal markdown additions and removals in order", () => {
+  const before = { ...history.versions[1]!, content: "Intro\n**Old**\nMiddle\nOld ending" };
+  const after = { ...history.versions[0]!, content: "Intro\n<script>new</script>\nMiddle\nNew ending" };
+  const $ = render(<WikiDiff before={before} after={after} />);
+
+  expect($("h3").text()).toBe("Changes from version 1 to version 2");
+  expect(
+    $(".wiki-diff-same")
+      .map((_, line) => $(line).text())
+      .get()
+  ).toEqual(["Intro", "Middle"]);
+  expect($(".wiki-diff-removed").first().text()).toContain("**Old**");
+  expect($(".wiki-diff-added").first().text()).toContain("<script>new</script>");
+  expect($("script").length).toBe(0);
+});
 
 test("a missing wiki invites the reader to start it", () => {
   const $ = render(<WikiSummary wiki={null} to="/music/Artist/_/Album/wiki" />);

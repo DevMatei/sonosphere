@@ -78,6 +78,11 @@ mock.module("./service", () => ({
     if (state.editError) throw state.editError;
     return saved;
   },
+  restore: async (...args: unknown[]) => {
+    state.calls.push("restore");
+    state.edited = args;
+    return saved;
+  },
 }));
 
 const { HttpError } = await import("../http");
@@ -161,6 +166,25 @@ test("a verified member can save a wiki edit", async () => {
   expect(state.calls).toEqual(["limit", "item:album:9:artist,album,track,tag", "edit"]);
   expect(state.limited).toEqual([member, "wiki:7", 30, 3600, "tooManyWikiEdits"]);
   expect(state.edited).toEqual([member, "album", 9, "Hello wiki", 4]);
+});
+
+test("a restore passes the selected version and base through the wiki write limit", async () => {
+  const response = await request("/api/wiki/restore", "POST", { type: "album", id: 9, version: 2, base: 4 });
+
+  expect(response.status).toBe(200);
+  expect(state.calls).toEqual(["limit", "item:album:9:artist,album,track,tag", "restore"]);
+  expect(state.limited).toEqual([member, "wiki:7", 30, 3600, "tooManyWikiEdits"]);
+  expect(state.edited).toEqual([member, "album", 9, 2, 4]);
+});
+
+test("a restore uses the effective viewer's wiki permission when impersonating", async () => {
+  state.user = { ...member, access: { owner: false, roles: [], permissions: [] } };
+  state.actor = { ...member, id: 8, isAdmin: true };
+
+  const response = await request("/api/wiki/restore", "POST", { type: "album", id: 9, version: 2, base: 4 });
+
+  expect(response.status).toBe(403);
+  expect(state.calls).toEqual([]);
 });
 
 test("anonymous and unverified members cannot save", async () => {

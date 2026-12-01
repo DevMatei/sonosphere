@@ -145,6 +145,31 @@ test("a stale base version is a conflict and writes nothing", async () => {
   expect(state.queries).toHaveLength(3);
 });
 
+test("a restore appends the exact text of a revision scoped to the item", async () => {
+  const content = `  Old text\n${"x".repeat(600)}\n`;
+  state.rows = [[content]];
+  state.top = 9;
+  state.nextVersion = 12;
+  state.revision = [content, 12, 100, "member"];
+
+  expect(await repo.addWikiVersion("artist", 7, { version: 3 }, 3, 9)).toEqual({
+    content,
+    version: 12,
+    createdAt: 100,
+    author: "member",
+  });
+  expect(state.queries[3]!.sql).toContain("for share");
+  expect(state.queries[3]!.params).toEqual(["artist", 7, 3, 1]);
+  expect(state.queries[5]!.params.slice(0, 5)).toEqual(["artist", 7, content, 3, 12]);
+});
+
+test("restoring a missing revision does not allocate a version", async () => {
+  state.top = 9;
+
+  expect(await repo.addWikiVersion("artist", 7, { version: 3 }, 3, 9)).toBe("missing");
+  expect(state.queries).toHaveLength(4);
+});
+
 test("an omitted base version accepts the current top", async () => {
   state.top = 4;
   state.nextVersion = 5;

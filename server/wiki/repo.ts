@@ -83,12 +83,12 @@ export const wikiRevision = (type: string, id: number, version: number): Promise
       .limit(1)
   );
 
-export type WikiAddResult = WikiVersion | "locked" | "conflict";
+export type WikiAddResult = WikiVersion | "locked" | "conflict" | "missing";
 
 export async function addWikiVersion(
   type: string,
   id: number,
-  content: string,
+  source: string | { version: number },
   authorId: number,
   base?: number,
   staff = false
@@ -109,6 +109,19 @@ export async function addWikiVersion(
       .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id)));
     const top = Number(row?.v ?? 0);
     if (base !== undefined && base !== top) return "conflict";
+    let content: string;
+    if (typeof source === "string") {
+      content = source;
+    } else {
+      const [original] = await tx
+        .select({ content: wikis.content })
+        .from(wikis)
+        .where(and(eq(wikis.itemType, type), eq(wikis.itemId, id), eq(wikis.version, source.version)))
+        .for("share")
+        .limit(1);
+      if (!original) return "missing";
+      content = original.content;
+    }
     const [next] = await tx
       .insert(wikiVersions)
       .values({ itemType: type, itemId: id, version: top + 1 })
