@@ -667,6 +667,9 @@ export const taggings = pgTable(
     index("taggings_item").on(table.itemType, table.itemId),
     index("taggings_user_tag").on(table.userId, table.tagId, table.createdAt.desc(), table.itemType, table.itemId),
     index("taggings_user_item").on(table.userId, table.itemType, table.itemId),
+    index("taggings_user_recent")
+      .on(table.userId, table.createdAt.desc(), table.tagId.desc())
+      .where(sql`${table.userId} IS NOT NULL`),
     uniqueIndex("taggings_unique").on(sql`COALESCE(${table.userId}, 0)`, table.tagId, table.itemType, table.itemId),
     ...kindIndexes("taggings", { artist: table.artistRef, album: table.albumRef, track: table.trackRef }),
   ]
