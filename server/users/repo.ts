@@ -24,7 +24,7 @@ import { first, norm, now } from "../util";
 import type { TagCount } from "../../shared/tags";
 import { aliasUser } from "../account/usernames";
 import type { LovedTrack, Person, PublicUser, TaggedItem } from "../../shared/users";
-import { appearanceCols, styleCols, userAppearance, withCosmetics } from "./appearance";
+import { appearanceCols, styleCols, userAppearance } from "./appearance";
 
 export type User = typeof users.$inferSelect;
 
@@ -244,8 +244,6 @@ const followerList = (userId: number) =>
     .where(and(eq(follows.followeeId, userId), eq(users.banned, false)))
     .orderBy(desc(follows.createdAt), follows.followerId)
     .$dynamic();
-export const followingOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followingList(userId));
-export const followersOf = async (userId: number): Promise<PublicUser[]> => withCosmetics(await followerList(userId));
 
 const lastPlayQuery = () =>
   db
