@@ -494,14 +494,33 @@ export async function sessionNeighbours(
   sample: number,
   gap: number
 ): Promise<{ total: number; rows: { id: number; w: number }[] }> {
+  if (gap <= 0) return { total: 0, rows: [] };
+  // Only edges from the last play of one second to the first of the next can score either sampled endpoint.
   const rows = await rowsOf<{ id: number; w: number }>(sql`
-    WITH s AS (SELECT user_id, played_at FROM ${scrobbles} WHERE artist_id = ${artistId} ORDER BY played_at DESC LIMIT ${sample}),
-    nb AS (
-      SELECT s.user_id AS u, (SELECT x.artist_id FROM ${scrobbles} x WHERE x.user_id = s.user_id AND x.played_at > s.played_at AND x.played_at <= s.played_at + ${gap} ORDER BY x.played_at LIMIT 1) AS b FROM s
-      UNION ALL
-      SELECT s.user_id, (SELECT x.artist_id FROM ${scrobbles} x WHERE x.user_id = s.user_id AND x.played_at < s.played_at AND x.played_at >= s.played_at - ${gap} ORDER BY x.played_at DESC LIMIT 1) FROM s),
-    per AS (SELECT b, COUNT(*) AS n FROM nb WHERE b IS NOT NULL AND b != ${artistId} GROUP BY b, u)
-    SELECT b AS id, SUM(ln(1 + n)) AS w FROM per GROUP BY b`);
+    WITH sampled AS (
+      SELECT user_id, played_at FROM ${scrobbles}
+      WHERE artist_id = ${artistId} ORDER BY played_at DESC LIMIT ${sample}
+    ), samples AS (
+      SELECT user_id, played_at, COUNT(*) AS plays FROM sampled GROUP BY user_id, played_at
+    ), spans AS (
+      SELECT user_id, unnest(range_agg(int8range(played_at::bigint - ${gap}, played_at::bigint + ${gap}, '[]'))) AS span
+      FROM samples GROUP BY user_id
+    ), adjacent AS (
+      SELECT x.user_id, x.played_at, x.artist_id,
+        LEAD(x.played_at) OVER w AS next_at, LEAD(x.artist_id) OVER w AS next_artist
+      FROM spans
+      JOIN ${scrobbles} x ON x.user_id = spans.user_id
+        AND x.played_at >= lower(spans.span) AND x.played_at < upper(spans.span)
+      WINDOW w AS (PARTITION BY x.user_id ORDER BY x.played_at, x.id)
+    ), per_listener AS (
+      SELECT nb.artist_id, a.user_id, SUM(s.plays)::bigint AS n
+      FROM adjacent a
+      CROSS JOIN LATERAL (VALUES (a.played_at, a.next_artist), (a.next_at, a.artist_id)) nb(sample_at, artist_id)
+      JOIN samples s ON s.user_id = a.user_id AND s.played_at = nb.sample_at
+      WHERE a.next_at > a.played_at AND a.next_at::bigint - a.played_at <= ${gap} AND nb.artist_id != ${artistId}
+      GROUP BY nb.artist_id, a.user_id
+    )
+    SELECT artist_id AS id, SUM(ln(1 + n)) AS w FROM per_listener GROUP BY artist_id`);
   return { total: rows.reduce((t, r) => t + r.w, 0), rows };
 }
 
