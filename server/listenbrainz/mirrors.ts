@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, lt, lte, notExists } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lt, lte, min, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as Sentry from "@sentry/bun";
 import { db } from "../db/client";
@@ -31,6 +31,7 @@ export const relayMirrorStore: RelayMirrorStore = {
 
 const MAX_ATTEMPTS_DELAY = 5 * 60;
 const CONCURRENT_USERS = 4;
+const ROWS_PER_USER = 20;
 type MirrorRow = typeof relayMirrors.$inferSelect;
 
 async function writeMirrorBatch(userId: number, submission: Submission, rows: MirrorRow[]): Promise<boolean> {
@@ -79,20 +80,36 @@ export async function drainRelayMirrors(): Promise<void> {
     .select({ id: retry.id })
     .from(retry)
     .where(and(eq(retry.userId, relayMirrors.userId), eq(retry.ready, true), gt(retry.nextAt, at)));
-  const due = await db
+  const ready = and(eq(relayMirrors.ready, true), lte(relayMirrors.nextAt, at));
+  const users = db.$with("due_relay_users").as(
+    db
+      .select({ userId: relayMirrors.userId })
+      .from(relayMirrors)
+      .where(and(ready, notExists(coolingDown)))
+      .groupBy(relayMirrors.userId)
+      .orderBy(asc(min(relayMirrors.nextAt)), asc(min(relayMirrors.id)), asc(relayMirrors.userId))
+      .limit(CONCURRENT_USERS)
+  );
+  const batch = db
     .select()
     .from(relayMirrors)
-    .where(and(eq(relayMirrors.ready, true), lte(relayMirrors.nextAt, at), notExists(coolingDown)))
+    .where(and(ready, eq(relayMirrors.userId, users.userId)))
     .orderBy(asc(relayMirrors.nextAt), asc(relayMirrors.id))
-    .limit(20);
-  const users = [...Map.groupBy(due, (row) => row.userId)];
-  for (let offset = 0; offset < users.length; offset += CONCURRENT_USERS) {
-    const results = await Promise.allSettled(
-      users.slice(offset, offset + CONCURRENT_USERS).map(([userId, rows]) => drainUserMirrors(userId, rows))
-    );
-    for (const result of results) {
-      if (result.status === "rejected") throw result.reason;
-    }
+    .limit(ROWS_PER_USER)
+    .as("relay_user_batch");
+  const due = await db
+    .with(users)
+    .select()
+    .from(users)
+    .innerJoinLateral(batch, sql`true`)
+    .orderBy(asc(batch.nextAt), asc(batch.id));
+  const grouped = Map.groupBy(
+    due.map(({ relay_user_batch }) => relay_user_batch),
+    (row) => row.userId
+  );
+  const results = await Promise.allSettled([...grouped].map(([userId, rows]) => drainUserMirrors(userId, rows)));
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
   }
 }
 
