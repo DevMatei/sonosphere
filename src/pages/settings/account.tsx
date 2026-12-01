@@ -20,8 +20,8 @@ function SignInMethods() {
   const [sp, setSp] = useSearchParams();
   const error = oauthError(sp.get("oauth"));
   const linked = sp.get("linked");
-  if (!q.data?.providers.length) return null;
-  const connectedCount = q.data.providers.filter((p) => p.connected).length;
+  if (q.data?.providers.length === 0 && !error && !linked) return null;
+  const connectedCount = q.data?.providers.filter((p) => p.connected).length ?? 0;
   const lastWayIn = !me!.hasPassword && connectedCount === 1;
 
   const disconnect = (id: string) =>
@@ -39,8 +39,16 @@ function SignInMethods() {
         </p>
       )}
       {linked && !error && <p className="form-ok">{t("settings.linkedOk")}</p>}
+      {q.error && (
+        <div role="alert">
+          <p className="form-error">{q.error.message}</p>
+          <Button type="button" kind="btn ghost small" onClick={q.reload}>
+            {t("settings.tryAgain")}
+          </Button>
+        </div>
+      )}
       <ul className="plain">
-        {q.data.providers.map((p) => (
+        {q.data?.providers.map((p) => (
           <li key={p.id} className="row between">
             <span className="oauth-row">
               <span className={`oauth-chip oauth-${p.id}`}>
