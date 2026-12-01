@@ -21,6 +21,17 @@ test("renders the onboarding shell on the first step", () => {
   expect($(".ob-stage").length).toBe(1);
 });
 
+test("returns directly to Connect after configuring an application", () => {
+  const $ = renderPage(<Onboarding />, { route: "/welcome?step=connect" });
+  expect($(".ob").attr("data-step")).toBe("connect");
+  expect($(".ob-progress span").eq(3).hasClass("on")).toBe(true);
+});
+
+test("ignores unsupported onboarding step parameters", () => {
+  const $ = renderPage(<Onboarding />, { route: "/welcome?step=done" });
+  expect($(".ob").attr("data-step")).toBe("hello");
+});
+
 test("keeps the progress track and skip link for visitors without an account", () => {
   setAuth(null);
   const $ = renderPage(<Onboarding />);

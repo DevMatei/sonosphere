@@ -1,12 +1,19 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Arrow } from "../../icons";
 
 export type Step = "hello" | "origin" | "import" | "scrobble" | "connect" | "done";
 
 export function Stage({ leaving, children }: { leaving: boolean; children: ReactNode }) {
+  const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const heading = stage.current?.querySelector<HTMLElement>("h1, h2");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }, []);
   return (
-    <div className={`ob-stage${leaving ? " leaving" : ""}`}>
+    <div ref={stage} className={`ob-stage${leaving ? " leaving" : ""}`}>
       <div className="ob-content">{children}</div>
     </div>
   );
