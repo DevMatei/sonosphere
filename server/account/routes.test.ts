@@ -543,6 +543,12 @@ test("empty exports still produce valid JSON or a CSV header", async () => {
   expect(await response.text()).toBe("artist,album,track,timestamp\n");
 });
 
+test("rejects impossible and reversed scrobble export dates before streaming", async () => {
+  expect((await request("/api/me/export?from=2024-02-30")).status).toBe(400);
+  expect((await request("/api/me/export?to=2024-01-01&from=2024-01-02")).status).toBe(400);
+  expect(state.exported).toEqual([]);
+});
+
 test("CSV exports quote cells and neutralize spreadsheet formulas", async () => {
   state.exportBatches = [
     [

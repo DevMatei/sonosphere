@@ -2321,7 +2321,22 @@ async function loadTrackNames(ids: number[], into: Map<number, ExportNames>): Pr
 }
 
 // Histories can be millions of rows, so exports are read in batches, newest first, by (time, id).
-export async function* exportScrobbles(userId: number): AsyncGenerator<ExportRow[]> {
+export async function* exportScrobbles(
+  userId: number,
+  { from, before, artist }: { from?: number; before?: number; artist?: string } = {}
+): AsyncGenerator<ExportRow[]> {
+  const artistId = artist
+    ? db
+        .select({ id: artists.id })
+        .from(artists)
+        .where(eq(artists.nameNorm, norm(artist)))
+    : undefined;
+  const filters = and(
+    eq(scrobbles.userId, userId),
+    from === undefined ? undefined : sql`${scrobbles.playedAt} >= ${from}::bigint`,
+    before === undefined ? undefined : sql`${scrobbles.playedAt} < ${before}::bigint`,
+    artistId ? sql`${scrobbles.artistId} = (${artistId})` : undefined
+  );
   let after: { at: number; id: number } | null = null;
   const titles = new Map<number, string>();
   const artistNames = new Map<number, string>();
@@ -2338,10 +2353,7 @@ export async function* exportScrobbles(userId: number): AsyncGenerator<ExportRow
         })
         .from(scrobbles)
         .where(
-          and(
-            eq(scrobbles.userId, userId),
-            after ? sql`(${scrobbles.playedAt}, ${scrobbles.id}) < (${after.at}, ${after.id})` : undefined
-          )
+          and(filters, after ? sql`(${scrobbles.playedAt}, ${scrobbles.id}) < (${after.at}, ${after.id})` : undefined)
         )
         .orderBy(desc(scrobbles.playedAt), desc(scrobbles.id))
         .limit(EXPORT_BATCH);

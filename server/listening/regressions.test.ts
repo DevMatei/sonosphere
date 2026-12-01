@@ -555,6 +555,37 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect(result.years[1]!.topTracks.map((track) => track.title)).toEqual(["C"]);
   });
 
+  test("combines inclusive UTC dates with the recorded artist in CSV and JSON exports", async () => {
+    const user = await listener("filtered-export");
+    const day = Date.UTC(2024, 0, 1) / 1000;
+    const end = day + 86_400;
+    await service.scrobbleMany(
+      user.id,
+      [
+        { ...song, timestamp: day - 1 },
+        { ...song, timestamp: day },
+        { ...song, artist: `${song.artist} other`, timestamp: day + 1 },
+        { ...song, timestamp: end - 1 },
+        { ...song, timestamp: end },
+      ],
+      "import"
+    );
+
+    const query = new URLSearchParams({ from: "2024-01-01", to: "2024-01-01", artist: song.artist.toUpperCase() });
+    for (const format of ["csv", "json"]) {
+      const response = await user.request(`/api/me/export?${query}&format=${format}`);
+      expect(response.status).toBe(200);
+      const parsed = await parseImportFile(new File([await response.text()], `scrobbles.${format}`));
+      expect(parsed).toEqual({
+        kind: "scrobbles",
+        rows: [
+          { ...song, timestamp: end - 1 },
+          { ...song, timestamp: day },
+        ],
+      });
+    }
+  });
+
   test("streams CSV and JSON through a shared-second page boundary and reimports both formats", async () => {
     const user = await listener("export");
     const rows = Array.from({ length: 4999 }, (_, i) => ({ ...song, timestamp: AT + i + 1 }));

@@ -12,6 +12,8 @@ export default {
   crossSiteRefused: "Cross-site request refused",
   invalidNumber: "Invalid number",
   invalidText: "Invalid text",
+  invalidExportDate: "Enter a valid date in YYYY-MM-DD format.",
+  invalidExportDateRange: "The start date must be on or before the end date.",
   invalidBoolean: "Use true or false",
   invalidCursor: "Invalid pagination cursor",
   tooManyAttempts: "Too many attempts. Wait a few minutes and try again.",

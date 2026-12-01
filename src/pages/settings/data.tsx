@@ -1,11 +1,66 @@
 import { useState, type FormEvent } from "react";
-import { Button, useConfirm } from "../../kit";
+import { Button, Input, useConfirm } from "../../kit";
 import { api, useAuth } from "../../lib";
 import { t, tx } from "../../i18n";
 import { Section, useAction } from "../../ui/base";
 import { Username } from "../../ui/username";
 import type { ScrobblesCleared } from "../../../shared/account";
 import { ConfirmField } from "./shared";
+
+function ScrobbleExport() {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [artist, setArtist] = useState("");
+  const invalidDate = [from, to].some((date) => date.length > 10);
+  const invalidRange = Boolean(from && to && from > to);
+  const disabled = invalidDate || invalidRange;
+  const href = (format: "csv" | "json") => {
+    if (disabled) return undefined;
+    const query = new URLSearchParams({ format });
+    if (from) query.set("from", from);
+    if (to) query.set("to", to);
+    if (artist.trim()) query.set("artist", artist.trim());
+    return `/api/me/export?${query}`;
+  };
+
+  return (
+    <div className="form">
+      <p>{t("settings.exportScrobbleFiltersHint")}</p>
+      <div className="pair">
+        <label>
+          {t("settings.exportFrom")}
+          <Input type="date" max="9999-12-31" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label>
+          {t("settings.exportTo")}
+          <Input type="date" max="9999-12-31" value={to} onChange={(e) => setTo(e.target.value)} />
+        </label>
+      </div>
+      <label>
+        {t("settings.exportArtist")}
+        <Input
+          aria-label={t("settings.exportArtist")}
+          value={artist}
+          maxLength={255}
+          onChange={(e) => setArtist(e.target.value)}
+        />
+      </label>
+      {disabled && (
+        <p className="form-error" role="alert">
+          {t(invalidDate ? "settings.exportInvalidDate" : "settings.exportInvalidDateRange")}
+        </p>
+      )}
+      <div className="row">
+        <Button kind="btn" href={href("csv")} disabled={disabled} download>
+          {t("settings.downloadCsv")}
+        </Button>
+        <Button kind="btn ghost" href={href("json")} disabled={disabled} download>
+          {t("settings.downloadJson")}
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export function DataSettings() {
   const { me } = useAuth();
@@ -43,15 +98,7 @@ export function DataSettings() {
         </Button>
       </Section>
       <Section title={t("settings.exportScrobbles")}>
-        <p>{t("settings.exportScrobblesHint")}</p>
-        <div className="row">
-          <Button kind="btn" href="/api/me/export?format=csv" download>
-            {t("settings.downloadCsv")}
-          </Button>
-          <Button kind="btn ghost" href="/api/me/export?format=json" download>
-            {t("settings.downloadJson")}
-          </Button>
-        </div>
+        <ScrobbleExport />
       </Section>
       <Section title={t("settings.exportLoved")}>
         <p>{t("settings.exportLovedHint")}</p>

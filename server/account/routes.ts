@@ -250,12 +250,26 @@ router.get("/api/me/archive", async (c) => {
   });
 });
 
+function exportDay(value: string | null) {
+  if (value === null || value === "") return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) bad("invalidExportDate");
+  const date = new Date(`${value}T00:00:00Z`);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) bad("invalidExportDate");
+  return date.getTime() / 1000;
+}
+
 router.get("/api/me/export", async (c) => {
   const u = need(c);
-  await throttle(`export:${u.id}`, 10, 3600, "tooManyDataDownloads");
   const loved = c.q.get("what") === "loved";
   const csv = c.q.get("format") === "csv";
-  const batches = loved ? exportLoved(u.id) : exportScrobbles(u.id);
+  const from = loved ? undefined : exportDay(c.q.get("from"));
+  const through = loved ? undefined : exportDay(c.q.get("to"));
+  if (from !== undefined && through !== undefined && from > through) bad("invalidExportDateRange");
+  const artist = loved ? undefined : c.q.get("artist")?.trim();
+  if (artist && (artist.length > 255 || artist.includes("\0"))) bad("invalidText");
+  await throttle(`export:${u.id}`, 10, 3600, "tooManyDataDownloads");
+  const before = through === undefined ? undefined : through + 86_400;
+  const batches = loved ? exportLoved(u.id) : exportScrobbles(u.id, { from, before, artist });
   // a leading = + - @ or control character would make a spreadsheet evaluate the cell
   const quoted = (v: string | number | null) => {
     const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v ?? "");
