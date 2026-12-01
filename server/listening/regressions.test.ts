@@ -219,7 +219,7 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect((await tallies(user.id)).track.map((r) => r.plays)).toEqual([first.length + 1]);
   }, 65_000);
 
-  test("fetches Last.fm import pages in a concurrent window", async () => {
+  test("fetches Last.fm pages concurrently and continues after a nonfinal page with no eligible plays", async () => {
     const user = await listener("lastfm");
     await db.insert(importJobs).values({
       userId: user.id,
@@ -252,7 +252,7 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
               name: `Track ${page}`,
               artist: { "#text": song.artist },
               album: { "#text": song.album },
-              date: { uts: String(AT + page) },
+              ...(page === 2 ? { "@attr": { nowplaying: "true" } } : { date: { uts: String(AT + page) } }),
             },
           ],
           "@attr": { totalPages: "6", total: "6" },
@@ -267,9 +267,9 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect(peak).toBeGreaterThan(1);
     expect(requested).toEqual([1, 2, 3, 4, 5, 6]);
     expect(await json(await user.request("/api/import"))).toMatchObject({
-      job: { status: "done", done: 6, accepted: 6 },
+      job: { status: "done", done: 5, accepted: 5 },
     });
-    expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: 6 });
+    expect(await repo.counts({ userId: user.id })).toMatchObject({ playcount: 5 });
   }, 30_000);
 
   test("rolls back a failed second correction batch, then resolves collisions and updates tallies", async () => {

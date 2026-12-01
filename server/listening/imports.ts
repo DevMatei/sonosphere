@@ -210,13 +210,16 @@ async function checkpointLastfm(j: StepJob, set: Partial<Job>, tx: Conn) {
   if (!updated) throw new ImportMoved();
 }
 
-async function lastfmPage(
-  params: Record<string, string>,
-  user: string,
-  page: number
-): Promise<{ recenttracks?: LfmPage; lovedtracks?: LfmPage }> {
+async function lastfmPage(params: Record<string, string>, user: string, page: number, scrobbles: boolean) {
   while (!(await attempt("import-lastfm", LASTFM_RATE, 1000))) await Bun.sleep(100);
-  return lastfm({ ...params, user, page: String(page) });
+  const body = await lastfm<{ recenttracks?: LfmPage; lovedtracks?: LfmPage }>({ ...params, user, page: String(page) });
+  const result = scrobbles ? body.recenttracks : body.lovedtracks;
+  const value = result?.["@attr"]?.totalPages;
+  const pages = Number(value);
+  if (!value || !Number.isSafeInteger(pages) || pages < 0) {
+    throw new LastfmError("Last.fm returned invalid pagination. The import will keep trying.", false);
+  }
+  return { result, pages };
 }
 
 async function lastfmStep(j: StepJob) {
@@ -238,7 +241,7 @@ async function lastfmStep(j: StepJob) {
     const count = pages ? Math.min(LASTFM_WINDOW, left, pages - cursor) : 1;
     if (count <= 0) break;
     const results = await Promise.allSettled(
-      Array.from({ length: count }, (_, i) => lastfmPage(params, user, cursor + i + 1))
+      Array.from({ length: count }, (_, i) => lastfmPage(params, user, cursor + i + 1, scrobbles))
     );
     let stopped = false;
     for (const result of results) {
@@ -248,7 +251,7 @@ async function lastfmStep(j: StepJob) {
         stopped = true;
         break;
       }
-      const p = scrobbles ? result.value.recenttracks : result.value.lovedtracks;
+      const { result: p, pages: pageCount } = result.value;
       let tracks = tracksOf(p);
       if (scrobbles) {
         tracks = tracks
@@ -264,9 +267,9 @@ async function lastfmStep(j: StepJob) {
           timestamp: Number(t.date?.uts),
         });
       }
-      pages = Number(p?.["@attr"]?.totalPages) || 0;
+      pages = pageCount;
       cursor++;
-      last = cursor >= pages || !tracks.length || (scrobbles && j.done + rows.length >= IMPORT_MAX);
+      last = cursor >= pages || (scrobbles && j.done + rows.length >= IMPORT_MAX);
       if (last) {
         stopped = true;
         break;
