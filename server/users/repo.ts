@@ -456,7 +456,7 @@ export async function taggedBy(userId: number, tagId: number, limit: number, off
     .leftJoin(tracks, and(eq(taggings.itemType, "track"), eq(tracks.id, taggings.itemId)))
     .leftJoin(artist, eq(artist.id, sql`COALESCE(${albums.artistId}, ${tracks.artistId})`))
     .where(filter)
-    .orderBy(desc(taggings.createdAt), taggings.itemType, taggings.itemId)
+    .orderBy(sql`${taggings.createdAt} DESC NULLS LAST`, taggings.itemType, taggings.itemId)
     .limit(limit)
     .offset(offset);
   return { items, total };
