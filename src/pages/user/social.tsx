@@ -126,7 +126,13 @@ function ObsessionComment({
       <>
         {comment && <p>“{comment}”</p>}
         {mine && (
-          <Button kind="link small" onClick={() => setEditing(true)}>
+          <Button
+            kind="link small"
+            onClick={() => {
+              setText(comment);
+              setEditing(true);
+            }}
+          >
             {t("user.edit")}
           </Button>
         )}
