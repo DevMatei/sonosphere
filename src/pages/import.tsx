@@ -21,6 +21,7 @@ export function useImportJob() {
   const setJob = (next: ImportJob | null) => {
     seq.current++;
     setShown(next);
+    setFailed(false);
   };
   const load = () => {
     if (polling.current) return;
@@ -49,15 +50,14 @@ export function useImportJob() {
     const t = setInterval(load, 2000);
     return () => clearInterval(t);
   }, [job?.status, job?.id]);
-  const note =
-    failed && job === undefined ? (
-      <p className="form-error" role="alert">
-        {t("player.importStatusFailed")}{" "}
-        <Button kind="link" type="button" onClick={load}>
-          {t("common.tryAgain")}
-        </Button>
-      </p>
-    ) : null;
+  const note = failed ? (
+    <p className="form-error" role="alert">
+      {t("player.importStatusFailed")}{" "}
+      <Button kind="link" type="button" onClick={load}>
+        {t("common.tryAgain")}
+      </Button>
+    </p>
+  ) : null;
   return [job, setJob, note] as const;
 }
 
