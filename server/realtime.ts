@@ -3,6 +3,7 @@ import { sessionActorIds, viewerOf } from "./auth/session";
 import { crossSite, ipOf, tokenOf } from "./http";
 import { hits, publish, subscribe } from "./kv";
 import { nowPlayingExpiry } from "./listening/now-playing";
+import { lifetimeRecentKey, recentTotals } from "./listening/recent-cache";
 import { findById, findNames, followersWatchingListening, type User } from "./users/repo";
 import { canSee } from "./users/service";
 import type { FollowingListeningEvent, ListeningEvent, SelfNowPlayingEvent } from "../shared/live";
@@ -310,6 +311,7 @@ subscribe("live", (raw) => {
   if ("ls" in m) {
     fanoutFollowingListening(m.ls.map(({ u }) => u));
     for (const { u, change, nowPlayingChanged } of m.ls) {
+      if (change === "scrobbles") recentTotals.delete(lifetimeRecentKey(u));
       if (change === "nowplaying" || nowPlayingChanged) syncNowPlaying(u);
       for (const fn of listeningSubscribers) fn(u);
       fanoutListening(u, change).catch((e) => {
@@ -320,6 +322,7 @@ subscribe("live", (raw) => {
     return;
   }
   if ("listening" in m) {
+    if (m.change === "scrobbles") recentTotals.delete(lifetimeRecentKey(m.listening));
     if (m.change === "nowplaying") syncNowPlaying(m.listening);
     fanoutFollowingListening([m.listening]);
     for (const fn of listeningSubscribers) fn(m.listening);
@@ -468,6 +471,7 @@ function flushListeningChanges() {
 
 export function listeningChangedMany(userIds: Iterable<number>, change: ListeningEvent["change"]) {
   for (const u of userIds) {
+    if (change === "scrobbles") recentTotals.delete(lifetimeRecentKey(u));
     const pending = pendingListeningChanges.get(u);
     if (!pending || pending.change === change) {
       pendingListeningChanges.set(u, pending ?? { u, change });

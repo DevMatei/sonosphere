@@ -55,6 +55,7 @@ import {
 import { clean, first, norm, now } from "../util";
 import { FOREVER } from "./period";
 import { SCROBBLE_CHANGE_LOCK } from "./change-lock";
+import { lifetimeRecentKey, recentTotals } from "./recent-cache";
 import { listeningChanged, listeningChangedMany } from "../realtime";
 import type {
   Counts,
@@ -774,7 +775,6 @@ const recentOrder = [desc(scrobbles.playedAt), desc(scrobbles.id)] as const;
 
 const RECENT_TOTAL_FOR = 60_000;
 const RECENT_TOTALS_MAX = 500;
-const recentTotals = new Map<string, { total: Promise<number>; until: number }>();
 
 const minuteBucket = (t?: number) => (t ? t - (t % 60) : 0);
 
@@ -807,8 +807,7 @@ function rememberRecent(key: string, entry: { total: Promise<number>; until: num
   }
 }
 
-function cachedRecentTotal(s: Scope, count_: PromiseLike<{ c: number }[]>): Promise<number> {
-  const key = recentTotalKey(s);
+function cachedRecentTotal(key: string, count_: PromiseLike<{ c: number }[]>): Promise<number> {
   const now = Date.now();
   const hit = recentTotals.get(key);
   if (hit && hit.until > now) {
@@ -825,15 +824,17 @@ function cachedRecentTotal(s: Scope, count_: PromiseLike<{ c: number }[]>): Prom
 }
 
 export function recentTotal(s: Scope): Promise<number> {
-  const mine = s.userId && !s.artistId && !s.albumId && !s.trackId && !s.artistIds && allTime(s);
+  const userId = s.userId;
+  const mine = userId && !s.artistId && !s.albumId && !s.trackId && !s.artistIds && allTime(s);
   return mine
-    ? total(
+    ? cachedRecentTotal(
+        lifetimeRecentKey(userId),
         db
           .select({ c: sql<number>`COALESCE(SUM(${userTracks.plays}), 0)` })
           .from(userTracks)
-          .where(eq(userTracks.userId, s.userId ?? 0))
+          .where(eq(userTracks.userId, userId))
       )
-    : cachedRecentTotal(s, db.select({ c: count() }).from(scrobbles).where(within(s)));
+    : cachedRecentTotal(recentTotalKey(s), db.select({ c: count() }).from(scrobbles).where(within(s)));
 }
 
 export function recentForFeed(s: Scope, limit: number) {
