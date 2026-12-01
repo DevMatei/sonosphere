@@ -374,6 +374,7 @@ export const albums = pgTable(
   (t) => [
     unique().on(t.artistId, t.titleNorm),
     index("albums_title_trgm").using("gin", t.titleNorm.op("gin_trgm_ops")),
+    index("albums_artist_child_id").on(t.artistId, t.id),
     index("albums_artist_release_date")
       .on(t.artistId, t.releaseDate.desc(), t.id.desc())
       .where(sql`${t.releaseDate} is not null`),
@@ -484,6 +485,7 @@ export const tracks = pgTable(
   (t) => [
     unique().on(t.artistId, t.titleNorm),
     index("tracks_title_trgm").using("gin", t.titleNorm.op("gin_trgm_ops")),
+    index("tracks_artist_child_id").on(t.artistId, t.id),
     index("tracks_album").on(t.albumId),
     index("tracks_spotify_due")
       .on(t.id)

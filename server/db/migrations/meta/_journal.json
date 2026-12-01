@@ -1023,6 +1023,13 @@
       "when": 1796143582512,
       "tag": "0145_global_recent_order",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1796143606068,
+      "tag": "0146_search_artist_children",
+      "breakpoints": true
     }
   ]
 }

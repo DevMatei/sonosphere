@@ -152,7 +152,11 @@ async function flush() {
       const { after, through } = progress[kind];
       if (after >= through) continue;
       const page: { id: number }[] = await indexPg().unsafe<{ id: number }[]>(
-        `SELECT id FROM ${kind} WHERE artist_id = ANY($1::int[]) AND id > $2 AND id <= $3 ORDER BY id LIMIT $4`,
+        `SELECT child.id FROM unnest($1::int[]) AS artist(id)
+         CROSS JOIN LATERAL (
+           SELECT id FROM ${kind} WHERE artist_id = artist.id AND id > $2 AND id <= $3 ORDER BY id LIMIT $4
+         ) child
+         ORDER BY child.id LIMIT $4`,
         [artistIds, after, through, CHILD_PAGE]
       );
       for (const { id } of page) ids[kind].add(id);
