@@ -83,6 +83,10 @@
   .prose a:hover {
     text-decoration: underline;
   }
+  :is(.prose, .md, .state, p:not([class])) a:not(.astryx-button, .chip, .btn) {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   h1,
   h2,
   h3,
