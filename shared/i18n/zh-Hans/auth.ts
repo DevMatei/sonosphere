@@ -69,4 +69,7 @@ export default {
   robotLoadFailed: "无法加载验证码。",
   totpCodeHint: "请输入身份验证应用中的 6 位验证码，或您已保存的恢复码之一。",
   requestNewResetLink: "申请新的重置链接",
+  connectReturnToDiscord: "返回 Discord，点击“确认授权”即可完成。",
+  connectAllowWithPresence: "允许访问并连接 Discord",
+  connectAllowOnly: "仅允许访问",
 } satisfies Translation<typeof en>;

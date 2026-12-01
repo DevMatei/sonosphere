@@ -71,4 +71,7 @@ export default {
   robotLoadFailed: "수동 검증이 로드되지 않았습니다.",
   totpCodeHint: "인증 앱에서 표시된 6자리 코드를 입력하거나, 저장해 둔 복구 코드 중 하나를 입력하세요.",
   requestNewResetLink: "새 재설정 링크 요청하기",
+  connectReturnToDiscord: "Discord로 돌아가서 ‘승인 확인’을 클릭하여 완료하세요.",
+  connectAllowWithPresence: "접근을 허용하고 Discord에 연결하세요",
+  connectAllowOnly: "‘접근 허용’만 허용",
 } satisfies Translation<typeof en>;

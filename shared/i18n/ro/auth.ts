@@ -76,4 +76,7 @@ export default {
   totpCodeHint:
     "Introdu codul din 6 cifre din aplicația ta de autentificare sau unul dintre codurile de recuperare salvate.",
   requestNewResetLink: "Solicită un nou link de resetare",
+  connectReturnToDiscord: "Întoarce-te la Discord și dă clic pe „Confirmă autorizarea” pentru a finaliza procesul.",
+  connectAllowWithPresence: "Permiteți accesul și conectați-vă la Discord",
+  connectAllowOnly: "Permiteți doar accesul",
 } satisfies Translation<typeof en>;

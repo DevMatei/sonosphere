@@ -74,4 +74,7 @@ export default {
   robotLoadFailed: "Nie udało się załadować weryfikacji przez człowieka.",
   totpCodeHint: "Wprowadź 6-cyfrowy kod z aplikacji do uwierzytelniania lub jeden z zapisanych kodów odzyskiwania.",
   requestNewResetLink: "Poproś o nowy link do zresetowania hasła",
+  connectReturnToDiscord: "Wróć do serwisu Discord i kliknij „Potwierdź autoryzację”, aby zakończyć.",
+  connectAllowWithPresence: "Zezwól na dostęp i połącz się z Discordem",
+  connectAllowOnly: "Zezwól wyłącznie na dostęp",
 } satisfies Translation<typeof en>;

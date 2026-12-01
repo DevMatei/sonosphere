@@ -74,4 +74,7 @@ export default {
   totpCodeHint:
     "Ievadiet 6 ciparu kodu no savas autentifikatora lietotnes vai vienu no saglabātajiem atjaunošanas kodiem.",
   requestNewResetLink: "Pieprasīt jaunu atjaunošanas saiti",
+  connectReturnToDiscord: "Atgriezies Discord lietotnē un noklikšķini uz „Apstiprināt autorizāciju”, lai pabeigtu.",
+  connectAllowWithPresence: "Atļaujiet piekļuvi un savienojiet Discord",
+  connectAllowOnly: "Atļaut piekļuvi tikai",
 } satisfies Translation<typeof en>;

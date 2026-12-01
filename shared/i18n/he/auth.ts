@@ -70,4 +70,7 @@ export default {
   robotLoadFailed: "לא ניתן היה לטעון את האימות האנושי.",
   totpCodeHint: "הזן את הקוד בן 6 הספרות מאפליקציית האימות שלך, או את אחד מקודי השחזור השמורים שלך.",
   requestNewResetLink: "בקש קישור איפוס חדש",
+  connectReturnToDiscord: 'חזור ל-Discord ולחץ על "אשר את ההרשאה" כדי לסיים.',
+  connectAllowWithPresence: "אפשר גישה וחבר את Discord",
+  connectAllowOnly: "אפשר גישה בלבד",
 } satisfies Translation<typeof en>;

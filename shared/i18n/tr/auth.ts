@@ -75,4 +75,7 @@ export default {
   robotLoadFailed: "İnsan doğrulama işlemi yüklenemedi.",
   totpCodeHint: "Kimlik doğrulama uygulamanızdaki 6 haneli kodu veya kaydedilmiş kurtarma kodlarınızdan birini girin.",
   requestNewResetLink: "Yeni bir sıfırlama bağlantısı isteyin",
+  connectReturnToDiscord: "Discord'a geri dön ve işlemi tamamlamak için “Yetkilendirmeyi Onayla” seçeneğine tıkla.",
+  connectAllowWithPresence: "Erişime izin ver ve Discord’a bağlan",
+  connectAllowOnly: "Yalnızca erişime izin ver",
 } satisfies Translation<typeof en>;

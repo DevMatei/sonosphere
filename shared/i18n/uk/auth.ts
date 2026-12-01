@@ -75,4 +75,7 @@ export default {
   robotLoadFailed: "Не вдалося завантажити перевірку, виконану людиною.",
   totpCodeHint: "Введіть 6-значний код із вашого додатка для аутентифікації або один із збережених кодів відновлення.",
   requestNewResetLink: "Замовити нове посилання для скидання пароля",
+  connectReturnToDiscord: "Поверніться до Discord і натисніть «Підтвердити авторизацію», щоб завершити процедуру.",
+  connectAllowWithPresence: "Надайте доступ і підключіть Discord",
+  connectAllowOnly: "Дозволити доступ лише",
 } satisfies Translation<typeof en>;

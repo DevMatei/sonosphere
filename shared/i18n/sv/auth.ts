@@ -73,4 +73,7 @@ export default {
   robotLoadFailed: "Det gick inte att ladda den manuella kontrollen.",
   totpCodeHint: "Ange den 6-siffriga koden från din autentiseringsapp eller en av dina sparade återställningskoder.",
   requestNewResetLink: "Begär en ny återställningslänk",
+  connectReturnToDiscord: "Gå tillbaka till Discord och klicka på ”Bekräfta auktorisering” för att avsluta.",
+  connectAllowWithPresence: "Godkänn åtkomst och anslut Discord",
+  connectAllowOnly: "Tillåt endast åtkomst",
 } satisfies Translation<typeof en>;

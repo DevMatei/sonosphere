@@ -73,4 +73,7 @@ export default {
   robotLoadFailed: "手動による確認が読み込めませんでした。",
   totpCodeHint: "認証アプリに表示されている6桁のコード、または保存済みの復旧コードのいずれかを入力してください。",
   requestNewResetLink: "新しいリセットリンクをリクエストする",
+  connectReturnToDiscord: "Discordに戻り、「承認を確認」をクリックして完了してください。",
+  connectAllowWithPresence: "アクセスを許可して、Discordに接続する",
+  connectAllowOnly: "アクセスを許可するのみ",
 } satisfies Translation<typeof en>;

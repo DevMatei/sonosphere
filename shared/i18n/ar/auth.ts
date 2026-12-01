@@ -72,4 +72,7 @@ export default {
   robotLoadFailed: "تعذر تحميل عنصر التحقق البشري.",
   totpCodeHint: "أدخل الرمز المكون من 6 أرقام من تطبيق المصادقة الخاص بك، أو أحد رموز الاسترداد المحفوظة لديك.",
   requestNewResetLink: "اطلب رابط إعادة تعيين جديدًا",
+  connectReturnToDiscord: "ارجع إلى Discord وانقر على «تأكيد التفويض» لإتمام العملية.",
+  connectAllowWithPresence: "السماح بالوصول وربط Discord",
+  connectAllowOnly: "السماح بالوصول فقط",
 } satisfies Translation<typeof en>;

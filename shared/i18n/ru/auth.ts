@@ -72,4 +72,7 @@ export default {
   robotLoadFailed: "Не удалось загрузить проверку человеком.",
   totpCodeHint: "Введите 6-значный код из приложения-аутентификатора или один из сохраненных кодов восстановления.",
   requestNewResetLink: "Запросить новую ссылку для сброса пароля",
+  connectReturnToDiscord: "Вернитесь в Discord и нажмите «Подтвердить авторизацию», чтобы завершить процесс.",
+  connectAllowWithPresence: "Разрешить доступ и подключить Discord",
+  connectAllowOnly: "Разрешить доступ только",
 } satisfies Translation<typeof en>;

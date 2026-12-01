@@ -76,4 +76,7 @@ export default {
   totpCodeHint:
     "Masukkan kode 6 digit dari aplikasi otentikator Anda, atau salah satu kode pemulihan yang telah Anda simpan.",
   requestNewResetLink: "Minta tautan reset baru",
+  connectReturnToDiscord: 'Kembali ke Discord, lalu klik "Konfirmasi otorisasi" untuk menyelesaikannya.',
+  connectAllowWithPresence: "Izinkan akses dan hubungkan Discord",
+  connectAllowOnly: "Izinkan akses saja",
 } satisfies Translation<typeof en>;

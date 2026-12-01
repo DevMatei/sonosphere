@@ -77,4 +77,8 @@ export default {
   totpCodeHint:
     "Geben Sie den 6-stelligen Code aus Ihrer Authentifizierungs-App oder einen Ihrer gespeicherten Wiederherstellungscodes ein.",
   requestNewResetLink: "Einen neuen Link zum Zurücksetzen anfordern",
+  connectReturnToDiscord:
+    "Kehr zu Discord zurück und klicke auf „Autorisierung bestätigen“, um den Vorgang abzuschließen.",
+  connectAllowWithPresence: "Zugriff gewähren und Discord verbinden",
+  connectAllowOnly: "Nur Zugriff zulassen",
 } satisfies Translation<typeof en>;
