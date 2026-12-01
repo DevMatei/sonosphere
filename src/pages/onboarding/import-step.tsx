@@ -109,15 +109,43 @@ function ImportStatus({
       </div>
     );
   }
-  let label = t("onboarding.importFinished");
-  let done = job?.accepted ?? 0;
+  if (!transfer && job && !active(job)) {
+    let what = t("player.sourceFile");
+    if (job.lastfmUser) what = t("player.sourceLastfm", { user: job.lastfmUser });
+    else if (job.kind === "listenbrainz") what = t("player.sourceListenBrainz");
+    else if (job.kind === "loved") what = t("player.sourceLoved");
+    const items = t(job.kind === "loved" ? "player.lovedCount" : "player.scrobbleCount", { count: job.accepted });
+    const skipped = job.done - job.accepted;
+    let message = t("player.importDone", { items, what });
+    if (job.status === "done" && skipped > 0) {
+      message = t("player.importDoneSkipped", { items, what, skipped: num(skipped) });
+    } else if (job.status === "failed") {
+      message =
+        job.accepted > 0
+          ? t("player.importFailedKept", { what, error: job.error ?? "", items })
+          : t("player.importFailed", { what, error: job.error ?? "" });
+    } else if (job.status === "cancelled") {
+      message =
+        job.accepted > 0 ? t("player.importCancelledAfter", { what, items }) : t("player.importCancelled", { what });
+    }
+    return (
+      <div className="ob-status" role={job.status === "failed" ? "alert" : "status"}>
+        <span className="ob-eyebrow">
+          {t(job.status === "done" ? "onboarding.importFinished" : "onboarding.importStopped")}
+        </span>
+        <p>{message}</p>
+      </div>
+    );
+  }
+  let label = t("onboarding.importing");
+  let done = 0;
   let total = 0;
   if (transfer) ({ label, done, total } = transfer);
   else if (job && active(job)) {
     label = job.status === "queued" ? t("onboarding.importQueued") : t("onboarding.importing");
     done = job.done;
     total = job.total;
-  } else if (job?.status !== "done") return null;
+  } else return null;
   const pct = total ? Math.max(2, Math.round((done / total) * 100)) : 100;
   return (
     <div className="ob-status" role="status">
