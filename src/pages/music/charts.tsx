@@ -82,8 +82,10 @@ function ChartCol(props: ChartColProps) {
               <span className={STRIP}>
                 <b className="flex-none w-[22px] text-center font-normal text-[15px] tabular-nums">1</b>
                 <span className="block flex-none w-11">{art(lead)}</span>
-                <span className="grow">
-                  <strong className={`${STRIP_LINE} group-hover:underline`}>{itemName(lead)}</strong>
+                <span className="grow min-w-0">
+                  <strong className="leading-[1.3] line-clamp-2 [overflow-wrap:anywhere] group-hover:underline">
+                    {itemName(lead)}
+                  </strong>
                   {kind !== "artist" && (
                     <span className={`${STRIP_LINE} text-[14px] text-[#d6d6d6]`}>{itemArtist(lead)}</span>
                   )}
