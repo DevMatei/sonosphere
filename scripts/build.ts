@@ -1,4 +1,5 @@
-import { rm } from "node:fs/promises";
+import { mkdtemp, rename } from "node:fs/promises";
+import { rmSync } from "node:fs";
 import { relative as relativePath, resolve } from "node:path";
 import { execSync } from "node:child_process";
 import tailwind from "bun-plugin-tailwind";
@@ -22,8 +23,16 @@ try {
   log.warn("could not read git revision", { error });
 }
 
-const out = "dist";
-await rm(out, { recursive: true, force: true });
+const dist = "dist";
+const staging = await mkdtemp(".dist-build-");
+const out = `${staging}/next`;
+const previous = `${staging}/previous`;
+let keepPrevious = false;
+using _cleanup = {
+  [Symbol.dispose]() {
+    if (!keepPrevious) rmSync(staging, { recursive: true, force: true });
+  },
+};
 const result = await Bun.build({
   entrypoints: ["src/index.html"],
   outdir: out,
@@ -39,13 +48,12 @@ const result = await Bun.build({
 });
 
 function die(message: string): never {
-  log.error(message);
-  process.exit(1);
+  throw new Error(message);
 }
 
 if (!result.success) {
   for (const entry of result.logs) log.error("bundle failed", { detail: entry });
-  process.exit(1);
+  die("Build failed: the frontend bundle could not be generated.");
 }
 
 const relative = (path: string) => relativePath(resolve(out), path).replaceAll("\\", "/");
@@ -78,7 +86,10 @@ type MetaOutput = {
   inputs?: Record<string, unknown>;
   imports?: { path: string; kind?: string }[];
 };
-const outputName = (path: string) => path.replace(/^\.?\//, "").replace(/^dist\//, "");
+const outputName = (path: string) => {
+  const name = path.replaceAll("\\", "/").replace(/^\.\//, "");
+  return name.startsWith(`${out}/`) ? name.slice(out.length + 1) : name;
+};
 const metaOutputs = new Map<string, MetaOutput>();
 for (const [path, output] of Object.entries(
   (result.metafile as { outputs?: Record<string, MetaOutput> } | undefined)?.outputs ?? {}
@@ -220,9 +231,29 @@ const size = (names: string[]) => {
   const bytes = names.reduce((n, f) => n + Bun.file(`${out}/${f}`).size, 0);
   return `${(bytes / 1024).toFixed(0)} KB`;
 };
+const sizes = { app: size(open), staffPortal: size(staff) };
+let hadPrevious = false;
+try {
+  await rename(dist, previous);
+  hadPrevious = true;
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+}
+try {
+  await rename(out, dist);
+} catch (error) {
+  if (hadPrevious) {
+    try {
+      await rename(previous, dist);
+    } catch (restoreError) {
+      keepPrevious = true;
+      throw new AggregateError([error, restoreError], `Could not replace dist or restore it from ${previous}`);
+    }
+  }
+  throw error;
+}
 log.info("build finished", {
   files: result.outputs.length,
-  app: size(open),
-  staffPortal: size(staff),
+  ...sizes,
   staffFiles: staff.length,
 });
