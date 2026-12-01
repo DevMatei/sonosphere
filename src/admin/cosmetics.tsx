@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CheckIcon } from "../icons";
 import { Button, Input } from "../kit";
 import { api, useApi } from "../lib";
@@ -34,16 +34,18 @@ type Result = {
   state: CosmeticsState;
 };
 export function CosmeticsAdmin({ name }: { name: string }) {
-  const [ids, setIds] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const q = useApi<Result>(`/admin/cosmetics?name=${encodeURIComponent(name)}`);
-  const act = useAction();
-  useEffect(() => {
-    if (!q.data) return;
-    setIds(q.data.state.owned.map((c) => c.id));
-  }, [q.data]);
+  const act = useAction({ immediate: true });
+  const [draft, setDraft] = useState<{ base: Result | null; ids: string[] }>();
   const ownedIds = q.data?.state.owned.map((c) => c.id) ?? [];
-  const changed = ids.length !== ownedIds.length || ids.some((id) => !ownedIds.includes(id));
+  const ids = draft && draft.base === q.data ? draft.ids : ownedIds;
+  const selected = new Set(ids);
+  const owned = new Set(ownedIds);
+  const grants = ids.filter((id) => !owned.has(id)).length;
+  const revokes = ownedIds.filter((id) => !selected.has(id)).length;
+  const equippedRevokes = q.data?.state.equipped.filter((item) => owned.has(item.id) && !selected.has(item.id));
+  const setIds = (ids: string[]) => setDraft({ base: q.data, ids });
   const apply = () =>
     act.run(async () => {
       await api("/admin/cosmetics", {
@@ -66,7 +68,7 @@ export function CosmeticsAdmin({ name }: { name: string }) {
               <Button
                 kind="btn ghost"
                 type="button"
-                disabled={act.busy || d.catalog.every((c) => ids.includes(c.id))}
+                disabled={act.busy || d.catalog.every((c) => selected.has(c.id))}
                 onClick={() => setIds(d.catalog.map((c) => c.id))}
               >
                 {t("admin.selectAll")}
@@ -86,15 +88,13 @@ export function CosmeticsAdmin({ name }: { name: string }) {
                         <Button
                           key={c.id}
                           type="button"
-                          kind={ids.includes(c.id) ? "btn" : "btn ghost"}
-                          aria-pressed={ids.includes(c.id)}
+                          kind={selected.has(c.id) ? "btn" : "btn ghost"}
+                          aria-pressed={selected.has(c.id)}
                           disabled={act.busy}
-                          onClick={() =>
-                            setIds((v) => (v.includes(c.id) ? v.filter((id) => id !== c.id) : [...v, c.id]))
-                          }
+                          onClick={() => setIds(selected.has(c.id) ? ids.filter((id) => id !== c.id) : [...ids, c.id])}
                         >
                           <CosmeticIcon item={c} />
-                          {ids.includes(c.id) && <CheckIcon />}
+                          {selected.has(c.id) && <CheckIcon />}
                           {cosmeticName(c)}
                         </Button>
                       ))}
@@ -106,8 +106,14 @@ export function CosmeticsAdmin({ name }: { name: string }) {
               {t("admin.note")}
               <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
             </label>
+            <div role="status" aria-atomic="true">
+              <p>{t("admin.cosmeticsPendingChanges", { grants, revokes })}</p>
+              {!!equippedRevokes?.length && (
+                <p className="text-site-bad">{t("admin.cosmeticsUnequipWarning", { count: equippedRevokes.length })}</p>
+              )}
+            </div>
             <div className="row">
-              <Button kind="btn" type="button" disabled={act.busy || !changed} onClick={apply}>
+              <Button kind="btn" type="button" disabled={act.busy || (!grants && !revokes)} onClick={apply}>
                 {t("admin.apply")}
               </Button>
             </div>

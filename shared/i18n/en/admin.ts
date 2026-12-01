@@ -456,6 +456,11 @@ export default {
   slotPageFx: "Page effects",
   slotScrobbleFx: "Scrobble effects",
   cosmeticsUpdated: "Cosmetics updated.",
+  cosmeticsPendingChanges: "To grant: {grants}. To revoke: {revokes}.",
+  cosmeticsUnequipWarning: {
+    one: "Applying these changes will unequip {count} cosmetic.",
+    other: "Applying these changes will unequip {count} cosmetics.",
+  },
   cosmetics: "Cosmetics",
   apply: "Apply",
   dashboardTitle: "Admin dashboard",

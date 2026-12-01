@@ -2,13 +2,13 @@ import { expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import type { Cosmetic } from "../../shared/cosmetics";
+import type { Cosmetic, CosmeticsState } from "../../shared/cosmetics";
 import * as real from "../lib";
 
 type Result = {
   catalog: Cosmetic[];
   user: { id: number; username: string };
-  state: { owned: Cosmetic[]; equipped: []; showCosmetics: boolean };
+  state: CosmeticsState;
 };
 
 const result: {
@@ -84,19 +84,25 @@ test("groups the catalogue by slot and disables apply when nothing changed", () 
   expect($('input[maxlength="500"]').length).toBe(1);
 });
 
-test("existing ownership enables apply until the selections are changed", () => {
+test("owned and equipped cosmetics start selected without pending changes or an unequip warning", () => {
   result.data = {
     catalog,
     user: { id: 4, username: "listener one" },
-    state: { owned: [catalog[0]!], equipped: [], showCosmetics: true },
+    state: {
+      owned: [catalog[0]!],
+      equipped: [{ id: catalog[0]!.id, slot: "accessory", options: {} }],
+      showCosmetics: true,
+    },
   };
   result.error = null;
   const $ = render();
+  expect($("fieldset button[aria-pressed=true]").text()).toContain("Tiny Crown");
+  expect($('[role="status"]').text()).toBe("To grant: 0. To revoke: 0.");
   expect(
     $("button")
       .filter((_, b) => $(b).text().includes("Apply"))
       .attr("aria-disabled")
-  ).not.toBe("true");
+  ).toBe("true");
 });
 
 test("a failed load keeps the section but shows the error state", () => {
