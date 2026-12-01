@@ -181,6 +181,7 @@ export function useMessagePane<M extends { id: number }, T extends Paged<M>>(pat
   const scroller = useRef<HTMLDivElement>(null);
   const keep = useRef<number | null>(null);
   const [older, setOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
   const lastId = data?.messages.at(-1)?.id ?? 0;
   const firstId = data?.messages[0]?.id ?? 0;
 
@@ -198,6 +199,7 @@ export function useMessagePane<M extends { id: number }, T extends Paged<M>>(pat
   const loadOlder = async () => {
     if (older) return;
     setOlder(true);
+    setOlderFailed(false);
     try {
       const r = await api<T>(`${path}?before=${firstId}`);
       const el = scroller.current;
@@ -206,12 +208,14 @@ export function useMessagePane<M extends { id: number }, T extends Paged<M>>(pat
         const earlier = r.messages.filter((m) => !x.messages.some((y) => y.id === m.id));
         return { ...x, messages: [...earlier, ...x.messages], more: r.more };
       });
+    } catch {
+      setOlderFailed(true);
     } finally {
       setOlder(false);
     }
   };
 
-  return { scroller, older, loadOlder, lastId };
+  return { scroller, older, olderFailed, loadOlder, lastId };
 }
 
 export function useTypingScroll(scroller: RefObject<HTMLDivElement | null>, count: number) {
@@ -457,12 +461,30 @@ export const DayDivider = ({ prev, at }: { prev: Msg | undefined; at: number }) 
     </div>
   ) : null;
 
-export function Older({ more, older, loadOlder }: { more: boolean; older: boolean; loadOlder: () => void }) {
+export function Older({
+  more,
+  older,
+  failed = false,
+  loadOlder,
+}: {
+  more: boolean;
+  older: boolean;
+  failed?: boolean;
+  loadOlder: () => void;
+}) {
   if (!more) return null;
+  let label = t("messages.showEarlier");
+  if (older) label = t("messages.loading");
+  else if (failed) label = t("common.tryAgain");
   return (
     <div className="dm-older">
+      {failed && !older && (
+        <p className="form-error small" role="alert">
+          {t("messages.earlierFailed")}
+        </p>
+      )}
       <Button kind="link small" type="button" onClick={loadOlder}>
-        {older ? t("messages.loading") : t("messages.showEarlier")}
+        {label}
       </Button>
     </div>
   );

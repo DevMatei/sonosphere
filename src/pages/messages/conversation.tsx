@@ -62,7 +62,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
   const thread = d?.thread;
   const myId = me!.id;
   const username = thread?.user.username ?? "";
-  const { scroller, older, loadOlder, lastId } = useMessagePane(threadPath(id), d);
+  const { scroller, older, olderFailed, loadOlder, lastId } = useMessagePane(threadPath(id), d);
   const counted = (r: { counts: DmCounts }) => setMe({ ...me!, dm: r.counts });
   const toggle = useCallback((id: number) => setPicked((picked) => (picked === id ? 0 : id)), []);
   const who = useCallback((uid: number) => (uid === myId ? t("messages.you") : username), [myId, username]);
@@ -210,7 +210,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
         </DropdownMenu>
       </Head>
       <div className="dm-scroll" ref={scroller}>
-        <Older more={d.more} older={older} loadOlder={loadOlder} />
+        <Older more={d.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
         {!d.more && (
           <p className="dm-start muted small">{tx("messages.startWith", { name: <Username user={other} /> })}</p>
         )}

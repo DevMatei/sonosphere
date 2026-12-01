@@ -85,7 +85,7 @@ export function GroupConversation({ id }: { id: number }) {
   const g = d?.group;
   const myId = me!.id;
   const members = g?.members;
-  const { scroller, older, loadOlder, lastId } = useMessagePane<DmGroupMessage, DmGroupPage>(path, d);
+  const { scroller, older, olderFailed, loadOlder, lastId } = useMessagePane<DmGroupMessage, DmGroupPage>(path, d);
 
   useLive((e) => {
     if (e.t === "dm-group-gone" && e.groupId === id) nav("/messages", { replace: true });
@@ -170,7 +170,7 @@ export function GroupConversation({ id }: { id: number }) {
         </div>
       ) : (
         <div className="dm-scroll" ref={scroller}>
-          <Older more={d.more} older={older} loadOlder={loadOlder} />
+          <Older more={d.more} older={older} failed={olderFailed} loadOlder={loadOlder} />
           {!d.more && (
             <p className="dm-start muted small">
               {g.title ? t("messages.startOfGroup", { title: g.title }) : t("messages.startOfThisGroup")}

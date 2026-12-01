@@ -28,6 +28,7 @@ export default {
   react: "React",
   loading: "Loading…",
   showEarlier: "Show earlier messages",
+  earlierFailed: "Couldn't load earlier messages.",
   backToMessages: "Back to messages",
   wantsToMessage: "{name} wants to message you.",
   wontKnow: "They won't know you've seen this unless you accept. Declining is silent.",
