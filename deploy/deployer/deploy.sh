@@ -128,7 +128,7 @@ timed() {
 
 backup_db() {
   timed "Backup image build" $COMPOSE build -q backup || return $?
-  timed "Database backup" $COMPOSE exec -T backup sh /deploy/backup.sh deploy "$1"
+  timed "Database backup" $COMPOSE run --rm --no-deps -T backup sh /deploy/backup.sh deploy "$1"
 }
 
 pull() {
@@ -190,7 +190,7 @@ ship() {
     echo "no migrations since the live commit, skipping backup and preflight"
     timed "App image pull" pull "$1" || { wait $infra; return 1; }
   else
-    # The backup runs inside the backup service, so that has to settle first.
+    # The one-off backup needs the live database to be ready.
     wait $infra || { cat /tmp/infra.log; return 1; }
     infra=
     backup_stamp=$(date -u +%Y%m%d-%H%M%S)
