@@ -5,13 +5,21 @@ import { bad, fail, int, missing, oneOf, paging, Router } from "../http";
 import { coarse, FOREVER, range } from "../listening/period";
 import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
+import { compareReports } from "../listening/comparison";
 import { notifiedSince, notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
 import { followingListeningChanged } from "../realtime";
 import { artistLibrary, profileCore, profileDetails } from "./profile";
 import * as repo from "./repo";
 import { canSee, canSeeCharts, hiddenFrom, requireUser, requireVisibleUser } from "./service";
-import { type Blasts, type ListeningStats, type Milestones, type Report, reportType } from "../../shared/listening";
+import {
+  type Blasts,
+  type ListeningStats,
+  type Milestones,
+  type Report,
+  type ReportComparison,
+  reportType,
+} from "../../shared/listening";
 import type {
   FollowResult,
   Neighbours,
@@ -170,6 +178,12 @@ router.get<ListeningStats>("/api/user/stats", async (c) => {
   if (!canSee(u, c.user)) return fail(403, PRIVATE);
   const offset = Math.max(0, Math.min(100, Number(c.q.get("offset")) || 0));
   return stats(u.id, offset, zoneFrom(c.q), c.user?.id);
+});
+
+router.get<ReportComparison>("/api/user/report-comparison", async (c) => {
+  const u = await requireVisibleUser(c.q.get("name"), c.user);
+  if (!canSee(u, c.user)) return fail(403, PRIVATE);
+  return compareReports(u.id, c.q, zoneFrom(c.q));
 });
 
 router.get<Blasts>("/api/user/blasts", async (c) => {

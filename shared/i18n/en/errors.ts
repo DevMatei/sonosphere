@@ -1,4 +1,5 @@
 export default {
+  invalidComparisonDates: "Choose valid date ranges ending today or earlier.",
   permissionDenied: "You do not have permission to do this.",
   invalidAccess: "Choose valid roles and permissions.",
   accessCycle: "Roles cannot inherit from themselves, directly or indirectly.",

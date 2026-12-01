@@ -273,7 +273,9 @@ export function UserPage({ tab }: { tab: Tab }) {
                 {tab === "report" && !locked && (
                   <Report
                     name={u.username}
-                    type={p.type === "stats" || p.type === "blasts" ? p.type : reportType(p.type)}
+                    type={
+                      p.type === "stats" || p.type === "blasts" || p.type === "compare" ? p.type : reportType(p.type)
+                    }
                   />
                 )}
                 {tab === "following" && (

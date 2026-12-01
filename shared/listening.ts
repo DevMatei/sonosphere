@@ -70,6 +70,20 @@ export type Report = {
   tags: { name: string; weight: number }[];
 };
 
+export type ComparisonPeriod = {
+  from: string;
+  to: string;
+  playcount: number;
+  listeningSeconds: number;
+  newArtists: Report["newArtists"];
+};
+
+export type ReportComparison = {
+  baseline: ComparisonPeriod;
+  compared: ComparisonPeriod;
+  movers: { id: number; name: string; baselineRank: number; comparedRank: number }[];
+};
+
 export type Throwback = {
   year: number;
   from: string;

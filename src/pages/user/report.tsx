@@ -16,6 +16,7 @@ import {
   reportStart,
 } from "../../../shared/listening";
 import { BlastsBody } from "./blasts";
+import { CompareReports } from "./report-comparison";
 import { StatsBody } from "./stats";
 
 const hh = (hour: number) => String(hour).padStart(2, "0");
@@ -229,16 +230,17 @@ function Throwbacks({ name, offset }: { name: string; offset: number }) {
   return <Async q={q}>{(b) => <BlastsBody b={b} name={name} />}</Async>;
 }
 
-export type ReportTab = ReportType | "stats" | "blasts";
+export type ReportTab = ReportType | "stats" | "blasts" | "compare";
 
 function Body({ name, type, offset }: { name: string; type: ReportTab; offset: number }) {
+  if (type === "compare") return <CompareReports key={name} name={name} />;
   if (type === "stats") return <Stats name={name} offset={offset} />;
   if (type === "blasts") return <Throwbacks name={name} offset={offset} />;
   return <Period name={name} type={type} offset={offset} />;
 }
 
 export function Report({ name, type }: { name: string; type: ReportTab }) {
-  const start = type === "stats" || type === "blasts" ? 0 : reportStart(type);
+  const start = type === "stats" || type === "blasts" || type === "compare" ? 0 : reportStart(type);
   const [offsetStr, setOffset] = useParam("offset", String(start));
   const offset = type === "all" ? 0 : Number(offsetStr);
   const base = `${userUrl(name)}/listening-report`;
@@ -275,6 +277,13 @@ export function Report({ name, type }: { name: string; type: ReportTab }) {
             {t("common.allTime")}
           </Link>
           <Link
+            aria-current={type === "compare" ? "page" : undefined}
+            className={type === "compare" ? "active" : ""}
+            to={`${base}/compare`}
+          >
+            {t("user.compareReports")}
+          </Link>
+          <Link
             aria-current={type === "stats" ? "page" : undefined}
             className={type === "stats" ? "active" : ""}
             to={`${base}/stats`}
@@ -289,7 +298,7 @@ export function Report({ name, type }: { name: string; type: ReportTab }) {
             {t("user.blastsFromThePast")}
           </Link>
         </nav>
-        {type !== "all" && (
+        {type !== "all" && type !== "compare" && (
           <span className="row">
             <Button kind="btn ghost small" onClick={() => setOffset(String(offset + 1))}>
               <LeftIcon /> {t("user.earlier")}

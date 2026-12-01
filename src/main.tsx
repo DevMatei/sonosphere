@@ -683,6 +683,7 @@ function userTabApi(p: string[], sp: URLSearchParams, name: string): string[] {
       return [`/user/top${qs({ ...params, kind: p[3] })}`];
     }
     case "listening-report": {
+      if (p[3] === "compare") return [];
       if (p[3] === "stats" || p[3] === "blasts") {
         return [`/user/${p[3]}${qs({ name, offset: Number(sp.get("offset") || 0), ...clock() })}`];
       }

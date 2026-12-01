@@ -63,6 +63,7 @@ import type {
   CorrectionExample,
   CorrectionScopePreview,
   Counts,
+  ReportComparison,
   EditScope,
   ExportRow,
   FirstPlay,
@@ -1829,6 +1830,27 @@ export async function newArtists(
     JOIN ${artists} ON ${artists.id} = in_span.artist_id
     WHERE firsts.first_at >= ${from}
     ORDER BY in_span.playcount DESC
+  `);
+}
+
+export function artistMovers(userId: number, baseline: [number, number], compared: [number, number]) {
+  const ranked = ([from, to]: [number, number]) => sql`
+    SELECT ${scrobbles.artistId} AS artist_id,
+           rank() OVER (ORDER BY count(*) DESC)::int AS rank
+    FROM ${scrobbles}
+    WHERE ${span(userId, from, to)}
+    GROUP BY ${scrobbles.artistId}
+  `;
+  return db.execute<ReportComparison["movers"][number]>(sql`
+    WITH baseline AS (${ranked(baseline)}), compared AS (${ranked(compared)})
+    SELECT ${artists.id} AS id, ${artists.name} AS name,
+           baseline.rank AS "baselineRank", compared.rank AS "comparedRank"
+    FROM baseline
+    JOIN compared USING (artist_id)
+    JOIN ${artists} ON ${artists.id} = baseline.artist_id
+    WHERE baseline.rank <> compared.rank
+    ORDER BY abs(baseline.rank - compared.rank) DESC, compared.rank, ${artists.id}
+    LIMIT 10
   `);
 }
 

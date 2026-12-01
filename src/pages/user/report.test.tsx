@@ -110,3 +110,20 @@ test("the all-time report has no earlier or later controls", () => {
   expect($(".stat-value").first().text()).toBe("42");
   expect($(".three .c-bar a").last().attr("href")).toBe("/user/alice/library?trackId=5");
 });
+
+test("comparison starts with two date ranges and does not fetch a report before submission", () => {
+  const paths: string[] = [];
+  setApi((path) => {
+    paths.push(path);
+    return null;
+  });
+  const $ = renderPage(<Report name="alice" type="compare" />, { route: "/user/alice/listening-report/compare" });
+  expect($("nav.tabs.sub a.active").text()).toBe("user.compareReports");
+  expect(
+    $("form input[type=date][required]")
+      .map((_, input) => $(input).attr("name"))
+      .get()
+  ).toEqual(["baselineFrom", "baselineTo", "comparedFrom", "comparedTo"]);
+  expect($(".toolbar .row").length).toBe(0);
+  expect(paths).toEqual([]);
+});

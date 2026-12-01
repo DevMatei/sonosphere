@@ -99,7 +99,7 @@ type Entry = {
   retryEarlyMissing?: boolean;
 };
 const cache = new Map<string, Entry>();
-const listeningPaths = /^\/user(?:\/details|\/recent|\/top|\/report|\/library\/artist)?$/;
+const listeningPaths = /^\/user(?:\/details|\/recent|\/top|\/report|\/report-comparison|\/library\/artist)?$/;
 const listeningEntries = new Map<string, Map<string, Entry>>();
 const idleLimit = 128;
 const idleTtl = 5 * 60_000;
