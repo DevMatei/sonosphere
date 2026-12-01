@@ -99,8 +99,6 @@ export async function listEvents(
       startsAt: events.startsAt,
       timezone: events.timezone,
       timeKnown: events.timeKnown,
-      description: events.description,
-      url: events.url,
       creator: users.username,
       source: events.source,
     })
@@ -144,6 +142,14 @@ export const countEvents = async (f: Filter): Promise<number> => {
   const [row] = await db.select({ c: count() }).from(events).where(matching(f));
   return row?.c ?? 0;
 };
+
+export async function eventDetails(id: number) {
+  const [row] = await db
+    .select({ description: events.description, url: events.url })
+    .from(events)
+    .where(eq(events.id, id));
+  return row ?? null;
+}
 
 /** One round trip for every candidate, so a near search cannot scan the table once per fallback. */
 export async function countEventsMany(filters: Filter[]): Promise<number[]> {

@@ -13,8 +13,6 @@ export type EventSummary = {
   timezone: string | null;
   /** false when only the date is known */
   timeKnown: boolean;
-  description: string;
-  url: string;
   creator: string | null;
   source: string;
   going: number;
@@ -30,6 +28,8 @@ export type EventList = {
 } & Paging;
 export type UserEvents = { items: EventSummary[] };
 export type EventPage = EventSummary & {
+  description: string;
+  url: string;
   attendees: Record<Attendance, PublicUser[]>;
   mine: boolean;
   shoutCount: number;

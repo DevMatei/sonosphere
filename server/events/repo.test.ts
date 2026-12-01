@@ -4,20 +4,7 @@ import type { EventArtist } from "../../shared/events";
 
 type Query = { sql: string; params: unknown[] };
 
-const eventRow = [
-  12,
-  "Show",
-  "Venue",
-  "Berlin",
-  "Germany",
-  1_700_000_000,
-  "Europe/Berlin",
-  true,
-  "Description",
-  "https://example.test/event",
-  "creator",
-  "user",
-];
+const eventRow = [12, "Show", "Venue", "Berlin", "Germany", 1_700_000_000, "Europe/Berlin", true, "creator", "user"];
 
 const state = {
   queries: [] as Query[],
@@ -107,8 +94,6 @@ test("listEvents adds attendance and line-up to each event", async () => {
       startsAt: 1_700_000_000,
       timezone: "Europe/Berlin",
       timeKnown: true,
-      description: "Description",
-      url: "https://example.test/event",
       creator: "creator",
       source: "user",
       going: 3,

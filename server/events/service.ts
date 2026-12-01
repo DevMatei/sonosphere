@@ -57,13 +57,16 @@ function parseEvent(b: Body) {
 export async function eventPage(id: number, viewer: Viewer | null): Promise<EventPage> {
   const [e] = await repo.listEvents({ id }, viewer?.id, "asc", 1);
   if (!e) return missing("eventNotFound");
-  const [going, interested, shoutTotal] = await Promise.all([
+  const [details, going, interested, shoutTotal] = await Promise.all([
+    repo.eventDetails(e.id),
     repo.attendees(e.id, "going"),
     repo.attendees(e.id, "interested"),
     shoutCount("event", e.id),
   ]);
+  if (!details) return missing("eventNotFound");
   return {
     ...e,
+    ...details,
     attendees: { going, interested },
     mine: !!viewer && viewer.username === e.creator,
     shoutCount: shoutTotal,

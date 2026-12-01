@@ -58,8 +58,6 @@ const event: EventSummary = {
   startsAt: 1800000000,
   timezone: "Europe/Paris",
   timeKnown: true,
-  description: "",
-  url: "",
   creator: null,
   source: "manual",
   going: 3,
