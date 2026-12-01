@@ -1,4 +1,4 @@
-import { Arrow, Ico } from "../../icons";
+import { Arrow, Ico, Spinner } from "../../icons";
 import { FeedLinks } from "../../ui/feed-links";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
@@ -504,6 +504,27 @@ function RecentTracks({ d, u, mine }: { d: UserRecent; u: Profile; mine: boolean
   );
 }
 
+function OverviewRecent({ u, mine }: { u: Profile; mine: boolean }) {
+  const q = useApi<UserRecent>(`/user/recent${qs({ name: u.username, limit: 10 })}`);
+  return <Async q={q}>{(d) => <RecentTracks d={d} u={u} mine={mine} />}</Async>;
+}
+
+function OverviewTopGrid({ path, kind }: { path: string; kind: "artist" | "album" }) {
+  const q = useApi<UserTop<TopArtist | TopAlbum>>(path);
+  return (
+    <Async q={q}>
+      {(d) => (
+        <Grid kind={kind} cols={4} items={d.items} sub={(item) => t("user.scrobbleCount", { count: item.playcount })} />
+      )}
+    </Async>
+  );
+}
+
+function OverviewTopTracks({ path }: { path: string }) {
+  const q = useApi<UserTop<TopTrack>>(path);
+  return <Async q={q}>{(d) => <TrackList items={d.items} rank={1} count="playcount" />}</Async>;
+}
+
 function OpenOverview({ u, mine }: { u: Profile; mine: boolean }) {
   const base = userUrl(u.username);
   const [sp] = useSearchParams();
@@ -512,50 +533,37 @@ function OpenOverview({ u, mine }: { u: Profile; mine: boolean }) {
     `/user/top${qs({ name: u.username, kind, ...range, limit: kind === "tracks" ? 10 : 8 })}`;
   const library = (kind: string) =>
     `${base}/library/${kind}${qs({ period: range.period, from: sp.get("from"), to: sp.get("to") })}`;
-  const recent = useApi<UserRecent>(`/user/recent${qs({ name: u.username, limit: 10 })}`);
-  const artists = useApi<UserTop<TopArtist>>(top("artists"));
-  const albums = useApi<UserTop<TopAlbum>>(top("albums"));
-  const tracks = useApi<UserTop<TopTrack>>(top("tracks"));
-
   return (
     <div className="cols">
       <div className="main">
         <Section title={t("user.recentTracks")} more={`${base}/library`} moreLabel={t("user.moreTracks")}>
-          <Async q={recent}>{(d) => <RecentTracks d={d} u={u} mine={mine} />}</Async>
+          <Suspense fallback={<Spinner />}>
+            <OverviewRecent u={u} mine={mine} />
+          </Suspense>
         </Section>
         <div className="toolbar">
           <h2>{t("user.topMusic")}</h2>
           <DateRange def="7day" />
         </div>
         <Section sub title={t("music.artists")} more={library("artists")}>
-          <Async q={artists}>
-            {(d) => (
-              <Grid
-                kind="artist"
-                cols={4}
-                items={d.items}
-                sub={(a) => t("user.scrobbleCount", { count: a.playcount })}
-              />
-            )}
-          </Async>
+          <Suspense fallback={<Spinner />}>
+            <OverviewTopGrid path={top("artists")} kind="artist" />
+          </Suspense>
         </Section>
         <Section sub title={t("music.albums")} more={library("albums")}>
-          <Async q={albums}>
-            {(d) => (
-              <Grid
-                kind="album"
-                cols={4}
-                items={d.items}
-                sub={(a) => t("user.scrobbleCount", { count: a.playcount })}
-              />
-            )}
-          </Async>
+          <Suspense fallback={<Spinner />}>
+            <OverviewTopGrid path={top("albums")} kind="album" />
+          </Suspense>
         </Section>
         <Section sub title={t("music.tracks")} more={library("tracks")}>
-          <Async q={tracks}>{(d) => <TrackList items={d.items} rank={1} count="playcount" />}</Async>
+          <Suspense fallback={<Spinner />}>
+            <OverviewTopTracks path={top("tracks")} />
+          </Suspense>
         </Section>
         <Section title={t("user.wall")} more={`${base}/wall`} moreLabel={t("user.wholeWall")}>
-          <Shoutbox type="user" id={u.id} limit={5} />
+          <Suspense fallback={<Spinner />}>
+            <Shoutbox type="user" id={u.id} limit={5} />
+          </Suspense>
         </Section>
       </div>
       <aside className="side">
