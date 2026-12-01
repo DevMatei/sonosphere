@@ -5,8 +5,10 @@ type GuildMember = { user: { id: string; bot?: boolean }; roles: string[] };
 const linked = new Map<string, number>();
 const counts = new Map<number, number>();
 const members: GuildMember[] = [];
-const requests: { path: string; roles?: string[] }[] = [];
+const requests: { path: string; roles?: string[]; startedAt: number }[] = [];
+const pages: { after: string; writes: number }[] = [];
 const failing = new Set<string>();
+let writeResponse: ((path: string) => Response | undefined) | undefined;
 let active = 0;
 let peak = 0;
 
@@ -37,13 +39,21 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       { id: "beta", name: "Beta" },
     ]);
   }
-  if (init?.method === "GET" && url.pathname === "/guilds/guild/members") return Response.json(members);
+  if (init?.method === "GET" && url.pathname === "/guilds/guild/members") {
+    const after = url.searchParams.get("after")!;
+    const limit = Number(url.searchParams.get("limit"));
+    pages.push({ after, writes: requests.length });
+    const start = after === "0" ? 0 : members.findIndex((member) => member.user.id === after) + 1;
+    return Response.json(members.slice(start, start + limit));
+  }
   if (init?.method === "GET" && url.pathname.startsWith("/guilds/guild/members/")) {
     const member = members.find((row) => url.pathname.endsWith(`/${row.user.id}`));
     return member ? Response.json(member) : new Response(null, { status: 404 });
   }
   const roles = init?.body ? (JSON.parse(String(init.body)) as { roles: string[] }).roles : undefined;
-  requests.push({ path: url.pathname, roles });
+  requests.push({ path: url.pathname, roles, startedAt: Date.now() });
+  const response = writeResponse?.(url.pathname);
+  if (response) return response;
   active++;
   peak = Math.max(peak, active);
   await Bun.sleep(5);
@@ -58,7 +68,9 @@ beforeEach(() => {
   counts.clear();
   members.length = 0;
   requests.length = 0;
+  pages.length = 0;
   failing.clear();
+  writeResponse = undefined;
   active = 0;
   peak = 0;
 });
@@ -70,7 +82,9 @@ afterAll(() => {
 test("the targeted sync updates only the linked member", async () => {
   members.push({ user: { id: "member" }, roles: ["custom"] }, { user: { id: "other" }, roles: [] });
   await syncMemberRole("member", 7);
-  expect(requests).toEqual([{ path: "/guilds/guild/members/member", roles: ["custom", "linked"] }]);
+  expect(requests).toEqual([
+    { path: "/guilds/guild/members/member", roles: ["custom", "linked"], startedAt: expect.any(Number) },
+  ]);
 });
 
 test("patches each changed member once and leaves unmanaged roles alone", async () => {
@@ -119,4 +133,46 @@ test("finishes the other members before reporting a failed change", async () => 
 
   await expect(syncRoles()).rejects.toThrow("403");
   expect(requests).toHaveLength(6);
+});
+
+test("reconciles one member page at a time and removes stale roles on later pages despite an earlier failure", async () => {
+  for (let id = 1; id <= 1001; id++) members.push({ user: { id: String(id) }, roles: [] });
+  members[0]!.roles = ["linked"];
+  members[1000]!.roles = ["t0"];
+  failing.add("1");
+
+  await expect(syncRoles()).rejects.toThrow("403");
+
+  expect(pages).toEqual([
+    { after: "0", writes: 0 },
+    { after: "1000", writes: 1 },
+  ]);
+  expect(requests.map(({ path, roles }) => [path, roles])).toEqual([
+    ["/guilds/guild/members/1", []],
+    ["/guilds/guild/members/1001", []],
+  ]);
+});
+
+test.each([
+  ["the route returns 429", true],
+  ["the route reports zero remaining requests", false],
+] as const)("makes other workers wait when %s", async (_reason, limited) => {
+  for (let id = 1; id <= 6; id++) members.push({ user: { id: String(id) }, roles: ["linked"] });
+  let retryAt = 0;
+  writeResponse = (path) => {
+    if (!path.endsWith("/1") || retryAt) return;
+    retryAt = Date.now() + 40;
+    const bucket = { "X-RateLimit-Bucket": "member" };
+    if (limited) return Response.json({ retry_after: 0.04 }, { status: 429, headers: bucket });
+    return new Response(null, {
+      status: 200,
+      headers: { ...bucket, "X-RateLimit-Remaining": "0", "X-RateLimit-Reset-After": "0.04" },
+    });
+  };
+
+  await syncRoles();
+
+  expect(requests).toHaveLength(limited ? 7 : 6);
+  expect(requests.filter(({ path }) => path.endsWith("/1"))).toHaveLength(limited ? 2 : 1);
+  expect(requests.slice(4).every(({ startedAt }) => startedAt >= retryAt)).toBe(true);
 });
