@@ -32,14 +32,14 @@ test("main pushes, including English copy changes, publish independently of Auto
   expect(publish.on.push).toEqual({ branches: ["main"] });
   expect(publish.jobs.gate.needs).toBe("changes");
   expect(publish.jobs.suites.needs).toBe("gate");
-  expect(publish.jobs.build.needs).toBe("changes");
+  expect(publish.jobs.build.needs).toEqual(["gate", "suites"]);
+  expect(publish.jobs.build.if).toContain("needs.gate.result == 'success' && needs.suites.result == 'success'");
   expect(publish.jobs.publish).toBeUndefined();
   expect(publish.jobs.report).toMatchObject({ needs: "suites", if: "failure() && needs.suites.result == 'failure'" });
 
   const build = publish.jobs.build.steps ?? [];
-  const tag = build.at(-1);
-  expect(tag?.name).toBe("Tag the image once the CI gate passes");
-  expect(tag?.if).toBeUndefined();
+  expect(build.at(-2)?.name).toBe("Smoke test the packaged image");
+  expect(build.at(-1)?.name).toBe("Push the smoke-tested image");
   expect(build.some((step) => step.run?.includes("shared/i18n/en"))).toBe(false);
 });
 
@@ -79,17 +79,16 @@ test("pushes and translation follow-ups check out the same revision for CI and f
   expect(checkout?.with?.ref).toBe(chosenRef);
   const meta = steps.find((step) => step.id === "meta");
   expect(meta?.run).toContain('echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"');
-  const build = steps.find((step) => step.id === "build");
+  const build = steps.find((step) => step.name === "Assemble and load the release image");
   expect(build?.env?.SHA).toBe("${{ steps.meta.outputs.sha }}");
   expect(build?.run).toContain('--env "SENTRY_RELEASE=$SHA"');
   expect(build?.run).toContain('--label "org.opencontainers.image.revision=$SHA"');
-  expect(build?.run).toContain('echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"');
-
-  const tag = steps.at(-1);
-  expect(tag?.env).toMatchObject({ SHA: chosenRef, DIGEST: "${{ steps.build.outputs.digest }}" });
-  expect(tag?.run).toMatch(
-    /select\(\.name \| endswith\("gate \/ summary"\)\)[\s\S]+\[ "\$state" = success \][\s\S]+-X PUT[^\n]+\n[^\n]+"\$registry\/\$SHA"/
-  );
+  const smoke = steps.at(-2);
+  const push = steps.at(-1);
+  expect(smoke?.env?.SHA).toBe(build?.env?.SHA);
+  expect(push?.env?.SHA).toBe(build?.env?.SHA);
+  expect(smoke?.run).toBe('bash deploy/tests/image-smoke.sh "ghcr.io/sonosphere-fm/sonosphere:$SHA"');
+  expect(push?.run).toBe('docker push "ghcr.io/sonosphere-fm/sonosphere:$SHA"');
 });
 
 test("dev refs cannot reach production publishing through either workflow", () => {
@@ -98,9 +97,8 @@ test("dev refs cannot reach production publishing through either workflow", () =
   const botGuard = "(github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot')";
   expect(publish.jobs.gate.if).toContain(mainOnly);
   expect(publish.jobs.suites.if).toBe(mainOnly);
-  expect(publish.jobs.build.if).toContain(mainOnly);
   expect(publish.jobs.gate.if).toContain(botGuard);
-  expect(publish.jobs.build.if).toContain(botGuard);
+  expect(publish.jobs.build.needs).toContain("gate");
   expect(translate.on.push?.branches).toEqual(["main"]);
   expect(translate.jobs.translate.if).toBe(`github.ref == 'refs/heads/main' && ${botGuard}`);
 
