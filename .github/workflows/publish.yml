@@ -26,8 +26,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/changes.yml
 
-  # Only the fast checks block a deploy; the slower suites report to Discord if they fail. They start after the gate
-  # so the free plan's 20 concurrent jobs never queue the gate or the build behind them.
+  # Start fast checks first so slower suites only consume runners for revisions that pass the gate.
   gate:
     needs: changes
     if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') && (github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot') }}
@@ -61,21 +60,20 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -n "$WEBHOOK" ] || exit 0
-          jq -n --arg title "Tests failed after deploying ${SHA:0:7}" --arg run "$RUN" '{
+          jq -n --arg title "Release tests failed for ${SHA:0:7}" --arg run "$RUN" '{
             username: "Sonosphere deploys",
             allowed_mentions: { parse: [] },
             embeds: [{ title: $title, color: 15548997, url: $run }]
           }' | curl -s -o /dev/null --max-time 10 -H "content-type: application/json" -d @- "$WEBHOOK"
 
   build:
-    needs: changes
-    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') && (github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot') }}
+    needs: [gate, suites]
+    if: ${{ needs.gate.result == 'success' && needs.suites.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -133,8 +131,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha
 
-      # Matches the Dockerfile's final stage, but uploads only the app layer. Tagging it :pending lets the VPS download it
-      # while the gate runs; only the commit tag below deploys.
+      # Matches the Dockerfile's final stage but uploads only the app layer.
       - name: Build and push
         id: build
         env:
@@ -153,34 +150,8 @@ jobs:
             --label "org.opencontainers.image.revision=$SHA" -t ghcr.io/sonosphere-fm/sonosphere:pending)
           echo "digest=${ref#*@}" >> "$GITHUB_OUTPUT"
 
-      # Tagging here instead of in a job that needs the gate skips this job's cleanup and a second runner.
-      - name: Tag the image once the CI gate passes
+      - name: Tag the tested revision
         env:
-          GH_TOKEN: ${{ github.token }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-          SHA: ${{ inputs.ref || github.sha }}
+          SHA: ${{ steps.meta.outputs.sha }}
           DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          repo=sonosphere-fm/sonosphere
-          registry=https://ghcr.io/v2/$repo/manifests
-          login() { curl -sf -u "$ACTOR:$TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$repo:pull,push" | jq -r .token; }
-          token=$(login)
-          curl -sf -D "$RUNNER_TEMP/headers" -o "$RUNNER_TEMP/manifest" -H "Authorization: Bearer $token" \
-            -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json" \
-            "$registry/$DIGEST"
-          type=$(grep -i '^content-type:' "$RUNNER_TEMP/headers" | cut -d' ' -f2 | tr -d '\r')
-          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100"
-          for _ in $(seq 600); do
-            state=$(gh api "$jobs" --jq '.jobs[] | select(.name | endswith("gate / summary")) | .conclusion // "pending"')
-            case "$state" in
-              success) break;;
-              pending|"") sleep 1;;
-              *) echo "The CI gate finished with $state."; exit 1;;
-            esac
-          done
-          [ "$state" = success ]
-          # Registry tokens last five minutes, and a queued gate can take longer.
-          [ "$SECONDS" -lt 240 ] || token=$(login)
-          curl -sf -X PUT -H "Authorization: Bearer $token" -H "Content-Type: $type" \
-            --data-binary "@$RUNNER_TEMP/manifest" "$registry/$SHA"
+        run: '"$RUNNER_TEMP/crane" tag "ghcr.io/sonosphere-fm/sonosphere@$DIGEST" "$SHA"'
