@@ -849,19 +849,44 @@ async function wikidataBackfill() {
 
 // One pass over artists filed before the catalogue copy was loaded.
 const COPY_AFTER = "catalogue-copy-after";
-async function catalogueCopyBackfill() {
+const COPY_RETRY = "catalogue-copy-retry";
+const COPY_RETRY_MAX = 500;
+const COPY_RETRY_ATTEMPTS = 8;
+type CopyRetry = Record<string, { attempts: number; at: number }>;
+
+export async function catalogueCopyBackfill() {
   try {
     await exclusive(COPY_AFTER, 60_000, async () => {
       const after = (await getJson<number>(COPY_AFTER)) ?? 0;
-      const rows = await repo.picturelessArtists(after, 100);
+      const retry = (await getJson<CopyRetry>(COPY_RETRY)) ?? {};
+      const due = Object.entries(retry)
+        .filter(([, r]) => r.at <= Date.now())
+        .slice(0, 20)
+        .map(([id]) => Number(id));
+      const [page, again] = await Promise.all([
+        repo.picturelessArtists(after, 100),
+        due.length ? repo.picturelessArtistsById(due) : [],
+      ]);
+      for (const id of due) if (!again.some((a) => a.id === id)) delete retry[id];
+      const rows = [...again, ...page.filter((a) => !retry[a.id])];
       if (!rows.length) return;
       const jobs = rows.map((a) => async () => {
-        await fromCatalogueCopy(a, null).catch((e) => quiet(`catalogue copy artist ${a.id}`)(e));
+        try {
+          await fromCatalogueCopy(a, null);
+          delete retry[a.id];
+        } catch (e) {
+          quiet(`catalogue copy artist ${a.id}`)(e);
+          const attempts = (retry[a.id]?.attempts ?? 0) + 1;
+          if (attempts >= COPY_RETRY_ATTEMPTS) delete retry[a.id];
+          else retry[a.id] = { attempts, at: Date.now() + Math.min(DAY, 5 * 60_000 * 2 ** attempts) };
+        }
         await Bun.sleep(0);
       });
       await inParallel(2, jobs);
-      // One artist that cannot be pictured must not hold the whole page in front of the queue.
-      await setJson(COPY_AFTER, rows[rows.length - 1]!.id, 365 * DAY);
+      const kept = Object.entries(retry).slice(0, COPY_RETRY_MAX);
+      await setJson(COPY_RETRY, Object.fromEntries(kept), 365 * DAY);
+      // A failed artist waits in the retry list, so it never holds the page in front of the queue.
+      if (page.length) await setJson(COPY_AFTER, page[page.length - 1]!.id, 365 * DAY);
     });
   } catch (e) {
     quiet("catalogue copy")(e);

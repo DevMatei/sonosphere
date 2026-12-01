@@ -441,6 +441,12 @@ export const picturelessArtists = (after: number, limit: number) =>
     .orderBy(asc(artists.id))
     .limit(limit);
 
+export const picturelessArtistsById = (ids: number[]) =>
+  db
+    .select({ id: artists.id, name: artists.name, spotifyId: artists.spotifyId })
+    .from(artists)
+    .where(and(isNull(artists.imageId), inArray(artists.id, ids)));
+
 // Entries looked up elsewhere that still lack something Spotify might have and that Spotify was never asked about.
 // Wikidata goes first for artists it can be asked about.
 export const spotifyDueArtists = (limit: number) =>

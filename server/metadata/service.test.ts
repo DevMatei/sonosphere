@@ -18,6 +18,8 @@ const state = {
   claimKinds: new Set(["artist", "album", "track"]),
   artistRows: new Map<number, Record<string, unknown>>(),
   artistRowError: null as Error | null,
+  pictureless: [] as { id: number; name: string; spotifyId: string | null }[],
+  copyFailing: new Set<string>(),
   albumRows: new Map<number, Record<string, unknown>>(),
   trackRows: new Map<number, Record<string, unknown>>(),
   albumByMbid: null as Record<string, unknown> | null,
@@ -259,11 +261,16 @@ mock.module("./repo", () => ({
   },
   catalogueCopyPicture: async (...args: unknown[]) => {
     record("catalogueCopyPicture", ...args);
+    if (state.copyFailing.has(args[1] as string)) throw new Error(`copy failed for ${args[1]}`);
     return null;
   },
-  picturelessArtists: async (...args: unknown[]) => {
-    record("picturelessArtists", ...args);
-    return [];
+  picturelessArtists: async (after: number, limit: number) => {
+    record("picturelessArtists", after, limit);
+    return state.pictureless.filter((a) => a.id > after).slice(0, limit);
+  },
+  picturelessArtistsById: async (ids: number[]) => {
+    record("picturelessArtistsById", ids);
+    return state.pictureless.filter((a) => ids.includes(a.id));
   },
   spotifyAnswered: async (...args: unknown[]) => record("spotifyAnswered", ...args),
   lastfmAnswered: async (...args: unknown[]) => record("lastfmAnswered", ...args),
@@ -405,6 +412,8 @@ beforeEach(() => {
   state.claimKinds = new Set(["artist", "album", "track"]);
   state.artistRows.clear();
   state.artistRowError = null;
+  state.pictureless = [];
+  state.copyFailing = new Set();
   state.albumRows.clear();
   state.trackRows.clear();
   state.albumByMbid = null;
@@ -827,6 +836,29 @@ test("an unexplained lookup failure is retried long before the freshness window 
 
   expect(calls("lookupFailed").map((c) => c.args)).toEqual([["artist", 10, 30 * 86_400]]);
   expect(calls("looked")).toHaveLength(0);
+});
+
+test("catalogue-copy backfill moves past a failing artist and retries it on its own", async () => {
+  state.pictureless = Array.from({ length: 150 }, (_, i) => ({ id: i + 1, name: `Artist ${i + 1}`, spotifyId: null }));
+  state.copyFailing = new Set(["Artist 1"]);
+
+  await service.catalogueCopyBackfill();
+  expect(state.kv.get("catalogue-copy-after")).toBe(100);
+  const retry = state.kv.get("catalogue-copy-retry") as Record<string, { attempts: number; at: number }>;
+  expect(Object.keys(retry)).toEqual(["1"]);
+  expect(retry["1"]!.attempts).toBe(1);
+
+  await service.catalogueCopyBackfill();
+  expect(state.kv.get("catalogue-copy-after")).toBe(150);
+  const names = calls("catalogueCopyPicture").map((c) => c.args[1]);
+  expect(names.filter((n) => n === "Artist 1")).toHaveLength(1);
+  expect(names).toContain("Artist 150");
+
+  retry["1"]!.at = 0;
+  state.copyFailing.clear();
+  await service.catalogueCopyBackfill();
+  expect(calls("picturelessArtistsById").at(-1)!.args).toEqual([[1]]);
+  expect(state.kv.get("catalogue-copy-retry")).toEqual({});
 });
 
 test("refresh stops when another process already holds the cooldown", async () => {
