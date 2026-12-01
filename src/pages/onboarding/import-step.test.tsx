@@ -1,3 +1,4 @@
+import "../../test-i18n";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -89,8 +90,8 @@ test("reports a finished import outside the form stage", () => {
   job = { ...running, status: "done", done: 200, accepted: 195 };
   const $ = render(false);
   expect($("[role=status] .ob-eyebrow").text()).toBe(t("onboarding.importFinished"));
-  expect($("[role=status] b").text()).toContain("195");
-  expect($(".ob-bar-fill").attr("style")).toBe("width:100%");
+  expect($("[role=status]").text()).toContain("195");
+  expect($(".ob-bar-fill").length).toBe(0);
   expect($(".ob-import").length).toBe(0);
   expect($(".ob-title").length).toBe(0);
 });

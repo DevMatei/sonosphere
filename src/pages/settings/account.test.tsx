@@ -1,3 +1,4 @@
+import "../../test-i18n";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import type { Me } from "../../lib";
@@ -93,7 +94,7 @@ test("lists connected and available sign-in methods", () => {
   expect($(".oauth-row").last().text()).toContain(t("settings.loginNotConnected"));
   const disconnect = $("button").filter((_, el) => $(el).text().includes(t("settings.disconnect")));
   expect(disconnect.attr("aria-disabled")).toBe("true");
-  expect(disconnect.attr("title")).toBe(t("settings.setPasswordFirst"));
+  expect($("a[href='#account-password']").text()).toBe(t("settings.setPasswordFirst"));
   expect(
     $("a")
       .filter((_, el) => $(el).text().includes(t("settings.connect")))

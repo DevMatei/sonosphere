@@ -21,7 +21,8 @@ import { applyTheme, usePageTheme } from "./theme";
 import { ThemeToggle } from "./ui/theme-toggle";
 import { LanguageMenu } from "./ui/language-picker";
 import { Hud } from "./ui/hud";
-import { loadLocale, t } from "./i18n";
+import { loadLocale, loadNamespaces, t } from "./i18n";
+import type { FeatureNamespace } from "../shared/i18n/client";
 import { Button, isServerLink, RouteLink } from "./kit";
 import { createRoot } from "react-dom/client";
 import { PageMetadata } from "./page-metadata";
@@ -59,37 +60,52 @@ import { ImpersonationBanner, SiteBanner, VerifyBanner } from "./banner";
 
 const log = logger("main");
 let sessionRefreshFailed = false;
+function translatedPage<T>(load: () => Promise<T>, ...namespaces: FeatureNamespace[]) {
+  return () => Promise.all([load(), loadNamespaces(...namespaces)]).then(([module]) => module);
+}
 const modules = {
-  home: () => Promise.all([import("./pages/music/home"), import("./pages/music/home-hero")]).then(([home]) => home),
-  artist: () => import("./pages/music/artist"),
-  album: () => import("./pages/music/album"),
-  track: () => import("./pages/music/track"),
-  charts: () => import("./pages/music/charts"),
-  leaderboards: () => import("./pages/music/leaderboard"),
-  chartMaker: () => import("./pages/music/chart-maker"),
-  search: () => import("./pages/music/search"),
-  tag: () => import("./pages/music/tag"),
-  user: () => import("./pages/user/index"),
-  messages: () => import("./pages/messages"),
-  events: () => import("./pages/events"),
-  event: () => import("./pages/event-detail"),
-  eventAdd: () => import("./pages/event-add"),
-  eventEdit: () => import("./pages/event-edit"),
-  playlist: () => import("./pages/playlist"),
-  auth: () => import("./pages/auth"),
-  settings: () => import("./pages/settings"),
-  inbox: () => import("./pages/inbox"),
-  recommended: () => import("./pages/recommended"),
-  importPage: () => import("./pages/import"),
-  scrobble: () => import("./pages/scrobble"),
-  connect: () => import("./pages/connect"),
-  onboarding: () => import("./pages/onboarding"),
-  invites: () => import("./pages/invites"),
-  changelog: () => import("./pages/changelog"),
+  home: translatedPage(
+    () => Promise.all([import("./pages/music/home"), import("./pages/music/home-hero")]).then(([home]) => home),
+    "music",
+    "events"
+  ),
+  artist: translatedPage(() => import("./pages/music/artist"), "music", "events", "messages"),
+  album: translatedPage(() => import("./pages/music/album"), "music", "messages"),
+  track: translatedPage(() => import("./pages/music/track"), "music", "messages"),
+  charts: translatedPage(() => import("./pages/music/charts"), "music", "events"),
+  leaderboards: translatedPage(() => import("./pages/music/leaderboard"), "music"),
+  chartMaker: translatedPage(() => import("./pages/music/chart-maker"), "music"),
+  search: translatedPage(() => import("./pages/music/search"), "music", "events"),
+  tag: translatedPage(() => import("./pages/music/tag"), "music", "messages"),
+  user: translatedPage(
+    () => import("./pages/user/index"),
+    "user",
+    "music",
+    "events",
+    "playlists",
+    "settings",
+    "messages"
+  ),
+  messages: translatedPage(() => import("./pages/messages"), "messages", "settings", "auth"),
+  events: translatedPage(() => import("./pages/events"), "events"),
+  event: translatedPage(() => import("./pages/event-detail"), "events", "music", "messages"),
+  eventAdd: translatedPage(() => import("./pages/event-add"), "events"),
+  eventEdit: translatedPage(() => import("./pages/event-edit"), "events"),
+  playlist: translatedPage(() => import("./pages/playlist"), "music", "messages"),
+  auth: translatedPage(() => import("./pages/auth"), "auth", "settings"),
+  settings: translatedPage(() => import("./pages/settings"), "settings", "onboarding", "auth", "music"),
+  inbox: translatedPage(() => import("./pages/inbox"), "messages"),
+  recommended: translatedPage(() => import("./pages/recommended"), "music", "events"),
+  importPage: translatedPage(() => import("./pages/import"), "player"),
+  scrobble: translatedPage(() => import("./pages/scrobble"), "player"),
+  connect: translatedPage(() => import("./pages/connect"), "auth", "settings"),
+  onboarding: translatedPage(() => import("./pages/onboarding"), "onboarding", "player", "settings", "music"),
+  invites: translatedPage(() => import("./pages/invites"), "auth", "settings"),
+  changelog: translatedPage(() => import("./pages/changelog"), "dev"),
   terms: () => import("./pages/terms"),
   privacy: () => import("./pages/privacy"),
   guidelines: () => import("./pages/guidelines"),
-  admin: () => import("./admin/index"),
+  admin: translatedPage(() => import("./admin/index"), "music", "events", "messages", "settings"),
 };
 
 const Home = lazy(() => modules.home().then((m) => ({ default: m.Home })));
@@ -1093,7 +1109,11 @@ if (
 }
 
 // A translation that fails to load leaves the page in English rather than blank.
-const mount = () => loadLocale(boot?.user?.locale).then(render, render);
+const mount = () =>
+  loadLocale(boot?.user?.locale)
+    .catch((error) => log.warn("could not load shell translations", { error }))
+    .then(() => chunkFor(location.pathname)?.())
+    .then(render, render);
 
 if (stylesheet?.media === "print") {
   stylesheet.addEventListener("load", mount, { once: true });

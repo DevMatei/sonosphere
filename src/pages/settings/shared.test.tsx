@@ -1,3 +1,4 @@
+import "../../test-i18n";
 import { expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";

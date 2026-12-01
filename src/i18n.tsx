@@ -1,5 +1,7 @@
 import { Fragment, type ReactNode } from "react";
-import en from "../shared/i18n/en";
+import type en from "../shared/i18n/en";
+import shell from "../shared/i18n/en/shell";
+import { featureLoaders, shellLoaders, type FeatureNamespace } from "../shared/i18n/client";
 import { sessionCatalog } from "../shared/i18n/sessions";
 import { creditsCatalog } from "../shared/i18n/credits";
 import { featureCatalog, type FeatureKey } from "../shared/i18n/features";
@@ -45,11 +47,13 @@ export function switchLocale(next: Locale | "") {
   location.reload();
 }
 
-type Loaders<D> = Record<Exclude<Locale, "en">, () => Promise<{ default: Catalog<D> }>>;
+type Loaders<D> = Record<Exclude<Locale, "en">, () => Promise<{ default: Partial<Catalog<D>> }>>;
 
 export function translator<D extends Record<string, Namespace>>(base: D, loaders: Loaders<D>) {
   let dict: Record<string, Partial<Namespace>> = base;
-  const entry = (key: string) => lookup(dict, key) ?? lookup(base, key) ?? key;
+  let fallback: Record<string, Partial<Namespace>> = base;
+  let revision = 0;
+  const entry = (key: string) => lookup(dict, key) ?? lookup(fallback, key) ?? key;
   return {
     t: (key: Key<D>, params?: Params) => format(current, entry(key), params),
     /** Like t, with elements allowed as params. */
@@ -66,32 +70,60 @@ export function translator<D extends Record<string, Namespace>>(base: D, loaders
       });
     },
     load: async () => {
-      dict = current === "en" ? base : (await loaders[current]()).default;
+      const version = ++revision;
+      const next = current;
+      dict = { ...base };
+      fallback = { ...base };
+      const loaded = next === "en" ? base : (await loaders[next]()).default;
+      if (revision === version && current === next) {
+        dict = Object.assign({}, base, loaded);
+        fallback = { ...base };
+      }
+    },
+    add: (namespace: string, entries: Namespace, english: Namespace) => {
+      dict[namespace] = { ...dict[namespace], ...entries };
+      fallback[namespace] = english;
     },
   };
 }
 
-const main = translator(en, {
-  es: () => import("../shared/i18n/es/index"),
-  de: () => import("../shared/i18n/de/index"),
-  ro: () => import("../shared/i18n/ro/index"),
-  lv: () => import("../shared/i18n/lv/index"),
-  fr: () => import("../shared/i18n/fr/index"),
-  ja: () => import("../shared/i18n/ja/index"),
-  ko: () => import("../shared/i18n/ko/index"),
-  pt: () => import("../shared/i18n/pt/index"),
-  pl: () => import("../shared/i18n/pl/index"),
-  ru: () => import("../shared/i18n/ru/index"),
-  it: () => import("../shared/i18n/it/index"),
-  id: () => import("../shared/i18n/id/index"),
-  tr: () => import("../shared/i18n/tr/index"),
-  sv: () => import("../shared/i18n/sv/index"),
-  uk: () => import("../shared/i18n/uk/index"),
-  he: () => import("../shared/i18n/he/index"),
-  ar: () => import("../shared/i18n/ar/index"),
-  "zh-Hans": () => import("../shared/i18n/zh-Hans/index"),
-});
-export const { tx } = main;
+const main = translator(shell, shellLoaders);
+const pending = new Map<FeatureNamespace, Promise<void>>();
+let catalogReady = Promise.resolve();
+let revision = 0;
+
+export async function loadNamespaces(...namespaces: FeatureNamespace[]) {
+  const next = current;
+  const version = revision;
+  await catalogReady.catch(() => {});
+  if (revision !== version) return;
+  await Promise.all(
+    namespaces.map((namespace) => {
+      let loading = pending.get(namespace);
+      if (!loading) {
+        const loaders = featureLoaders[namespace];
+        loading = loaders
+          .en()
+          .then(async ({ default: english }) => {
+            if (revision !== version) return;
+            main.add(namespace, next === "en" ? english : {}, english);
+            if (next === "en") return;
+            const { default: entries } = await loaders[next]();
+            if (revision === version) main.add(namespace, entries, english);
+          })
+          .catch((error) => {
+            if (revision === version) pending.delete(namespace);
+            log.warn("could not load feature translations", { locale: next, namespace, error });
+          });
+        pending.set(namespace, loading);
+      }
+      return loading;
+    })
+  );
+}
+export function tx(key: Key<typeof en>, params: Record<string, ReactNode>) {
+  return main.tx(key as Key<typeof shell>, params);
+}
 export type MessageKey =
   | Key<typeof en>
   | `features.${FeatureKey}`
@@ -103,7 +135,7 @@ export function t(key: MessageKey, params?: Params) {
   if (key.startsWith("sessions."))
     return format(current, sessionCatalog(current)[key.slice(9) as keyof ReturnType<typeof sessionCatalog>], params);
   if (key.startsWith("features.")) return format(current, featureCatalog(current)[key.slice(9) as FeatureKey], params);
-  return main.t(key as Key<typeof en>, params);
+  return main.t(key as Key<typeof shell>, params);
 }
 
 /** A signed-in account's choice wins, then this browser's, then the browser's own languages. */
@@ -115,6 +147,9 @@ export async function loadLocale(account?: Locale | "") {
 }
 
 export async function loadCatalog(next: Locale) {
+  revision++;
   current = next;
-  await main.load();
+  pending.clear();
+  catalogReady = main.load();
+  await catalogReady;
 }

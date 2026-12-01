@@ -1,3 +1,4 @@
+import "../test-i18n";
 import { expect, test } from "bun:test";
 import { CHART_PERIODS, type ChartPeriod } from "../../shared/charts";
 import { periodLabel, periodOptions, titleOptions } from "./constants";

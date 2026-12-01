@@ -1,3 +1,4 @@
+import "../test-i18n";
 import { expect, test } from "bun:test";
 import type { ChartRequest } from "../../shared/charts";
 import { settingsLines } from "./options";

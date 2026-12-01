@@ -1,3 +1,4 @@
+import "../test-i18n";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";

@@ -1,3 +1,4 @@
+import "../test-i18n";
 import { afterAll, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import type { ReactNode } from "react";

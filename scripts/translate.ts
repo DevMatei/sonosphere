@@ -129,7 +129,7 @@ async function main() {
   const namespaces: [string, Namespace][] = [];
   const words = await referencedWords();
   for (const file of readdirSync(`${DIR}/en`)) {
-    if (!file.endsWith(".ts") || file === "index.ts") continue;
+    if (!file.endsWith(".ts") || file === "index.ts" || file === "shell.ts") continue;
     const ns = file.slice(0, -3);
     const source = await load(`${DIR}/en/${file}`);
     if (!isFlat(source)) continue;
@@ -165,6 +165,7 @@ async function main() {
 
   if (preview || pruneOnly) {
     if (pruneOnly) for (const [path, text] of pruned) await Bun.write(path, text);
+    if (pruneOnly) await refreshShells();
     return;
   }
 
@@ -251,7 +252,14 @@ async function main() {
     log.info("added translations", { path, count: complete.length });
   }
 
+  await refreshShells();
   log.info("translation finished", { translated: done.size, failed: jobs.length - done.size });
+}
+
+async function refreshShells() {
+  const script = new URL("./i18n-shell.ts", import.meta.url).pathname;
+  const result = Bun.spawn([process.execPath, "--no-env-file", script], { stdout: "inherit", stderr: "inherit" });
+  if (await result.exited) throw new Error("Could not refresh i18n shells");
 }
 
 await main();

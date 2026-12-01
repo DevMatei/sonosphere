@@ -1,7 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { chosenLocale, loadCatalog, loadLocale, locale, switchLocale, t, translator, tx } from "./i18n";
+import { chosenLocale, loadCatalog, loadLocale, loadNamespaces, locale, switchLocale, t, translator, tx } from "./i18n";
+import { featureLoaders, shellLoaders } from "../shared/i18n/client";
+import en from "../shared/i18n/en";
+import esOnboarding from "../shared/i18n/es/onboarding";
+import shell from "../shared/i18n/en/shell";
 
 const storage = new Map<string, string>();
 let reloads = 0;
@@ -144,4 +148,153 @@ test("reloading English restores the default direction", async () => {
   expect(locale()).toBe("en");
   expect(root.lang).toBe("en");
   expect(root.dir).toBe("ltr");
+});
+
+test("startup catalogs omit deferred namespaces in every translated locale", async () => {
+  for (const loader of Object.values(shellLoaders)) {
+    const { default: catalog } = await loader();
+    expect(Object.keys(catalog).sort()).toEqual(["common", "messages", "music", "player", "user"]);
+    expect(Object.keys(catalog.music)).toEqual(["dismiss"]);
+    expect(Object.keys(catalog.messages).sort()).toEqual(["hudInGroup", "justYou"]);
+  }
+});
+
+test("shell subsets preserve source values and omit route-only user and player strings", async () => {
+  for (const [locale, loader] of Object.entries(shellLoaders)) {
+    const { default: catalog } = await loader();
+    for (const namespace of ["user", "player", "music", "messages"] as const) {
+      const { default: source } = await import(`../shared/i18n/${locale}/${namespace}.ts`);
+      for (const [key, value] of Object.entries(catalog[namespace])) {
+        expect(value).toEqual(source[key]);
+      }
+      expect(Object.keys(catalog[namespace]).length).toBeLessThan(Object.keys(source).length);
+    }
+  }
+});
+
+test("the shell covers literal keys in eager consumers and shared controls", async () => {
+  const files = [
+    "main.tsx",
+    "banner.tsx",
+    "player.tsx",
+    "dm.ts",
+    "page-metadata.tsx",
+    "ui/base.tsx",
+    "ui/lists.tsx",
+    "ui/hud.tsx",
+    "ui/account-menu.tsx",
+    "ui/theme-toggle.tsx",
+    "ui/language-picker.tsx",
+    "ui/scrobble-menu.tsx",
+  ];
+  for (const file of files) {
+    const source = await Bun.file(new URL(file, import.meta.url)).text();
+    for (const [, namespace, key] of source.matchAll(/\bt[x]?\("(common|user|player|music|messages)\.([\w]+)"/g)) {
+      expect(key in shell[namespace as keyof typeof shell]).toBe(true);
+    }
+  }
+});
+
+test("route namespaces load on demand in both English and translated locales", async () => {
+  await loadCatalog("es");
+  expect(t("onboarding.connectTitle")).toBe("onboarding.connectTitle");
+  await loadNamespaces("onboarding");
+  expect(t("onboarding.connectTitle")).toBe(esOnboarding.connectTitle);
+  await loadCatalog("de");
+  expect(t("onboarding.connectTitle")).toBe("onboarding.connectTitle");
+  await loadCatalog("en");
+  await loadNamespaces("onboarding");
+  expect(t("onboarding.connectTitle")).toBe(en.onboarding.connectTitle);
+});
+
+test("feature loading deduplicates calls and retries failed chunks with English fallback", async () => {
+  await loadCatalog("es");
+  const loader = spyOn(featureLoaders.onboarding, "es").mockRejectedValueOnce(new Error("offline"));
+  try {
+    await Promise.all([loadNamespaces("onboarding"), loadNamespaces("onboarding")]);
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(t("onboarding.connectTitle")).toBe(en.onboarding.connectTitle);
+    await loadNamespaces("onboarding");
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(t("onboarding.connectTitle")).toBe(esOnboarding.connectTitle);
+  } finally {
+    loader.mockRestore();
+  }
+});
+
+test("partial feature translations retain per-key English fallback for t and tx", async () => {
+  await loadCatalog("es");
+  const loader = spyOn(featureLoaders.onboarding, "es").mockResolvedValueOnce({ default: {} } as never);
+  try {
+    await loadNamespaces("onboarding");
+    expect(t("onboarding.connectTitle")).toBe(en.onboarding.connectTitle);
+    expect(renderToStaticMarkup(<div>{tx("onboarding.connectTitle", {})}</div>)).toBe(
+      `<div>${en.onboarding.connectTitle}</div>`
+    );
+  } finally {
+    loader.mockRestore();
+  }
+});
+
+test("a stale feature load cannot overwrite a newer catalog for the same locale", async () => {
+  await loadCatalog("es");
+  let finish!: (value: { default: typeof esOnboarding }) => void;
+  const delayed = new Promise<{ default: typeof esOnboarding }>((resolve) => {
+    finish = resolve;
+  });
+  const loader = spyOn(featureLoaders.onboarding, "es").mockReturnValueOnce(delayed);
+  try {
+    const loading = loadNamespaces("onboarding");
+    await Promise.resolve();
+    await loadCatalog("en");
+    await loadCatalog("es");
+    finish({ default: esOnboarding });
+    await loading;
+    expect(t("onboarding.connectTitle")).toBe("onboarding.connectTitle");
+    await loadNamespaces("onboarding");
+    expect(t("onboarding.connectTitle")).toBe(esOnboarding.connectTitle);
+  } finally {
+    loader.mockRestore();
+  }
+});
+
+test("English route catalogs are deferred and loaded once per catalog revision", async () => {
+  await loadCatalog("en");
+  const loader = spyOn(featureLoaders.auth, "en");
+  try {
+    expect(t("auth.logIn")).toBe("auth.logIn");
+    await Promise.all([loadNamespaces("auth"), loadNamespaces("auth")]);
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(t("auth.logIn")).toBe(en.auth.logIn);
+    await loadNamespaces("auth");
+    expect(loader).toHaveBeenCalledTimes(1);
+  } finally {
+    loader.mockRestore();
+  }
+});
+
+test("shell failure keeps English controls and still allows translated route catalogs", async () => {
+  await loadCatalog("es");
+  const loader = spyOn(shellLoaders, "de").mockRejectedValueOnce(new Error("offline"));
+  try {
+    await expect(loadCatalog("de")).rejects.toThrow("offline");
+    expect(t("common.done")).toBe(en.common.done);
+    await loadNamespaces("onboarding");
+    expect(t("onboarding.connectTitle")).not.toBe("onboarding.connectTitle");
+  } finally {
+    loader.mockRestore();
+  }
+});
+
+test("failed route extensions preserve translated shared controls", async () => {
+  await loadCatalog("es");
+  const shared = t("music.dismiss");
+  const loader = spyOn(featureLoaders.music, "es").mockRejectedValueOnce(new Error("offline"));
+  try {
+    await loadNamespaces("music");
+    expect(t("music.dismiss")).toBe(shared);
+    expect(t("music.noTags")).toBe(en.music.noTags);
+  } finally {
+    loader.mockRestore();
+  }
 });

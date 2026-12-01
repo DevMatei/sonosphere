@@ -1,3 +1,4 @@
+import "../../test-i18n";
 import { beforeEach, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import type { Me } from "../../../shared/auth";

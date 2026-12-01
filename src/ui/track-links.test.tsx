@@ -1,3 +1,4 @@
+import "../test-i18n";
 import { afterEach, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
 import { renderToStaticMarkup } from "react-dom/server";
