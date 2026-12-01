@@ -84,8 +84,7 @@ const empty: State = {
 };
 
 export const playerStorageKey = (userId: number | null) => `spin:player:${userId ?? "guest"}`;
-type Saved = {
-  queue: PTrack[];
+type SavedPlayback = {
   index: number;
   station: Station | null;
   position: number;
@@ -95,21 +94,52 @@ type Saved = {
   videoId?: string | null;
   music?: { direct: boolean; albumUrl: string; cover?: string | null } | null;
 };
+type SavedQueue = SavedPlayback & { queue: PTrack[]; revision?: string };
+type QueueCache = {
+  queue: PTrack[];
+  from: number;
+  to: number;
+  payload: string;
+  revision: string;
+};
 /** Spotify's cover from before the reload, shown while the status is "saved". */
 let savedArt: string | null = null;
 let saveFailed = false;
 let loadFailed = false;
 const log = logger("player");
 
-function loadSaved(userId: number | null): State {
+function loadSaved(userId: number | null, cache: { current: QueueCache | null }): State {
+  cache.current = null;
+  savedArt = null;
   try {
-    const v = JSON.parse(localStorage.getItem(playerStorageKey(userId)) || "null") as Saved | null;
+    const key = playerStorageKey(userId);
+    const base = JSON.parse(localStorage.getItem(key) || "null") as SavedQueue | null;
     loadFailed = false;
-    if (!v || !Array.isArray(v.queue) || !v.queue[v.index]) return empty;
+    if (!base || !Array.isArray(base.queue) || !base.queue[base.index]) return empty;
+    let v: SavedPlayback = base;
+    if (typeof base.revision === "string") {
+      cache.current = {
+        queue: base.queue,
+        from: 0,
+        to: base.queue.length,
+        payload: JSON.stringify(base.queue),
+        revision: base.revision,
+      };
+      try {
+        const playback = JSON.parse(localStorage.getItem(`${key}:playback`) || "null") as
+          | (SavedPlayback & { revision: string })
+          | null;
+        if (playback?.revision === base.revision && Number.isInteger(playback.index) && base.queue[playback.index]) {
+          v = playback;
+        }
+      } catch {
+        // The queue record also holds the playback state from when it was written.
+      }
+    }
     savedArt = typeof v.art === "string" && /^[0-9a-f]{32}$/.test(v.art) ? v.art : null;
     return {
       ...empty,
-      queue: v.queue,
+      queue: base.queue,
       index: v.index,
       station: v.station,
       status: "saved",
@@ -135,19 +165,20 @@ function loadSaved(userId: number | null): State {
   }
 }
 
-function save(s: State, userId: number | null, at: Progress) {
+function save(s: State, userId: number | null, at: Progress, cache: { current: QueueCache | null }) {
   try {
     const key = playerStorageKey(userId);
-    if (s.index < 0 || !s.queue[s.index]) return localStorage.removeItem(key);
+    const playbackKey = `${key}:playback`;
+    if (!s.queue[s.index]) {
+      localStorage.removeItem(key);
+      cache.current = null;
+      localStorage.removeItem(playbackKey);
+      saveFailed = false;
+      return;
+    }
     const from = Math.max(0, s.index - 20);
-    const v: Saved = {
-      queue: s.queue.slice(from, s.index + 80).map(({ title, artist, album, image, duration }) => ({
-        title,
-        artist,
-        album: album ?? undefined,
-        image: image ?? undefined,
-        duration,
-      })),
+    const to = Math.min(s.queue.length, s.index + 80);
+    const v: SavedPlayback = {
       index: s.index - from,
       station: s.station,
       position: at.position,
@@ -157,7 +188,26 @@ function save(s: State, userId: number | null, at: Progress) {
       videoId: s.videoId,
       music: s.music,
     };
-    localStorage.setItem(key, JSON.stringify(v));
+    const previous = cache.current;
+    if (!previous || previous.queue !== s.queue || previous.from !== from || previous.to !== to) {
+      const tracks = s.queue.slice(from, to).map(({ title, artist, album, image, duration }) => ({
+        title,
+        artist,
+        album: album ?? undefined,
+        image: image ?? undefined,
+        duration,
+      }));
+      const payload = JSON.stringify(tracks);
+      if (!previous || payload !== previous.payload) {
+        const revision = crypto.getRandomValues(new Uint32Array(4)).join("-");
+        localStorage.setItem(key, JSON.stringify({ ...v, queue: tracks, revision }));
+        cache.current = { queue: s.queue, from, to, payload, revision };
+        saveFailed = false;
+        return;
+      }
+      cache.current = { ...previous, queue: s.queue, from, to };
+    }
+    localStorage.setItem(playbackKey, JSON.stringify({ ...v, revision: previous.revision }));
     saveFailed = false;
   } catch (e) {
     if (saveFailed) return;
@@ -301,7 +351,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth();
   const userId = me?.id ?? null;
   const owner = useRef({ id: userId });
-  const [state, setState] = useState<State>(() => loadSaved(userId));
+  const savedQueue = useRef<QueueCache | null>(null);
+  const [state, setState] = useState<State>(() => loadSaved(userId, savedQueue));
   const [progress] = useState(() => progressStore(state.position, state.length));
   const [seekCount, setSeekCount] = useState(0);
   const [embedBlocked, setEmbedBlocked] = useState<string | null>(null);
@@ -819,8 +870,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
 
   // Create the embedded player once, then just swap videos in it.
+  const videoToPlay = state.status === "saved" ? null : state.videoId;
   useEffect(() => {
-    const id = state.videoId;
+    const id = videoToPlay;
     if (!id) return;
     const account = owner.current;
     if (yt.current?.loadVideoById) {
@@ -903,7 +955,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       dead = true;
       clearTimeout(timer);
     };
-  }, [state.videoId, state.index]);
+  }, [videoToPlay, state.index]);
 
   // Once a second while playing: move the progress line and count listening time towards a scrobble.
   useEffect(() => {
@@ -976,7 +1028,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (owner.current.id === userId) return;
     cancelSave.current?.();
     cancelSave.current = null;
-    save(ref.current, owner.current.id, progress.get());
+    save(ref.current, owner.current.id, progress.get(), savedQueue);
     owner.current = { id: userId };
     closeSpotify(me?.id);
     resetSpotifyToken();
@@ -1001,7 +1053,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       log.debug("could not destroy YouTube player", { error: e });
     }
     yt.current = null;
-    const saved = loadSaved(userId);
+    const saved = loadSaved(userId, savedQueue);
     ref.current = saved;
     station.current = saved.station && { ...saved.station, loading: false };
     from.current = saved.position;
@@ -1011,7 +1063,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const flushSave = useCallback(() => {
     cancelSave.current?.();
     cancelSave.current = null;
-    if (owner.current.id === userId) save(ref.current, userId, progress.get());
+    if (owner.current.id === userId) save(ref.current, userId, progress.get(), savedQueue);
   }, [userId]);
   const scheduleSave = useCallback(() => {
     if (cancelSave.current) return;
@@ -1023,10 +1075,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       cancelSave.current = () => window.clearTimeout(id);
     }
   }, [flushSave]);
-  const currentTrack = state.queue[state.index];
   useEffect(() => {
     scheduleSave();
-  }, [scheduleSave, currentTrack, state.index, state.station, state.playing, state.status, state.source, seekCount]);
+  }, [
+    scheduleSave,
+    state.queue,
+    state.index,
+    state.station,
+    state.playing,
+    state.status,
+    state.source,
+    state.spotify?.art,
+    state.videoId,
+    state.music,
+    seekCount,
+  ]);
 
   useEffect(() => {
     if (!state.playing) return;
