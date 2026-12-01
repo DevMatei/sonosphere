@@ -81,6 +81,8 @@ export function GroupConversation({ id }: { id: number }) {
   const [info, setInfo] = useState(false);
   const [picked, setPicked] = useState(0);
   const [reporting, setReporting] = useState(0);
+  const [reactionState, setReactionState] = useState(new Map<number, "pending" | "failed">());
+  const pendingReactions = useRef(new Set<number>());
   const d = q.data;
   const g = d?.group;
   const myId = me!.id;
@@ -110,10 +112,26 @@ export function GroupConversation({ id }: { id: number }) {
   );
 
   const react = useCallback(
-    (messageId: number, emoji: string) =>
-      api<DmReacted>(`/dm/group/message/${messageId}/react`, { body: { emoji } })
-        .then((r) => applyDmEvent({ t: "dm-group-react", groupId: id, id: messageId, reactions: r.reactions }))
-        .catch(() => {}),
+    async (messageId: number, emoji: string) => {
+      if (pendingReactions.current.has(messageId)) return;
+      pendingReactions.current.add(messageId);
+      setReactionState((states) => new Map(states).set(messageId, "pending"));
+      let failed = false;
+      try {
+        const r = await api<DmReacted>(`/dm/group/message/${messageId}/react`, { body: { emoji } });
+        applyDmEvent({ t: "dm-group-react", groupId: id, id: messageId, reactions: r.reactions });
+      } catch {
+        failed = true;
+      } finally {
+        pendingReactions.current.delete(messageId);
+        setReactionState((states) => {
+          const next = new Map(states);
+          if (failed) next.set(messageId, "failed");
+          else next.delete(messageId);
+          return next;
+        });
+      }
+    },
     [id]
   );
 
@@ -189,6 +207,7 @@ export function GroupConversation({ id }: { id: number }) {
               }
               const mine = m.from === myId;
               const joined = prev && !prev.event && prev.from === m.from && m.at - prev.at < 300;
+              const reaction = reactionState.get(m.id);
               return (
                 <li key={m.id} className={`${mine ? "mine" : "theirs"}${joined ? " joined" : ""}`}>
                   <DayDivider prev={prev} at={m.at} />
@@ -209,8 +228,19 @@ export function GroupConversation({ id }: { id: number }) {
                     onUnsend={unsend}
                     onReport={setReporting}
                     canReact={d.can}
+                    reactionPending={reaction === "pending"}
                     onReact={react}
                   />
+                  {!m.deleted && reaction === "pending" && (
+                    <span className="muted small" role="status">
+                      {t("messages.reactionPending")}
+                    </span>
+                  )}
+                  {!m.deleted && reaction === "failed" && (
+                    <span className="form-error" role="alert">
+                      {t("messages.reactionFailed")}
+                    </span>
+                  )}
                 </li>
               );
             })}

@@ -28,6 +28,8 @@ export default {
   report: "Report",
   unsend: "Unsend",
   react: "React",
+  reactionPending: "Updating reaction…",
+  reactionFailed: "Could not update reaction. Try again.",
   loading: "Loading…",
   showEarlier: "Show earlier messages",
   backToMessages: "Back to messages",
