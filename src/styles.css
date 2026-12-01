@@ -1205,6 +1205,7 @@
     gap: 8px;
   }
   .templates button {
+    width: 100%;
     display: grid;
     gap: 4px;
     align-content: start;
@@ -1226,6 +1227,10 @@
   .templates span {
     color: var(--muted);
     font-size: 13px;
+  }
+  .template > :not(button) {
+    display: block;
+    margin: 4px 0 0;
   }
   .pixels-wrap {
     overflow-x: auto;

@@ -223,20 +223,29 @@ export function Playlists({ name, mine }: { name: string; mine: boolean }) {
   const q = useApi<UserPlaylists>(`/user/playlists${qs({ name, page })}`);
   const nav = useNavigate();
   const [title, setTitle] = useState("");
+  const [template, setTemplate] = useState<TemplateId | null>(null);
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
   const act = useAction();
 
   const create = (e: FormEvent) => {
     e.preventDefault();
     act.run(async () => {
+      setTemplate(null);
       const r = await api<PlaylistCreated>("/playlists", { body: { title } });
       nav(`/playlist/${r.id}`);
     });
   };
 
-  const fromTemplate = (template: TemplateId) =>
+  const fromTemplate = (id: TemplateId) =>
     act.run(async () => {
-      const r = await api<PlaylistCreated>("/playlists/template", { body: { template } });
-      nav(`/playlist/${r.id}`);
+      setTemplate(id);
+      setCreatingTemplate(true);
+      try {
+        const r = await api<PlaylistCreated>("/playlists/template", { body: { template: id } });
+        nav(`/playlist/${r.id}`);
+      } finally {
+        setCreatingTemplate(false);
+      }
     });
 
   return (
@@ -250,20 +259,23 @@ export function Playlists({ name, mine }: { name: string; mine: boolean }) {
             aria-label={t("user.newPlaylistTitle")}
             maxLength={100}
           />
-          <Button kind="btn" loading={act.busy} disabled={!title.trim()}>
+          <Button kind="btn" loading={act.busy && !template} disabled={!title.trim() || creatingTemplate}>
             {t("user.createPlaylist")}
           </Button>
-          {act.note}
+          {!template && act.note}
         </form>
       )}
       {mine && (
         <Section title={t("user.startFromTemplate")}>
           <div className="templates">
             {TEMPLATE_IDS.map((id) => (
-              <button type="button" key={id} disabled={act.busy} onClick={() => fromTemplate(id)}>
-                <strong>{t(`playlists.${id}Title`)}</strong>
-                <span>{t(`playlists.${id}Blurb`)}</span>
-              </button>
+              <div className="template" key={id}>
+                <button type="button" disabled={act.busy || creatingTemplate} onClick={() => fromTemplate(id)}>
+                  <strong>{t(`playlists.${id}Title`)}</strong>
+                  <span>{t(`playlists.${id}Blurb`)}</span>
+                </button>
+                {template === id && (creatingTemplate ? <span role="status">{t("common.loading")}</span> : act.note)}
+              </div>
             ))}
           </div>
         </Section>
