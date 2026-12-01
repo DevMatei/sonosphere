@@ -1,0 +1,1 @@
+CREATE INDEX "playlists_title_trgm" ON "playlists" USING gin ("title" gin_trgm_ops);

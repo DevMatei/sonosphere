@@ -917,7 +917,10 @@ export const playlists = pgTable(
     createdAt: integer("created_at").notNull(),
     trackCount: integer("track_count").default(0).notNull(),
   },
-  (table) => [index("playlists_user").on(table.userId, table.createdAt)]
+  (table) => [
+    index("playlists_user").on(table.userId, table.createdAt),
+    index("playlists_title_trgm").using("gin", table.title.op("gin_trgm_ops")),
+  ]
 );
 
 export const playlistTracks = pgTable(
