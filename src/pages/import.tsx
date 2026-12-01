@@ -7,7 +7,7 @@ import { importLastfm, type LastfmKind } from "../lastfm-import";
 import { api, dateTime, num, TITLES, useTitle } from "../lib";
 import { t, tx } from "../i18n";
 import { Section, useAction } from "../ui/base";
-import { useImportFile } from "../use-import-file";
+import { ImportReadError, useImportFile } from "../use-import-file";
 
 export const active = (j: ImportJob | null | undefined) => !!j && ["uploading", "queued", "running"].includes(j.status);
 
@@ -290,6 +290,11 @@ export function ImportPage() {
           setProgress("");
           if (fileInput.current) fileInput.current.value = "";
         } catch (error) {
+          if (error instanceof ImportReadError) {
+            setParsed(null);
+            setProgress("");
+            if (fileInput.current) fileInput.current.value = "";
+          }
           await api<ImportState>(`/import/${created!.id}`, { method: "DELETE" })
             .then((r) => setJob(r.job))
             .catch(() => setJob(created));

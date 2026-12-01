@@ -2,33 +2,45 @@ import { useEffect, useRef } from "react";
 import { IMPORT_WORKER_PATH, type ImportWorkerReply, type ImportWorkerRequest } from "../shared/import-worker";
 import { locale, t } from "./i18n";
 
+const PARSE_DEADLINE = 120_000;
+const CHUNK_DEADLINE = 30_000;
+
+export class ImportReadError extends Error {
+  constructor() {
+    super(t("player.importReadFailed"));
+  }
+}
+
 function openWorker() {
-  const readFailed = () => new Error(t("player.importReadFailed"));
   let worker: Worker;
   try {
     worker = new Worker(IMPORT_WORKER_PATH, { type: "module" });
   } catch {
-    throw readFailed();
+    throw new ImportReadError();
   }
   let pending: ((result: ImportWorkerReply | Error) => void) | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   const complete = (result: ImportWorkerReply | Error) => {
+    clearTimeout(deadline);
     const finish = pending;
     pending = undefined;
     finish?.(result);
   };
   const close = () => {
+    if (closed) return;
     closed = true;
     worker.terminate();
-    complete(readFailed());
+    complete(new ImportReadError());
   };
   worker.onmessage = (event: MessageEvent<ImportWorkerReply>) => complete(event.data);
   worker.onerror = worker.onmessageerror = close;
 
   const request = (message: ImportWorkerRequest) =>
     new Promise<ImportWorkerReply>((resolve, reject) => {
-      if (closed || pending) return reject(readFailed());
+      if (closed || pending) return reject(new ImportReadError());
       pending = (result) => (result instanceof Error ? reject(result) : resolve(result));
+      deadline = setTimeout(close, "file" in message ? PARSE_DEADLINE : CHUNK_DEADLINE);
       try {
         worker.postMessage(message);
       } catch {
@@ -61,9 +73,15 @@ export function useImportFile() {
     }
   };
   const chunk = async (n: number) => {
-    const result = await current.current?.request({ chunk: n });
-    if (result && "rows" in result) return result.rows;
-    throw new Error(t("player.importReadFailed"));
+    const worker = current.current;
+    try {
+      const result = await worker?.request({ chunk: n });
+      if (result && "rows" in result) return result.rows;
+      throw new ImportReadError();
+    } catch (error) {
+      if (current.current === worker) clear();
+      throw error;
+    }
   };
   return { read, chunk, clear };
 }
