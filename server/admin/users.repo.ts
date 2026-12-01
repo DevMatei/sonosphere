@@ -392,24 +392,41 @@ export function userHistory(id: number, limit: number): Promise<AuditRow[]> {
 }
 
 export async function dmActivity(u: User, t: number): Promise<StaffUserPage["dm"]> {
-  const started = (since: number) =>
-    db.$count(dmThreads, and(eq(dmThreads.requesterId, u.id), gte(dmThreads.createdAt, since)));
-  const reported = await first(
+  const week = t - 7 * DAY;
+  const [threads, started, sent, openFlags, reported] = await Promise.all([
+    db.$count(dmThreads, threadsOf(u.id)),
     db
-      .select({ c: count() })
-      .from(reports)
-      .innerJoin(dmMessages, eq(dmMessages.id, reports.targetId))
-      .where(and(eq(reports.targetType, "dm"), eq(reports.status, "open"), eq(dmMessages.senderId, u.id)))
-  );
+      .select({
+        day: sql<number>`count(*) filter (where ${dmThreads.createdAt} >= ${t - DAY})`.mapWith(Number),
+        week: count(),
+      })
+      .from(dmThreads)
+      .where(and(eq(dmThreads.requesterId, u.id), gte(dmThreads.createdAt, week))),
+    db
+      .select({
+        all: count(),
+        week: sql<number>`count(*) filter (where ${dmMessages.createdAt} >= ${week})`.mapWith(Number),
+      })
+      .from(dmMessages)
+      .where(eq(dmMessages.senderId, u.id)),
+    db.$count(dmFlags, and(eq(dmFlags.userId, u.id), isNull(dmFlags.resolvedAt))),
+    first(
+      db
+        .select({ c: count() })
+        .from(reports)
+        .innerJoin(dmMessages, eq(dmMessages.id, reports.targetId))
+        .where(and(eq(reports.targetType, "dm"), eq(reports.status, "open"), eq(dmMessages.senderId, u.id)))
+    ),
+  ]);
   return {
     muted: u.dmMuted,
     policy: u.dmPolicy || "requests",
-    threads: await db.$count(dmThreads, threadsOf(u.id)),
-    startedDay: await started(t - DAY),
-    startedWeek: await started(t - 7 * DAY),
-    sent: await db.$count(dmMessages, eq(dmMessages.senderId, u.id)),
-    sentWeek: await db.$count(dmMessages, and(eq(dmMessages.senderId, u.id), gte(dmMessages.createdAt, t - 7 * DAY))),
-    openFlags: await db.$count(dmFlags, and(eq(dmFlags.userId, u.id), isNull(dmFlags.resolvedAt))),
+    threads,
+    startedDay: started[0]!.day,
+    startedWeek: started[0]!.week,
+    sent: sent[0]!.all,
+    sentWeek: sent[0]!.week,
+    openFlags,
     openReports: reported?.c ?? 0,
   };
 }

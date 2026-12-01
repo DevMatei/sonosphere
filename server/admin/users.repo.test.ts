@@ -19,6 +19,8 @@ const state = {
   trusted: [] as unknown[][],
   reportRows: [] as unknown[][],
   dmReportRows: [] as unknown[][],
+  dmStartedRows: [] as unknown[][],
+  dmSentRows: [] as unknown[][],
   sessionRows: [] as unknown[][],
   apiRows: [] as unknown[][],
   counts: [] as number[],
@@ -53,6 +55,8 @@ const tx = drizzle(async (query, params) => {
   if (query.includes('from "reports"') && query.includes('inner join "dm_messages"')) {
     return { rows: state.dmReportRows };
   }
+  if (query.includes("filter (where") && query.includes('from "dm_threads"')) return { rows: state.dmStartedRows };
+  if (query.includes("filter (where") && query.includes('from "dm_messages"')) return { rows: state.dmSentRows };
   if (query.includes('from "reports"')) return { rows: state.reportRows };
   if (query.startsWith('insert into "mod_notes"')) return { rows: [[state.noteId]] };
   if (query.startsWith('delete from "sessions"')) return { rows: state.sessionRows };
@@ -386,7 +390,9 @@ test("userHistory passes the account, profile and thread conditions to auditRows
 
 test("dmActivity reports counts, limits and open reports", async () => {
   state.dmReportRows = [[2]];
-  state.counts = [5, 1, 2, 3, 4, 0];
+  state.dmStartedRows = [[1, 2]];
+  state.dmSentRows = [[4, 3]];
+  state.counts = [5, 0];
 
   expect(await repo.dmActivity(alice, AT)).toEqual({
     muted: false,
@@ -394,13 +400,14 @@ test("dmActivity reports counts, limits and open reports", async () => {
     threads: 5,
     startedDay: 1,
     startedWeek: 2,
-    sent: 3,
-    sentWeek: 4,
+    sent: 4,
+    sentWeek: 3,
     openFlags: 0,
     openReports: 2,
   });
   const started = state.queries.find((query) => query.sql.includes('"dm_threads"."created_at"'));
-  expect(started!.params).toEqual([9, AT - DAY]);
+  expect(started!.params).toEqual([AT - DAY, 9, AT - 7 * DAY]);
+  expect(state.queries).toHaveLength(5);
 });
 
 test("notes are listed, inserted, found and deleted", async () => {
