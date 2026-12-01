@@ -7519,10 +7519,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .astryx-dialog[open] {
-    animation: dialog-enter 140ms ease-out;
-  }
-
   ::view-transition {
     pointer-events: none;
   }
@@ -7923,11 +7919,6 @@ html[data-profile-shell="custom"] :focus-visible {
   }
 }
 
-@keyframes dialog-enter {
-  from {
-    opacity: 0.65;
-  }
-}
 @layer components {
   .profile-theme-check {
     display: flex;
