@@ -396,6 +396,8 @@ export default {
   exportScrobblesHint: "Download every scrobble with artist, album, track and timestamp.",
   exportLoved: "Export your loved tracks",
   exportLovedHint: "Download the tracks you’ve loved, with the date you loved each one.",
+  exportAccountArchive: "Export your account archive",
+  exportAccountArchiveHint: "Download your journals, playlists, tags, and profile settings as JSON.",
   downloadCsv: "Download CSV",
   downloadJson: "Download JSON",
   clearHistory: "Clear listening history",

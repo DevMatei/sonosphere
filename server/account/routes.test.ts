@@ -517,6 +517,15 @@ test("an admin acting as a member clears history without their password and leav
   ]);
 });
 
+test("account archives require the signed-in account owner", async () => {
+  state.user = state.actor = null;
+  expect((await request("/api/me/archive")).status).toBe(401);
+
+  state.user = member;
+  state.actor = admin;
+  expect((await request("/api/me/archive")).status).toBe(403);
+});
+
 test("exports stream one batch at a time as JSON", async () => {
   state.exportBatches = [[{ artist: "A", album: "B", track: "C", timestamp: 1 }]];
   const response = await request("/api/me/export");

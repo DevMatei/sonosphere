@@ -64,6 +64,14 @@ export function DataSettings() {
           </Button>
         </div>
       </Section>
+      {me && !me.impersonating && (
+        <Section title={t("settings.exportAccountArchive")}>
+          <p>{t("settings.exportAccountArchiveHint")}</p>
+          <Button kind="btn" href="/api/me/archive" download>
+            {t("settings.downloadJson")}
+          </Button>
+        </Section>
+      )}
       <Section title={t("settings.clearHistory")}>
         <form className="form" onSubmit={submit}>
           <p>{me?.impersonating ? t("settings.clearHintAs", { name: me.username }) : t("settings.clearHint")}</p>

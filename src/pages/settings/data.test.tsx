@@ -31,6 +31,7 @@ test("offers history import and every export format", () => {
     t("settings.importHistory"),
     t("settings.exportScrobbles"),
     t("settings.exportLoved"),
+    t("settings.exportAccountArchive"),
     t("settings.clearHistory"),
   ]);
   expect($("a[href='/import']").text()).toBe(t("settings.importHistory"));
@@ -38,6 +39,7 @@ test("offers history import and every export format", () => {
   expect($("a[href='/api/me/export?format=json']").attr("download")).toBeDefined();
   expect($("a[href='/api/me/export?format=csv&what=loved']").attr("download")).toBeDefined();
   expect($("a[href='/api/me/export?format=json&what=loved']").attr("download")).toBeDefined();
+  expect($("a[href='/api/me/archive']").attr("download")).toBeDefined();
   expect($("input[type=password]").length).toBe(1);
   expect(
     $("button")
@@ -65,6 +67,7 @@ test("warns that an impersonated account is being cleared", () => {
   expect($("body").text()).toContain(t("settings.deleteAllScrobbles"));
   expect($("input[type=password]").length).toBe(0);
   expect($("body").text()).toContain("target");
+  expect($("a[href='/api/me/archive']").length).toBe(0);
   expect(
     $("button")
       .filter((_, el) => $(el).text().includes(t("settings.deleteAllScrobbles")))

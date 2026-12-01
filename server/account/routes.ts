@@ -25,6 +25,7 @@ import { wakeDelivery } from "../mail";
 import { EMAIL_KINDS, EMAIL_MODES } from "../../shared/notifications";
 import { clean, now } from "../util";
 import * as repo from "./repo";
+import { accountArchive } from "./archive";
 import type { ProfileSaved, ScrobblesCleared } from "../../shared/account";
 import type { Me, MeResponse, Ok } from "../../shared/auth";
 
@@ -237,6 +238,17 @@ router.post<ScrobblesCleared>("/api/me/clear-scrobbles", async (c) => {
 });
 
 const CSV_HEAD = "artist,album,track,timestamp";
+
+router.get("/api/me/archive", async (c) => {
+  const u = owner(c);
+  await throttle(`account-archive:${u.id}`, 10, 3600, "tooManyDataDownloads");
+  return Response.json(await accountArchive(u.id), {
+    headers: {
+      "Content-Disposition": `attachment; filename="${u.username}-account-archive.json"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+});
 
 router.get("/api/me/export", async (c) => {
   const u = need(c);
