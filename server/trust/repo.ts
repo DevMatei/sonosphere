@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, not, or, sql, type SQL } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   blocks,
@@ -133,23 +133,40 @@ export async function signalsFor(batch: User[]): Promise<(Signals & { userId: nu
 }
 
 // Accounts old enough to leave probation, least recently checked first.
-export const probationDue = (registeredBefore: number, limit: number): Promise<User[]> =>
-  db
-    .select({ user: users })
+export function probationDue(registeredBefore: number, limit: number): Promise<User[]> {
+  const eligible = and(eq(users.isAdmin, false), eq(users.banned, false), lte(users.registeredAt, registeredBefore));
+  const unchecked = db
+    .select({ id: users.id, checkedAt: userTrust.checkedAt })
     .from(users)
     .leftJoin(userTrust, eq(userTrust.userId, users.id))
     .where(
       and(
+        eligible,
+        isNull(userTrust.checkedAt),
         isNull(userTrust.clearedAt),
-        or(isNull(userTrust.held), eq(userTrust.held, false)),
-        eq(users.isAdmin, false),
-        eq(users.banned, false),
-        lte(users.registeredAt, registeredBefore)
+        or(isNull(userTrust.held), not(userTrust.held))
       )
     )
-    .orderBy(sql`${userTrust.checkedAt} ASC NULLS FIRST`, asc(users.id))
+    .orderBy(asc(users.id))
+    .limit(limit);
+
+  const checked = db
+    .select({ id: userTrust.userId, checkedAt: userTrust.checkedAt })
+    .from(userTrust)
+    .innerJoin(users, eq(users.id, userTrust.userId))
+    .where(and(eligible, isNotNull(userTrust.checkedAt), isNull(userTrust.clearedAt), not(userTrust.held)))
+    .orderBy(asc(userTrust.checkedAt), asc(userTrust.userId))
+    .limit(limit);
+
+  const candidates = unchecked.unionAll(checked).as("candidates");
+  return db
+    .select({ user: users })
+    .from(candidates)
+    .innerJoin(users, eq(users.id, candidates.id))
+    .orderBy(sql`${candidates.checkedAt} ASC NULLS FIRST`, asc(candidates.id))
     .limit(limit)
     .then((rows) => rows.map((r) => r.user));
+}
 
 export async function saveTrust(userId: number, row: Partial<Omit<Trust, "userId">>): Promise<void> {
   await db

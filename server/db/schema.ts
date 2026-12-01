@@ -1068,16 +1068,24 @@ export const relayMirrors = pgTable(
 );
 
 // Accounts start on probation and leave it once they have earned enough trust. Without a cleared row an account is on probation.
-export const userTrust = pgTable("user_trust", {
-  userId: integer("user_id")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  score: integer().default(0).notNull(),
-  checkedAt: integer("checked_at"),
-  clearedAt: integer("cleared_at"),
-  clearedBy: integer("cleared_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
-  held: boolean().default(false).notNull(),
-});
+export const userTrust = pgTable(
+  "user_trust",
+  {
+    userId: integer("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    score: integer().default(0).notNull(),
+    checkedAt: integer("checked_at"),
+    clearedAt: integer("cleared_at"),
+    clearedBy: integer("cleared_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    held: boolean().default(false).notNull(),
+  },
+  (table) => [
+    index("user_trust_probation_due")
+      .on(table.checkedAt, table.userId)
+      .where(sql`${table.checkedAt} is not null and ${table.clearedAt} is null and not ${table.held}`),
+  ]
+);
 
 export const blocks = pgTable(
   "blocks",

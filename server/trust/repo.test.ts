@@ -151,16 +151,23 @@ test("probationDue selects old, unheld accounts least recently checked", async (
   ]);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain('from "users"');
-  expect(query!.sql).toContain('left join "user_trust"');
-  expect(query!.sql).toContain('"user_trust"."cleared_at" is null');
-  expect(query!.sql).toContain('"user_trust"."held"');
-  expect(query!.sql).toContain('"users"."is_admin" =');
-  expect(query!.sql).toContain('"users"."banned" =');
-  expect(query!.sql).toContain('"users"."registered_at" <=');
-  expect(query!.sql).toContain("NULLS FIRST");
-  expect(query!.params).toContain(900);
-  expect(query!.params).toContain(50);
+  const [unchecked, checked] = query!.sql.split(" union all ");
+  expect(unchecked).toContain('from "users" left join "user_trust"');
+  expect(unchecked).toContain('"user_trust"."checked_at" is null');
+  expect(unchecked).toContain('("user_trust"."held" is null or not "user_trust"."held")');
+  expect(unchecked).toContain('order by "users"."id" asc limit $4');
+  expect(checked).toContain('from "user_trust" inner join "users"');
+  expect(checked).toContain('"user_trust"."checked_at" is not null');
+  expect(checked).toContain('and not "user_trust"."held"');
+  expect(checked).toContain('order by "user_trust"."checked_at" asc, "user_trust"."user_id" asc limit $8');
+  for (const branch of [unchecked, checked]) {
+    expect(branch).toContain('"user_trust"."cleared_at" is null');
+    expect(branch).toContain('"users"."is_admin" =');
+    expect(branch).toContain('"users"."banned" =');
+    expect(branch).toContain('"users"."registered_at" <=');
+  }
+  expect(checked).toContain('order by "candidates"."checked_at" ASC NULLS FIRST, "candidates"."id" asc limit $9');
+  expect(query!.params).toEqual([false, false, 900, 50, false, false, 900, 50, 50]);
 });
 
 test("probationDue maps no rows to an empty list", async () => {
