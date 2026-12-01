@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import * as Sentry from "@sentry/bun";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
 import { blocks, notifications, users } from "../db/schema";
@@ -31,28 +32,20 @@ export async function notify(
     );
     if (blocked) return;
   }
-  const added = db.$with("added").as(
-    db
-      .insert(notifications)
-      .values({ userId, type, actorId, ownerId, data: JSON.stringify(data), createdAt: now() })
-      .returning({
-        id: notifications.id,
-        type: notifications.type,
-        data: notifications.data,
-        read: notifications.read,
-        createdAt: notifications.createdAt,
-        actorId: notifications.actorId,
-        ownerId: notifications.ownerId,
-      })
+  const [added] = await db
+    .insert(notifications)
+    .values({ userId, type, actorId, ownerId, data: JSON.stringify(data), createdAt: now() })
+    .returning();
+  if (!added) throw new Error("The notification was not stored");
+  void deliverNotice(added, data).catch((error) =>
+    Sentry.captureException(error, { extra: { userId, notificationId: added.id } })
   );
+}
+
+async function deliverNotice(added: typeof notifications.$inferSelect, data: Record<string, unknown>) {
+  const { userId, type } = added;
   const [notice] = await db
-    .with(added)
     .select({
-      id: added.id,
-      type: added.type,
-      data: added.data,
-      read: added.read,
-      createdAt: added.createdAt,
       actorId: users.id,
       username: users.username,
       ...styleCols,
@@ -60,13 +53,14 @@ export async function notify(
       cosmetics: appearanceCols.cosmetics,
       owner: owners.username,
     })
-    .from(added)
-    .leftJoin(users, eq(users.id, added.actorId))
-    .leftJoin(owners, eq(owners.id, added.ownerId));
-  if (!notice) throw new Error("The notification was not stored");
+    .from(notifications)
+    .leftJoin(users, eq(users.id, notifications.actorId))
+    .leftJoin(owners, eq(owners.id, notifications.ownerId))
+    .where(eq(notifications.id, added.id));
+  if (!notice) return;
   const event: NotificationEvent = {
     t: "notification",
-    notification: shape(notice),
+    notification: shape({ ...added, ...notice }),
     unread: await unreadCount(userId),
   };
   push(userId, event);
