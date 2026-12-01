@@ -180,17 +180,21 @@ export const titleHit = (d: IndexedTitle): TitleHit => ({
   seconds: d.seconds ?? 0,
 });
 
-// Exact titles always come back; a prefix of three letters or more adds the best known of a few thousand others.
-const titleHits = (table: string, term: string) => db()`
-  (SELECT id, n FROM ${db()(table)} WHERE key = mbkey(${term}) ORDER BY n DESC LIMIT 40)
+const prefixCandidates = (limit: number) => limit * 12;
+// Exact titles are independent of the prefix budget.
+const titleHits = (table: string, term: string, limit: number) => db()`
+  (SELECT id, n FROM ${db()(table)} WHERE key = mbkey(${term}) ORDER BY n DESC LIMIT ${limit})
   UNION
-  (SELECT id, n FROM (SELECT id, n FROM ${db()(table)} WHERE key LIKE mbkey(${term}) || '%' AND length(mbkey(${term})) >= 3 LIMIT 3000) p
-    ORDER BY n DESC LIMIT 40)`;
+  (SELECT id, n FROM (
+    SELECT id, n FROM ${db()(table)}
+    WHERE key LIKE mbkey(${term}) || '%' AND key <> mbkey(${term}) AND length(mbkey(${term})) >= 3
+    LIMIT ${prefixCandidates(limit)}
+  ) p ORDER BY n DESC LIMIT ${limit})`;
 
 /** Songs titled like the search, each once per artist, with how many releases carry them. */
 export async function searchTracks(term: string): Promise<TitleHit[]> {
   const rows = await db()<{ title: string; artist: string; n: number; length: number | null }[]>`
-    WITH hits AS (${titleHits("recording_top", term)})
+    WITH hits AS (${titleHits("recording_top", term, 40)})
     SELECT r.name AS title, a.name AS artist, h.n, r.length
     FROM hits h JOIN recording r ON r.id = h.id
     JOIN artist_credit_name acn ON acn.artist_credit = r.artist_credit AND acn.position = 0
@@ -206,11 +210,14 @@ export async function searchTracks(term: string): Promise<TitleHit[]> {
 
 /** Albums, EPs and singles titled like the search, with how many releases each has had. */
 export async function searchAlbums(term: string): Promise<TitleHit[]> {
+  const limit = 60;
   const rows = await db()<{ title: string; artist: string; n: number }[]>`
     WITH hits AS (
       (SELECT id FROM release_group WHERE key = mbkey(${term}) LIMIT 300)
       UNION
-      (SELECT id FROM release_group WHERE key LIKE mbkey(${term}) || '%' AND length(mbkey(${term})) >= 3 LIMIT 3000))
+      (SELECT id FROM release_group
+        WHERE key LIKE mbkey(${term}) || '%' AND key <> mbkey(${term}) AND length(mbkey(${term})) >= 3
+        LIMIT ${prefixCandidates(limit)}))
     SELECT rg.name AS title, a.name AS artist, coalesce(m.release_count, 0) AS n
     FROM hits h JOIN release_group rg ON rg.id = h.id
     JOIN rg_type t ON t.id = rg.type AND t.name IN ('Album', 'EP', 'Single')
@@ -218,7 +225,7 @@ export async function searchAlbums(term: string): Promise<TitleHit[]> {
     JOIN artist a ON a.id = acn.artist
     LEFT JOIN release_group_meta m ON m.id = rg.id
     ORDER BY rg.key = mbkey(${term}) DESC, n DESC
-    LIMIT 60`;
+    LIMIT ${limit}`;
   return rows.map((r) => ({ title: tidy(r.title), artist: tidy(r.artist), n: r.n, seconds: 0 }));
 }
 
