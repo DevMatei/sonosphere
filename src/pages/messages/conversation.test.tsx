@@ -1,18 +1,23 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { load } from "cheerio";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { t } from "../../i18n";
 import { AuthContext } from "../../lib";
+import { setupDom, teardownDom } from "../../ui/test-dom";
 import type { Me } from "../../../shared/auth";
 import type { DmThreadPage } from "../../../shared/dm";
 
 let payload: DmThreadPage | null = null;
 let error: Error | null = null;
+const api = mock(async (_path: string) => ({}));
 
 const actual = await import("../../lib");
 mock.module("../../lib", () => ({
   ...actual,
+  api,
   useApi: <T,>(path: string | null) => ({
     data: (path?.startsWith("/dm/thread/") ? payload : null) as T | null,
     error: path?.startsWith("/dm/thread/") ? error : null,
@@ -70,6 +75,7 @@ function render(): ReturnType<typeof load> {
 beforeEach(() => {
   payload = null;
   error = null;
+  api.mockReset();
 });
 
 test("renders both sides of an active conversation and the composer", () => {
@@ -93,6 +99,51 @@ test("offers accept and decline actions for an incoming request", () => {
     .get();
   expect(labels).toEqual([t("messages.accept"), t("messages.decline"), t("messages.block")]);
   expect($(".dm-composer").length).toBe(0);
+});
+
+test("keeps an incoming request visible so the user can retry failed block and decline steps", async () => {
+  payload = page({}, { incoming: true, status: "request" });
+  api.mockRejectedValueOnce(new Error("block failed"));
+  api.mockResolvedValueOnce({ blocked: true });
+  api.mockRejectedValueOnce(new Error("decline failed"));
+  api.mockResolvedValueOnce({ ok: true, counts: { unread: 0, requests: 0 } });
+  const { document } = setupDom();
+  const root = createRoot(document.getElementById("root")!);
+  try {
+    await act(async () =>
+      root.render(
+        <AuthContext.Provider value={{ me, setMe: () => {}, refresh: () => {} }}>
+          <MemoryRouter initialEntries={["/messages/1"]}>
+            <Conversation id={1} back="/messages" />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      )
+    );
+    const block = [...document.querySelectorAll(".dm-request button")].find(
+      (button) => button.textContent === t("messages.block")
+    )!;
+    await act(async () => block.dispatchEvent(new Event("click", { bubbles: true })));
+    expect(api.mock.calls.map(([path]) => path)).toEqual(["/block"]);
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(t("messages.blockFailed", { name: "bob" }));
+    await act(async () => block.dispatchEvent(new Event("click", { bubbles: true })));
+    expect(api.mock.calls.map(([path]) => path)).toEqual(["/block", "/block", "/dm/thread/1/decline"]);
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      t("messages.blockedDeclineFailed", { name: "bob" })
+    );
+    const decline = [...document.querySelectorAll(".dm-request button")].find(
+      (button) => button.textContent === t("messages.decline")
+    )!;
+    await act(async () => decline.dispatchEvent(new Event("click", { bubbles: true })));
+    expect(api.mock.calls.map(([path]) => path)).toEqual([
+      "/block",
+      "/block",
+      "/dm/thread/1/decline",
+      "/dm/thread/1/decline",
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    teardownDom();
+  }
 });
 
 test("shows the unblock footer and hides the composer while blocked", () => {

@@ -3,7 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { DropdownMenu, DropdownMenuItem } from "@astryxdesign/core/DropdownMenu";
 import { t, tx } from "../../i18n";
 import { Button } from "../../kit";
-import { api, invalidateAll, mutate, useApi, useAuth, useLive, userUrl } from "../../lib";
+import { api, invalidate, invalidateAll, mutate, useApi, useAuth, useLive, userUrl } from "../../lib";
+import { useAction } from "../../ui/base";
 import { ReportButton } from "../../ui/shoutbox";
 import { Username } from "../../ui/username";
 import type { DmAccepted, DmCounts, DmDone, DmReacted, DmSent, DmUnsent, DmUser } from "../../../shared/dm";
@@ -58,6 +59,8 @@ export function Conversation({ id, back }: { id: number; back: string }) {
   const nav = useNavigate();
   const [picked, setPicked] = useState(0);
   const [reporting, setReporting] = useState(0);
+  const [blockedIncoming, setBlockedIncoming] = useState(false);
+  const requestAction = useAction();
   const d = q.data;
   const thread = d?.thread;
   const myId = me!.id;
@@ -123,11 +126,32 @@ export function Conversation({ id, back }: { id: number; back: string }) {
     nav(`/messages/${id}`, { replace: true });
   };
 
-  const decline = () => api<DmDone>(`${threadPath(id)}/decline`, { body: {} }).then(leave);
+  const declineRequest = () => api<DmDone>(`${threadPath(id)}/decline`, { body: {} });
+  const decline = () => declineRequest().then(leave);
   const remove = () => api<DmDone>(threadPath(id), { method: "DELETE" }).then(leave);
 
+  const declineBlockedRequest = async () => {
+    try {
+      const r = await declineRequest();
+      invalidateAll();
+      leave(r);
+    } catch {
+      throw new Error(t("messages.blockedDeclineFailed", { name: other.username }));
+    }
+  };
+
   const block = async () => {
-    await setBlocked(other.username, true);
+    try {
+      await setBlocked(other.username, true);
+    } catch {
+      throw new Error(t("messages.blockFailed", { name: other.username }));
+    }
+    if (thread.incoming) {
+      setBlockedIncoming(true);
+      invalidate("/blocks");
+      await declineBlockedRequest();
+      return;
+    }
     invalidateAll();
     nav(back, { replace: true });
   };
@@ -153,13 +177,28 @@ export function Conversation({ id, back }: { id: number; back: string }) {
           <span className="muted">{t("messages.wontKnow")}</span>
         </p>
         <div className="dm-request-actions">
-          <Button kind="btn" type="button" onClick={accept}>
+          <Button
+            kind="btn"
+            type="button"
+            disabled={requestAction.busy || blockedIncoming || d.blocked}
+            onClick={() => requestAction.run(accept)}
+          >
             {t("messages.accept")}
           </Button>
-          <Button kind="btn ghost" type="button" onClick={decline}>
+          <Button
+            kind="btn ghost"
+            type="button"
+            disabled={requestAction.busy}
+            onClick={() => requestAction.run(blockedIncoming || d.blocked ? declineBlockedRequest : decline)}
+          >
             {t("messages.decline")}
           </Button>
-          <Button kind="btn ghost" type="button" onClick={() => decline().then(block)}>
+          <Button
+            kind="btn ghost"
+            type="button"
+            disabled={requestAction.busy || blockedIncoming || d.blocked}
+            onClick={() => requestAction.run(block)}
+          >
             {t("messages.block")}
           </Button>
         </div>
@@ -203,10 +242,12 @@ export function Conversation({ id, back }: { id: number; back: string }) {
             />
           )}
           <DropdownMenuItem label={t("messages.deleteConversation")} onClick={remove} />
-          <DropdownMenuItem
-            label={t(d.blocked ? "messages.unblockUser" : "messages.blockUser", { name: other.username })}
-            onClick={d.blocked ? unblock : block}
-          />
+          {!blockedIncoming && (
+            <DropdownMenuItem
+              label={t(d.blocked ? "messages.unblockUser" : "messages.blockUser", { name: other.username })}
+              onClick={() => requestAction.run(d.blocked ? unblock : block)}
+            />
+          )}
         </DropdownMenu>
       </Head>
       <div className="dm-scroll" ref={scroller}>
@@ -245,6 +286,7 @@ export function Conversation({ id, back }: { id: number; back: string }) {
         </ol>
         <DirectTyping id={id} myId={myId} other={other} scroller={scroller} />
       </div>
+      {requestAction.note}
       {footer}
       {reporting > 0 && <ReportButton type="dm" id={reporting} open onClose={() => setReporting(0)} />}
     </>

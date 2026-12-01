@@ -36,6 +36,8 @@ export default {
   accept: "Accept",
   decline: "Decline",
   block: "Block",
+  blockFailed: "Couldn't confirm that {name} was blocked. Try blocking them again.",
+  blockedDeclineFailed: "You blocked {name}, but couldn't decline their request. Try declining it again.",
   requestSent: "Your message request has been sent. You can write again once {name} replies.",
   requestLeft: {
     one: "This is a message request: {name} will see it under Requests. You can send {count} more message, without links, until they reply.",
