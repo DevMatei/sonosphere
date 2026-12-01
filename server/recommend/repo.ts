@@ -22,7 +22,8 @@ import {
   users,
 } from "../db/schema";
 import type { TopTrack } from "../../shared/listening";
-import { now } from "../util";
+import { now, rid } from "../util";
+import { getJson, setJson } from "../kv";
 import { publicCols } from "../users/repo";
 import { SCROBBLE_CHANGE_LOCK } from "../listening/change-lock";
 
@@ -435,13 +436,15 @@ export async function dislikes(userId: number) {
     .where(eq(recDislikes.userId, userId));
 }
 
+const dislikeVersionKey = (userId: number) => `rec-dislikes:version:${userId}`;
+export const dislikeVersion = (userId: number) => getJson<string>(dislikeVersionKey(userId));
+
 export async function setDislike(userId: number, kind: string, itemId: number, artistId: number, on: boolean) {
   const key = and(eq(recDislikes.userId, userId), eq(recDislikes.kind, kind), eq(recDislikes.itemId, itemId));
-  if (!on) {
-    await db.delete(recDislikes).where(key);
-    return;
-  }
-  await db.insert(recDislikes).values({ userId, kind, itemId, artistId, createdAt: now() }).onConflictDoNothing();
+  if (on)
+    await db.insert(recDislikes).values({ userId, kind, itemId, artistId, createdAt: now() }).onConflictDoNothing();
+  else await db.delete(recDislikes).where(key);
+  await setJson(dislikeVersionKey(userId), rid(12), 24 * 3600_000);
 }
 
 export async function similarFor(artistIds: number[]) {

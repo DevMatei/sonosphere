@@ -148,7 +148,30 @@ export type Feedback = {
   weight: Map<number, number>;
 };
 
+const FEEDBACK_TTL = 60_000;
+const FEEDBACK_LIMIT = 1024;
+const feedbackCache = new Map<number, { version: string | null; expiresAt: number; value: Promise<Feedback> }>();
+
 export async function feedback(userId: number): Promise<Feedback> {
+  const version = await repo.dislikeVersion(userId);
+  const at = Date.now();
+  const cached = feedbackCache.get(userId);
+  if (cached && cached.version === version && cached.expiresAt > at) return cached.value;
+
+  const value = readFeedback(userId).catch((error: unknown) => {
+    if (feedbackCache.get(userId)?.value === value) feedbackCache.delete(userId);
+    throw error;
+  });
+  feedbackCache.delete(userId);
+  feedbackCache.set(userId, { version, expiresAt: at + FEEDBACK_TTL, value });
+  if (feedbackCache.size > FEEDBACK_LIMIT) {
+    const oldest = feedbackCache.keys().next();
+    if (!oldest.done) feedbackCache.delete(oldest.value);
+  }
+  return value;
+}
+
+async function readFeedback(userId: number): Promise<Feedback> {
   const rows = await repo.dislikes(userId);
   const at = now();
   const weight = new Map<number, number>();
