@@ -1,7 +1,7 @@
 import { MoveUpIcon, MoveDownIcon } from "../icons";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { t, tx } from "../i18n";
-import { Button, Input, Textarea, useConfirm } from "../kit";
+import { Button, Input, Modal, Textarea, useConfirm } from "../kit";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, dur, TITLES, useApi, userUrl, useTitle } from "../lib";
 import { Art, Async, Empty, useAction } from "../ui/base";
@@ -13,6 +13,7 @@ import type { PlaylistOk, PlaylistPage as PlaylistData, PlaylistTrack } from "..
 
 type PlaylistRow = PlaylistTrack & { position: number };
 const PlaylistTracks = memo(TrackList<PlaylistRow>);
+const playlistRowId = (row: PlaylistRow) => `playlist-entry-${row.entryId}`;
 
 export function PlaylistPage() {
   const id = useParams().id;
@@ -24,10 +25,10 @@ function PlaylistView({ id }: { id: string }) {
   const nav = useNavigate();
   const [edit, setEdit] = useState<{ title: string; description: string } | null>(null);
   const [add, setAdd] = useState({ artist: "", track: "" });
-  const act = useAction();
-  const reorder = useAction();
-  const [reorderPending, setReorderPending] = useState(false);
-  const more = useAction();
+  const act = useAction({ immediate: true });
+  const reorder = useAction({ immediate: true });
+  const [moving, setMoving] = useState<PlaylistRow | null>(null);
+  const more = useAction({ immediate: true });
   const [extra, setExtra] = useState<PlaylistTrack[]>([]);
   const c = useConfirm();
   useTitle(q.error?.status === 404 ? TITLES.notFound : q.data?.title);
@@ -53,6 +54,7 @@ function PlaylistView({ id }: { id: string }) {
 
   const addTrack = (e: FormEvent) => {
     e.preventDefault();
+    if (reorder.busy || more.busy) return;
     act.run(async () => {
       await api<PlaylistOk>(`/playlist/${id}/tracks`, { body: add });
       setAdd({ artist: add.artist, track: "" });
@@ -65,27 +67,21 @@ function PlaylistView({ id }: { id: string }) {
     setExtra([]);
     q.reload();
   };
-  // one move at a time, applied locally first so the next click starts from the new order
-  const moveEntry = (entryId: number, to: number) =>
-    reorder.run(async () => {
-      setReorderPending(true);
-      try {
-        await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } });
-        const p = q.data!;
-        const tracks = [...p.tracks, ...extra];
-        const from = tracks.findIndex((x) => x.entryId === entryId);
-        if (from < 0) {
-          q.reload();
-          return;
-        }
-        const [moved] = tracks.splice(from, 1);
-        tracks.splice(to - 1, 0, moved!);
-        setExtra([]);
-        q.setData({ ...p, tracks });
-      } finally {
-        setReorderPending(false);
-      }
-    });
+  const moveEntry = async (entryId: number, to: number) => {
+    await api<PlaylistOk>(`/playlist/${id}/tracks/${entryId}/move`, { body: { to } });
+    const p = q.data!;
+    const tracks = [...p.tracks, ...extra];
+    const from = tracks.findIndex((x) => x.entryId === entryId);
+    if (from < 0 || to > tracks.length) {
+      setExtra([]);
+      q.reload();
+      return;
+    }
+    const [moved] = tracks.splice(from, 1);
+    tracks.splice(to - 1, 0, moved!);
+    q.setData({ ...p, tracks: tracks.slice(0, p.limit) });
+    setExtra(tracks.slice(p.limit));
+  };
 
   const loadMore = (p: PlaylistData) =>
     more.run(async () => {
@@ -97,10 +93,13 @@ function PlaylistView({ id }: { id: string }) {
   const entries = q.data?.tracks;
   const tracks = useMemo(() => [...(entries ?? []), ...extra], [entries, extra]);
   const rows = useMemo(() => tracks.map((track, i) => ({ ...track, position: i + 1 })), [tracks]);
-  const handlers = useRef({ moveEntry, removeEntry });
+  const total = q.data?.total ?? 0;
+  const handlers = useRef({ moveEntry, removeEntry, reorder });
   useLayoutEffect(() => {
-    handlers.current = { moveEntry, removeEntry };
+    handlers.current = { moveEntry, removeEntry, reorder };
   });
+  const reorderPending = reorder.busy;
+  const actionsDisabled = reorderPending || more.busy || act.busy;
   const trackActions = useCallback(
     (r: TrackRow<PlaylistRow>) =>
       r._np ? null : (
@@ -109,8 +108,8 @@ function PlaylistView({ id }: { id: string }) {
             kind="link small"
             aria-label={t("music.moveUp", { track: r.title })}
             aria-busy={reorderPending}
-            disabled={reorderPending || r.position === 1}
-            onClick={() => handlers.current.moveEntry(r.entryId, r.position - 1)}
+            disabled={actionsDisabled || r.position === 1}
+            onClick={() => handlers.current.reorder.run(() => handlers.current.moveEntry(r.entryId, r.position - 1))}
           >
             <MoveUpIcon />
           </Button>
@@ -118,15 +117,28 @@ function PlaylistView({ id }: { id: string }) {
             kind="link small"
             aria-label={t("music.moveDown", { track: r.title })}
             aria-busy={reorderPending}
-            disabled={reorderPending || r.position === tracks.length}
-            onClick={() => handlers.current.moveEntry(r.entryId, r.position + 1)}
+            disabled={actionsDisabled || r.position === tracks.length}
+            onClick={() => handlers.current.reorder.run(() => handlers.current.moveEntry(r.entryId, r.position + 1))}
           >
             <MoveDownIcon />
           </Button>
-          <RemoveTrackButton key={r.entryId} track={r.title} remove={() => handlers.current.removeEntry(r.entryId)} />
+          <Button
+            kind="link small"
+            aria-label={t("music.moveTrack", { track: r.title })}
+            aria-haspopup="dialog"
+            disabled={actionsDisabled || total < 2}
+            onClick={() => setMoving(r)}
+          >
+            {t("music.move")}
+          </Button>
+          <RemoveTrackButton
+            track={r.title}
+            disabled={actionsDisabled}
+            remove={() => handlers.current.removeEntry(r.entryId)}
+          />
         </span>
       ),
-    [tracks.length, reorderPending]
+    [tracks.length, total, reorderPending, actionsDisabled]
   );
 
   return (
@@ -168,6 +180,14 @@ function PlaylistView({ id }: { id: string }) {
         return (
           <>
             {c.dialog}
+            {moving && (
+              <MoveTrackDialog
+                track={moving}
+                total={p.total}
+                close={() => setMoving(null)}
+                move={(to) => moveEntry(moving.entryId, to)}
+              />
+            )}
             <Hero
               art={<Art image={tracks[0]?.image} />}
               kicker={t("music.playlist")}
@@ -211,7 +231,13 @@ function PlaylistView({ id }: { id: string }) {
               )}
               {reorder.note}
               {tracks.length ? (
-                <PlaylistTracks items={rows} numbered showDuration actions={p.mine ? trackActions : undefined} />
+                <PlaylistTracks
+                  items={rows}
+                  numbered
+                  showDuration
+                  rowId={playlistRowId}
+                  actions={p.mine ? trackActions : undefined}
+                />
               ) : (
                 <Empty>{p.mine ? t("music.playlistEmptyMine") : t("music.playlistEmpty")}</Empty>
               )}
@@ -219,7 +245,12 @@ function PlaylistView({ id }: { id: string }) {
                 <>
                   {more.note}
                   <div className="row">
-                    <Button kind="btn ghost" loading={more.busy} onClick={() => loadMore(p)}>
+                    <Button
+                      kind="btn ghost"
+                      loading={more.busy}
+                      disabled={reorderPending || act.busy}
+                      onClick={() => loadMore(p)}
+                    >
                       {t("music.loadMoreTracks")}
                     </Button>
                   </div>
@@ -241,7 +272,7 @@ function PlaylistView({ id }: { id: string }) {
                     aria-label={t("music.track")}
                     required
                   />
-                  <Button kind="btn" loading={act.busy}>
+                  <Button kind="btn" loading={act.busy} disabled={reorderPending || more.busy}>
                     {t("music.addTrack")}
                   </Button>
                   {!edit && act.note}
@@ -255,7 +286,94 @@ function PlaylistView({ id }: { id: string }) {
   );
 }
 
-function RemoveTrackButton({ track, remove }: { track: string; remove: () => Promise<void> }) {
+function MoveTrackDialog({
+  track,
+  total,
+  close,
+  move,
+}: {
+  track: PlaylistRow;
+  total: number;
+  close: () => void;
+  move: (to: number) => Promise<void>;
+}) {
+  const act = useAction({ immediate: true });
+  const [position, setPosition] = useState(String(track.position));
+  const destination = Number(position);
+  const submit = (to: number) =>
+    act.run(async () => {
+      await move(to);
+      close();
+    });
+  return (
+    <Modal
+      title={t("music.moveTrack", { track: track.title })}
+      onClose={() => {
+        if (!act.busy) close();
+      }}
+    >
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (
+            Number.isSafeInteger(destination) &&
+            destination >= 1 &&
+            destination <= total &&
+            destination !== track.position
+          ) {
+            submit(destination);
+          }
+        }}
+      >
+        <label>
+          {t("music.movePosition", { total })}
+          <Input
+            type="number"
+            min={1}
+            max={total}
+            step={1}
+            required
+            autoFocus
+            value={position}
+            aria-label={t("music.movePosition", { total })}
+            onChange={(e) => setPosition(e.target.value)}
+          />
+        </label>
+        {act.note}
+        <div className="row">
+          <Button kind="btn" loading={act.busy}>
+            {t("music.move")}
+          </Button>
+          <Button type="button" kind="btn ghost" disabled={act.busy || track.position === 1} onClick={() => submit(1)}>
+            {t("music.moveToTop")}
+          </Button>
+          <Button
+            type="button"
+            kind="btn ghost"
+            disabled={act.busy || track.position === total}
+            onClick={() => submit(total)}
+          >
+            {t("music.moveToBottom")}
+          </Button>
+          <Button type="button" kind="btn ghost" disabled={act.busy} onClick={close}>
+            {t("music.cancel")}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function RemoveTrackButton({
+  track,
+  disabled,
+  remove,
+}: {
+  track: string;
+  disabled: boolean;
+  remove: () => Promise<void>;
+}) {
   const act = useAction();
   return (
     <div className="flex flex-col items-start whitespace-normal">
@@ -263,6 +381,7 @@ function RemoveTrackButton({ track, remove }: { track: string; remove: () => Pro
         kind="link small"
         aria-label={t("music.removeTrack", { track })}
         loading={act.busy}
+        disabled={disabled}
         onClick={() => act.run(remove)}
       >
         {t("music.remove")}

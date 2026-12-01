@@ -142,7 +142,7 @@ export function TrackList<R extends Row>({
     () =>
       rows.map((r, i) => (
         <TrackListRow
-          key={r.id ?? `${r.artist}-${r.title}-${i}`}
+          key={(r._np ? undefined : rowId?.(r)) ?? r.id ?? `${r.artist}-${r.title}-${i}`}
           row={r}
           index={i}
           queue={queue}
