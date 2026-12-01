@@ -970,13 +970,17 @@ const methods: Record<string, Method> = {
   },
   "geo.gettopartists": async (c) => {
     const country = countryOf(c.p);
-    const r = await repo.geoTopArtists(country.code, c.pg.limit, c.pg.offset);
+    const r = await cached(`compat:geo-artists:${country.code}:${c.pg.limit}:${c.pg.offset}`, () =>
+      repo.geoTopArtists(country.code, c.pg.limit, c.pg.offset)
+    );
     const artist = r.items.map((a) => ({ ...artistShape(c)(a), streamable: "0" }));
     return { topartists: { artist, "@attr": attr({ country: country.name }, c.pg, r.total) } };
   },
   "geo.gettoptracks": async (c) => {
     const country = countryOf(c.p);
-    const r = await repo.geoTopTracks(country.code, c.pg.limit, c.pg.offset);
+    const r = await cached(`compat:geo-tracks:${country.code}:${c.pg.limit}:${c.pg.offset}`, () =>
+      repo.geoTopTracks(country.code, c.pg.limit, c.pg.offset)
+    );
     const track = r.items.map((t, i) => ({
       ...trackShape(c)(t),
       streamable: { "#text": "0", fulltrack: "0" },

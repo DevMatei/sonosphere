@@ -712,7 +712,9 @@ test("geo charts validate the country and page in SQL", async () => {
     "@attr": { country: "Germany", page: "3", perPage: "10", total: "1" },
   });
   expect(state.calls).toContain("geoArtists:DE:10:20");
-  expect(state.cacheWrites).toHaveLength(0);
+  expect(state.cacheWrites).toEqual([{ key: "compat:geo-artists:DE:10:20", ttl: 15 * 60_000 }]);
+  expect(await api({ method: "geo.gettopartists", country: "Germany", limit: 10, page: 3 })).toEqual(result);
+  expect(state.calls.filter((call) => call === "geoArtists:DE:10:20")).toHaveLength(1);
 });
 
 test("library.getartists adds the viewer's own tag count", async () => {
