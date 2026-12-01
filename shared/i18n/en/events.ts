@@ -5,6 +5,7 @@ export default {
   nearPicked: "Events in {place}.",
   nearPickedWide: "Nothing in {place} yet, so these are from elsewhere in the country.",
   changePlace: "Change place",
+  choosePlace: "Choose a city or country",
   useConnection: "Use my connection instead",
   cityOptional: "City (optional)",
   showEventsThere: "Show events there",

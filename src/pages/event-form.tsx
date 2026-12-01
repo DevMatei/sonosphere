@@ -93,7 +93,7 @@ export function EventForm({ event }: { event?: EventData }) {
             required
             maxLength={120}
             onPick={(pl) =>
-              setF((p) => ({ ...p, city: p.city || pl.city || "", country: p.country || pl.country || "" }))
+              setF((p) => ({ ...p, city: pl.city || p.city, country: pl.country || p.country }))
             }
           />
         </label>
@@ -106,7 +106,7 @@ export function EventForm({ event }: { event?: EventData }) {
               onChange={(v) => setF((p) => ({ ...p, city: v }))}
               required
               maxLength={80}
-              onPick={(pl) => setF((p) => ({ ...p, country: p.country || pl.country || "" }))}
+              onPick={(pl) => setF((p) => ({ ...p, country: pl.country || p.country }))}
             />
           </label>
           <label className="grow">

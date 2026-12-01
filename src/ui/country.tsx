@@ -186,6 +186,7 @@ function Suggest({
 
 export function PlaceInput({
   field,
+  label = t(field === "venue" ? "common.venue" : "common.city"),
   value,
   onChange,
   onPick,
@@ -193,13 +194,14 @@ export function PlaceInput({
   maxLength,
 }: {
   field: "venue" | "city";
+  label?: string;
   value: string;
   onChange: (v: string) => void;
   onPick?: (p: EventPlace) => void;
   required?: boolean;
   maxLength?: number;
 }) {
-  const [found, setFound] = useState<{ q: string; items: EventPlace[] }>({ q: "", items: [] });
+  const [found, setFound] = useState<{ field: typeof field; q: string; items: EventPlace[] }>();
   useEffect(() => {
     const q = value.trim();
     if (!canSuggestEventPlace(q)) return;
@@ -207,7 +209,7 @@ export function PlaceInput({
     const load = () => {
       api<EventPlaces>(`/events/places?field=${field}&q=${encodeURIComponent(q)}`).then(
         (r) => {
-          if (live) setFound({ q, items: r.items });
+          if (live) setFound({ field, q, items: r.items });
         },
         () => {}
       );
@@ -218,25 +220,21 @@ export function PlaceInput({
       clearTimeout(timer);
     };
   }, [field, value]);
-  const items = found.q === value.trim() ? found.items : [];
-  const typed = value.trim().toLowerCase();
-  const onlyMatchTyped = items.length === 1 && items[0]!.name.toLowerCase() === typed;
-  const rows: Row[] = onlyMatchTyped
-    ? []
-    : items.map((p) => ({
-        key: p.name,
-        label: p.name,
-        count: p.count,
-        place: p,
-        sub: [p.city, p.country && localCountry(p.country)].filter(Boolean).join(", ") || undefined,
-      }));
+  const items = found?.field === field && found.q === value.trim() ? found.items : [];
+  const rows: Row[] = items.map((p) => ({
+    key: JSON.stringify([p.name, p.city, p.country]),
+    label: p.name,
+    count: p.count,
+    place: p,
+    sub: [p.city, p.country && localCountry(p.country)].filter(Boolean).join(", ") || undefined,
+  }));
   const pick = (r: Row) => {
     onChange(r.label);
     if (r.place) onPick?.({ ...r.place, country: countryName(r.place.country || "") });
   };
   return (
     <Suggest
-      label={field === "venue" ? t("common.venue") : t("common.city")}
+      label={label}
       value={value}
       onText={onChange}
       rows={rows}

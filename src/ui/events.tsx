@@ -8,6 +8,11 @@ const calMonth =
   "block font-site text-[11px] font-medium tracking-[.06em] uppercase bg-site-sun text-site-on-sun mb-1.5 py-1";
 const calYear = "block font-site text-[10px] font-semibold uppercase text-site-muted mt-[3px]";
 
+export function eventLocation({ venue, city, country }: Pick<EventSummary, "venue" | "city" | "country">) {
+  const locality = [city, country].filter(Boolean).join(", ");
+  return [venue, locality].filter(Boolean).join(" · ");
+}
+
 export function EventList({ items }: { items: (EventSummary | ArtistEvent)[] }) {
   if (!items.length) return <Empty>{t("events.noEvents")}</Empty>;
   return (
@@ -30,10 +35,7 @@ export function EventList({ items }: { items: (EventSummary | ArtistEvent)[] }) 
                 {e.title}
               </Link>
               <span className="muted">{e.artists.map((a) => a.name).join(", ")}</span>
-              <span className="muted small">
-                {e.venue} · {e.city}
-                {e.country ? `, ${e.country}` : ""}
-              </span>
+              <span className="muted small">{eventLocation(e)}</span>
             </div>
             <div className="muted small nowrap right">
               {e.status && (

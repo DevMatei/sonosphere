@@ -443,6 +443,7 @@ test("places filters cities case-insensitively, caps the list and caches the loa
     ...suburbs.slice(0, 5).map(([name, count, country]) => ({ name, count, country })),
   ]);
   expect(state.queries).toHaveLength(1);
+  expect(state.queries[0]!.sql).toContain('group by "events"."city", "events"."country"');
 
   expect(await repo.places("city", "mun")).toEqual([{ name: "Munich", count: 1, country: "Germany" }]);
   expect(await repo.places("city", "abcd")).toEqual([]);
@@ -451,25 +452,27 @@ test("places filters cities case-insensitively, caps the list and caches the loa
   expect(state.queries).toHaveLength(1);
 });
 
-test("places returns venues with their most common city and country", async () => {
+test("places keeps same-named venues in different cities separate", async () => {
   state.places = [
     ["Arena", 5, "Berlin", "Germany"],
+    ["Arena", 3, "Paris", "France"],
     ["Club", 2, "Hamburg", "Germany"],
   ];
 
-  expect(await repo.places("venue", "are")).toEqual([{ name: "Arena", count: 5, city: "Berlin", country: "Germany" }]);
+  const arenas = [
+    { name: "Arena", count: 5, city: "Berlin", country: "Germany" },
+    { name: "Arena", count: 3, city: "Paris", country: "France" },
+  ];
+  expect(await repo.places("venue", "are")).toEqual(arenas);
 
   const [query] = state.queries;
-  expect(query!.sql).toContain("mode() within group");
-  expect(query!.sql).toContain('group by "events"."venue"');
+  expect(query!.sql).toContain('group by "events"."venue", "events"."city", "events"."country"');
 
   state.places = [["Arena", 7, "Berlin", "Germany"]];
   const realNow = Date.now;
   Date.now = () => realNow() + 31 * 60_000;
   try {
-    expect(await repo.places("venue", "are")).toEqual([
-      { name: "Arena", count: 5, city: "Berlin", country: "Germany" },
-    ]);
+    expect(await repo.places("venue", "are")).toEqual(arenas);
     await Bun.sleep(10);
 
     expect(state.queries).toHaveLength(2);

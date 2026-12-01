@@ -129,6 +129,21 @@ test("falls back to the connection when no place was saved", () => {
   expect($(".near-note").text()).not.toContain(t("events.useConnection"));
 });
 
+test("lets visitors choose a place when the connection has no location", () => {
+  payload = list([]);
+  const $ = render("/events?when=near");
+  expect($(".near-note button").text()).toBe(t("events.choosePlace"));
+});
+
+test("uses a linked place without overwriting the remembered place", () => {
+  const saved = JSON.stringify({ country: "NO", city: "Oslo" });
+  store.set("spin.events.near", saved);
+  payload = list([]);
+  render("/events?when=near&country=SE&city=Stockholm");
+  expect(requested.at(-1)).toBe("/events?when=near&country=SE&city=Stockholm");
+  expect(store.get("spin.events.near")).toBe(saved);
+});
+
 test("shows the empty state and the error message", () => {
   payload = list([]);
   expect(render()(".state.empty").text()).toBe(t("events.noEvents"));

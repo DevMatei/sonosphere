@@ -10,6 +10,7 @@ import { Async, Pager } from "../ui/base";
 import { EventList } from "../ui/events";
 
 const CountryInput = lazy(() => import("../ui/country").then((m) => ({ default: m.CountryInput })));
+const PlaceInput = lazy(() => import("../ui/country").then((m) => ({ default: m.PlaceInput })));
 
 type NearPlace = { country: string; city: string };
 const log = logger("events");
@@ -26,14 +27,29 @@ function storedPlace(): NearPlace | null {
   return null;
 }
 
-function NearNote({ near, onPick }: { near: Events["near"]; onPick: (p: NearPlace | null) => void }) {
+function NearNote({
+  near,
+  picked,
+  onPick,
+}: {
+  near: Events["near"];
+  picked: NearPlace | null;
+  onPick: (p: NearPlace | null) => void;
+}) {
   const [editing, setEditing] = useState(false);
-  const [country, setCountry] = useState(near?.manual ? near.country : "");
-  const [city, setCity] = useState(near?.manual ? near.city : "");
+  const [country, setCountry] = useState("");
+  const [city, setCity] = useState("");
   const place = near ? (near.city ? `${near.city}, ${near.country}` : near.country) : "";
   let line = t("events.nearUnknown");
   if (near?.manual) line = t(near.wide ? "events.nearPickedWide" : "events.nearPicked", { place });
   else if (near) line = t(near.wide ? "events.nearWide" : "events.near", { place });
+  const toggle = () => {
+    if (!editing) {
+      setCountry(picked?.country ?? "");
+      setCity(picked?.city ?? "");
+    }
+    setEditing(!editing);
+  };
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (!country.trim()) return;
@@ -44,13 +60,19 @@ function NearNote({ near, onPick }: { near: Events["near"]; onPick: (p: NearPlac
     <div className="near-note">
       <p className="muted small">
         {line}{" "}
-        <Button kind="link small" onClick={() => setEditing(!editing)}>
-          {t("events.changePlace")}
+        <Button kind="link small" onClick={toggle}>
+          {t(near ? "events.changePlace" : "events.choosePlace")}
         </Button>
-        {near?.manual && (
+        {picked && (
           <>
             {" · "}
-            <Button kind="link small" onClick={() => onPick(null)}>
+            <Button
+              kind="link small"
+              onClick={() => {
+                setEditing(false);
+                onPick(null);
+              }}
+            >
               {t("events.useConnection")}
             </Button>
           </>
@@ -60,16 +82,27 @@ function NearNote({ near, onPick }: { near: Events["near"]; onPick: (p: NearPlac
         <form className="form card near-form" onSubmit={save}>
           <div className="row">
             <label className="grow">
-              {t("events.country")}
-              <CountryInput value={country} onChange={setCountry} />
+              {t("events.cityOptional")}
+              <PlaceInput
+                field="city"
+                label={t("events.cityOptional")}
+                value={city}
+                onChange={setCity}
+                onPick={(p) => {
+                  if (p.country) setCountry(p.country);
+                }}
+                maxLength={80}
+              />
             </label>
             <label className="grow">
-              {t("events.cityOptional")}
-              <Input value={city} onChange={(e) => setCity(e.target.value)} maxLength={80} />
+              {t("events.country")}
+              <CountryInput eventCounts value={country} onChange={setCountry} />
             </label>
           </div>
           <div>
-            <Button kind="btn small">{t("events.showEventsThere")}</Button>
+            <Button kind="btn small" disabled={!country.trim()}>
+              {t("events.showEventsThere")}
+            </Button>
           </div>
         </form>
       )}
@@ -157,7 +190,7 @@ export function EventsPage() {
       <Async q={q}>
         {(d) => (
           <>
-            {when === "near" && <NearNote key={d.near?.country} near={d.near} onPick={pickPlace} />}
+            {when === "near" && <NearNote near={d.near} picked={picked} onPick={pickPlace} />}
             <EventList items={d.items} />
             <Pager total={d.total} limit={d.limit} />
           </>

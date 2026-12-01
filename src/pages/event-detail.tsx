@@ -6,6 +6,7 @@ import { Button, useConfirm } from "../kit";
 import { api, eventTime, num, TITLES, useApi, useAuth, userUrl, useTitle } from "../lib";
 import { Markdown } from "../md";
 import { Async, Section, Stat, useAction } from "../ui/base";
+import { eventLocation } from "../ui/events";
 import { Grid, UserList } from "../ui/lists";
 import { ReportButton, Shoutbox } from "../ui/shoutbox";
 import { Username } from "../ui/username";
@@ -75,12 +76,7 @@ export function EventPage() {
             <Hero
               kicker={t("events.event")}
               title={e.title}
-              sub={
-                <>
-                  {eventTime(e)} · {e.venue}, {e.city}
-                  {e.country && `, ${e.country}`}
-                </>
-              }
+              sub={[eventTime(e), eventLocation(e)].filter(Boolean).join(" · ")}
               stats={
                 <>
                   <Stat label={t("events.going")} value={num(e.going)} />

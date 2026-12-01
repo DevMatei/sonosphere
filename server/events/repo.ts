@@ -269,15 +269,13 @@ async function loadPlaces(field: PlaceField): Promise<EventPlace[]> {
   if (field === "country") {
     return db.select({ name: col, count: n }).from(events).where(nonempty).groupBy(col).orderBy(desc(n), asc(col));
   }
-  // The most common city and country seen with each name.
-  const city = sql<string>`mode() within group (order by ${events.city})`;
-  const country = sql<string>`mode() within group (order by ${events.country})`;
+  const location = field === "venue" ? [events.city, events.country] : [events.country];
   return db
-    .select({ name: col, count: n, ...(field === "venue" && { city }), country })
+    .select({ name: col, count: n, ...(field === "venue" && { city: events.city }), country: events.country })
     .from(events)
     .where(nonempty)
-    .groupBy(col)
-    .orderBy(desc(n), asc(col));
+    .groupBy(col, ...location)
+    .orderBy(desc(n), asc(col), ...location.map((column) => asc(column)));
 }
 
 function indexPlaces(rows: EventPlace[]): PlaceIndex {
@@ -320,7 +318,7 @@ function cachedPlaces(field: PlaceField): Promise<PlaceSnapshot> {
   return Promise.resolve(cached);
 }
 
-/** Suggestions for the add form, most used first. Countries come all at once (there are few). */
+/** Suggestions by event count. Countries come all at once (there are few). */
 export async function places(field: PlaceField, q: string): Promise<EventPlace[]> {
   if (field !== "country" && !canSuggestEventPlace(q)) return [];
   const { rows, index } = await cachedPlaces(field);
