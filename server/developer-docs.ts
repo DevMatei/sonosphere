@@ -1,5 +1,5 @@
 import en from "../shared/i18n/en";
-import { acceptLanguage, type Namespace, RTL } from "../shared/i18n/core";
+import { acceptLanguage, type Locale, type Namespace, RTL } from "../shared/i18n/core";
 import {
   type Block,
   catalogText,
@@ -80,20 +80,38 @@ function blockHtml(block: Block, text: Text): string {
   return `<ol>${block.ol.map((item) => itemHtml(item, text)).join("")}</ol>`;
 }
 
-async function documentLocale(req: Request) {
-  const locale = acceptLanguage(req.headers.get("accept-language"));
+async function documentText(locale: Locale) {
   const catalog: Record<string, Namespace> =
     locale === "en" ? en : (await import(`../shared/i18n/${locale}/index.ts`)).default;
-  return { locale, text: catalogText(locale, catalog, en) };
+  return catalogText(locale, catalog, en);
 }
 
 const pages = docPages(SITE_URL);
-const docFor = (path: DocPage["path"]) => pages.find((doc) => doc.path === path)!;
+const rendered = new Map<string, Promise<{ body: string; etag: string }>>();
+
+function renderedDoc(path: DocPage["path"], locale: Locale, format: "html" | "markdown") {
+  const key = `${path}:${locale}:${format}`;
+  const cached = rendered.get(key);
+  if (cached) return cached;
+
+  const page = documentText(locale)
+    .then((text) => {
+      const doc = pages.find((doc) => doc.path === path)!;
+      const body = format === "html" ? documentHtml(doc, locale, text) : markdown(doc, text);
+      return { body, etag: weakEtag(body) };
+    })
+    .catch((error: unknown) => {
+      rendered.delete(key);
+      throw error;
+    });
+  rendered.set(key, page);
+  return page;
+}
 
 export async function docMarkdown(req: Request, path: DocPage["path"], negotiate = false) {
-  const { locale, text } = await documentLocale(req);
-  const body = markdown(docFor(path), text);
-  return revalidate(req, body, weakEtag(body), {
+  const locale = acceptLanguage(req.headers.get("accept-language"));
+  const { body, etag } = await renderedDoc(path, locale, "markdown");
+  return revalidate(req, body, etag, {
     ...headers("text/markdown"),
     "Content-Language": locale,
     Link: `<${absolute(path)}>; rel="canonical"`,
@@ -120,14 +138,12 @@ function sidebar(doc: DocPage, text: Text) {
     <h2>${label("dev.methods")}</h2>${methods.join("")}`;
 }
 
-export async function docResponse(req: Request, path: DocPage["path"]) {
-  if (req.headers.get("accept")?.includes("text/markdown")) return docMarkdown(req, path, true);
-  const { locale, text } = await documentLocale(req);
-  const doc = docFor(path);
+function documentHtml(doc: DocPage, locale: Locale, text: Text) {
+  const path = doc.path;
   const title = text(doc.title);
   const head = seoHead({ title, description: landing[path][1], path, index: true }, "");
   const blocks = doc.body.map((block) => blockHtml(block, text)).join("\n");
-  const body = `<!doctype html>
+  return `<!doctype html>
 <html lang="${locale}" dir="${RTL.has(locale) ? "rtl" : "ltr"}">
 <head>
   <meta charset="utf-8">
@@ -143,7 +159,13 @@ export async function docResponse(req: Request, path: DocPage["path"]) {
   </main>
 </body>
 </html>`;
-  return revalidate(req, body, weakEtag(body), {
+}
+
+export async function docResponse(req: Request, path: DocPage["path"]) {
+  if (req.headers.get("accept")?.includes("text/markdown")) return docMarkdown(req, path, true);
+  const locale = acceptLanguage(req.headers.get("accept-language"));
+  const { body, etag } = await renderedDoc(path, locale, "html");
+  return revalidate(req, body, etag, {
     ...headers("text/html"),
     "Content-Language": locale,
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",

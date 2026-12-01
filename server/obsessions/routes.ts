@@ -18,11 +18,11 @@ async function trackId(b: Body): Promise<number> {
 router.get<Obsessions>("/api/user/obsessions", async (c) => {
   const u = await requireVisibleUser(c.q.get("name"), c.user);
   const pg = paging(c.q);
-  const [items, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     repo.obsessionsOf(u.id, c.user?.id, pg.limit, pg.offset),
     repo.obsessionCount(u.id),
   ]);
-  return { items: wantCovers(items, (r) => r.trackId), total, ...pg };
+  return { items: wantCovers(rows, (r) => r.trackId), total, ...pg };
 });
 
 const commentOf = (b: Body) =>

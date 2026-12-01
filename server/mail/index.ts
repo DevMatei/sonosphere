@@ -164,7 +164,7 @@ async function deliverOne(transport: Transport, row: typeof outbox.$inferSelect,
 
 export async function deliver(): Promise<void> {
   await exclusive("mail", 5 * 60_000, async () => {
-    const transport = createTransport();
+    let transport: Transport | undefined;
     try {
       for (;;) {
         const due = await db.select().from(outbox).where(lte(outbox.nextAt, now())).orderBy(asc(outbox.id)).limit(20);
@@ -178,9 +178,10 @@ export async function deliver(): Promise<void> {
               : await reserveCounters([{ key: counter, limit: DAILY, ttlMs: QUOTA_TTL }], batch.length);
           if (!reserved) return await holdUntilTomorrow();
 
+          const sender = (transport ??= createTransport());
           // Keep the lease until all in-flight sends and their database writes settle.
           const results = await Promise.allSettled(
-            batch.slice(0, reserved).map((row) => deliverOne(transport, row, counter))
+            batch.slice(0, reserved).map((row) => deliverOne(sender, row, counter))
           );
           for (const result of results) {
             if (result.status === "rejected") throw result.reason;
@@ -189,7 +190,7 @@ export async function deliver(): Promise<void> {
         }
       }
     } finally {
-      if (smtp) transport.close();
+      if (smtp) transport?.close();
     }
   });
 }

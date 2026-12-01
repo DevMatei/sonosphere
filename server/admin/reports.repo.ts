@@ -32,18 +32,21 @@ export async function listReports(
     f.type ? eq(reports.targetType, f.type) : undefined,
     f.reason ? eq(reports.reason, f.reason) : undefined
   );
-  const rows = await db
-    .select({ report: reports, reporter: reporter.username, resolver: resolver.username })
-    .from(reports)
-    .leftJoin(reporter, eq(reporter.id, reports.reporterId))
-    .leftJoin(resolver, eq(resolver.id, reports.resolvedBy))
-    .where(where)
-    .orderBy(desc(f.status === "closed" ? reports.resolvedAt : reports.createdAt), desc(reports.id))
-    .limit(limit)
-    .offset(offset);
+  const [rows, total] = await Promise.all([
+    db
+      .select({ report: reports, reporter: reporter.username, resolver: resolver.username })
+      .from(reports)
+      .leftJoin(reporter, eq(reporter.id, reports.reporterId))
+      .leftJoin(resolver, eq(resolver.id, reports.resolvedBy))
+      .where(where)
+      .orderBy(desc(f.status === "closed" ? reports.resolvedAt : reports.createdAt), desc(reports.id))
+      .limit(limit)
+      .offset(offset),
+    db.$count(reports, where),
+  ]);
   return {
     rows: rows.map((r) => ({ ...r.report, reporter: r.reporter, resolver: r.resolver })),
-    total: await db.$count(reports, where),
+    total,
   };
 }
 

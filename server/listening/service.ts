@@ -67,8 +67,11 @@ export async function unscramble(artist: string, track: string): Promise<{ artis
     }
     return null;
   }
-  if (uploads.size >= 5000) uploads.clear();
   uploads.set(key, found);
+  if (uploads.size > 5000) {
+    const oldest = uploads.keys().next();
+    if (!oldest.done) uploads.delete(oldest.value);
+  }
   return found;
 }
 
