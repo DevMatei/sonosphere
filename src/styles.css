@@ -1887,12 +1887,6 @@
     background: var(--ink);
     color: var(--bg);
   }
-  .astryx-dropdown-menu,
-  [role="listbox"] {
-    border: 1px solid var(--line);
-    border-radius: 0;
-    box-shadow: 0 6px 18px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.5));
-  }
   .chip {
     border: 0;
     border-radius: 0;
@@ -7113,8 +7107,7 @@
     max-height: 280px;
     overflow-y: auto;
     background: var(--card);
-    border: 1px solid var(--line);
-    box-shadow: 0 6px 18px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.5));
+    border: 1px solid var(--ink);
   }
   .suggest-list li {
     display: flex;
