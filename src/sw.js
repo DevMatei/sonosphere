@@ -101,14 +101,15 @@ function isPublicImmutable(response) {
   );
 }
 
-async function cacheAsset(request) {
+async function cacheAsset(event) {
+  const request = event.request;
   try {
     const cache = await caches.open(ASSET_CACHE);
     const hit = await cache.match(request.url);
     if (hit) return hit;
     const response = await fetchPublic(request.url);
     if (!isPublicImmutable(response)) return fetch(request);
-    await cache.put(request.url, response.clone()).catch(() => {});
+    event.waitUntil(cache.put(request.url, response.clone()).catch(() => {}));
     return response;
   } catch {
     return fetch(request);
@@ -223,7 +224,7 @@ self.addEventListener("fetch", (event) => {
   if (request.mode !== "navigate") {
     if (request.headers.has("Authorization") || request.headers.has("Range")) return;
     if (!url.search && assets.has(url.pathname)) {
-      event.respondWith(cacheAsset(request));
+      event.respondWith(cacheAsset(event));
     } else if (
       build &&
       request.destination === "image" &&
