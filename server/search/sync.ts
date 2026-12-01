@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/bun";
 import postgres from "postgres";
 import { databaseUrl } from "../db/client";
-import { exclusive, getJson, setAdd, setJson, setTake } from "../kv";
+import { exclusive, getJson, setAdd, setClaim, setFinish, setJson } from "../kv";
 import { now } from "../util";
 import { logger } from "../../shared/log";
 import type { HousekeepingJob } from "../background-jobs";
@@ -16,7 +16,10 @@ type Kind = "artists" | "albums" | "tracks";
 type Doc = { id: number; name: string; artist: string | null; pop: number };
 
 const QUEUE = "search:dirty";
+const CHILD_QUEUE = "search:dirty-artist-children";
 const QUEUE_CAP = 200_000;
+const DIRTY_PAGE = 1500;
+const CHILD_PAGE = 250;
 const SWEPT = "search:swept";
 const SWEEP_HELD = "search:sweep-held";
 const RESWEEP = "search:resweep";
@@ -35,6 +38,9 @@ const SELECT: Record<Kind, string> = {
     FROM tracks x JOIN artists a ON a.id = x.artist_id`,
 };
 const KINDS = Object.keys(SELECT) as Kind[];
+const CHILD_KINDS = ["albums", "tracks"] as const;
+type ChildKind = (typeof CHILD_KINDS)[number];
+type ChildProgress = Record<ChildKind, { after: number; through: number }>;
 
 // Indexing gets a pool of its own so a sweep cannot queue behind live traffic for the main pool's connections.
 const gdb = globalThis as { __spinSearchPg?: ReturnType<typeof postgres> };
@@ -58,14 +64,6 @@ const withListeners = async (kind: Kind, docs: Doc[]) => {
 
 const byIds = async (kind: Kind, ids: number[]) =>
   withListeners(kind, await indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id = ANY($1::int[])`, [ids]));
-const byArtists = async (kind: Kind, artistIds: number[], id: number, n: number) =>
-  withListeners(
-    kind,
-    await indexPg().unsafe<Doc[]>(
-      `${SELECT[kind]} WHERE x.artist_id = ANY($1::int[]) AND x.id > $2 ORDER BY x.id LIMIT $3`,
-      [artistIds, id, n]
-    )
-  );
 
 const PAGE = 5000;
 const SWEEP_PAUSE = 100;
@@ -100,23 +98,6 @@ async function write(...writes: Write[]) {
   if (r.errors) throw new Error(`search index: ${JSON.stringify(r.items).slice(0, 300)}`);
 }
 
-// Albums and tracks carry their artist's name, and renaming the artist fires no trigger of theirs.
-async function childWrites(artistIds: number[]): Promise<Write[]> {
-  const writes: Write[] = [];
-  for (const kind of ["albums", "tracks"] as const) {
-    const docs: Doc[] = [];
-    let last = 0;
-    for (;;) {
-      const page = await byArtists(kind, artistIds, last, PAGE);
-      if (!page.length) break;
-      docs.push(...page);
-      last = page.at(-1)!.id;
-    }
-    if (docs.length) writes.push({ kind, docs, gone: [] });
-  }
-  return writes;
-}
-
 // A full queue loses the newest changes, so remember where the oldest one was and sweep that range later.
 async function noteOverflow(members: string[]) {
   const from: Partial<Record<Kind, number>> = {};
@@ -127,6 +108,9 @@ async function noteOverflow(members: string[]) {
     if (!Number.isFinite(id)) continue;
     const key = kind as Kind;
     from[key] = Math.min(from[key] ?? id, id);
+    if (key === "artists") {
+      for (const child of CHILD_KINDS) from[child] = 0;
+    }
   }
   if (!Object.keys(from).length) return;
   const pending = (await getJson<Partial<Record<Kind, number>>>(RESWEEP)) ?? {};
@@ -142,25 +126,60 @@ async function noteOverflow(members: string[]) {
 }
 
 async function flush() {
-  for (;;) {
-    const taken = await setTake(QUEUE, 2000);
-    if (!taken.length) return;
-    try {
-      const writes: Write[] = [];
-      for (const kind of KINDS) {
-        const ids = taken.filter((t) => t.startsWith(`${kind}:`)).map((t) => Number(t.slice(kind.length + 1)));
-        if (!ids.length) continue;
-        const docs = await byIds(kind, ids);
-        const found = new Set(docs.map((d) => d.id));
-        writes.push({ kind, docs, gone: ids.filter((id) => !found.has(id)) });
-        if (kind === "artists" && docs.length) writes.push(...(await childWrites(docs.map((d) => d.id))));
-      }
-      await write(...writes);
-    } catch (e) {
-      const added = await setAdd(QUEUE, taken, QUEUE_CAP);
-      if (added < taken.length) await noteOverflow(taken);
-      throw e;
+  const dirty = await setClaim(QUEUE, DIRTY_PAGE);
+  const children = await setClaim<ChildProgress>(CHILD_QUEUE, DIRTY_PAGE);
+  if (!dirty && !children) return;
+
+  const ids = { artists: new Set<number>(), albums: new Set<number>(), tracks: new Set<number>() };
+  for (const kind of KINDS) {
+    for (const member of dirty?.members ?? []) {
+      if (member.startsWith(`${kind}:`)) ids[kind].add(Number(member.slice(kind.length + 1)));
     }
+  }
+
+  let progress: ChildProgress | undefined = children?.progress;
+  if (children) {
+    if (!progress) {
+      // New inserts have their own dirty IDs. A fixed endpoint lets this batch finish even if inserts never stop.
+      const [end] = await indexPg().unsafe<{ albums: number; tracks: number }[]>(`
+        SELECT COALESCE((SELECT max(id) FROM albums), 0) AS albums,
+               COALESCE((SELECT max(id) FROM tracks), 0) AS tracks`);
+      progress = { albums: { after: 0, through: end!.albums }, tracks: { after: 0, through: end!.tracks } };
+    }
+    const artistIds = children.members.map(Number);
+    const next: ChildProgress = { ...progress };
+    for (const kind of CHILD_KINDS) {
+      const { after, through } = progress[kind];
+      if (after >= through) continue;
+      const page: { id: number }[] = await indexPg().unsafe<{ id: number }[]>(
+        `SELECT id FROM ${kind} WHERE artist_id = ANY($1::int[]) AND id > $2 AND id <= $3 ORDER BY id LIMIT $4`,
+        [artistIds, after, through, CHILD_PAGE]
+      );
+      for (const { id } of page) ids[kind].add(id);
+      next[kind] = { after: page.length < CHILD_PAGE ? through : page[page.length - 1]!.id, through };
+    }
+    progress = next;
+  }
+
+  const writes: Write[] = [];
+  let artistIds: string[] = [];
+  for (const kind of KINDS) {
+    const pending = [...ids[kind]];
+    if (!pending.length) continue;
+    const docs = await byIds(kind, pending);
+    const found = new Set(docs.map((d) => d.id));
+    writes.push({ kind, docs, gone: pending.filter((id) => !found.has(id)) });
+    if (kind === "artists") artistIds = docs.map(({ id }) => String(id));
+  }
+  if (writes.length) await write(...writes);
+  if (children && progress) {
+    const more = CHILD_KINDS.some((kind) => progress[kind].after < progress[kind].through);
+    await setFinish(CHILD_QUEUE, children, more ? progress : undefined);
+  }
+  if (dirty) {
+    // Keep the original batch until its artist fan-out is safely queued, even if the child queue is full.
+    const accepted = await setAdd(CHILD_QUEUE, artistIds, QUEUE_CAP);
+    if (accepted === artistIds.length) await setFinish(QUEUE, dirty);
   }
 }
 
@@ -168,7 +187,7 @@ async function sweep(from?: Partial<Record<Kind, number>>) {
   const started = now();
   const kinds = from ? KINDS.filter((kind) => from[kind] !== undefined) : KINDS;
   for (const kind of kinds) {
-    const query = indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id > $1 ORDER BY x.id`, [from?.[kind] ?? 0]);
+    const query = indexPg().unsafe<Doc[]>(`${SELECT[kind]} WHERE x.id >= $1 ORDER BY x.id`, [from?.[kind] ?? 0]);
     for await (const page of query.cursor(PAGE)) {
       await write({ kind, docs: await withListeners(kind, page), gone: [] });
       await Bun.sleep(SWEEP_PAUSE);

@@ -494,30 +494,32 @@ export async function takeJson<T>(key: string): Promise<T | null> {
 }
 
 const SET_ADD = `
-local cap, n, added = tonumber(ARGV[1]), redis.call('SCARD', KEYS[1]), 0
-for i = 2, #ARGV do
-  if n >= cap then break end
-  if redis.call('SADD', KEYS[1], ARGV[i]) == 1 then n = n + 1; added = added + 1 end
-end
-return added`;
+ local cap, n, accepted = tonumber(ARGV[1]), redis.call('SCARD', KEYS[1]), 0
+ for i = 2, #ARGV do
+   if n < cap then
+     n = n + redis.call('SADD', KEYS[1], ARGV[i])
+     accepted = accepted + 1
+   else
+     accepted = accepted + redis.call('SISMEMBER', KEYS[1], ARGV[i])
+   end
+ end
+ return accepted`;
 
 const memSets = new Map<string, Set<string>>();
 
-/** Adds members one by one until the set holds `cap`, in one step so concurrent callers cannot overshoot. Returns how many were stored; fewer than given means the cap was reached. */
+/** Returns how many members are queued, including members already present. */
 export async function setAdd(key: string, members: string[], cap: number): Promise<number> {
   if (!members.length) return 0;
   if (!client) {
     const set = memSets.get(key) ?? new Set();
     memSets.set(key, set);
-    let added = 0;
+    let accepted = 0;
     for (const m of members) {
-      if (set.size >= cap) break;
-      if (!set.has(m)) {
-        set.add(m);
-        added++;
-      }
+      if (set.size >= cap && !set.has(m)) continue;
+      set.add(m);
+      accepted++;
     }
-    return added;
+    return accepted;
   }
   if (ready) await ready;
   try {
@@ -544,6 +546,68 @@ export async function setTake(key: string, n: number): Promise<string[]> {
     warn(e);
     return [];
   }
+}
+
+type SetBatch<T> = { token: string; members: string[]; progress?: T };
+
+const CLAIM_SET = `
+ local batch = redis.call('GET', KEYS[2])
+ if batch then return batch end
+ local members = redis.call('SRANDMEMBER', KEYS[1], ARGV[1])
+ if #members == 0 then return false end
+ batch = cjson.encode({token = ARGV[2], members = members})
+ redis.call('SET', KEYS[2], batch)
+ redis.call('SREM', KEYS[1], unpack(members))
+ return batch`;
+
+const FINISH_SET = `
+ local batch = redis.call('GET', KEYS[1])
+ if not batch or cjson.decode(batch).token ~= ARGV[1] then return 0 end
+ if ARGV[2] == '' then redis.call('DEL', KEYS[1])
+ else redis.call('SET', KEYS[1], ARGV[2]) end
+ return 1`;
+
+const memSetBatches = new Map<string, SetBatch<unknown>>();
+const setBatchKey = (key: string) => PREFIX + "set-batch:" + key;
+
+/** Moves a batch to persistent in-flight storage, or returns the batch left by the last attempt. */
+export async function setClaim<T = never>(key: string, n: number): Promise<SetBatch<T> | null> {
+  const token = crypto.randomUUID();
+  if (!client) {
+    const active = memSetBatches.get(key);
+    if (active) return active as SetBatch<T>;
+    const pending = memSets.get(key);
+    if (!pending?.size) return null;
+    const members: string[] = [];
+    for (const member of pending) {
+      members.push(member);
+      pending.delete(member);
+      if (members.length === n) break;
+    }
+    const batch = { token, members };
+    memSetBatches.set(key, batch);
+    return batch;
+  }
+  if (ready) await ready;
+  const raw = await client.send("EVAL", [CLAIM_SET, "2", PREFIX + "s:" + key, setBatchKey(key), String(n), token]);
+  return typeof raw === "string" ? (JSON.parse(raw) as SetBatch<T>) : null;
+}
+
+/** Checkpoints or acknowledges a claimed batch only if it still has the same token. */
+export async function setFinish<T>(key: string, batch: SetBatch<T>, progress?: T): Promise<void> {
+  const next = progress === undefined ? null : { ...batch, token: crypto.randomUUID(), progress };
+  if (!client) {
+    if (memSetBatches.get(key)?.token === batch.token) {
+      if (next) memSetBatches.set(key, next);
+      else memSetBatches.delete(key);
+      return;
+    }
+  } else {
+    if (ready) await ready;
+    const args = [FINISH_SET, "1", setBatchKey(key), batch.token, next ? JSON.stringify(next) : ""];
+    if (Number(await client.send("EVAL", args)) === 1) return;
+  }
+  throw new Error(`Set batch changed: ${key}`);
 }
 
 const RELEASE = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end`;
