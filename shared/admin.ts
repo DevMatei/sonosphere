@@ -231,6 +231,8 @@ export type StaffReport = {
   threadId?: number | null;
   authorMuted?: boolean;
   removed?: boolean;
+  /** the other artist named by a duplicate report; `link` is null once it is gone */
+  duplicate?: { name: string; link: string | null };
 };
 export type StaffReportList = { items: StaffReport[]; total: number } & Paged & {
     open: number;

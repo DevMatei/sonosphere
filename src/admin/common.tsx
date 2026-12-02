@@ -26,6 +26,7 @@ const REASON_KEY: Record<string, AdminKey> = {
   inappropriate: "admin.reasonInappropriate",
   impersonation: "admin.reasonImpersonation",
   other: "admin.reasonOther",
+  duplicate: "admin.reasonDuplicate",
   listening: "admin.reasonListening",
 };
 export const REASONS = Object.keys(REASON_KEY);
@@ -38,6 +39,7 @@ const TYPE_KEY: Record<string, AdminKey> = {
   playlist: "admin.typePlaylist",
   obsession: "admin.typeObsession",
   image: "admin.typeImage",
+  artist: "admin.typeArtist",
   user: "admin.typeUser",
   dm: "admin.typeDm",
   group: "admin.typeGroup",
@@ -51,6 +53,7 @@ export const outcomeLabel = label({
   "author suspended": "admin.outcomeAuthorSuspended",
   "author muted": "admin.outcomeAuthorMuted",
   "account deleted": "admin.outcomeAccountDeleted",
+  "artists merged": "admin.outcomeArtistsMerged",
 });
 export const adminUrl = (name: string) => `/admin/users/${encodeURIComponent(name)}`;
 

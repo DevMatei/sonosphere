@@ -184,6 +184,18 @@ export function Reports() {
       body: <p>{t("admin.dismissReportsBody")}</p>,
       run: (note) => api<ReportsClosed>("/admin/reports/bulk", { body: { ids: [...picked], note } }).then(done),
     });
+  const merge = (r: StaffReport, other: string, keep: "reported" | "duplicate") => {
+    const [from, into] = keep === "reported" ? [other, r.where] : [r.where, other];
+    ask({
+      title: t("admin.mergeInto", { name: into }),
+      action: t("admin.merge"),
+      danger: true,
+      note: t("admin.resolutionNote"),
+      body: <p>{t("admin.mergeArtistsBody", { names: `“${from}”`, name: into })}</p>,
+      run: (note) =>
+        api<ReportResolved>(`/admin/reports/${r.id}`, { body: { action: "merge", keep, note } }).then(done),
+    });
+  };
   const togglePick = (id: number, on: boolean) => {
     const n = new Set(picked);
     if (on) n.add(id);
@@ -270,7 +282,9 @@ export function Reports() {
                 {d.items.map((r) => {
                   const dm = r.type === "dm" || r.type === "group";
                   const automatic = r.reason === "listening";
-                  const canRemove = r.exists && r.type !== "user" && !r.removed;
+                  const artist = r.type === "artist";
+                  const canRemove = r.exists && r.type !== "user" && !artist && !r.removed;
+                  const dup = r.exists && r.duplicate?.link && can("catalogue.manage") ? r.duplicate : null;
                   const canMute = r.exists && dm && r.author && !r.authorStaff && !r.authorMuted && !r.authorBanned;
                   const canSuspend = r.exists && r.author && !r.authorStaff && !r.authorSuspended && !r.authorBanned;
                   let authorState = null;
@@ -297,27 +311,44 @@ export function Reports() {
                           <span className={PILL}>{t("admin.moreReports", { count: r.others })}</span>
                         )}
                       </div>
-                      {r.type === "image" ? (
+                      {r.type === "image" && (
                         <img className="adm-report-image" src={imageUrl(r.text, "small")} alt="" loading="lazy" />
-                      ) : (
+                      )}
+                      {r.duplicate && (
+                        <p>
+                          {tx("admin.duplicateOf", {
+                            artist: r.duplicate.link ? (
+                              <Link to={r.duplicate.link}>{r.duplicate.name}</Link>
+                            ) : (
+                              <b>{r.duplicate.name}</b>
+                            ),
+                          })}
+                          {!r.duplicate.link && <span className="muted"> · {t("admin.noLongerExists")}</span>}
+                        </p>
+                      )}
+                      {r.type !== "image" && !artist && (
                         <blockquote className={dm ? "adm-dm-snap" : undefined}>
                           {(automatic ? r.detail : r.text) || <span className="muted">{t("admin.emptyParen")}</span>}
                         </blockquote>
                       )}
                       <p className="small">
-                        {tx(AUTHOR_LINE[r.type] ?? "admin.authorWritten", {
-                          author: r.author ? (
-                            <Link to={adminUrl(r.author)}>
-                              <Username name={r.author} />
-                            </Link>
-                          ) : (
-                            t("admin.aDeletedUser")
-                          ),
-                        })}
-                        {authorState}
-                        {r.authorMuted && <span className="muted"> {t("admin.messagingOffParen")}</span>}
-                        {r.authorStaff && <span className="muted"> {t("admin.staffParen")}</span>}
-                        {" · "}
+                        {!artist && (
+                          <>
+                            {tx(AUTHOR_LINE[r.type] ?? "admin.authorWritten", {
+                              author: r.author ? (
+                                <Link to={adminUrl(r.author)}>
+                                  <Username name={r.author} />
+                                </Link>
+                              ) : (
+                                t("admin.aDeletedUser")
+                              ),
+                            })}
+                            {authorState}
+                            {r.authorMuted && <span className="muted"> {t("admin.messagingOffParen")}</span>}
+                            {r.authorStaff && <span className="muted"> {t("admin.staffParen")}</span>}
+                            {" · "}
+                          </>
+                        )}
                         {automatic
                           ? tx("admin.flaggedAutomatically", {
                               ago: <span title={dateTime(r.createdAt)}>{ago(r.createdAt)}</span>,
@@ -353,6 +384,24 @@ export function Reports() {
                           <Button kind="btn ghost small" type="button" onClick={() => decide(r, "dismiss")}>
                             {t("admin.dismiss")}
                           </Button>
+                          {dup && (
+                            <>
+                              <Button
+                                kind="btn ghost small"
+                                type="button"
+                                onClick={() => merge(r, dup.name, "duplicate")}
+                              >
+                                {t("admin.mergeInto", { name: dup.name })}
+                              </Button>
+                              <Button
+                                kind="btn ghost small"
+                                type="button"
+                                onClick={() => merge(r, dup.name, "reported")}
+                              >
+                                {t("admin.mergeInto", { name: r.where })}
+                              </Button>
+                            </>
+                          )}
                           {can("content.manage") && canRemove && (
                             <Button kind="btn ghost small" type="button" onClick={() => decide(r, "remove")}>
                               {dm ? t("admin.removeMessage") : t("admin.removeContent")}

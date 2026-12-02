@@ -158,6 +158,11 @@ export default {
   removeScrobblesTitle: "Remove scrobbles?",
   removeScrobblesAction: { one: "Remove {count} scrobble", other: "Remove {count} scrobbles" },
   removeScrobbles: "Remove scrobbles",
+  reportDuplicate: "Report a duplicate",
+  reportDuplicateTitle: "Report {name} as a duplicate",
+  reportDuplicateHint:
+    "If {name} is listed twice under different names, pick the other page and a moderator can merge them.",
+  sameArtistAs: "Same artist as",
   allRecommendations: "All recommendations",
   tracks: "Tracks",
   events: "Events",

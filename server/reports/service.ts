@@ -1,17 +1,19 @@
-import { reportTarget } from "../moderation/repo";
+import { pageOf, reportTarget } from "../moderation/repo";
 import { bad, fail, missing, oneOf, type Viewer } from "../http";
 import { audit } from "../site/audit";
 import { now } from "../util";
 import * as repo from "./repo";
 import type { ReportReason } from "../../shared/reports";
 
-const REASONS: readonly ReportReason[] = ["spam", "abuse", "inappropriate", "impersonation", "other"];
+const REASONS: readonly ReportReason[] = ["spam", "abuse", "inappropriate", "impersonation", "other", "duplicate"];
 const HOURLY_LIMIT = 20;
 
-type NewReport = { type: string; id: number; reason: string; detail: string };
+type NewReport = { type: string; id: number; reason: string; detail: string; duplicateOf?: number };
 
 export async function fileReport(reporter: Viewer, r: NewReport): Promise<void> {
   if (!oneOf(r.reason, REASONS)) bad("pickReason");
+  // an artist can only be reported as a duplicate, and only an artist can be
+  if ((r.type === "artist") !== (r.reason === "duplicate")) bad("pickReason");
   const filed = await repo.filedSince(reporter.id, now() - 3600);
   if (filed >= HOURLY_LIMIT) fail(429, "thatsLotReportsHourTry");
   const t = (await reportTarget(r.type, r.id)) ?? missing("contentNotFound");
@@ -19,9 +21,24 @@ export async function fileReport(reporter: Viewer, r: NewReport): Promise<void> 
   if ((r.type === "dm" || r.type === "group") && !t.participants?.includes(reporter.id)) missing("contentNotFound");
   if (t.authorId === reporter.id) bad("cantReportOwnContent");
   // the snapshot keeps what was reported readable after the content itself is gone
-  const snapshot = JSON.stringify({ author: t.author, text: t.text, whole: true, where: t.where, link: t.link });
+  const duplicate = r.reason === "duplicate" ? await duplicateOf(r.id, r.duplicateOf) : {};
+  const snapshot = JSON.stringify({
+    author: t.author,
+    text: t.text,
+    whole: true,
+    where: t.where,
+    link: t.link,
+    ...duplicate,
+  });
   const filing = { reason: r.reason, detail: r.detail, snapshot };
   await repo.fileReport(reporter.id, r.type, r.id, filing);
+}
+
+async function duplicateOf(id: number, other = 0) {
+  if (!Number.isSafeInteger(other) || other < 1 || other > 2147483647) bad("pickTheOtherArtist");
+  if (other === id) bad("pickTwoDifferentItems");
+  const page = (await pageOf("artist", other)) ?? missing("artistNotFound");
+  return { duplicateId: other, duplicateName: page.label };
 }
 
 export async function suspend(

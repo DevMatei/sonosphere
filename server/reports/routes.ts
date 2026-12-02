@@ -24,6 +24,7 @@ router.post<ReportOk>("/api/reports", async (c) => {
     detail: String(c.body.detail || "")
       .trim()
       .slice(0, 1000),
+    duplicateOf: Number(c.body.duplicateOf ?? 0),
   });
   return { ok: true };
 });

@@ -220,6 +220,7 @@ async function decideTx(
     .for("update");
   if (!open.some((o) => o.id === r.id)) return null;
   const t = await reportTargetTx(tx, r.targetType, r.targetId);
+  if (r.targetType === "artist" && action !== "dismiss") bad("unknownAction");
   // nothing is left to act on, and the outcome must not claim otherwise
   if (!t && action !== "dismiss") bad("reportedContentGoneDismiss");
   let author: User | null = null;
@@ -288,6 +289,13 @@ function reportAudit(
     data: { report: r.id, closed, reason: r.reason },
   };
 }
+
+export const closeMerged = (by: number, artistIds: number[], why: string): Promise<number> =>
+  transact(async (tx) => {
+    let closed = 0;
+    for (const id of artistIds) closed += await closeReportsTx(tx, "artist", id, "artists merged", by, why);
+    return closed;
+  });
 
 export async function resolve(
   me: User,

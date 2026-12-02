@@ -1,8 +1,8 @@
-import { bad, missing, oneOf, Router } from "../http";
-import { staff } from "../guards";
+import { bad, missing, oneOf, Router, type Viewer } from "../http";
+import { adminOnly, staff } from "../guards";
 import { configAdminIds, isAdmin } from "../site/roles";
 import { idList, note, paging } from "./common";
-import { reportTargetKey, reportTargets, snapshotOf } from "../moderation/repo";
+import { pagesOf, reportTargetKey, reportTargets, snapshotOf } from "../moderation/repo";
 import * as repo from "./reports.repo";
 import type { ReportResolved, ReportsClosed, ReportTimeline, StaffReport, StaffReportList } from "../../shared/admin";
 import { allows } from "../../shared/access";
@@ -13,9 +13,21 @@ import { parseObject } from "../site/repo";
 export const router = new Router({ jsonOnly: true });
 
 const STATUSES = ["open", "closed", "all"] as const;
-const REASONS = ["spam", "abuse", "inappropriate", "impersonation", "other", "listening"] as const;
-const TYPES = ["shout", "wiki", "journal", "event", "playlist", "obsession", "user", "dm", "group"] as const;
-const DECISIONS = ["dismiss", "remove", "suspend", "mute"] as const;
+const REASONS = ["spam", "abuse", "inappropriate", "impersonation", "other", "duplicate", "listening"] as const;
+const TYPES = [
+  "shout",
+  "wiki",
+  "journal",
+  "event",
+  "playlist",
+  "obsession",
+  "image",
+  "artist",
+  "user",
+  "dm",
+  "group",
+] as const;
+const DECISIONS = ["dismiss", "remove", "suspend", "mute", "merge"] as const;
 
 router.get<StaffReportList>("/api/admin/reports", async (c) => {
   const me = staff(c, "reports.read");
@@ -25,11 +37,16 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
   const { rows, total } = await repo.listReports(filter, pg.limit, pg.offset);
   const dmIds = rows.flatMap((r) => (r.targetType === "dm" ? [r.targetId] : []));
   const groupIds = rows.flatMap((r) => (r.targetType === "group" ? [r.targetId] : []));
-  const [{ live: liveTargets, authors }, removedDm, removedGroup, otherCounts] = await Promise.all([
+  const duplicates = rows.flatMap((r) => {
+    const id = snapshotOf(r.snapshot).duplicateId;
+    return id ? [{ type: "artist", id }] : [];
+  });
+  const [{ live: liveTargets, authors }, removedDm, removedGroup, otherCounts, duplicatePages] = await Promise.all([
     reportTargets(rows),
     repo.removedMessages(dmIds),
     repo.removedGroupMessages(groupIds),
     repo.otherOpenCounts(rows),
+    pagesOf(duplicates),
   ]);
   const { targetRoles } = await import("../access/service");
   const roles = await targetRoles([...authors.keys()]);
@@ -54,6 +71,11 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
           removed: r.targetType === "dm" ? removedDm.has(r.targetId) : removedGroup.has(r.targetId),
         }
       : {};
+    const duplicateId = snap.duplicateId;
+    const duplicatePage = duplicateId ? duplicatePages.get(`artist:${duplicateId}`) : undefined;
+    const duplicate = duplicateId
+      ? { name: duplicatePage?.label ?? snap.duplicateName ?? "", link: duplicatePage?.link ?? null }
+      : undefined;
     return {
       id: r.id,
       type: r.targetType,
@@ -80,6 +102,7 @@ router.get<StaffReportList>("/api/admin/reports", async (c) => {
       link,
       others: r.status === "open" ? Math.max(0, others - 1) : others,
       ...dmExtra,
+      ...(duplicate && { duplicate }),
     };
   });
   return {
@@ -126,5 +149,20 @@ router.post<ReportResolved>("/api/admin/reports/:id", async (c) => {
   const r = (await repo.findReport(Number(c.params[0]))) ?? missing("reportNotFound");
   const action = oneOf(String(c.body.action), DECISIONS) ?? bad("unknownAction");
   if (r.status !== "open") bad("reportAlreadyResolved");
+  if (action === "merge") {
+    const closed = await mergeDuplicate(adminOnly(c, "catalogue.manage"), r, c.body.keep === "reported", note(c));
+    return { ok: true, closed };
+  }
   return { ok: true, closed: await repo.resolve(me, r, action, note(c), await configAdminIds()) };
 });
+
+type Report = NonNullable<Awaited<ReturnType<typeof repo.findReport>>>;
+
+async function mergeDuplicate(me: Viewer, r: Report, keepReported: boolean, why: string) {
+  const other = snapshotOf(r.snapshot).duplicateId;
+  if (r.reason !== "duplicate" || r.targetType !== "artist" || !other) return bad("unknownAction");
+  const [source, target] = keepReported ? [other, r.targetId] : [r.targetId, other];
+  const { mergeItems } = await import("./catalogue");
+  await mergeItems(me, "artist", source, target, why || `From report #${r.id}`);
+  return repo.closeMerged(me.id, [r.targetId, other], why);
+}

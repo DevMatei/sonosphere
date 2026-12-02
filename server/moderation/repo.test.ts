@@ -372,6 +372,26 @@ test("image reports name the uploader and keep the picture's id", async () => {
   });
 });
 
+test("an artist report points at the artist page and has no author", async () => {
+  state.rows.artists = [[{ id: 2, name: "Glass Harbor" }]];
+
+  expect(await repo.reportTarget("artist", 2)).toEqual({
+    authorId: null,
+    author: null,
+    text: "Glass Harbor",
+    where: "Glass Harbor",
+    link: "/music/Glass+Harbor",
+  });
+});
+
+test("a snapshot keeps the other artist of a duplicate report", () => {
+  expect(repo.snapshotOf('{"duplicateId":13,"duplicateName":"Glass Harbor"}')).toMatchObject({
+    duplicateId: 13,
+    duplicateName: "Glass Harbor",
+  });
+  expect(repo.snapshotOf('{"duplicateId":"13"}').duplicateId).toBeUndefined();
+});
+
 test("unknown or missing report targets are null", async () => {
   expect(await repo.reportTarget("mystery", 1)).toBeNull();
 

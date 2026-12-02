@@ -137,10 +137,11 @@ router.get("/api/admin/catalogue/artist-move", async (c) => {
 
 router.post<CatalogueMerged>("/api/admin/catalogue/merge", async (c) => {
   const me = adminOnly(c, "catalogue.manage");
-  const kind = kindOf(c.body.kind);
-  const src = Number(c.body.source);
-  const dst = Number(c.body.target);
-  const why = note(c);
+  const detail = await mergeItems(me, kindOf(c.body.kind), Number(c.body.source), Number(c.body.target), note(c));
+  return { ok: true, ...detail };
+});
+
+export async function mergeItems(me: repo.Actor, kind: repo.Kind, src: number, dst: number, why: string) {
   if (src === dst) bad("pickTwoDifferentItems");
   const s = await item(kind, src);
   const d = await item(kind, dst);
@@ -154,8 +155,8 @@ router.post<CatalogueMerged>("/api/admin/catalogue/merge", async (c) => {
   }));
   if (kind === "artist") duplicateScan = undefined;
   await queueAll("artist", artists);
-  return { ok: true, ...detail };
-});
+  return detail;
+}
 
 type Revert = { reverts?: number };
 

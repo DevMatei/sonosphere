@@ -295,6 +295,7 @@ export default {
   notEnoughListeningForTemplate: "There isn't enough listening for this template yet",
   moderatorsOnly: "Moderators only",
   pickReason: "Pick a reason",
+  pickTheOtherArtist: "Pick the other artist",
   cantReportOwnContent: "You can't report your own content",
   thatsLotReportsHourTry: "That's a lot of reports in an hour. Try again later.",
   moderatorsCantSuspended: "Moderators can't be suspended",

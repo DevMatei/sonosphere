@@ -35,9 +35,25 @@ const text = (v: unknown): string | undefined => (typeof v === "string" ? v : un
 
 // What a report recorded about its target when it was filed, for when the target is gone.
 // reports filed before snapshots kept the whole text hold only its first 2,000 characters
-export function snapshotOf(json: string | null): { text?: string; whole: boolean; where?: string; author?: string } {
+type Snapshot = {
+  text?: string;
+  whole: boolean;
+  where?: string;
+  author?: string;
+  duplicateId?: number;
+  duplicateName?: string;
+};
+
+export function snapshotOf(json: string | null): Snapshot {
   const s = parseObject(json);
-  return { text: text(s.text), whole: s.whole === true, where: text(s.where), author: text(s.author) };
+  return {
+    text: text(s.text),
+    whole: s.whole === true,
+    where: text(s.where),
+    author: text(s.author),
+    duplicateId: Number.isSafeInteger(s.duplicateId) ? (s.duplicateId as number) : undefined,
+    duplicateName: text(s.duplicateName),
+  };
 }
 
 const urlPart = (s: string) =>
@@ -328,6 +344,18 @@ async function reportContents(conn: Conn, type: string, ids: number[]): Promise<
           where: page ? `Image for ${page.label}` : "Image",
           link: page ? `${page.link}/+images/${g.imageId}` : null,
         }),
+      }));
+    }
+    case "artist": {
+      const rows = await conn
+        .select({ id: artists.id, name: artists.name })
+        .from(artists)
+        .where(inArray(artists.id, ids));
+      return rows.map((a) => ({
+        id: a.id,
+        authorId: null,
+        text: a.name,
+        context: () => ({ where: a.name, link: `/music/${urlPart(a.name)}` }),
       }));
     }
     case "user": {

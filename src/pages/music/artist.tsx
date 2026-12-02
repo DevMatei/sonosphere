@@ -30,6 +30,7 @@ import { Shoutbox } from "../../ui/shoutbox";
 import { Tagger, TagChips } from "../../ui/tags";
 import { WikiPage } from "../../ui/wiki";
 import { PlayButton, StationButton } from "../../player";
+import { ReportDuplicate } from "./report-duplicate";
 import { ImageGallery } from "./gallery";
 import { RemoveScrobbles, AdminItems, AdminDialog } from "./shared";
 import type { AdminEdit } from "../../admin/page-tools";
@@ -224,6 +225,7 @@ export function ArtistPage({ tab }: { tab: ArtistTab }) {
                   <StationButton type="artist" name={a.name} label={t("music.artistRadio")} ghost />
                   <MoreMenu label={t("music.moreActionsFor", { name: a.name })} link={shortMusicUrl("a", a.id)}>
                     {me && <RemoveScrobbles scope="artist" id={a.id} name={a.name} count={a.userPlaycount} />}
+                    {me && <ReportDuplicate id={a.id} name={a.name} />}
                     {me?.admin && <AdminItems pick={setAdminEdit} />}
                   </MoreMenu>
                 </>

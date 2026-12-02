@@ -42,7 +42,7 @@ const state = {
   rows: [] as ReturnType<typeof report>[],
   total: 0,
   live: null as Record<string, unknown> | null,
-  snapshot: { text: "snap text", whole: false, where: "snap where", author: "snap author" },
+  snapshot: { text: "snap text", whole: false, where: "snap where", author: "snap author" } as Record<string, unknown>,
   parsed: {} as Record<string, unknown>,
   author: author as Viewer | null,
   others: 0,
@@ -56,6 +56,7 @@ const state = {
   dismissed: 0,
   resolved: 0,
   configured: [] as number[],
+  pages: new Map<string, { label: string; link: string }>(),
   calls: [] as unknown[][],
 };
 
@@ -86,6 +87,13 @@ mock.module("../moderation/repo", () => ({
     authors: new Map(state.author ? [[state.author.id, state.author]] : []),
   }),
   snapshotOf: () => state.snapshot,
+  pagesOf: async () => state.pages,
+}));
+mock.module("./catalogue", () => ({
+  mergeItems: async (...args: unknown[]) => {
+    state.calls.push(["merge", ...args]);
+    return {};
+  },
 }));
 mock.module("../dm/groups.repo", () => ({
   removed: async (...args: unknown[]) => {
@@ -138,6 +146,10 @@ mock.module("./reports.repo", () => ({
     state.calls.push(["resolve", ...args]);
     return state.resolved;
   },
+  closeMerged: async (...args: unknown[]) => {
+    state.calls.push(["closeMerged", ...args]);
+    return 2;
+  },
 }));
 
 const { router } = await import("./reports");
@@ -172,6 +184,7 @@ beforeEach(() => {
   state.dismissed = 0;
   state.resolved = 0;
   state.configured = [];
+  state.pages = new Map();
   state.calls = [];
 });
 
@@ -325,6 +338,57 @@ test("resolving validates the report state, action and existence", async () => {
   expect(closed.status).toBe(400);
   expect(await closed.json()).toEqual({ error: "That report is already resolved" });
   expect(state.calls.some((call) => call[0] === "resolve")).toBe(false);
+});
+
+const duplicateReport = () => ({ ...report(), targetType: "artist", targetId: 12, reason: "duplicate" });
+const duplicateSnapshot = {
+  text: "Glass Harbour",
+  whole: true,
+  where: "Glass Harbour",
+  duplicateId: 13,
+  duplicateName: "Old Name",
+};
+
+test("a duplicate report names the other artist, live or from its snapshot", async () => {
+  state.rows = [duplicateReport()];
+  state.snapshot = duplicateSnapshot;
+  state.pages = new Map([["artist:13", { label: "Glass Harbor", link: "/music/Glass+Harbor" }]]);
+  const live = await (await request("/api/admin/reports")).json();
+  expect(live.items[0].duplicate).toEqual({ name: "Glass Harbor", link: "/music/Glass+Harbor" });
+
+  state.pages = new Map();
+  const gone = await (await request("/api/admin/reports")).json();
+  expect(gone.items[0].duplicate).toEqual({ name: "Old Name", link: null });
+});
+
+test("merging a duplicate report merges the artists either way and closes reports on both", async () => {
+  state.found = duplicateReport();
+  state.snapshot = duplicateSnapshot;
+
+  const kept = await request("/api/admin/reports/20", "POST", {
+    action: "merge",
+    keep: "duplicate",
+    note: "same band",
+  });
+  expect(await kept.json()).toEqual({ ok: true, closed: 2 });
+  expect(state.calls).toContainEqual(["merge", admin, "artist", 12, 13, "same band"]);
+  expect(state.calls).toContainEqual(["closeMerged", admin.id, [12, 13], "same band"]);
+
+  state.calls = [];
+  await request("/api/admin/reports/20", "POST", { action: "merge", keep: "reported" });
+  expect(state.calls).toContainEqual(["merge", admin, "artist", 13, 12, "From report #20"]);
+});
+
+test("only admins merge, and only from a duplicate report", async () => {
+  state.found = report();
+  state.snapshot = duplicateSnapshot;
+  expect((await request("/api/admin/reports/20", "POST", { action: "merge" })).status).toBe(400);
+
+  state.found = duplicateReport();
+  state.user = moderator;
+  state.actor = moderator;
+  expect((await request("/api/admin/reports/20", "POST", { action: "merge" })).status).toBe(403);
+  expect(state.calls.some((call) => call[0] === "merge")).toBe(false);
 });
 
 test("members cannot use the report queue", async () => {
