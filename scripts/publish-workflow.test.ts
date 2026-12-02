@@ -63,7 +63,7 @@ test("the browser suite uses preinstalled Chromium and requires test results", a
   expect(browser.container).toBe(`mcr.microsoft.com/playwright:v${devDependencies["@playwright/test"]}-noble`);
   expect(browser.steps?.some((step) => step.run?.includes("install --with-deps"))).toBe(false);
   const tests = browser.steps?.find((step) => step.id === "tests");
-  expect(tests?.run).toContain("playwright/cli.js test");
+  expect(tests?.run).toContain("node e2e/node_modules/@playwright/test/cli.js test");
   expect(tests?.run).toContain("test -s junit.xml");
   expect(tests?.run).toContain("grep -q '<testcase ' junit.xml");
 });

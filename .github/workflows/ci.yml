@@ -531,9 +531,11 @@ jobs:
       - run: bun install --cwd e2e --frozen-lockfile
         timeout-minutes: 3
       - run: |
-          bun e2e/node_modules/playwright/cli.js test --config e2e/playwright.config.ts --reporter=line,junit
-          test -s junit.xml
-          grep -q '<testcase ' junit.xml
+          node e2e/node_modules/@playwright/test/cli.js test --config e2e/playwright.config.ts --reporter=line,junit
+          if ! test -s junit.xml || ! grep -q '<testcase ' junit.xml; then
+            echo '::error::Playwright did not produce a JUnit report containing test cases'
+            exit 1
+          fi
         id: tests
         timeout-minutes: 8
         env:
