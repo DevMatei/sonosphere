@@ -259,7 +259,7 @@ router.post<ImageSaved>("/api/image", async (c) => {
   const type = c.q.get("type");
   if (type === "about" || type === "changelog") {
     if (type === "changelog") adminOnly(c, "changelog.manage");
-    return { image: await storeImage(c, u.id) };
+    return { image: await storeImage(c, u.id, type === "about") };
   }
   if (type === "user" || type === "banner") {
     const image = await storeImage(c, u.id, true);

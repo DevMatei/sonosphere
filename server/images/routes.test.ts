@@ -552,15 +552,15 @@ test("upload limits run before the conversion lock", async () => {
   expect(state.discarded).toHaveLength(1);
 });
 
-test("GIF uploads keep their animation but lose metadata", async () => {
+test.each(["user", "about"])("%s GIF uploads keep their animation but lose metadata", async (type) => {
   state.sniff = "gif";
   state.strip = new Uint8Array([1, 2, 3]);
 
-  const response = await request("/api/image?type=user", "POST", bytes("GIF89a"));
+  const response = await request(`/api/image?type=${type}`, "POST", bytes("GIF89a"));
 
   expect(response.status).toBe(200);
   expect(state.savedGifs).toEqual([{ data: new Uint8Array([1, 2, 3]), userId: 7 }]);
-  expect(state.userImages).toEqual([{ userId: 7, image: "saved-gif" }]);
+  expect(state.userImages).toEqual(type === "user" ? [{ userId: 7, image: "saved-gif" }] : []);
   expect(state.convertCalls).toEqual([]);
   expect(state.events).toContain("validate-gif");
 });
