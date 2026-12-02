@@ -280,9 +280,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
+          expected-sha: ${{ inputs.ref }}
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
       - name: Create isolated suite databases
@@ -386,9 +386,9 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
+          expected-sha: ${{ inputs.ref }}
 
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
@@ -426,9 +426,9 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
+          expected-sha: ${{ inputs.ref }}
 
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
@@ -465,9 +465,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
+          expected-sha: ${{ inputs.ref }}
       - run: bun install --frozen-lockfile
         timeout-minutes: 3
       - run: bun --no-env-file test --isolate --reporter=junit --reporter-outfile=junit.xml server/auth/routes.integration.test.ts server/auth/valkey.integration.test.ts
