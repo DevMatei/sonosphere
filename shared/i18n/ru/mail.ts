@@ -120,4 +120,11 @@ export default {
   readIt: "Прочитать",
   pageReply: "{who} ответил на ваше сообщение на {title}",
   pageReplyBySomeone: "Кто-то ответил на ваш пост в {title}",
+  eventChanged: "{title} был обновлен.",
+  eventCancelled: "{title} был отменен.",
+  eventScheduleChange: "Дата и время: от {before} до {after}.",
+  eventLocationChange: "Местоположение: от {before} до {after}.",
+  eventLocationUnknown: "Неизвестное местоположение",
+  seeEvent: "Посмотреть событие",
+  seeEvents: "Просмотр событий",
 } satisfies Translation<typeof en>;

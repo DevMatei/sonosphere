@@ -16,4 +16,18 @@ export default {
   yearAgoBlurb: "Geçen yıl bu zamanlarda en çok dinlediklerin",
   lovedTitle: "Sevilen parçalar",
   lovedBlurb: "En son sevdiğin 50 parça",
+  csvImport: "CSV'yi içe aktar",
+  csvExport: "CSV'yi dışa aktar",
+  csvFile: "Oynatma listesi CSV dosyası",
+  csvTooLarge: "1 MB'tan büyük olmayan bir CSV dosyası seçin.",
+  csvFormat:
+    "Sanatçı ve parça sütunlarını içeren bir CSV kullanın. Yalnızca katalogda bulunan parçalar içe aktarılabilir.",
+  csvPreview: "Maçların önizlemesi",
+  csvPreviewSummary: "{matched} eşleşti · {unmatched} eşleşmedi",
+  csvMatched: "Eşleşen parçalar",
+  csvUnmatched: "Eşleşmeyen satırlar (atlandı)",
+  csvRow: "Satır {row}: {artist} / {track}",
+  csvMissingValue: "Eksik",
+  saveCopy: "Bir kopyasını kaydet",
+  copiedFrom: "{playlist}'den {owner} tarafından kopyalanmıştır",
 } satisfies Translation<typeof en>;

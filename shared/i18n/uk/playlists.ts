@@ -16,4 +16,18 @@ export default {
   yearAgoBlurb: "Що ти найбільше слухав приблизно в цей час торік",
   lovedTitle: "Вподобані треки",
   lovedBlurb: "50 треків, які ти вподобав нещодавно",
+  csvImport: "Імпорт CSV",
+  csvExport: "Експорт CSV",
+  csvFile: "CSV-файл списку відтворення",
+  csvTooLarge: "Виберіть файл CSV розміром не більше 1 МБ.",
+  csvFormat:
+    "Використовуйте CSV зі стовпцями виконавця та композиції. Можна імпортувати лише треки, які вже є в каталозі.",
+  csvPreview: "Попередній перегляд матчів",
+  csvPreviewSummary: "{matched} відповідає · {unmatched} не відповідає",
+  csvMatched: "Зібрані треки",
+  csvUnmatched: "Невідповідні рядки (пропущено)",
+  csvRow: "Ряд {row}: {artist} / {track}",
+  csvMissingValue: "Пропав безвісти",
+  saveCopy: "Зберегти копію",
+  copiedFrom: "Скопійовано з {playlist} на {owner}",
 } satisfies Translation<typeof en>;

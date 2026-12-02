@@ -54,4 +54,13 @@ export default {
   saveChanges: "حفظ التغييرات",
   onlyCreatorEdit: "لا يمكن تعديل هذا الحدث إلا لمن أنشأه.",
   editAnEvent: "تعديل الحدث",
+  choosePlace: "اختر المدينة أو الدولة",
+  downloadCalendar: "تنزيل حدث التقويم",
+  attendingCalendar: "تقويم الحضور الخاص بي",
+  calendarHelp:
+    'اشترك في الأحداث التي قمت بوضع علامة "Going" عليها. يمكن لأي شخص لديه الرابط قراءة هذا التقويم. انسخ الرابط الآن؛ يؤدي استبدالها أو إبطالها إلى إيقاف تحديث الاشتراكات الحالية.',
+  calendarUrl: "رابط التقويم الخاص",
+  createCalendar: "إنشاء رابط خاص",
+  replaceCalendar: "استبدال الرابط الخاص",
+  revokeCalendar: "إلغاء الارتباط الخاص",
 } satisfies Translation<typeof en>;

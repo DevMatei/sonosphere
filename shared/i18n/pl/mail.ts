@@ -120,4 +120,11 @@ export default {
   readIt: "Przeczytaj",
   pageReply: "{who} odpowiedział na Twój post na {title}",
   pageReplyBySomeone: "Ktoś odpowiedział na Twój post na {title}",
+  eventChanged: "{title} zostało zaktualizowane.",
+  eventCancelled: "{title} został anulowany.",
+  eventScheduleChange: "Data i godzina: {before} do {after}.",
+  eventLocationChange: "Lokalizacja: {before} do {after}.",
+  eventLocationUnknown: "Nieznana lokalizacja",
+  seeEvent: "Zobacz wydarzenie",
+  seeEvents: "Przeglądaj wydarzenia",
 } satisfies Translation<typeof en>;

@@ -106,4 +106,11 @@ export default {
   readIt: "Baca",
   pageReply: "{who} membalas postingan Anda di {title}",
   pageReplyBySomeone: "Seseorang telah membalas postingan Anda di {title}",
+  eventChanged: "{title} telah diperbarui.",
+  eventCancelled: "{title} dibatalkan.",
+  eventScheduleChange: "Tanggal dan waktu: {before} hingga {after}.",
+  eventLocationChange: "Lokasi: {before} hingga {after}.",
+  eventLocationUnknown: "Lokasi tidak diketahui",
+  seeEvent: "Lihat acaranya",
+  seeEvents: "Jelajahi acara",
 } satisfies Translation<typeof en>;

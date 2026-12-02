@@ -54,4 +54,13 @@ export default {
   saveChanges: "שמור שינויים",
   onlyCreatorEdit: "רק היוצר יכול לערוך את האירוע הזה.",
   editAnEvent: "ערוך אירוע",
+  choosePlace: "בחר עיר או מדינה",
+  downloadCalendar: "הורד אירוע לוח שנה",
+  attendingCalendar: "לוח השנה המשתתף שלי",
+  calendarHelp:
+    "הירשמו לאירועים שסימנתם הולכים. כל מי שיש לו את הקישור יכול לקרוא את לוח השנה הזה. העתק את הקישור עכשיו; החלפה או ביטול שלו מונעת את עדכון המנויים הקיימים.",
+  calendarUrl: "קישור פרטי ליומן",
+  createCalendar: "צור קישור פרטי",
+  replaceCalendar: "החלף קישור פרטי",
+  revokeCalendar: "בטל קישור פרטי",
 } satisfies Translation<typeof en>;

@@ -107,4 +107,11 @@ export default {
   readIt: "Läs det",
   pageReply: "{who} svarade på ditt inlägg på {title}",
   pageReplyBySomeone: "Någon har svarat på ditt inlägg på {title}",
+  eventChanged: "{title} har uppdaterats.",
+  eventCancelled: "{title} avbröts.",
+  eventScheduleChange: "Datum och tid: {before} till {after}.",
+  eventLocationChange: "Plats: {before} till {after}.",
+  eventLocationUnknown: "Okänd plats",
+  seeEvent: "Se händelsen",
+  seeEvents: "Bläddra bland evenemang",
 } satisfies Translation<typeof en>;

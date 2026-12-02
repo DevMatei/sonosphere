@@ -92,4 +92,11 @@ export default {
   readIt: "去看看",
   pageReply: "{who} 回复了您在 {title} 上的帖子",
   pageReplyBySomeone: "有人在 {title} 上回复了你的帖子",
+  eventChanged: "{title} 已更新。",
+  eventCancelled: "{title} 已取消。",
+  eventScheduleChange: "日期和时间：{before}至{after}。",
+  eventLocationChange: "位置：{before}至{after}。",
+  eventLocationUnknown: "位置未知",
+  seeEvent: "查看活动",
+  seeEvents: "浏览事件",
 } satisfies Translation<typeof en>;

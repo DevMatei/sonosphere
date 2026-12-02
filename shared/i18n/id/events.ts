@@ -54,4 +54,13 @@ export default {
   saveChanges: "Simpan perubahan",
   onlyCreatorEdit: "Hanya pembuat acara yang dapat mengedit acara ini.",
   editAnEvent: "Edit acara",
+  choosePlace: "Pilih kota atau negara",
+  downloadCalendar: "Unduh acara kalender",
+  attendingCalendar: "Kalender kehadiranku",
+  calendarHelp:
+    "Berlangganan ke acara yang Anda tandai Akan Hadir. Siapa pun yang memiliki tautan dapat membaca kalender ini. Salin tautannya sekarang; mengganti atau mencabutnya menghentikan pembaruan langganan yang ada.",
+  calendarUrl: "Tautan kalender pribadi",
+  createCalendar: "Buat tautan pribadi",
+  replaceCalendar: "Ganti tautan pribadi",
+  revokeCalendar: "Cabut tautan pribadi",
 } satisfies Translation<typeof en>;

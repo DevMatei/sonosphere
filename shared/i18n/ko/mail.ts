@@ -101,4 +101,11 @@ export default {
   readIt: "읽기",
   pageReply: "{who}가 {title}에 올린 귀하의 게시글에 답글을 달았습니다.",
   pageReplyBySomeone: "누군가 {title}에 올라온 귀하의 게시물에 댓글을 달았습니다.",
+  eventChanged: "{title}가 업데이트되었습니다.",
+  eventCancelled: "{title}가 취소되었습니다.",
+  eventScheduleChange: "날짜 및 시간: {before} ~ {after}.",
+  eventLocationChange: "위치: {before} ~ {after}.",
+  eventLocationUnknown: "위치를 알 수 없음",
+  seeEvent: "이벤트 보기",
+  seeEvents: "이벤트 검색",
 } satisfies Translation<typeof en>;

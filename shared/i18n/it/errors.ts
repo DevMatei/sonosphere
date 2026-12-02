@@ -397,4 +397,24 @@ export default {
   protectedAccess: "In questa sede non è possibile rimuovere la proprietà protetta e i ruoli predefiniti.",
   accessEscalation:
     "Non è possibile concedere o modificare diritti di accesso che vadano oltre le proprie autorizzazioni.",
+  invalidContributionLimit: "Inserire un numero intero compreso tra {min} e {max} per il limite orario.",
+  invalidComparisonDates: "Scegli intervalli di date validi che terminano oggi o prima.",
+  invalidMessageSearch: "Ricerca messaggio non valida.",
+  invalidRelayMirror: "Richiesta mirror relè non valida.",
+  relayMirrorUnavailable: "Questo batch non è più disponibile per riprovare.",
+  invalidExportDate: "Immettere una data valida nel formato AAAA-MM-GG.",
+  invalidExportDateRange: "La data di inizio deve essere uguale o precedente alla data di fine.",
+  invalidSessionLabel: "Immettere un'etichetta fino a 60 caratteri",
+  invalidInboxFilter: "Filtro posta in arrivo non valido",
+  scrobbleEditConflict: "Questo scrobble è cambiato. Aggiorna la pagina e riprova.",
+  scrobbleUndoUnavailable: "Questa modifica dello scrobble non può più essere annullata.",
+  scrobbleUndoConflict:
+    "L'annullamento potrebbe entrare in conflitto con le modifiche successive apportate agli scrobble.",
+  pickTheOtherArtist: "Scegli l'altro artista",
+  wikiRestoreVersionRequired: "Scegli una versione wiki valida da ripristinare",
+  playlistCsvInvalid: "Scegli un CSV con colonne di artista e traccia e almeno una riga di traccia.",
+  playlistCsvTooLarge: "Scegli un file CSV non più grande di 1 MB.",
+  playlistCsvNoMatches: "L'importazione necessita di almeno una traccia corrispondente.",
+  playlistCsvMatchesChanged:
+    "Alcune corrispondenze non sono più disponibili. Visualizza nuovamente l'anteprima del CSV.",
 } satisfies Translation<typeof en>;

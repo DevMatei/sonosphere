@@ -126,4 +126,11 @@ export default {
   readIt: "اقرأها",
   pageReply: "{who} رد على منشورك على {title}",
   pageReplyBySomeone: "رد أحدهم على منشورك على {title}",
+  eventChanged: "تم تحديث {title}.",
+  eventCancelled: "تم إلغاء {title}.",
+  eventScheduleChange: "التاريخ والوقت: {before} إلى {after}.",
+  eventLocationChange: "الموقع: {before} إلى {after}.",
+  eventLocationUnknown: "الموقع غير معروف",
+  seeEvent: "انظر الحدث",
+  seeEvents: "تصفح الأحداث",
 } satisfies Translation<typeof en>;

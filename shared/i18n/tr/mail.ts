@@ -109,4 +109,11 @@ export default {
   readIt: "Oku",
   pageReply: "{who}, {title}'deki gönderinize yanıt verdi",
   pageReplyBySomeone: "{title}'daki gönderinize biri yanıt verdi",
+  eventChanged: "{title} güncellendi.",
+  eventCancelled: "{title} iptal edildi.",
+  eventScheduleChange: "Tarih ve saat: {before} ila {after}.",
+  eventLocationChange: "Konum: {before}'den {after}'ye.",
+  eventLocationUnknown: "Bilinmeyen konum",
+  seeEvent: "Etkinliği görün",
+  seeEvents: "Etkinliklere göz atın",
 } satisfies Translation<typeof en>;

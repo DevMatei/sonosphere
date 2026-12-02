@@ -442,4 +442,10 @@ export default {
   exportScrobbleFiltersHint:
     "전체 기록을 내보내려면 필터 항목을 비워 두세요. 날짜는 시작일과 종료일을 모두 포함하며 UTC를 기준으로 합니다.",
   exportTo: "종료일",
+  exportFrom: "시작일",
+  exportArtist: "정확한 아티스트 이름",
+  exportInvalidDate: "유효한 날짜를 YYYY-MM-DD 형식으로 입력하세요.",
+  exportInvalidDateRange: "시작 날짜는 종료 날짜 또는 그 이전이어야 합니다.",
+  exportAccountArchive: "계정 아카이브 내보내기",
+  exportAccountArchiveHint: "저널, 재생 목록, 태그 및 프로필 설정을 JSON으로 다운로드하세요.",
 } satisfies Translation<typeof en>;

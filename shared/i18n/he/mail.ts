@@ -109,4 +109,11 @@ export default {
   readIt: "לקריאה",
   pageReply: "{who} הגיב להודעה שלך ב-{title}",
   pageReplyBySomeone: "מישהו הגיב להודעה שלך ב-{title}",
+  eventChanged: "{title} עודכן.",
+  eventCancelled: "{title} בוטל.",
+  eventScheduleChange: "תאריך ושעה: {before} עד {after}.",
+  eventLocationChange: "מיקום: {before} עד {after}.",
+  eventLocationUnknown: "מיקום לא ידוע",
+  seeEvent: "ראה את האירוע",
+  seeEvents: "עיין באירועים",
 } satisfies Translation<typeof en>;

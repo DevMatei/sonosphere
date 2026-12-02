@@ -119,4 +119,11 @@ export default {
   readIt: "Прочитати",
   pageReply: "{who} відповів на ваш допис на {title}",
   pageReplyBySomeone: "Хтось відповів на ваш допис у {title}",
+  eventChanged: "{title} оновлено.",
+  eventCancelled: "{title} скасовано.",
+  eventScheduleChange: "Дата та час: {before} до {after}.",
+  eventLocationChange: "Розташування: {before} до {after}.",
+  eventLocationUnknown: "Невідоме місцезнаходження",
+  seeEvent: "Дивіться подію",
+  seeEvents: "Перегляд подій",
 } satisfies Translation<typeof en>;

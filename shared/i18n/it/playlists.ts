@@ -16,4 +16,18 @@ export default {
   yearAgoBlurb: "Cosa ascoltavi di più in questo periodo l'anno scorso",
   lovedTitle: "Brani preferiti",
   lovedBlurb: "Gli ultimi 50 brani che hai aggiunto ai preferiti",
+  csvImport: "Importa CSV",
+  csvExport: "Esporta CSV",
+  csvFile: "File CSV della playlist",
+  csvTooLarge: "Scegliere un file CSV non più grande di 1 MB.",
+  csvFormat:
+    "Utilizza un CSV con le colonne dell'artista e della traccia. È possibile importare solo i brani già presenti nel catalogo.",
+  csvPreview: "Anteprima delle corrispondenze",
+  csvPreviewSummary: "{matched} corrispondente · {unmatched} non corrispondente",
+  csvMatched: "Tracce abbinate",
+  csvUnmatched: "Righe non corrispondenti (saltate)",
+  csvRow: "Riga {row}: {artist} / {track}",
+  csvMissingValue: "Mancante",
+  saveCopy: "Salvare una copia",
+  copiedFrom: "Copiato da {playlist} da {owner}",
 } satisfies Translation<typeof en>;

@@ -54,4 +54,13 @@ export default {
   saveChanges: "保存更改",
   onlyCreatorEdit: "只有创建者才能编辑此活动。",
   editAnEvent: "编辑活动",
+  choosePlace: "选择城市或国家",
+  downloadCalendar: "下载日历事件",
+  attendingCalendar: "我的出席日历",
+  calendarHelp:
+    "订阅您标记为“进行”的活动。知道链接的任何人都可以阅读此日历。立即复制链接；替换或撤销它会阻止现有订阅的更新。",
+  calendarUrl: "私人日历链接",
+  createCalendar: "创建私人链接",
+  replaceCalendar: "替换私人链接",
+  revokeCalendar: "撤销私人链接",
 } satisfies Translation<typeof en>;

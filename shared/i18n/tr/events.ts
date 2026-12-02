@@ -54,4 +54,13 @@ export default {
   saveChanges: "Değişiklikleri kaydet",
   onlyCreatorEdit: "Bu etkinliği yalnızca oluşturucu düzenleyebilir.",
   editAnEvent: "Etkinliği düzenle",
+  choosePlace: "Bir şehir veya ülke seçin",
+  downloadCalendar: "Takvim etkinliğini indir",
+  attendingCalendar: "Katılım takvimim",
+  calendarHelp:
+    "Devam Ediyor olarak işaretlediğiniz etkinliklere abone olun. Bağlantıya sahip olan herkes bu takvimi okuyabilir. Bağlantıyı şimdi kopyalayın; değiştirilmesi veya iptal edilmesi mevcut aboneliklerin güncellenmesini durdurur.",
+  calendarUrl: "Özel takvim bağlantısı",
+  createCalendar: "Özel bağlantı oluştur",
+  replaceCalendar: "Özel bağlantıyı değiştir",
+  revokeCalendar: "Özel bağlantıyı iptal et",
 } satisfies Translation<typeof en>;

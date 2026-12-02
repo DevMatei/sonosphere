@@ -54,4 +54,13 @@ export default {
   saveChanges: "Spara ändringarna",
   onlyCreatorEdit: "Endast skaparen kan redigera detta evenemang.",
   editAnEvent: "Redigera evenemang",
+  choosePlace: "Välj en stad eller ett land",
+  downloadCalendar: "Ladda ner kalenderhändelse",
+  attendingCalendar: "Min besökskalender",
+  calendarHelp:
+    "Prenumerera på evenemang som du har markerat pågår. Alla som har länken kan läsa denna kalender. Kopiera länken nu; om du ersätter eller återkallar den stoppas befintliga prenumerationer från att uppdateras.",
+  calendarUrl: "Privat kalenderlänk",
+  createCalendar: "Skapa privat länk",
+  replaceCalendar: "Ersätt privat länk",
+  revokeCalendar: "Återkalla privat länk",
 } satisfies Translation<typeof en>;

@@ -16,4 +16,18 @@ export default {
   yearAgoBlurb: "Что у тебя играло чаще всего примерно в это время год назад",
   lovedTitle: "Любимые треки",
   lovedBlurb: "50 треков, недавно отмеченных как любимые",
+  csvImport: "Импортировать CSV",
+  csvExport: "Экспорт в CSV",
+  csvFile: "CSV-файл списка воспроизведения",
+  csvTooLarge: "Выберите файл CSV размером не более 1 МБ.",
+  csvFormat:
+    "Используйте CSV-файл со столбцами «Исполнитель» и «Дорожка». Only tracks already in the catalog can be imported.",
+  csvPreview: "Предварительный просмотр совпадений",
+  csvPreviewSummary: "{matched} соответствует · {unmatched} не соответствует",
+  csvMatched: "Совпадающие треки",
+  csvUnmatched: "Несовпадающие строки (пропущены)",
+  csvRow: "Строка {row}: {artist}/{track}",
+  csvMissingValue: "Отсутствует",
+  saveCopy: "Сохранить копию",
+  copiedFrom: "Скопировано из {playlist} автором {owner}.",
 } satisfies Translation<typeof en>;
