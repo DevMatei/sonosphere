@@ -410,4 +410,6 @@ export default {
   playlistCsvTooLarge: "Виберіть файл CSV розміром не більше 1 МБ.",
   playlistCsvNoMatches: "Для імпорту потрібна принаймні одна відповідна доріжка.",
   playlistCsvMatchesChanged: "Деякі збіги більше недоступні. Перегляньте файл CSV ще раз.",
+  rolePermissionsRequired:
+    "У вашому обліковому записі відсутні такі права доступу для поточної або запропонованої ролі: {permissions}. Попросіть власника сайту зберегти цю роль.",
 } satisfies Translation<typeof en>;

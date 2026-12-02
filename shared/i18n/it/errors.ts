@@ -417,4 +417,6 @@ export default {
   playlistCsvNoMatches: "L'importazione necessita di almeno una traccia corrispondente.",
   playlistCsvMatchesChanged:
     "Alcune corrispondenze non sono più disponibili. Visualizza nuovamente l'anteprima del CSV.",
+  rolePermissionsRequired:
+    "Il tuo account non dispone di queste autorizzazioni per il ruolo attuale o proposto: {permissions}. Chiedi a un proprietario del sito di salvare questo ruolo.",
 } satisfies Translation<typeof en>;

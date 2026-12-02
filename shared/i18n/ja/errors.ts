@@ -416,4 +416,6 @@ export default {
   playlistCsvTooLarge: "1 MB以下のCSVファイルを選択してください。",
   playlistCsvNoMatches: "インポートするには、少なくとも1つの一致するトラックが必要です。",
   playlistCsvMatchesChanged: "一部の試合は利用できなくなっています。CSVをもう一度プレビューしてください。",
+  rolePermissionsRequired:
+    "現在のロールまたは提案されているロール {permissions} において、このアカウントにはこれらの権限がありません。サイト所有者に、このロールを保存するよう依頼してください。",
 } satisfies Translation<typeof en>;

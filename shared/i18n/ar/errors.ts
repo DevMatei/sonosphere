@@ -409,4 +409,6 @@ export default {
   playlistCsvTooLarge: "اختر ملف CSV لا يزيد حجمه عن 1 ميجابايت.",
   playlistCsvNoMatches: "يحتاج الاستيراد إلى مسار مطابق واحد على الأقل.",
   playlistCsvMatchesChanged: "بعض التطابقات لم تعد متوفرة. قم بمعاينة ملف CSV مرة أخرى.",
+  rolePermissionsRequired:
+    "يفتقر حسابك إلى هذه الأذونات في الدور الحالي أو المقترح: {permissions}. اطلب من مالك الموقع حفظ هذا الدور.",
 } satisfies Translation<typeof en>;

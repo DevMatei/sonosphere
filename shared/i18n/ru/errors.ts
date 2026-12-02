@@ -412,4 +412,6 @@ export default {
   playlistCsvTooLarge: "Выберите файл CSV размером не более 1 МБ.",
   playlistCsvNoMatches: "Для импорта требуется по меньшей мере одна совпадающая дорожка.",
   playlistCsvMatchesChanged: "Некоторые совпадения больше недоступны. Просмотрите CSV еще раз.",
+  rolePermissionsRequired:
+    "Вашей учетной записи не хватает следующих прав доступа для текущей или предлагаемой роли: {permissions}. Попросите владельца сайта сохранить эту роль.",
 } satisfies Translation<typeof en>;

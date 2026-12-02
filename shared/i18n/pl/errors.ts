@@ -413,4 +413,6 @@ export default {
   playlistCsvTooLarge: "Wybierz plik CSV nie większy niż 1 MB.",
   playlistCsvNoMatches: "Import wymaga co najmniej jednej pasującej ścieżki.",
   playlistCsvMatchesChanged: "Niektóre zapałki nie są już dostępne. Ponownie wyświetl podgląd pliku CSV.",
+  rolePermissionsRequired:
+    "Twoje konto nie posiada tych uprawnień w ramach obecnej lub proponowanej roli: {permissions}. Poproś właściciela witryny o zapisanie tej roli.",
 } satisfies Translation<typeof en>;

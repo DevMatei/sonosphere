@@ -411,4 +411,6 @@ export default {
   playlistCsvTooLarge: "1 MB'tan büyük olmayan bir CSV dosyası seçin.",
   playlistCsvNoMatches: "İçe aktarma için en az bir eşleşen parça gerekiyor.",
   playlistCsvMatchesChanged: "Bazı maçlar artık mevcut değil. CSV'yi tekrar önizleyin.",
+  rolePermissionsRequired:
+    "Hesabınızda, mevcut veya önerilen {permissions} rolüne ilişkin bu izinler bulunmamaktadır. Bir site sahibinden bu rolü kaydetmesini isteyin.",
 } satisfies Translation<typeof en>;

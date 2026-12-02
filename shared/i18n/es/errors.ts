@@ -417,4 +417,6 @@ export default {
   playlistCsvTooLarge: "Elige un archivo CSV que no supere 1 MB.",
   playlistCsvNoMatches: "La importación requiere al menos una pista que coincida.",
   playlistCsvMatchesChanged: "Algunas coincidencias ya no están disponibles. Vuelve a consultar el archivo CSV.",
+  rolePermissionsRequired:
+    "Tu cuenta carece de estos permisos en el rol actual o propuesto: {permissions}. Pide al propietario del sitio que guarde este rol.",
 } satisfies Translation<typeof en>;

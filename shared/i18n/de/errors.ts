@@ -428,4 +428,6 @@ export default {
   playlistCsvNoMatches: "Für den Import ist mindestens ein passender Titel erforderlich.",
   playlistCsvMatchesChanged:
     "Einige Spiele sind nicht mehr verfügbar. Zeigen Sie die CSV-Datei erneut in der Vorschau an.",
+  rolePermissionsRequired:
+    "Deinem Konto fehlen diese Berechtigungen für die aktuelle oder vorgeschlagene Rolle: {permissions}. Bitte einen Website-Besitzer, diese Rolle zu speichern.",
 } satisfies Translation<typeof en>;

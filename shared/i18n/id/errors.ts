@@ -413,4 +413,6 @@ export default {
   playlistCsvTooLarge: "Pilih file CSV yang ukurannya tidak lebih dari 1 MB.",
   playlistCsvNoMatches: "Impor memerlukan setidaknya satu jalur yang cocok.",
   playlistCsvMatchesChanged: "Beberapa pertandingan tidak lagi tersedia. Pratinjau CSV lagi.",
+  rolePermissionsRequired:
+    "Akun Anda tidak memiliki izin-izin ini pada peran saat ini atau yang diusulkan: {permissions}. Mintalah pemilik situs untuk menyimpan peran ini.",
 } satisfies Translation<typeof en>;

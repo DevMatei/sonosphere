@@ -411,4 +411,6 @@ export default {
   playlistCsvTooLarge: "Izvēlieties CSV failu, kura izmērs nepārsniedz 1 MB.",
   playlistCsvNoMatches: "Importēšanai ir nepieciešams vismaz viens atbilstošs ieraksts.",
   playlistCsvMatchesChanged: "Daži mači vairs nav pieejami. Atkārtoti apskatiet CSV failu.",
+  rolePermissionsRequired:
+    "Jūsu kontam trūkst šādu atļauju pašreizējā vai ierosinātajā lomā: {permissions}. Lūdziet vietnes īpašnieku saglabāt šo lomu.",
 } satisfies Translation<typeof en>;

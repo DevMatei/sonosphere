@@ -420,4 +420,6 @@ export default {
   playlistCsvNoMatches: "L'importation nécessite au moins une piste correspondante.",
   playlistCsvMatchesChanged:
     "Certaines correspondances ne sont plus disponibles. Affichez à nouveau l'aperçu du fichier CSV.",
+  rolePermissionsRequired:
+    "Votre compte ne dispose pas des autorisations suivantes pour le rôle actuel ou proposé : {permissions}. Demandez à un propriétaire du site d'enregistrer ce rôle.",
 } satisfies Translation<typeof en>;

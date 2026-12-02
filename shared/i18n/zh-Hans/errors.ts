@@ -406,4 +406,5 @@ export default {
   playlistCsvTooLarge: "选择不大于 1 MB 的 CSV 文件。",
   playlistCsvNoMatches: "导入需要至少一个匹配的轨道。",
   playlistCsvMatchesChanged: "某些比赛不再可用。再次预览 CSV。",
+  rolePermissionsRequired: "您的帐户在当前或拟议的角色 {permissions} 上缺少这些权限。请联系网站所有者保存此角色。",
 } satisfies Translation<typeof en>;

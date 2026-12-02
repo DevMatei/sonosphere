@@ -412,4 +412,6 @@ export default {
   playlistCsvTooLarge: "Välj en CSV-fil som inte är större än 1 MB.",
   playlistCsvNoMatches: "Importen behöver minst ett matchande spår.",
   playlistCsvMatchesChanged: "Vissa matchningar är inte längre tillgängliga. Förhandsgranska CSV-filen igen.",
+  rolePermissionsRequired:
+    "Ditt konto saknar dessa behörigheter för den nuvarande eller föreslagna rollen: {permissions}. Be en webbplatsägare att spara den här rollen.",
 } satisfies Translation<typeof en>;

@@ -410,4 +410,6 @@ export default {
   playlistCsvTooLarge: "Escolha um arquivo CSV com no máximo 1 MB.",
   playlistCsvNoMatches: "A importação precisa de pelo menos uma faixa correspondente.",
   playlistCsvMatchesChanged: "Algumas correspondências não estão mais disponíveis. Visualize o CSV novamente.",
+  rolePermissionsRequired:
+    "Sua conta não possui essas permissões na função atual ou proposta: {permissions}. Peça a um proprietário do site para salvar essa função.",
 } satisfies Translation<typeof en>;

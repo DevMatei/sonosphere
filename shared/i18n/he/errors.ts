@@ -409,4 +409,6 @@ export default {
   playlistCsvTooLarge: "בחר קובץ CSV לא גדול מ-1 MB.",
   playlistCsvNoMatches: "הייבוא ​​צריך לפחות מסלול תואם אחד.",
   playlistCsvMatchesChanged: "חלק מההתאמות אינן זמינות יותר. הצג שוב את ה-CSV בתצוגה מקדימה.",
+  rolePermissionsRequired:
+    "בחשבונך חסרות ההרשאות הבאות בתפקיד הנוכחי או המוצע: {permissions}. בקש מבעל האתר לשמור תפקיד זה.",
 } satisfies Translation<typeof en>;

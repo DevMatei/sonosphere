@@ -409,4 +409,6 @@ export default {
   playlistCsvTooLarge: "크기가 1MB 이하인 CSV 파일을 선택하십시오.",
   playlistCsvNoMatches: "가져오기 작업에는 일치하는 트랙이 적어도 하나 있어야 합니다.",
   playlistCsvMatchesChanged: "일부 경기는 더 이상 확인할 수 없습니다. CSV를 다시 미리 보세요.",
+  rolePermissionsRequired:
+    "현재 또는 제안된 역할 {permissions}에 대해 귀하의 계정에 해당 권한이 없습니다. 사이트 소유자에게 이 역할을 저장해 달라고 요청하세요.",
 } satisfies Translation<typeof en>;

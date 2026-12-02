@@ -413,4 +413,6 @@ export default {
   playlistCsvTooLarge: "Alegeți un fișier CSV cu o dimensiune de cel mult 1 MB.",
   playlistCsvNoMatches: "Importul necesită cel puțin o piesă corespunzătoare.",
   playlistCsvMatchesChanged: "Unele meciuri nu mai sunt disponibile. Previzualizați din nou fișierul CSV.",
+  rolePermissionsRequired:
+    "Contul dumneavoastră nu dispune de aceste permisiuni pentru rolul actual sau cel propus: {permissions}. Solicitați unui proprietar al site-ului să salveze acest rol.",
 } satisfies Translation<typeof en>;
