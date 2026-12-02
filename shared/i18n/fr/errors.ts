@@ -399,4 +399,25 @@ export default {
   protectedAccess: "Les droits de propriété protégés et les rôles intégrés ne peuvent pas être supprimés ici.",
   accessEscalation:
     "Vous ne pouvez pas accorder ou modifier des droits d'accès allant au-delà de vos propres autorisations.",
+  invalidContributionLimit: "Saisissez un nombre entier compris entre {min} et {max} pour la limite horaire.",
+  invalidComparisonDates: "Sélectionnez des plages de dates valides se terminant aujourd'hui ou avant.",
+  invalidMessageSearch: "Recherche de message non valide.",
+  invalidRelayMirror: "Demande de miroir de relais non valide.",
+  relayMirrorUnavailable: "Il n'est plus possible de relancer ce lot.",
+  invalidExportDate: "Saisissez une date valide au format AAAA-MM-JJ.",
+  invalidExportDateRange: "La date de début doit être antérieure ou égale à la date de fin.",
+  invalidSessionLabel: "Saisissez un libellé ne dépassant pas 60 caractères",
+  invalidInboxFilter: "Filtre de boîte de réception non valide",
+  scrobbleEditConflict: "Ce scrobble a été modifié. Actualisez la page et réessayez.",
+  scrobbleUndoUnavailable: "Cette modification de scrobble ne peut plus être annulée.",
+  scrobbleUndoConflict:
+    "La fonction « Annuler » entrerait en conflit avec les modifications ultérieures apportées à vos scrobbles.",
+  pickTheOtherArtist: "Choisissez l'autre artiste",
+  wikiRestoreVersionRequired: "Choisissez une version valide du wiki à restaurer",
+  playlistCsvInvalid:
+    "Choisissez un fichier CSV comportant des colonnes « Artiste » et « Titre » et contenant au moins une ligne correspondant à un titre.",
+  playlistCsvTooLarge: "Choisissez un fichier CSV dont la taille ne dépasse pas 1 Mo.",
+  playlistCsvNoMatches: "L'importation nécessite au moins une piste correspondante.",
+  playlistCsvMatchesChanged:
+    "Certaines correspondances ne sont plus disponibles. Affichez à nouveau l'aperçu du fichier CSV.",
 } satisfies Translation<typeof en>;

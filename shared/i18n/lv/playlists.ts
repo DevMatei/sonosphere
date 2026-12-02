@@ -29,4 +29,5 @@ export default {
   csvRow: "Rinda {row}: {artist} / {track}",
   csvMissingValue: "Trūkst",
   copiedFrom: "Kopēts no {playlist} — {owner}",
+  saveCopy: "Saglabāt kopiju",
 } satisfies Translation<typeof en>;

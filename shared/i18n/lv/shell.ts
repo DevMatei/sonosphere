@@ -189,8 +189,12 @@ export default {
     },
     music: {
       dismiss: "Aizvērt",
+      recFromListeningArtist: "No {artist} — mākslinieka, kura mūziku tu klausies",
+      recFromRecommendedArtist: "No ieteiktā mākslinieka {artist}: {reason}",
+      recListeningModel: "Atbilst ierakstiem jūsu klausīšanās vēsturē",
     },
     messages: {
+      browserNotificationBody: "Jums ir jauns ziņojums.",
       browserNotificationTitle: "Sonosphere",
       hudInGroup: "{name} grupā {group}",
       justYou: "Tikai tu",

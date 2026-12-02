@@ -414,4 +414,53 @@ export default {
   presenceActivityListening: "Écoute",
   presenceActivityPlaying: "Jouer",
   presenceActivityWatching: "Regarder",
+  sessionBrowserOnOs: "{browser} sur {os}",
+  signOutSessionLabel: "Se déconnecter {device}, {activity}",
+  signOutSessionTitle: "Vous souhaitez vous déconnecter de cette session ?",
+  signOutSessionBody: "Cela mettra fin à la session de {device} ({activity}).",
+  signOutOtherSessionsTitle: "Déconnecter tous les autres appareils ?",
+  signOutOtherSessionsBody:
+    "Cette opération mettra fin à toutes les autres sessions Web associées à votre compte. Cet appareil restera connecté.",
+  browserNotifications: "Notifications du navigateur",
+  browserNotificationsHint:
+    "Recevez des notifications pour les nouveaux messages sur ce navigateur lorsque Sonosphere est ouvert en arrière-plan et reste connecté. Un onglet fermé ou mis en veille ne peut pas afficher de notifications. Lorsque Sonosphere est affiché, utilisez plutôt les notifications intégrées à l'application.",
+  browserNotificationsUnsupported: "Les notifications du navigateur ne sont pas disponibles dans ce navigateur.",
+  browserNotificationsBlocked:
+    "Les notifications sont désactivées. Pour les activer, autorisez les notifications dans les paramètres du site de votre navigateur.",
+  browserNotificationsEnable: "Activer les notifications du navigateur",
+  browserNotificationsDisable: "Désactiver les notifications du navigateur",
+  browserNotificationPreviews: "Afficher les aperçus des messages",
+  browserNotificationPreviewsHint:
+    "Ajoutez le texte du message dans les alertes. Il pourrait s'afficher sur votre écran de verrouillage.",
+  emailKindEventChange: "Un événement auquel vous comptez assister ou qui vous intéresse fait l'objet de modifications",
+  badgeAuthorized: "Autorisé",
+  spotifyAuthorizedAs: "Autorisé en tant que {name}",
+  spotifyNoSyncSuccess: "Aucune vérification des parties récentes n'a encore été enregistrée.",
+  spotifyLastSyncSuccess: "Dernière vérification réussie de l'historique de jeu : {ago}.",
+  spotifyLastSyncError: "Dernière vérification des jeux récents ayant échoué : {ago}.",
+  spotifySyncIssue: "Échec de la vérification de l'historique de jeu récent",
+  spotifySyncFailed: "Impossible de vérifier les écoutes récentes sur Spotify. Veuillez réessayer plus tard.",
+  relayDeliveryTitle: "État de la livraison de ListenBrainz",
+  relayDeliveryHint:
+    "Ces lots ont été acceptés par ListenBrainz et sont en attente d'être copiés vers Sonosphere. Les lots mis en quarantaine ne font plus l'objet de nouvelles tentatives automatiques.",
+  relayDeliveryQueued: "En attente",
+  relayDeliveryRetrying: "Nouvelle tentative",
+  relayDeliveryQuarantined: "En quarantaine",
+  relayDeliveryRefresh: "Actualiser le statut",
+  appAuthorizationNote:
+    "Ces applications sont autorisées. Le fait qu'une autorisation figure dans la liste ne garantit pas que les scrobbles soient bien reçus.",
+  sessionNeverUsed: "Connecté {created}, jamais utilisé",
+  sessionLabel: "Étiquette de connexion",
+  sessionLabelOptional: "Étiquette de connexion (facultative)",
+  editSessionLabel: "Modifier l'étiquette",
+  exportScrobbleFiltersHint:
+    "Ne renseignez pas les filtres pour exporter l'intégralité de votre historique. Les dates sont incluses et exprimées en UTC.",
+  exportFrom: "Date de début",
+  exportTo: "Date de fin",
+  exportArtist: "Nom exact de l'artiste",
+  exportInvalidDate: "Saisissez une date valide au format AAAA-MM-JJ.",
+  exportInvalidDateRange: "La date de début doit être antérieure ou égale à la date de fin.",
+  exportAccountArchive: "Exporter l'historique de votre compte",
+  exportAccountArchiveHint:
+    "Téléchargez vos journaux, vos listes de lecture, vos balises et les paramètres de votre profil au format JSON.",
 } satisfies Translation<typeof en>;
