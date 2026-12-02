@@ -64,7 +64,7 @@ test("Auto-translate rebuilds only a verified catalog-only child of a published 
   const verify = publish.jobs.build.steps?.find((step) => step.name === "Verify the translation-only revision");
   expect(verify?.if).toBe("inputs.ref != ''");
   expect(verify?.run).toContain("git rev-list --parents -n 1 HEAD");
-  expect(verify?.run).toContain("shared/i18n/en");
+  expect(verify?.run).toContain("shared/i18n/*/*.ts");
   expect(publish.jobs.build.steps?.at(-2)?.if).toBe("inputs.ref == ''");
   const parent = publish.jobs.publish.steps?.at(-2);
   expect(parent?.if).toBe("inputs.ref != ''");

@@ -91,11 +91,15 @@ jobs:
         env:
           BASE_SHA: ${{ github.sha }}
         run: |
-          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE_SHA"
-          git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
-            ':(exclude,top,glob)shared/i18n/*/*.ts' \
-            || exit 1
-          git diff --quiet --no-renames "$BASE_SHA" HEAD -- shared/i18n/en
+          if [[ "$(git rev-list --parents -n 1 HEAD)" != "$(git rev-parse HEAD) $BASE_SHA" ]]; then
+            echo '::error::The sync commit must be a direct child of the triggering revision'
+            exit 1
+          fi
+          if ! git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
+            ':(exclude,top,glob)shared/i18n/*/*.ts'; then
+            echo '::error::The sync commit changes files outside the locale catalogs'
+            exit 1
+          fi
 
       - uses: ./.github/actions/setup-ci
         with:
