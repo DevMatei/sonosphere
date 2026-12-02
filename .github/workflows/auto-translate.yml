@@ -38,7 +38,7 @@ jobs:
       - run: bun run scripts/translate.ts
         id: generate
         continue-on-error: true
-        timeout-minutes: 7
+        timeout-minutes: 2
         env:
           TOKEN: ${{ secrets.DEEPL_TOKEN }}
 

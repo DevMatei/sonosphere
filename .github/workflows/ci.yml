@@ -517,6 +517,9 @@ jobs:
           apt-get -o Acquire::Retries=2 install -y --no-install-recommends unzip
         timeout-minutes: 2
 
+      - name: Trust the mounted checkout for Bun install
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5

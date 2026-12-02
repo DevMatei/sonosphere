@@ -39,7 +39,8 @@ const TARGET: Record<Exclude<Locale, "en">, string> = {
 const CONCURRENCY = 3;
 const RETRIES = 3;
 const ATTEMPT_TIMEOUT_MS = 20_000;
-const RUN_TIMEOUT_MS = 5 * 60_000;
+const RUN_TIMEOUT_MS = 60_000;
+const MAX_UNAVAILABLE_STREAK = 3;
 const unavailable = new AbortController();
 let unavailableStreak = 0;
 
@@ -68,8 +69,10 @@ async function translate(text: string, target: string): Promise<string> {
       });
       // Long runs see the odd 503; only a streak of them means the service is down.
       if (res.status === 503) {
-        if (++unavailableStreak >= 10) {
-          unavailable.abort(new Error("Translation service returned HTTP 503 ten times in a row"));
+        if (++unavailableStreak >= MAX_UNAVAILABLE_STREAK) {
+          unavailable.abort(
+            new Error(`Translation service returned HTTP 503 ${MAX_UNAVAILABLE_STREAK} times in a row`)
+          );
         }
         unavailable.signal.throwIfAborted();
         await Bun.sleep(2000 * (attempt + 1));
@@ -224,7 +227,7 @@ async function main() {
     }
   }
   const deadline = setTimeout(
-    () => unavailable.abort(new Error("Translation exceeded its five-minute budget")),
+    () => unavailable.abort(new Error("Translation exceeded its one-minute budget")),
     RUN_TIMEOUT_MS
   );
   try {
