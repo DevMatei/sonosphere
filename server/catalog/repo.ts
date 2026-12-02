@@ -1,4 +1,5 @@
 import { lovedBy } from "../listening/loved";
+import { chartEligible } from "../listening/ranking";
 import {
   and,
   asc,
@@ -850,9 +851,9 @@ export const albumAggregates = (artistId: number): AlbumAggregates => ({
 });
 const albumCard = { id: albums.id, title: albums.title, image: albums.imageId };
 
-/** Those who hide their listening are left out. */
+/** Only eligible listeners who make their listening public are ranked. */
 export async function topListeners(kind: "artist" | "album" | "track", id: number, limit: number): Promise<Listener[]> {
-  const open = openListener();
+  const open = and(openListener(), chartEligible());
   if (kind === "artist") {
     return withCosmetics(
       await db

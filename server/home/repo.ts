@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/bun";
 import { withLoved } from "../listening/loved";
+import { chartEligible } from "../listening/ranking";
 import { and, count, countDistinct, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { trackImage } from "../catalog/art";
 import { db } from "../db/client";
@@ -143,7 +144,7 @@ export async function siteTotals(): Promise<SiteTotals> {
 
 const LEADERS = 5;
 const LEADER_ROWS = 500;
-const ranked = and(openListener(), eq(users.suspended, false));
+const ranked = () => and(openListener(), chartEligible());
 // Tracks of unknown length count as three and a half minutes, as in listening reports.
 const length = sql`CASE WHEN ${tracks.duration} > 0 THEN ${tracks.duration} ELSE 210 END`;
 
@@ -175,7 +176,7 @@ function perListener(from: number) {
     .select({
       userId: userTracks.userId,
       plays: sql<number>`SUM(${userTracks.plays})`.mapWith(Number).as("plays"),
-      seconds: sql<number>`SUM(${userTracks.plays} * ${length})`.mapWith(Number).as("seconds"),
+      seconds: sql<number>`SUM(${userTracks.plays}::bigint * ${length})`.mapWith(Number).as("seconds"),
     })
     .from(userTracks)
     .innerJoin(tracks, eq(tracks.id, userTracks.trackId))
@@ -196,7 +197,7 @@ function perListener(from: number) {
 type Metric = "seconds" | "plays" | "artists";
 type Listener = Omit<ListenerEntry, "value">;
 
-// Totals cover every listener; only open listeners are ranked.
+// Private listening contributes to aggregate totals but never to named rankings.
 async function listenerStandings(from: number) {
   const t = perListener(from);
   // PostgreSQL materializes this multiply referenced CTE, sharing the tally scan across all three rankings.
@@ -207,10 +208,11 @@ async function listenerStandings(from: number) {
         seconds: t.seconds,
         plays: t.plays,
         artists: t.artists,
-        open: sql<boolean>`${ranked}`.as("open"),
+        open: sql<boolean>`${openListener()}`.as("open"),
       })
       .from(t)
       .innerJoin(users, eq(users.id, t.userId))
+      .where(chartEligible())
   );
   const rankedRows = (metric: Metric) =>
     db
@@ -255,7 +257,7 @@ async function loveBoard(from: number): Promise<Leader[]> {
       .select({ ...publicCols, value: loves })
       .from(lovedTracks)
       .innerJoin(users, eq(users.id, lovedTracks.userId))
-      .where(and(ranked, gte(lovedTracks.createdAt, from)))
+      .where(and(ranked(), gte(lovedTracks.createdAt, from)))
       .groupBy(users.id)
       .orderBy(desc(loves), users.id)
       .limit(LEADER_ROWS)
@@ -270,7 +272,7 @@ async function devotedBoard(from: number, userIds?: number[]): Promise<FanEntry[
         .select({ userId: scrobbles.userId, artistId: scrobbles.artistId, n: count().as("n") })
         .from(scrobbles)
         .innerJoin(users, eq(users.id, scrobbles.userId))
-        .where(and(ranked, gte(scrobbles.playedAt, from), inArray(scrobbles.userId, userIds ?? [])))
+        .where(and(ranked(), gte(scrobbles.playedAt, from), inArray(scrobbles.userId, userIds ?? [])))
         .groupBy(scrobbles.userId, scrobbles.artistId)
         .as("p")
     : db
@@ -281,7 +283,7 @@ async function devotedBoard(from: number, userIds?: number[]): Promise<FanEntry[
         })
         .from(userArtists)
         .innerJoin(users, eq(users.id, userArtists.userId))
-        .where(ranked)
+        .where(ranked())
         .as("p");
   const best = db
     .selectDistinctOn([pairs.userId], {
@@ -402,7 +404,7 @@ async function buildStandings(period: LeaderPeriod, key: string): Promise<Standi
 }
 
 async function loadStandings(period: LeaderPeriod): Promise<Standings | null> {
-  const key = `leaderboards:v2:${period}`;
+  const key = `leaderboards:v3:${period}`;
   const cached = await getJson<Standings>(key);
   if (cached) return cached;
 

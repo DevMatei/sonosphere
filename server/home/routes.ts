@@ -31,7 +31,7 @@ export const router = new Router();
 const WEEK = 7 * 86400;
 const playedAt = (f: FriendActivity) => ("playedAt" in f.track ? f.track.playedAt : 0);
 
-const BUSY_KEY = "home:week-listeners";
+const BUSY_KEY = "home:week-listeners:v2";
 const BUSY_FOR = 120_000;
 let counting: Promise<number> | undefined;
 
@@ -40,7 +40,7 @@ function weekListeners(): Promise<number> {
     counting = (async () => {
       const cached = await getJson<number>(BUSY_KEY);
       if (cached !== null) return cached;
-      const { listeners } = await counts({ from: now() - WEEK });
+      const { listeners } = await counts({ from: now() - WEEK, global: true });
       await setJson(BUSY_KEY, listeners, BUSY_FOR);
       return listeners;
     })().finally(() => {

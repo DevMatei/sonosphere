@@ -1,8 +1,7 @@
 import { requireItem, requireTrack } from "../catalog/service";
 import { need } from "../guards";
-import { bad, HttpError, int, missing, oneOf, Router, throttle, type Ctx } from "../http";
+import { bad, int, missing, oneOf, Router, throttle, type Ctx } from "../http";
 import { requestLocale } from "../i18n";
-import { charge } from "../kv";
 import { listeningChanged } from "../realtime";
 import { clean } from "../util";
 import * as repo from "./repo";
@@ -46,10 +45,6 @@ router.post<ScrobbleResponse>("/api/scrobble", async (c) => {
     else if (details.length < 20)
       details.push({ artist: inputs[i]?.artist, track: inputs[i]?.track, reason: r.reason });
   });
-  if (accepted) {
-    const wait = await charge(`scrobble-plays:${u.id}`, accepted, 5000, 3600);
-    if (wait) throw new HttpError(429, "tooManyScrobblesFromWebsite", wait);
-  }
   return { accepted, ignored: list.length - accepted, details };
 });
 
@@ -127,7 +122,6 @@ router.post<LovedImported>("/api/love/import", async (c) => {
 router.post<Loved>("/api/love", async (c) => {
   const u = need(c);
   const loved = c.body.loved !== false;
-  await throttle(`love:${u.id}`, 300, 3600);
   const track = c.body.trackId
     ? (await requireItem("track", c.body.trackId, ["track"])).row
     : await requireTrack(text(c.body.artist), text(c.body.track));

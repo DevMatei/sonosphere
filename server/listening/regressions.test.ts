@@ -3,14 +3,18 @@ import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { IMPORT_CHUNK, type ImportHistory, type ImportRejection, type ImportState } from "../../shared/imports";
 import { parseImportFile } from "../../src/file-import";
+import type { ScrobbleResult } from "../../shared/listening";
 import {
   importChunks,
   importFeedback,
   importJobs,
   listeningSuspicion,
   lovedTracks,
+  relayMirrors,
+  scrobbles,
   sessions,
   suspicionQueue,
+  tracks,
   userAlbums,
   userArtists,
   users,
@@ -31,7 +35,7 @@ let service: typeof import("./service");
 let runImportRound: typeof import("./imports").runImportRound;
 let router: InstanceType<typeof import("../http").Router>;
 
-async function listener(label: string) {
+async function listener(label: string, fields: Partial<typeof users.$inferInsert> = {}) {
   const username = `test-${label}-${runId}`;
   const [user] = await db
     .insert(users)
@@ -41,6 +45,7 @@ async function listener(label: string) {
       email: `${username}@example.test`,
       passwordHash: "unused",
       registeredAt: AT,
+      ...fields,
     })
     .returning({ id: users.id });
   const token = randomBytes(32).toString("hex");
@@ -159,6 +164,121 @@ describe.skipIf(!testUrl)("listening regressions with migrated PostgreSQL", () =
     expect(await json(independently[0]!)).toMatchObject({ accepted: 0, ignored: 1 });
     expect(await json(independently[1]!)).toMatchObject({ accepted: 1, ignored: 0 });
     expect((await tallies(user.id)).track.map((row) => row.plays).sort()).toEqual([1, 2]);
+  });
+
+  test("public charts and listener rankings enforce eligibility while retaining personal history", async () => {
+    const { topListeners } = await import("../catalog/repo");
+    const { leaderPage } = await import("../home/repo");
+    const { topListeners: lbTopListeners } = await import("../listenbrainz/repo");
+    const at = now() - 300;
+    const established = await listener("chart-established");
+    const verified = await listener("chart-verified", { registeredAt: at - 2 * 86_400, emailVerifiedAt: at });
+    const privateUser = await listener("chart-private", { privateListening: true });
+    const newVerified = await listener("chart-fresh", { registeredAt: at, emailVerifiedAt: at });
+    const newUnverified = await listener("chart-pending", { registeredAt: at - 2 * 86_400 });
+    const suspended = await listener("chart-suspended");
+    const banned = await listener("chart-banned");
+    const people = [established, verified, privateUser, newVerified, newUnverified, suspended, banned];
+    const input = { ...song, artist: `Chart eligibility ${runId}`, timestamp: at, duration: 210 };
+    const results: Extract<ScrobbleResult, { accepted: true }>[] = [];
+    for (const person of people) {
+      const [result] = await service.scrobbleMany(person.id, [input], "import");
+      if (!result.accepted) throw new Error(result.reason);
+      results.push(result);
+      await repo.setLoved(person.id, result.trackId, true);
+    }
+    await db.update(users).set({ suspended: true }).where(eq(users.id, suspended.id));
+    await db.update(users).set({ banned: true }).where(eq(users.id, banned.id));
+    const [{ artistId, albumId, trackId }] = results;
+    const window = { from: at - 60, to: at + 1 };
+    const rankedIds = [established.id, verified.id];
+    const fixtureIds = new Set(people.map(({ id }) => id));
+    const fixtureRanks = (items: { id: number }[]) => items.map(({ id }) => id).filter((id) => fixtureIds.has(id));
+
+    for (const range of [{}, window]) {
+      const scope = { ...range, global: true, artistId };
+      const [artists, albums, rankedTracks] = await Promise.all([
+        repo.topArtists(scope),
+        repo.topAlbums(scope),
+        repo.topTracks(scope),
+      ]);
+      for (const page of [artists, albums, rankedTracks]) {
+        expect(page.total).toBe(1);
+        expect(page.items).toEqual([expect.objectContaining({ listeners: 3, playcount: 3 })]);
+      }
+      expect(await repo.topTracks(scope, 1, 1)).toEqual({ total: 1, items: [] });
+    }
+    for (const [kind, id] of [
+      ["artist", artistId!],
+      ["album", albumId!],
+      ["track", trackId!],
+    ] as const) {
+      expect((await topListeners(kind, id, 20)).map((item) => item.id).sort((a, b) => a - b)).toEqual(rankedIds);
+    }
+    expect(await lbTopListeners(eq(scrobbles.trackId, trackId!), window.from, window.to, 20)).toMatchObject({
+      people: 2,
+      plays: 2,
+    });
+    for (const period of ["7day", "overall"] as const) {
+      for (const board of ["scrobbles", "artists", "hours", "loves", "fans"] as const) {
+        const { items } = await leaderPage(board, period, { page: 1, offset: 0, limit: 500 });
+        expect(fixtureRanks(items).sort((a, b) => a - b)).toEqual(rankedIds);
+      }
+    }
+    expect(await repo.topTracks({ userId: suspended.id })).toMatchObject({
+      total: 1,
+      items: [{ id: trackId, playcount: 1 }],
+    });
+
+    const [excluded] = await service.scrobbleMany(
+      newVerified.id,
+      [{ ...input, artist: `Pending chart eligibility ${runId}` }],
+      "import"
+    );
+    if (!excluded.accepted) throw new Error(excluded.reason);
+    const pending = { global: true, artistId: excluded.artistId };
+    expect(await repo.topTracks(pending)).toEqual({ items: [], total: 0 });
+    await db.update(tracks).set({ baseListeners: 2, basePlaycount: 4 }).where(eq(tracks.id, excluded.trackId!));
+    expect(await repo.topTracks(pending)).toMatchObject({ total: 1, items: [{ listeners: 2, playcount: 4 }] });
+
+    await db.update(users).set({ suspended: false }).where(eq(users.id, suspended.id));
+    await db.update(users).set({ emailVerifiedAt: at }).where(eq(users.id, newUnverified.id));
+    expect(await repo.topTracks({ global: true, artistId })).toMatchObject({
+      items: [{ listeners: 5, playcount: 5 }],
+    });
+  });
+
+  test("live listening quotas reject writes before filing and keep history imports available", async () => {
+    const { charge } = await import("../kv");
+    const user = await listener("live-budget");
+    const play = { ...song, track: `Live budget ${runId}`, timestamp: AT };
+    expect(await charge(`scrobble-plays:${user.id}`, 4999, 5000, 3600)).toBe(0);
+    expect((await service.scrobbleMany(user.id, [play], "api:fixture"))[0].accepted).toBe(true);
+    const next = { ...play, timestamp: AT + 180 };
+    const response = await user.request("/api/scrobble", "POST", next);
+    expect(response.status).toBe(429);
+    expect(Number(response.headers.get("Retry-After"))).toBeGreaterThan(0);
+    await expect(service.scrobbleMany(user.id, [next], "lb:fixture")).rejects.toMatchObject({ status: 429 });
+    expect((await tallies(user.id)).track).toEqual([expect.objectContaining({ plays: 1 })]);
+    const { drainRelayMirrors, relayMirrorStore } = await import("../listenbrainz/mirrors");
+    const mirror = await relayMirrorStore.queue(user.id, {
+      type: "single",
+      listens: [{ ...next, client: "fixture", mbid: null }],
+    });
+    await relayMirrorStore.accept(mirror);
+    await drainRelayMirrors();
+    const [pending] = await db.select().from(relayMirrors).where(eq(relayMirrors.id, mirror));
+    expect(pending).toMatchObject({ attempts: 0, failedAt: null, ready: true });
+    expect(pending.nextAt).toBeGreaterThan(now());
+
+    const [imported] = await service.scrobbleMany(user.id, [next], "import");
+    expect(imported.accepted).toBe(true);
+
+    expect(await charge(`nowplaying:${user.id}`, 120, 120, 60)).toBe(0);
+    expect((await user.request("/api/nowplaying", "POST", play)).status).toBe(429);
+    expect(await charge(`love:${user.id}`, 300, 300, 3600)).toBe(0);
+    await expect(repo.setLoved(user.id, imported.trackId!, true)).rejects.toMatchObject({ status: 429 });
+    expect(await db.select().from(lovedTracks).where(eq(lovedTracks.userId, user.id))).toEqual([]);
   });
 
   test("returns ranked recommendation albums for an artist with listens", async () => {

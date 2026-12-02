@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gt, gte, inArray, lt, max, min, sql, type SQL } from "drizzle-orm";
 import { db, type Conn } from "../db/client";
 import { albums, artists, listenImports, lovedTracks, recordingMbids, scrobbles, tracks, users } from "../db/schema";
+import { chartEligible } from "../listening/ranking";
 import { like, norm } from "../util";
 
 export type Listen = {
@@ -249,7 +250,7 @@ export async function topListeners(where: SQL, from: number, to: number, limit: 
     gte(scrobbles.playedAt, from),
     lt(scrobbles.playedAt, to),
     eq(users.privateListening, false),
-    eq(users.banned, false)
+    chartEligible()
   );
   const plays = count().as("plays");
   const [items, [t]] = await Promise.all([

@@ -13,6 +13,7 @@ import {
   isNotNull,
   lt,
   min,
+  not,
   or,
   sql,
   type SQL,
@@ -61,7 +62,8 @@ import { FOREVER } from "./period";
 import { SCROBBLE_CHANGE_LOCK } from "./change-lock";
 import { lifetimeRecentKey, recentTotals } from "./recent-cache";
 import { captureDeleted, finishReceipt, lockReceipts, startReceipt } from "./receipts";
-import { fail } from "../http";
+import { chartEligible } from "./ranking";
+import { fail, throttle } from "../http";
 import { listeningChanged, listeningChangedMany } from "../realtime";
 import type {
   CorrectionExample,
@@ -142,6 +144,7 @@ const directly = (s: Scope, type: "album" | "track") =>
 function within(s: Scope, ...more: SQL[]): SQL | undefined {
   const c: SQL[] = [];
   if (s.userId) c.push(eq(scrobbles.userId, s.userId));
+  else if (s.global) c.push(inArray(scrobbles.userId, db.select({ id: users.id }).from(users).where(chartEligible())));
   if (s.artistId) c.push(playsBy([s.artistId]));
   if (s.albumId) c.push(eq(scrobbles.albumId, s.albumId));
   if (s.albumTitle) {
@@ -213,7 +216,8 @@ function albumTallies(s: Scope) {
       pc: sql<number>`SUM(${userAlbums.plays})`.as("pc"),
     })
     .from(userAlbums)
-    .where(ofArtists && inArray(userAlbums.albumId, ofArtists))
+    .innerJoin(users, eq(users.id, userAlbums.userId))
+    .where(and(chartEligible(), ofArtists && inArray(userAlbums.albumId, ofArtists)))
     .groupBy(userAlbums.albumId)
     .as("x");
 }
@@ -247,18 +251,16 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true
     const x = db
       .select({
         artistId: userArtists.artistId,
-        plays: sql<number>`SUM(${userArtists.plays})`.as("plays"),
+        pc: sql<number>`SUM(${userArtists.plays})`.as("pc"),
+        ls: count().as("ls"),
       })
       .from(userArtists)
-      .where(ids && inArray(userArtists.artistId, ids))
+      .innerJoin(users, eq(users.id, userArtists.userId))
+      .where(and(chartEligible(), ids && inArray(userArtists.artistId, ids)))
       .groupBy(userArtists.artistId)
       .as("artist_play_totals");
-    const where = and(
-      ids && inArray(artists.id, ids),
-      or(gt(artists.baseListeners, 0), gt(artists.basePlaycount, 0), gt(artists.localListeners, 0))
-    );
-    const playcount = sql<number>`${artists.basePlaycount} + COALESCE(${x.plays}, 0)`.as("playcount");
-    const listeners = sql<number>`${artists.baseListeners} + ${artists.localListeners}`.as("listeners");
+    const { playcount, listeners, hasAny } = catalogueTotals(artists, x);
+    const where = and(ids && inArray(artists.id, ids), hasAny);
     const items = db
       .select({ ...artistCols, playcount, listeners })
       .from(artists)
@@ -267,7 +269,7 @@ async function topArtistsRows(s: Scope, limit = 50, offset = 0, withTotal = true
       .orderBy(desc(listeners), desc(playcount), artists.name, artists.id)
       .limit(limit)
       .offset(offset);
-    const count_ = db.select({ c: count() }).from(artists).where(where);
+    const count_ = db.select({ c: count() }).from(artists).leftJoin(x, eq(x.artistId, artists.id)).where(where);
     const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
     return { items: rows, total: total_ };
   }
@@ -418,21 +420,32 @@ async function topAlbumsRows(s: Scope, limit = 50, offset = 0, withTotal = true)
 async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true): Promise<TopList<TopTrack>> {
   if (wholeSite(s)) {
     const ids = s.artistId ? [s.artistId] : s.artistIds;
-    const eligible =
+    const eligibleTracks =
       ids &&
-      inArray(
-        tracks.id,
-        union(
-          db.select({ id: tracks.id }).from(tracks).where(inArray(tracks.artistId, ids)),
-          creditedOn(ids),
-          ...(s.alsoTagged ? [taggedAs(s.alsoTagged, "track")] : [])
-        )
+      union(
+        db.select({ id: tracks.id }).from(tracks).where(inArray(tracks.artistId, ids)),
+        creditedOn(ids),
+        ...(s.alsoTagged ? [taggedAs(s.alsoTagged, "track")] : [])
       );
-    const playcount = sql<number>`${tracks.basePlaycount} + ${tracks.localPlaycount}`.as("playcount");
-    const listeners = sql<number>`${tracks.baseListeners} + ${tracks.localListeners}`.as("listeners");
+    // Keep the all-time track chart on catalogue counters; scan only the tallies that need subtracting.
+    const excluded = db
+      .select({
+        trackId: userTracks.trackId,
+        plays: sql<number>`SUM(${userTracks.plays})`.as("excluded_plays"),
+        listeners: count().as("excluded_listeners"),
+      })
+      .from(users)
+      .innerJoin(userTracks, eq(userTracks.userId, users.id))
+      .where(and(not(chartEligible()), eligibleTracks && inArray(userTracks.trackId, eligibleTracks)))
+      .groupBy(userTracks.trackId)
+      .as("excluded_track_totals");
+    const localListeners = sql`${tracks.localListeners} - COALESCE(${excluded.listeners}, 0)`;
+    const playcount =
+      sql<number>`${tracks.basePlaycount} + ${tracks.localPlaycount} - COALESCE(${excluded.plays}, 0)`.as("playcount");
+    const listeners = sql<number>`${tracks.baseListeners} + (${localListeners})`.as("listeners");
     const where = and(
-      eligible,
-      or(gt(tracks.baseListeners, 0), gt(tracks.basePlaycount, 0), gt(tracks.localListeners, 0))
+      eligibleTracks && inArray(tracks.id, eligibleTracks),
+      or(gt(tracks.baseListeners, 0), gt(tracks.basePlaycount, 0), sql`${localListeners} > 0`)
     );
     const page = db
       .$with("ranked_track_page")
@@ -440,6 +453,7 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
         db
           .select({ id: tracks.id, playcount, listeners })
           .from(tracks)
+          .leftJoin(excluded, eq(excluded.trackId, tracks.id))
           .where(where)
           .orderBy(desc(listeners), desc(playcount), tracks.title, tracks.id)
           .limit(limit)
@@ -453,7 +467,11 @@ async function topTracksRows(s: Scope, limit = 50, offset = 0, withTotal = true)
       .innerJoin(artists, eq(artists.id, tracks.artistId))
       .leftJoin(albums, eq(albums.id, tracks.albumId))
       .orderBy(desc(page.listeners), desc(page.playcount), tracks.title, tracks.id);
-    const count_ = db.select({ c: count() }).from(tracks).where(where);
+    const count_ = db
+      .select({ c: count() })
+      .from(tracks)
+      .leftJoin(excluded, eq(excluded.trackId, tracks.id))
+      .where(where);
     const [rows, total_] = await Promise.all([items, withTotal ? total(count_) : 0]);
     return { items: await rows, total: total_ };
   }
@@ -590,7 +608,7 @@ function rememberSite(key: string, entry: SiteEntry) {
 }
 
 async function cachedSiteTop(kind: Kind, scope: Scope, depth = SITE_DEPTH): Promise<SiteList> {
-  const key = `${kind}:${depth}:${scope.from ?? ""}:${scope.to ?? ""}`;
+  const key = `v2:${kind}:${depth}:${scope.from ?? ""}:${scope.to ?? ""}`;
 
   const load = async (): Promise<{ at: number; list: SiteList }> => {
     const cacheKey = `site:${key}`;
@@ -2333,6 +2351,7 @@ export async function refileScrobbles(src: Scrobble, edit: BulkEdit) {
 }
 
 export async function setLoved(userId: number, trackId: number, loved: boolean): Promise<void> {
+  await throttle(`love:${userId}`, 300, 3600);
   if (loved) await db.insert(lovedTracks).values({ userId, trackId, createdAt: now() }).onConflictDoNothing();
   else await db.delete(lovedTracks).where(and(eq(lovedTracks.userId, userId), eq(lovedTracks.trackId, trackId)));
 }

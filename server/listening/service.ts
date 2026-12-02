@@ -3,9 +3,9 @@ import { transactRetry, type Tx } from "../db/client";
 import { clockOf, localDay, midnight, type Zone } from "../time";
 import { billing } from "../catalog/billing";
 import { correct } from "../corrections/service";
-import { bad } from "../http";
+import { bad, HttpError, throttle } from "../http";
 import { tr, type ErrorKey } from "../i18n";
-import { getJson, setJson } from "../kv";
+import { charge, getJson, setJson } from "../kv";
 import { readNames, namesVersion, writeNames } from "./names-cache";
 import type { Locale } from "../../shared/i18n/core";
 import { saveRecordingMbids } from "../listenbrainz/repo";
@@ -185,6 +185,10 @@ export async function scrobbleMany(
     if (checkpoint) await run((tx) => checkpoint(tx, 0, results));
     return results;
   }
+  if (source !== "import" && inputs.length) {
+    const wait = await charge(`scrobble-plays:${userId}`, inputs.length, 5000, 3600);
+    if (wait) throw new HttpError(429, "tooManyRequestsTryAgain", wait);
+  }
   const refused = (key: ErrorKey, trackId?: number) => ({
     accepted: false as const,
     reason: tr(locale, `errors.${key}`),
@@ -235,6 +239,7 @@ export async function scrobbleMany(
 export async function setNowPlaying(userId: number, input: ScrobbleInput): Promise<TrackRef | null> {
   const { mayListen } = await import("../access/service");
   if (!(await mayListen(userId))) return null;
+  await throttle(`nowplaying:${userId}`, 120, 60);
   const ref = await resolve(input);
   if (!ref) return null;
   const sent = Math.round(Number(input.duration));

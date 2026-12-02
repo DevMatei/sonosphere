@@ -19,6 +19,7 @@ import { alias } from "drizzle-orm/pg-core";
 import * as Sentry from "@sentry/bun";
 import { db, transact } from "../db/client";
 import { relayMirrors, users } from "../db/schema";
+import { HttpError } from "../http";
 import { exclusive } from "../kv";
 import { now } from "../util";
 import { logger } from "../../shared/log";
@@ -150,6 +151,13 @@ async function writeMirrorBatch(userId: number, rows: MirrorRow[]): Promise<void
       await db.delete(relayMirrors).where(inArray(relayMirrors.id, ids));
     }
   } catch (e) {
+    if (e instanceof HttpError && e.status === 429) {
+      await db
+        .update(relayMirrors)
+        .set({ nextAt: now() + (e.retryAfter ?? 60) })
+        .where(inArray(relayMirrors.id, ids));
+      return;
+    }
     const attempts = Math.max(...rows.map((row) => row.attempts)) + 1;
     if (rows.length > 1 && attempts >= 2) {
       const middle = Math.floor(rows.length / 2);

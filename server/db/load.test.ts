@@ -40,7 +40,7 @@ async function seed() {
   await pg.begin(async (tx) => {
     await tx`
       INSERT INTO users (id, username, username_norm, email, password_hash, registered_at, private_listening)
-      SELECT i, 'perf' || i, 'perf' || i, i || '@example.invalid', 'unused', ${at}, i = ${followees + 2}
+      SELECT i, 'perf' || i, 'perf' || i, i || '@example.invalid', 'unused', ${at - 30 * 86400}, i = ${followees + 2}
       FROM generate_series(1, ${listeners + 1}) AS i`;
     await tx`
       INSERT INTO artists (id, name, name_norm, created_at)

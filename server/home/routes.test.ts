@@ -449,7 +449,7 @@ test("the home page falls back to all time when the week is quiet", async () => 
     events: [],
     stats: state.siteTotals,
   });
-  expect(state.calls).toContain(`counts:${JSON.stringify({ from: NOW - WEEK })}`);
+  expect(state.calls).toContain(`counts:${JSON.stringify({ from: NOW - WEEK, global: true })}`);
   expect(state.calls).toContain(`top:tracks:${JSON.stringify({ from: undefined, viewerId: undefined })}:10:0`);
   expect(state.calls).not.toContain("friendLoves:7:8");
 });

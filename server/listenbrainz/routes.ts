@@ -770,7 +770,12 @@ export async function handleListenBrainz(req: Request): Promise<Response> {
     return reply(200, await route.run(c), rate);
   } catch (e) {
     if (e instanceof SubmissionError) return reply(400, { code: 400, error: e.message }, rate);
-    if (e instanceof HttpError) return reply(e.status, { code: e.status, error: e.message }, rate);
+    if (e instanceof HttpError)
+      return reply(
+        e.status,
+        { code: e.status, error: e.message },
+        e.retryAfter ? { ...rate, "Retry-After": String(e.retryAfter) } : rate
+      );
     console.error(e);
     Sentry.captureException(e);
     return reply(500, { code: 500, error: "An unknown error occurred." }, rate);
