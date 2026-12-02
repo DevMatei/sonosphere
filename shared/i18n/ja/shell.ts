@@ -172,6 +172,9 @@ export default {
     },
     music: {
       dismiss: "閉じる",
+      recFromListeningArtist: "{artist}から。あなたが聴いているアーティスト",
+      recFromRecommendedArtist: "おすすめアーティスト {artist} からの作品：{reason}",
+      recListeningModel: "リスニング履歴に含まれるパターンに一致します",
     },
     messages: {
       browserNotificationBody: "新しいメッセージが届いています。",

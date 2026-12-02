@@ -54,4 +54,13 @@ export default {
   saveChanges: "변경 사항 저장",
   onlyCreatorEdit: "이 이벤트는 작성자만 편집할 수 있습니다.",
   editAnEvent: "이벤트 편집",
+  choosePlace: "도시 또는 국가를 선택하세요",
+  downloadCalendar: "캘린더 일정 다운로드",
+  attendingCalendar: "제 진료 일정",
+  calendarHelp:
+    "‘참가’로 표시한 이벤트에 구독을 신청하세요. 링크를 가진 사람이라면 누구나 이 캘린더를 볼 수 있습니다. 지금 링크를 복사하세요. 링크를 변경하거나 취소하면 기존 구독 내역이 업데이트되지 않습니다.",
+  calendarUrl: "비공개 캘린더 링크",
+  createCalendar: "비공개 링크 만들기",
+  replaceCalendar: "비공개 링크 교체",
+  revokeCalendar: "비공개 링크 취소",
 } satisfies Translation<typeof en>;
