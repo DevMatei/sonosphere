@@ -7,8 +7,8 @@ test("manual scrobble is added to recent listening and survives reload", async (
   const main = page.getByRole("main");
   const track = `Smoke track ${account.username}`;
   const artist = `Smoke artist ${account.username}`;
-  await main.getByRole("combobox", { name: "Track", exact: true }).fill(track);
-  await main.getByRole("combobox", { name: "Artist", exact: true }).fill(artist);
+  await main.getByRole("combobox", { name: /^Track\b/ }).fill(track);
+  await main.getByRole("combobox", { name: /^Artist\b/ }).fill(artist);
   await main.getByRole("button", { name: "Scrobble", exact: true }).click();
   await expect(main.getByText(`Scrobbled “${track}” by ${artist}.`, { exact: true })).toBeVisible();
 
@@ -28,8 +28,7 @@ test("journal draft is restored, then published, edited and deleted", async ({ p
   const title = "A browser smoke journal post";
   const body = "I listened to a new record this morning.";
   const editor = main.getByRole("textbox", { name: "Post", exact: true });
-  const journalForm = main.locator("form").filter({ has: editor });
-  const titleInput = journalForm.locator('input[type="text"]');
+  const titleInput = main.getByRole("textbox", { name: /^Title\b/ });
   await titleInput.fill(title);
   await editor.fill(body);
   await expect
@@ -67,7 +66,10 @@ test("account password change survives logout and a fresh signed-in startup", as
 
   const main = page.getByRole("main");
   const password = `updated-${crypto.randomUUID()}`;
-  const currentPassword = main.locator('input[autocomplete="current-password"]');
+  const passwordForm = main
+    .locator("form")
+    .filter({ has: page.getByRole("button", { name: "Change password", exact: true }) });
+  const currentPassword = passwordForm.locator('input[autocomplete="current-password"]');
   await currentPassword.fill(account.password);
   await main.locator('input[autocomplete="new-password"]').fill(password);
   await main.getByRole("button", { name: "Change password", exact: true }).click();
