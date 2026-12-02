@@ -18,7 +18,7 @@ import {
 } from "./playback";
 import { spotifyFetch, type SpotifyMethod } from "./request";
 import { logger } from "../../shared/log";
-import type { SpotifyLink, SpotifyNow, SpotifyStatus } from "../../shared/spotify";
+import type { SpotifyLink, SpotifyNow, SpotifyStatus, SpotifySynced } from "../../shared/spotify";
 
 const log = logger("spotify");
 
@@ -363,13 +363,13 @@ function trackInput(track: unknown): ScrobbleInput | null {
   };
 }
 
-/** Returns how many plays were added. */
-async function importRecent(link: repo.Link, wait = false): Promise<number> {
+/** Null means the check did not complete. */
+async function importRecent(link: repo.Link, wait = false): Promise<number | null> {
   const startedAt = Date.now();
   try {
     // claimed first, so a slow or failing account does not block the queue
     const recentAt = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
-    if (!(await repo.updateLink(link, { recentAt }))) return 0;
+    if (!(await repo.updateLink(link, { recentAt }))) return null;
     const { cursor, recentBefore, recentHead, imported } = link;
     let page = "";
     if (recentBefore !== null) page = `&before=${recentBefore}`;
@@ -394,16 +394,15 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
     // Keep the old high-water mark until every page in the gap has been covered.
     const more = cursor > 0 && reply.items.length === 50 && oldest > cursor && oldest < (recentBefore ?? Infinity);
     if (!plays.length && !more && recentBefore === null) {
-      await repo.updateLink(link, { recentSuccessAt: startedAt });
-      return 0;
+      return (await repo.updateLink(link, { recentSuccessAt: startedAt })) ? 0 : null;
     }
     plays.sort((a, b) => a.at - b.at);
     const added = await withLinkLock(
       link.userId,
       async () => {
         const current = await verifiedLink(link);
-        if (!current || current.broken || current.cursor !== cursor || current.imported !== imported) return 0;
-        if (current.recentBefore !== recentBefore || current.recentHead !== recentHead) return 0;
+        if (!current || current.broken || current.cursor !== cursor || current.imported !== imported) return null;
+        if (current.recentBefore !== recentBefore || current.recentHead !== recentHead) return null;
         let count = 0;
         if (plays.length) {
           const results = await scrobbleMany(
@@ -422,20 +421,21 @@ async function importRecent(link: repo.Link, wait = false): Promise<number> {
           importedAt: count ? now() : current.importedAt,
           recentSuccessAt: startedAt,
         });
-        if (!updated) return 0;
+        if (!updated) return null;
         if (count) await markActive(link.userId);
         return count;
       },
       wait
     );
-    return added ?? 0;
+    return added;
   } catch (e) {
     if (!(e instanceof Stale) && (!(e instanceof Slowed) || e instanceof Unavailable)) {
       await repo.updateLink(link, { recentErrorAt: startedAt }).catch((error) => {
         log.error("Could not record Spotify sync failure", { userId: link.userId, error });
       });
     }
-    return failed(link, e);
+    await failed(link, e);
+    return null;
   }
 }
 
@@ -612,10 +612,10 @@ export async function status(userId: number, req: Request): Promise<SpotifyStatu
 }
 
 /** Imports now instead of waiting for the next round. */
-export async function syncNow(userId: number): Promise<{ imported: number; link: SpotifyLink } | null> {
+export async function syncNow(userId: number): Promise<SpotifySynced | null> {
   const link = await repo.findLink(userId);
   if (!link) return null;
-  const imported = link.broken ? 0 : await importRecent(link, true);
+  const imported = link.broken ? null : await importRecent(link, true);
   return { imported, link: await view((await repo.findLink(userId)) ?? link) };
 }
 

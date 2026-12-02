@@ -15,7 +15,7 @@ export type SpotifyStatus = { enabled: false } | { enabled: true; redirectUri: s
 export type SpotifyConnectBody = { clientId: string; playback?: boolean };
 export type SpotifyConnect = { url: string };
 export type SpotifyPlayerToken = { token: string | null; expiresAt: number };
-export type SpotifySynced = { imported: number; link: SpotifyLink };
+export type SpotifySynced = { imported: number | null; link: SpotifyLink };
 export type SpotifyPlaying = {
   track: string;
   artist: string;

@@ -374,7 +374,7 @@ function SpotifySettings() {
       q.setData({ ...s, link: r.link });
       if (r.imported) return t("settings.spotifyImported", { count: r.imported });
       if (r.link.broken) throw new Error(t("settings.badgeNeedsAttention"));
-      if (spotifySyncFailed(r.link) && r.link.lastSyncError !== s.link?.lastSyncError) {
+      if (r.imported === null && !r.link.restingUntil) {
         throw new Error(t("settings.spotifySyncFailed"));
       }
       return r.link.restingUntil ? t("settings.spotifyWaitNothing") : t("settings.spotifyNothingNew");
