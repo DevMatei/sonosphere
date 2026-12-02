@@ -160,7 +160,6 @@ export default {
     "Vrei să ai melodiile ascultate recent în ambele locuri? În secțiunea {applications}, creează o legătură de retransmitere Scrobble. Configurează serverul ListenBrainz al aplicației cu adresa URL a legăturii de retransmitere și folosește tokenul tău real ListenBrainz. Istoricul existent trebuie totuși importat.",
   helpNavidromeRelay:
     "Pentru a trimite noile piese Navidrome atât către ListenBrainz, cât și către Sonosphere, setează {option} la adresa URL a serverului de retransmitere ListenBrainz din {applications} și folosește tokenul real ListenBrainz al ascultătorului.",
-  methodsReference: "Căutați parametrii și răspunsurile pentru orice metodă din documentația API-ului",
   contents: "Cuprins",
   referenceFailed:
     "Referința interactivă nu a putut fi încărcată. Documentul OpenAPI și documentația scrisă sunt în continuare disponibile.",

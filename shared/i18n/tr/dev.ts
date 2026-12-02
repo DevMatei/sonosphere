@@ -159,7 +159,6 @@ export default {
     "Her iki platformda da yeni dinlemeler eklemek mi istiyorsunuz? {applications} altında bir Scrobble aktarım bağlantısı oluşturun. Uygulamanın ListenBrainz sunucusunu aktarım URL’sine ayarlayın ve gerçek ListenBrainz jetonunuzu kullanın. Mevcut dinleme geçmişinin ise yine de içe aktarılması gerekiyor.",
   helpNavidromeRelay:
     "Yeni Navidrome çalma listelerini hem ListenBrainz’e hem de Sonosphere’e göndermek için, {option} değerini {applications}’den alınan ListenBrainz aktarım URL’si olarak ayarlayın ve dinleyicinin gerçek ListenBrainz jetonunu kullanın.",
-  methodsReference: "API referansında herhangi bir yöntemin parametrelerini ve yanıtlarını inceleyin",
   contents: "İçindekiler",
   referenceFailed: "Etkileşimli referans yüklenemedi. OpenAPI belgesi ve yazılı belgeler hâlâ erişilebilir durumdadır.",
   tryAgain: "Tekrar dene",

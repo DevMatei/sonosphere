@@ -161,7 +161,6 @@ export default {
     "Möchtest du an beiden Orten neue Titel erfassen? Erstelle unter {applications} einen Scrobble-Relay-Link. Stelle den ListenBrainz-Server der App auf die Relay-URL ein und verwende dein echtes ListenBrainz-Token. Der bestehende Verlauf muss noch importiert werden.",
   helpNavidromeRelay:
     "Um neue Navidrome-Wiedergaben sowohl an ListenBrainz als auch an Sonosphere zu senden, setze {option} auf die ListenBrainz-Relay-URL aus {applications} und verwende das echte ListenBrainz-Token des Hörers.",
-  methodsReference: "In der API-Referenz können Sie Parameter und Rückgabewerte für jede Methode nachschlagen",
   contents: "Inhaltsverzeichnis",
   referenceFailed:
     "Die interaktive Referenz konnte nicht geladen werden. Das OpenAPI-Dokument und die schriftlichen Dokumentationen sind weiterhin verfügbar.",

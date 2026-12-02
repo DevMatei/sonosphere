@@ -145,7 +145,6 @@ export default {
     "想在两个地方都同步新的收听记录吗？在 {applications} 下，创建一个 Scrobble 中继链接。将该应用的 ListenBrainz 服务器设置为该中继 URL，并使用你真实的 ListenBrainz 令牌。现有收听记录仍需导入。",
   helpNavidromeRelay:
     "若要将新的 Navidrome 播放记录同时发送至 ListenBrainz 和 Sonosphere，请将 {option} 设置为来自 {applications} 的 ListenBrainz 中继 URL，并使用听众的真实 ListenBrainz 令牌。",
-  methodsReference: "在 API 参考中查询任何方法的参数和响应",
   contents: "目录",
   referenceFailed: "无法加载交互式参考文档。OpenAPI 文档和书面文档仍可使用。",
   tryAgain: "请重试",
