@@ -156,7 +156,17 @@ describe.skipIf(!database && !valkey)("database load", () => {
         const scans = statements.filter((q) => q.text.includes('from "scrobbles"'));
         expect(scans).toHaveLength(3);
         for (const q of scans) {
-          expect((await explain(q)).map((node) => node["Index Name"])).toContain("scrobbles_time");
+          const plan = await explain(q);
+          expect(plan.some((node) => node["Relation Name"] === "scrobbles" && node["Node Type"] === "Seq Scan")).toBe(
+            false
+          );
+          expect(
+            plan.some(
+              (node) =>
+                (node["Index Name"] === "scrobbles_time" || node["Index Name"] === "scrobbles_user_time") &&
+                node["Index Cond"]?.includes("played_at")
+            )
+          ).toBe(true);
         }
       }
 
