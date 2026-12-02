@@ -114,4 +114,11 @@ export default {
   readIt: "Citește-l",
   pageReply: "{who} ți-a răspuns la postarea de pe {title}",
   pageReplyBySomeone: "Cineva a răspuns la postarea ta de pe {title}",
+  eventChanged: "{title} a fost actualizat.",
+  eventCancelled: "{title} a fost anulat.",
+  eventScheduleChange: "Data și ora: de la {before} până la {after}.",
+  eventLocationChange: "Locație: de la {before} la {after}.",
+  eventLocationUnknown: "Locație necunoscută",
+  seeEvent: "Vezi evenimentul",
+  seeEvents: "Răsfoiește evenimentele",
 } satisfies Translation<typeof en>;

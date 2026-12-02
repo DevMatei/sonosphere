@@ -426,4 +426,45 @@ export default {
   signOutOtherSessionsBody:
     "Această acțiune va închide toate celelalte sesiuni web asociate contului dumneavoastră. Pe acest dispozitiv, sesiunea va rămâne activă.",
   browserNotifications: "Notificări din browser",
+  browserNotificationsHint:
+    "Primește notificări pentru mesajele noi în acest browser atunci când Sonosphere este deschis în fundal și rămâne conectat. O filă închisă sau suspendată nu poate afișa notificări. Atunci când Sonosphere este vizibil, folosește în schimb notificările din aplicație.",
+  browserNotificationsUnsupported: "Notificările browserului nu sunt disponibile în acest browser.",
+  browserNotificationsBlocked:
+    "Notificările sunt blocate. Pentru a le activa, permiteți notificările din setările site-ului din browserul dumneavoastră.",
+  browserNotificationsEnable: "Activează notificările din browser",
+  browserNotificationsDisable: "Dezactivează notificările din browser",
+  browserNotificationPreviews: "Afișează previzualizările mesajelor",
+  browserNotificationPreviewsHint:
+    "Includeți textul mesajului în alerte. Acesta ar putea fi vizibil pe ecranul de blocare.",
+  emailKindEventChange: "Se produc modificări la un eveniment la care urmează să participi sau care te interesează",
+  badgeAuthorized: "Autorizat",
+  spotifyAuthorizedAs: "Autorizat ca {name}",
+  spotifyNoSyncSuccess: "Nu s-au înregistrat încă verificări reușite privind jocurile recente.",
+  spotifyLastSyncSuccess: "Ultima verificare reușită a jocurilor recente: {ago}.",
+  spotifyLastSyncError: "Ultima verificare eșuată a istoricului de redare: {ago}.",
+  spotifySyncIssue: "Verificarea jocurilor recente a eșuat",
+  spotifySyncFailed: "Nu s-au putut verifica redările recente de pe Spotify. Încearcă din nou mai târziu.",
+  relayDeliveryTitle: "Starea livrării ListenBrainz",
+  relayDeliveryHint:
+    "Aceste loturi au fost acceptate de ListenBrainz și așteaptă să fie copiate în Sonosphere. Loturile aflate în carantină nu mai sunt reluate automat.",
+  relayDeliveryQueued: "În așteptare",
+  relayDeliveryRetrying: "Reîncercare",
+  relayDeliveryQuarantined: "În carantină",
+  relayDeliveryRefresh: "Actualizează starea",
+  appAuthorizationNote:
+    "Aceste aplicații sunt autorizate. Faptul că o autorizație figurează pe listă nu înseamnă neapărat că se primesc scrobble-uri.",
+  sessionNeverUsed: "Conectat {created}, niciodată utilizat",
+  sessionLabel: "Etichetă de conectare",
+  sessionLabelOptional: "Etichetă de conectare (opțională)",
+  editSessionLabel: "Editează eticheta",
+  exportScrobbleFiltersHint:
+    "Lăsați câmpurile de filtrare necompletate pentru a exporta întregul istoric. Datele sunt incluzive și se bazează pe fusul orar UTC.",
+  exportFrom: "Data de începere",
+  exportTo: "Data de încheiere",
+  exportArtist: "Numele exact al artistului",
+  exportInvalidDate: "Introduceți o dată validă în formatul AAAA-LL-ZZ.",
+  exportInvalidDateRange: "Data de începere trebuie să fie la sau înainte de data de încheiere.",
+  exportAccountArchive: "Exportați arhiva contului dumneavoastră",
+  exportAccountArchiveHint:
+    "Descărcați jurnalele, listele de redare, etichetele și setările profilului în format JSON.",
 } satisfies Translation<typeof en>;

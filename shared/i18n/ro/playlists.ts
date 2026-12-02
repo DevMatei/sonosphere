@@ -16,4 +16,18 @@ export default {
   yearAgoBlurb: "Ce ai ascultat cel mai mult în perioada asta anul trecut",
   lovedTitle: "Piese preferate",
   lovedBlurb: "Ultimele 50 de piese pe care le-ai marcat ca preferate",
+  csvImport: "Import CSV",
+  csvExport: "Export CSV",
+  csvFile: "Fișier CSV cu lista de redare",
+  csvTooLarge: "Alegeți un fișier CSV cu o dimensiune de cel mult 1 MB.",
+  csvFormat:
+    "Folosiți un fișier CSV care să conțină coloane pentru artist și piesă. Se pot importa doar piesele care se află deja în catalog.",
+  csvPreview: "Previzualizare meciuri",
+  csvPreviewSummary: "{matched} corespunde · {unmatched} nu corespunde",
+  csvMatched: "Piese asortate",
+  csvUnmatched: "Rânduri fără pereche (omise)",
+  csvRow: "Rândul {row}: {artist} / {track}",
+  csvMissingValue: "Dispărut",
+  saveCopy: "Salvează o copie",
+  copiedFrom: "Copiat din {playlist} de către {owner}",
 } satisfies Translation<typeof en>;
