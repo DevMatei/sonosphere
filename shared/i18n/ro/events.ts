@@ -55,4 +55,13 @@ export default {
   saveChanges: "Salvează modificările",
   onlyCreatorEdit: "Numai creatorul poate edita acest eveniment.",
   editAnEvent: "Editează evenimentul",
+  choosePlace: "Alegeți un oraș sau o țară",
+  downloadCalendar: "Descărcați evenimentul din calendar",
+  attendingCalendar: "Calendarul meu de consultații",
+  calendarHelp:
+    "Abonează-te la evenimentele la care ai marcat că vei participa. Oricine are linkul poate vizualiza acest calendar. Copiază linkul acum; înlocuirea sau revocarea acestuia va împiedica actualizarea abonamentelor existente.",
+  calendarUrl: "Link către calendarul privat",
+  createCalendar: "Creează un link privat",
+  replaceCalendar: "Înlocuirea linkului privat",
+  revokeCalendar: "Anulează linkul privat",
 } satisfies Translation<typeof en>;

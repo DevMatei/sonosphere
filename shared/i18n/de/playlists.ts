@@ -16,4 +16,18 @@ export default {
   yearAgoBlurb: "Was du letztes Jahr um diese Zeit am meisten gehört hast",
   lovedTitle: "Lieblingstitel",
   lovedBlurb: "Deine 50 zuletzt geliebten Titel",
+  csvImport: "CSV importieren",
+  csvExport: "Als CSV exportieren",
+  csvFile: "CSV-Datei mit der Wiedergabeliste",
+  csvTooLarge: "Wählen Sie eine CSV-Datei aus, die nicht größer als 1 MB ist.",
+  csvFormat:
+    "Verwenden Sie eine CSV-Datei mit Spalten für Interpreten und Titel. Es können nur Titel importiert werden, die bereits im Katalog enthalten sind.",
+  csvPreview: "Vorschau auf die Spiele",
+  csvPreviewSummary: "{matched} übereinstimmend · {unmatched} nicht übereinstimmend",
+  csvMatched: "Übereinstimmende Titel",
+  csvUnmatched: "Nicht übereinstimmende Zeilen (übersprungen)",
+  csvRow: "Zeile {row}: {artist} / {track}",
+  csvMissingValue: "Fehlt",
+  saveCopy: "Kopie speichern",
+  copiedFrom: "Kopiert von {playlist} durch {owner}",
 } satisfies Translation<typeof en>;

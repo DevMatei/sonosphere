@@ -173,4 +173,48 @@ export default {
   receiptDates: "Quelldaten: {dates}",
   receiptRange: "{first} bis {last}",
   receiptAdded: "{added} hinzugefügt",
+  receiptCounts: "{added} hinzugefügt · {duplicates} Duplikate · {rejected} abgelehnt",
+  receiptDownload: { one: "{count} abgelehnte Zeile herunterladen", other: "{count} abgelehnte Zeilen herunterladen" },
+  uploadReady: "Der Upload von {what} ist abgeschlossen. Fahren Sie fort, um mit dem Import zu beginnen.",
+  uploadRestartFile:
+    "Der Upload von {what} ist unvollständig. Falls der Upload in einem anderen Tab nicht mehr läuft, brechen Sie ihn ab und wählen Sie die Datei erneut aus.",
+  uploadRestartLastfm:
+    "Der Upload von {what} ist unvollständig. Falls der Upload in einem anderen Tab nicht mehr läuft, brich ihn ab und starte einen neuen Last.fm-Import.",
+  resumeImport: "Lebenslauf importieren",
+  importCsvSettings: "CSV-Spalten und Zeitzone (UTC{offset})",
+  importCsvDownloadSample: "Beispiel-CSV herunterladen",
+  importCsvHeader: "Die erste Zeile enthält die Spaltennamen",
+  importCsvRaw: "Die ersten Zeilen, wie sie in der CSV-Datei stehen",
+  importCsvColumn: "Spalte {number}",
+  importCsvColumnsLimited: "Die Vorschau zeigt die ersten {count} Spalten an.",
+  importCsvArtist: "Künstlerkolumne",
+  importCsvTrack: "Spalte „Track“",
+  importCsvAlbum: "Album-Rubrik",
+  importCsvTimestamp: "Spalte „Zeitstempel“",
+  importCsvUnassigned: "Keine Spalte ausgewählt",
+  importCsvOffset: "UTC-Versatz für Datumsangaben ohne Zeitzone",
+  importCsvOffsetHint:
+    "Geben Sie +HH:MM oder -HH:MM ein (zum Beispiel +00:00 für UTC). Unix-Zeitstempel und Datumsangaben mit Zeitzone bleiben unverändert. Ein fester Offset berücksichtigt die Sommerzeit nicht.",
+  importCsvInvalidOffset: "Geben Sie einen UTC-Offset zwischen -14:00 und +14:00 ein.",
+  importCsvMappingError:
+    "Weisen Sie den Künstlern und Titeln unterschiedliche Spalten zu. Jede Spalte kann nur einmal zugewiesen werden.",
+  importCsvMissingNames: "Übersprungene Zeilen, da Interpret oder Titel fehlt: {count}.",
+  importCsvUpdate: "Vorschau auf das Update",
+  importDateRange: "Scrobble-Zeitraum ({zone}): {first} bis {last}.",
+  importDatesMissing:
+    "Scrobbles, die aufgrund eines fehlenden oder unlesbaren Zeitstempels übersprungen werden: {count}.",
+  importDatesOutside:
+    "Scrobbles, die übersprungen werden, weil sie vor dem Jahr 2000 liegen oder zu weit in der Zukunft liegen: {count}.",
+  importNoEligibleRows: "Mit diesen Einstellungen gibt es keine Zeilen, die importiert werden können.",
+  correctionPreview: "Vorschau der Korrektur",
+  correctionScopeSummary: {
+    one: "Es werden {shown} von {count} passenden Scrobbles angezeigt",
+    other: "Es werden {shown} von {count} passenden Scrobbles angezeigt",
+  },
+  correctionExample: "{track} von {artist} · {album}",
+  correctionNoAlbum: "Kein Album",
+  correctionBefore: "Vorher: {names}",
+  correctionAfter: "Danach: {names}",
+  correctionIncomplete: "Füllen Sie die Pflichtfelder aus, um eine Vorschau des Ergebnisses anzuzeigen.",
+  correctionDuplicates: "Wiedergaben desselben Titels zur gleichen Zeit können zusammengefasst werden.",
 } satisfies Translation<typeof en>;

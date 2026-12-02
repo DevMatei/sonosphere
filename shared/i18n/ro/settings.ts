@@ -418,4 +418,12 @@ export default {
   presenceActivityListening: "Ascultarea",
   presenceActivityPlaying: "Joc",
   presenceActivityWatching: "Privind",
+  sessionBrowserOnOs: "{browser} pe {os}",
+  signOutSessionLabel: "Deconectare {device}, {activity}",
+  signOutSessionTitle: "Vrei să te deconectezi din această sesiune?",
+  signOutSessionBody: "Aceasta va încheia sesiunea pentru {device} ({activity}).",
+  signOutOtherSessionsTitle: "Să mă deconectez de pe toate celelalte dispozitive?",
+  signOutOtherSessionsBody:
+    "Această acțiune va închide toate celelalte sesiuni web asociate contului dumneavoastră. Pe acest dispozitiv, sesiunea va rămâne activă.",
+  browserNotifications: "Notificări din browser",
 } satisfies Translation<typeof en>;

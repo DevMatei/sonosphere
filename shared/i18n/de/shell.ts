@@ -85,6 +85,17 @@ export default {
       applyTo: "Anwenden auf",
       artist: "Künstler",
       closePlayer: "Player schließen",
+      correctionAfter: "Danach: {names}",
+      correctionBefore: "Vorher: {names}",
+      correctionDuplicates: "Wiedergaben desselben Titels zur gleichen Zeit können zusammengefasst werden.",
+      correctionExample: "{track} von {artist} · {album}",
+      correctionIncomplete: "Füllen Sie die Pflichtfelder aus, um eine Vorschau des Ergebnisses anzuzeigen.",
+      correctionNoAlbum: "Kein Album",
+      correctionPreview: "Vorschau der Korrektur",
+      correctionScopeSummary: {
+        one: "Es werden {shown} von {count} passenden Scrobbles angezeigt",
+        other: "Es werden {shown} von {count} passenden Scrobbles angezeigt",
+      },
       deleteScrobble: "Scrobble löschen",
       deleteScrobbleBody:
         "Deine Wiedergabe von {title} von {artist} vom {date} löschen? Das kann nicht rückgängig gemacht werden.",
@@ -175,8 +186,13 @@ export default {
     },
     music: {
       dismiss: "Ausblenden",
+      recFromListeningArtist: "Von {artist}, einem Künstler, den du hörst",
+      recFromRecommendedArtist: "Von dem empfohlenen Künstler {artist}: {reason}",
+      recListeningModel: "Stimmt mit Mustern in Ihrem Hörverlauf überein",
     },
     messages: {
+      browserNotificationBody: "Du hast eine neue Nachricht.",
+      browserNotificationTitle: "Sonosphere",
       hudInGroup: "{name} in {group}",
       justYou: "Nur du",
     },
