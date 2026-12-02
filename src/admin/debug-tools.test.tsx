@@ -17,6 +17,8 @@ mock.module("../lib", () => ({
   ...real,
   useApi: (path: string) => {
     paths.push(path);
+    if (path.startsWith("/admin/relay-mirrors"))
+      return { ...result, data: { items: [], total: 0, limit: 25 }, error: null };
     return result;
   },
 }));
@@ -81,7 +83,8 @@ test("renders database sessions and statement statistics", () => {
   result.data = snapshot;
   result.error = null;
   const $ = render();
-  expect(paths).toEqual(["/admin/database-activity"]);
+  expect(paths).toEqual(["/admin/database-activity", "/admin/relay-mirrors?page=1"]);
+  expect($("h3").text()).toContain("ListenBrainz mirrors");
   expect($("h2").first().text()).toBe("Debug tools");
   expect($("body").text()).toContain("Query ID setting: on");
   expect($("tbody tr").length).toBe(3);

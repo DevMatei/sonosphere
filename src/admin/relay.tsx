@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from "react-router-dom";
 import type { QuarantinedMirrors } from "../../shared/relay";
 import { Button } from "../kit";
-import { api, dateTime, num, useApi, useTitle } from "../lib";
+import { api, dateTime, num, useApi } from "../lib";
 import { Async, Empty, Pager, Section, useAction } from "../ui/base";
 import { adminUrl, SCROLL, TABLE } from "./common";
 import { t } from "./i18n";
@@ -11,7 +11,6 @@ export function RelayMirrors() {
   const page = params.get("page") || "1";
   const q = useApi<QuarantinedMirrors>(`/admin/relay-mirrors?page=${encodeURIComponent(page)}`);
   const action = useAction({ immediate: true });
-  useTitle(t("admin.relayMirrors"));
 
   function retry(id: number, attempts: number) {
     void action.run(async () => {
@@ -26,6 +25,7 @@ export function RelayMirrors() {
 
   return (
     <Section
+      sub
       title={t("admin.relayMirrors")}
       aside={
         <Button kind="btn ghost small" disabled={q.loading || action.busy} onClick={q.reload}>

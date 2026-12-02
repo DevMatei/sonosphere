@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, NavLink, Route, Routes } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { ShieldIcon } from "../icons";
 import { useAuth, useTitle } from "../lib";
 import { Empty, Pane } from "../ui/base";
@@ -10,7 +10,6 @@ import type { Permission } from "../../shared/access";
 const Dashboard = lazy(() => import("./dashboard").then((m) => ({ default: m.Dashboard })));
 const AccessSettings = lazy(() => import("./access").then((m) => ({ default: m.AccessSettings })));
 const DebugTools = lazy(() => import("./debug-tools").then((m) => ({ default: m.DebugTools })));
-const RelayMirrors = lazy(() => import("./relay").then((m) => ({ default: m.RelayMirrors })));
 const Reports = lazy(() => import("./reports").then((m) => ({ default: m.Reports })));
 const FlagCount = lazy(() => import("./messages").then((m) => ({ default: m.FlagCount })));
 const Messages = lazy(() => import("./messages").then((m) => ({ default: m.Messages })));
@@ -35,7 +34,6 @@ const SECTIONS: [string, AdminKey, boolean][] = [
   ["/admin/audit", "admin.navAudit", false],
   ["/admin/settings", "admin.navSettings", true],
   ["/admin/debug", "admin.navDebugTools", true],
-  ["/admin/relay", "admin.relayMirrors", true],
   ["/admin/access", "admin.accessTitle", true],
 ];
 const SIGNED_IN_AS: Record<Role, AdminKey> = {
@@ -71,6 +69,7 @@ const ROLE_TAG = "inline-flex items-center gap-1.5 text-[13px] font-semibold tex
 const roleTag = (role: Role) => cx(ROLE_TAG, role === "admin" ? "[&_svg]:text-site-accent" : "");
 
 export function AdminPage() {
+  const { search } = useLocation();
   // main.tsx only renders the portal for signed-in staff
   const me = useAuth().me!;
   const role = useRole();
@@ -87,7 +86,6 @@ export function AdminPage() {
     "/admin/audit": "audit.read",
     "/admin/settings": "settings.manage",
     "/admin/debug": "database.manage",
-    "/admin/relay": "database.manage",
     "/admin/access": "access.manage",
   };
   useTitle(t("admin.title"));
@@ -133,7 +131,10 @@ export function AdminPage() {
               <Route path="settings" element={adminOnly(<SiteSettings />, "settings.manage")} />
               <Route path="access" element={adminOnly(<AccessSettings />, "access.manage")} />
               <Route path="debug" element={adminOnly(<DebugTools />, "database.manage")} />
-              <Route path="relay" element={adminOnly(<RelayMirrors />, "database.manage")} />
+              <Route
+                path="relay"
+                element={adminOnly(<Navigate to={`/admin/debug${search}`} replace />, "database.manage")}
+              />
               <Route path="changelog" element={adminOnly(<ChangelogPosts />, "changelog.manage")} />
               <Route path="changelog/new" element={adminOnly(<ChangelogEditor />, "changelog.manage")} />
               <Route path="changelog/:id/edit" element={adminOnly(<ChangelogEditor />, "changelog.manage")} />

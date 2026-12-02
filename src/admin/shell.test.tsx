@@ -107,7 +107,6 @@ test("admins see every section and their pending report count", () => {
     "Audit log",
     "Site settings",
     "Debug tools",
-    "ListenBrainz mirrors",
     "Roles and permissions",
   ]);
   expect($("body").text()).toContain("Signed in as admin");

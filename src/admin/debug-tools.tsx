@@ -5,6 +5,7 @@ import { api, num, useApi, useTitle } from "../lib";
 import { Async, Empty, Section } from "../ui/base";
 import { t } from "./i18n";
 import { Badge, SCROLL, TABLE, useFlash } from "./common";
+import { RelayMirrors } from "./relay";
 
 const seconds = (n: number | null) => (n === null ? t("admin.databaseUnknown") : num(Math.round(n * 10) / 10));
 const ms = (n: number) => num(Math.round(n));
@@ -156,6 +157,7 @@ export function DebugTools() {
         </Button>
         {restart.note}
       </Section>
+      <RelayMirrors />
     </Section>
   );
 }

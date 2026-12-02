@@ -103,6 +103,8 @@ export default {
   accessInheritanceSeparator: " inherits ",
   accessNoGrant: "No role grant or user override",
   navDebugTools: "Debug tools",
+  viewTaggedUsers: "View tagged users",
+  noTaggedUsers: "No users have this tag.",
   databaseSessions: "Active sessions",
   databaseSessionsHint: "Up to 50 active or idle-in-transaction PostgreSQL sessions.",
   databaseRefresh: "Refresh snapshot",

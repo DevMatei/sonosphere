@@ -3,17 +3,27 @@ import { MoveUpIcon, MoveDownIcon } from "../icons";
 import { Link } from "react-router-dom";
 import { Button, Input, Select } from "../kit";
 import { api, invalidateAll, useApi } from "../lib";
-import { Section, useAction } from "../ui/base";
+import { Async, Section, useAction } from "../ui/base";
 import { UserLabelBadge } from "../ui/user-labels";
 import { LABEL_ICONS, type LabelDirectory, type UserLabel } from "../../shared/user-labels";
+import { adminUrl } from "./common";
 import { t, tx } from "./i18n";
 
 export function ManageLabelDefinitions() {
   const q = useApi<LabelDirectory>("/admin/user-labels");
   const act = useAction();
   const [edit, setEdit] = useState<number | null>(null);
+  const [view, setView] = useState<number | null>(null);
+  const effective = useApi<LabelDirectory>(view === null ? null : "/user-labels");
   const [draft, setDraft] = useState({ text: "", icon: LABEL_ICONS[0] as UserLabel["icon"], color: "#4263eb" });
   const d = q.data ?? { labels: [], users: {} };
+  const tagged = new Set<string>();
+  for (const directory of [d, effective.data]) {
+    if (!directory || view === null) continue;
+    for (const [name, labels] of Object.entries(directory.users)) {
+      if (labels.includes(view)) tagged.add(name);
+    }
+  }
   const run = (fn: () => Promise<unknown>) =>
     act.run(async () => {
       await fn();
@@ -88,28 +98,54 @@ export function ManageLabelDefinitions() {
       {!d.labels.length && <p className="muted">{t("admin.noTagsCreated")}</p>}
       <ul className="plain">
         {d.labels.map((label) => (
-          <li key={label.id} className="row">
-            <UserLabelBadge label={label} />
-            <Button
-              kind="link small"
-              disabled={act.busy}
-              onClick={() => {
-                setEdit(label.id);
-                setDraft({ text: label.text, icon: label.icon, color: label.color });
-              }}
-            >
-              {t("admin.edit")}
-            </Button>
-            <Button
-              kind="link small"
-              disabled={act.busy}
-              onClick={() => {
-                if (window.confirm(t("admin.deleteTagConfirm", { name: label.text })))
-                  run(() => api(`/admin/user-labels/${label.id}`, { method: "DELETE" }));
-              }}
-            >
-              {t("admin.deleteEverywhere")}
-            </Button>
+          <li key={label.id}>
+            <div className="row">
+              <UserLabelBadge label={label} />
+              <Button
+                kind="link small"
+                aria-expanded={view === label.id}
+                onClick={() => setView(view === label.id ? null : label.id)}
+              >
+                {t("admin.viewTaggedUsers")}
+              </Button>
+              <Button
+                kind="link small"
+                disabled={act.busy}
+                onClick={() => {
+                  setEdit(label.id);
+                  setDraft({ text: label.text, icon: label.icon, color: label.color });
+                }}
+              >
+                {t("admin.edit")}
+              </Button>
+              <Button
+                kind="link small"
+                disabled={act.busy}
+                onClick={() => {
+                  if (window.confirm(t("admin.deleteTagConfirm", { name: label.text })))
+                    run(() => api(`/admin/user-labels/${label.id}`, { method: "DELETE" }));
+                }}
+              >
+                {t("admin.deleteEverywhere")}
+              </Button>
+            </div>
+            {view === label.id && (
+              <Async q={effective}>
+                {() =>
+                  tagged.size ? (
+                    <ul className="plain">
+                      {[...tagged].sort().map((name) => (
+                        <li key={name}>
+                          <Link to={adminUrl(name)}>{name}</Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted">{t("admin.noTaggedUsers")}</p>
+                  )
+                }
+              </Async>
+            )}
           </li>
         ))}
       </ul>
