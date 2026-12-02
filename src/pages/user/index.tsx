@@ -402,7 +402,7 @@ function About({ u }: { u: Profile }) {
   return (
     <Section title={t("user.about")}>
       <div className="profile-about">
-        <Markdown text={u.about} images />
+        <Markdown text={u.about} images typography />
         {links}
       </div>
     </Section>

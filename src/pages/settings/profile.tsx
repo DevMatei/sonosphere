@@ -146,7 +146,7 @@ export function ProfileSettings() {
             </div>
             {previewAbout ? (
               <div className="border border-site-line p-3 min-h-[140px] [overflow-wrap:anywhere]">
-                <Markdown text={f.about} images />
+                <Markdown text={f.about} images typography />
               </div>
             ) : (
               <MdEditor
@@ -160,6 +160,7 @@ export function ProfileSettings() {
               />
             )}
             <p className="muted small">{t("settings.aboutHint")}</p>
+            <p className="muted small">{t("settings.aboutTypographyHint")}</p>
           </div>
           <ProfileLinksEditor links={f.links} onChange={(links) => setF({ ...f, links })} />
           {act.note}

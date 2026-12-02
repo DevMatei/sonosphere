@@ -2,6 +2,8 @@ import { lazy, Suspense, useMemo, type ComponentProps, type ReactNode } from "re
 import { t } from "./i18n";
 import { Spinner } from "./icons";
 import { inline, line, type Inline } from "./md-parse";
+import { USERNAME_FONTS } from "../shared/username-fonts";
+import { ProfileFontText } from "./ui/username";
 export { BARE_URL } from "./md-parse";
 
 function nodes(list: Inline[], key = ""): ReactNode[] {
@@ -36,17 +38,63 @@ function nodes(list: Inline[], key = ""): ReactNode[] {
   });
 }
 
-const breaks = (rows: string[], key: string) =>
+function styledLine(text: string, key: string, typography: boolean) {
+  if (!typography) return nodes(inline(text), key);
+  const out: ReactNode[] = [];
+  let align: "left" | "center" | "right" | undefined;
+  let font: string | undefined;
+  let start = 0;
+  const emit = (end: number) => {
+    if (end === start) return;
+    const id = `${key}-${start}`;
+    const content = nodes(inline(text.slice(start, end)), id);
+    const styled = font ? (
+      <ProfileFontText key={id} font={font}>
+        {content}
+      </ProfileFontText>
+    ) : (
+      content
+    );
+    if (align)
+      out.push(
+        <span key={id} style={{ display: "block", textAlign: align }}>
+          {styled}
+        </span>
+      );
+    else if (font) out.push(styled);
+    else out.push(...content);
+  };
+  for (const match of text.matchAll(/`[^`\n]+`|\[(reset|align=(left|center|right)|font=([^\]\n]+))\](?!\()/gi)) {
+    if (!match[1]) continue;
+    const name = match[3]?.trim().toLowerCase();
+    const choice = name && USERNAME_FONTS.find((entry) => entry.id === name || entry.label.toLowerCase() === name);
+    if (match[3] !== undefined && !choice) continue;
+    emit(match.index);
+    start = match.index + match[0].length;
+    if (match[1].toLowerCase() === "reset") {
+      align = undefined;
+      font = undefined;
+    } else if (match[2]) {
+      align = match[2].toLowerCase() as typeof align;
+    } else if (choice) {
+      font = choice.id;
+    }
+  }
+  emit(text.length);
+  return out;
+}
+
+const breaks = (rows: string[], key: string, typography: boolean) =>
   rows.flatMap((r, i) => {
-    const row = nodes(inline(r), `${key}-${i}-`);
+    const row = styledLine(r, `${key}-${i}-`, typography);
     return i ? [<br key={`${key}b${i}`} />, ...row] : row;
   });
 
-function blocks(text: string): ReactNode[] {
+function blocks(text: string, typography: boolean): ReactNode[] {
   const lines = String(text || "")
     .replace(/\r\n?/g, "\n")
     .split("\n")
-    .map(line);
+    .map((row) => line(typography ? row.replace(/^(#{1,3})(?=\[(?:align|font)=)/i, "$1 ") : row));
   const out: ReactNode[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -58,7 +106,7 @@ function blocks(text: string): ReactNode[] {
     }
     if (l.kind === "h") {
       const H = (["h2", "h3", "h4"] as const)[l.level - 1];
-      out.push(<H key={k}>{nodes(inline(l.text), k)}</H>);
+      out.push(<H key={k}>{styledLine(l.text, k, typography)}</H>);
       i++;
       continue;
     }
@@ -71,15 +119,15 @@ function blocks(text: string): ReactNode[] {
       i++;
     }
     if (kind === "p") {
-      out.push(<p key={k}>{breaks(run, k)}</p>);
+      out.push(<p key={k}>{breaks(run, k, typography)}</p>);
     } else if (kind === "quote") {
-      out.push(<blockquote key={k}>{breaks(run, k)}</blockquote>);
+      out.push(<blockquote key={k}>{breaks(run, k, typography)}</blockquote>);
     } else {
       const L = kind === "ul" ? "ul" : "ol";
       out.push(
         <L key={k}>
           {run.map((r, j) => (
-            <li key={j}>{nodes(inline(r), `${k}-${j}-`)}</li>
+            <li key={j}>{styledLine(r, `${k}-${j}-`, typography)}</li>
           ))}
         </L>
       );
@@ -94,17 +142,19 @@ export function Markdown({
   text,
   className = "prose",
   images = false,
+  typography = false,
 }: {
   text: string;
   className?: string;
   images?: boolean;
+  typography?: boolean;
 }) {
   const parsed: Parsed = useMemo(
     () =>
       images
         ? { parts: text.split(/(!\[[^\]\n]*\]\((?:https?:\/\/[^\s)]+|\/api\/image\/[a-f0-9]{32})\))/g) }
-        : { body: blocks(text) },
-    [images, text]
+        : { body: blocks(text, typography) },
+    [images, text, typography]
   );
   if ("parts" in parsed) {
     return (
@@ -127,7 +177,7 @@ export function Markdown({
               className="block max-w-full h-auto my-3"
             />
           ) : (
-            <Markdown key={index} text={part} className="md" />
+            <Markdown key={index} text={part} className="md" typography={typography} />
           );
         })}
       </div>

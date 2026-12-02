@@ -4,9 +4,23 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BARE_URL, Markdown, MdEditor, plainMd } from "./md";
 import { t } from "./i18n";
 
-function render(text: string, opts: { images?: boolean } = {}) {
-  return load(renderToStaticMarkup(<Markdown text={text} images={opts.images} />));
+function render(text: string, opts: { images?: boolean; typography?: boolean } = {}) {
+  return load(renderToStaticMarkup(<Markdown text={text} {...opts} />));
 }
+
+test("About me typography supports aligned headings, font names, and resets", () => {
+  const $ = render("##[align=left]Heading\n\n[align=right][font=Honeb]**Hello**[reset]Meow", {
+    images: true,
+    typography: true,
+  });
+  expect($("h3 > span").attr("style")).toContain("text-align:left");
+  expect($("p > span").attr("style")).toContain("text-align:right");
+  expect($("p > span > span").attr("style")).toContain("Font_HONEB___");
+  expect($("p strong").text()).toBe("Hello");
+  expect($("p").text()).toBe("HelloMeow");
+  expect(render("[font=Unknown]Hello", { typography: true }).text()).toBe("[font=Unknown]Hello");
+  expect(render("[align=right]Hello").text()).toBe("[align=right]Hello");
+});
 
 test("renders headings, paragraphs, quotes and lists", () => {
   const $ = render("# One\n\nTwo\nlines\n\n> quoted\n\n- one\n- two\n\n1. first\n2. second");

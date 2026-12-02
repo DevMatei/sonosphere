@@ -69,6 +69,8 @@ export default {
   aboutMe: "About me",
   write: "Write",
   preview: "Preview",
+  aboutTypographyHint:
+    "Use [align=left], [align=center], or [align=right] to align text, and [font=Honeb] to change its font. These apply until [reset] or the end of the line. You can also use #[align=right] for a heading.",
   aboutHint:
     "Upload images with the image button (PNG, JPEG, WebP or GIF, max 8 MB). Headings, lists, and links are supported.",
   saveProfile: "Save profile",
