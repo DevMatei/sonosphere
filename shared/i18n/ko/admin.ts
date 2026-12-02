@@ -944,4 +944,6 @@ export default {
   listeningGapOf: "{gap}s 간격, {minimum}s 필요",
   listeningRun: { one: "{date} · {count} {span}를 통해 재생", other: "{date} · {count}는 {span}를 통해 재생됩니다." },
   thisImageBy: "{name}의 이미지",
+  viewTaggedUsers: "태그가 지정된 사용자 보기",
+  noTaggedUsers: "이 태그를 가진 사용자가 없습니다.",
 } satisfies Translation<typeof en>;

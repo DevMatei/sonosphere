@@ -989,4 +989,6 @@ export default {
   listeningGapOf: "{gap}s Lücke, benötigt {minimum}s",
   listeningRun: { one: "{date} · {count} über {span} abspielen", other: "{date} · {count} spielt gegen {span}" },
   thisImageBy: "Dieses Bild stammt von {name}",
+  viewTaggedUsers: "Mit Tags versehene Nutzer anzeigen",
+  noTaggedUsers: "Kein Benutzer hat dieses Tag.",
 } satisfies Translation<typeof en>;

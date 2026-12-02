@@ -982,4 +982,6 @@ export default {
   listeningGapOf: "פער {gap}s, צריך {minimum}s",
   listeningRun: { one: "{date} · {count} לשחק מעל {span}", other: "{date} · {count} משחק מעל {span}" },
   thisImageBy: "תמונה זו מאת {name}",
+  viewTaggedUsers: "הצג משתמשים מתויגים",
+  noTaggedUsers: "אין משתמשים עם התג הזה.",
 } satisfies Translation<typeof en>;

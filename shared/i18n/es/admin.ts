@@ -988,4 +988,6 @@ export default {
   listeningGapOf: "{gap}s de diferencia, se necesitan {minimum}s",
   listeningRun: { one: "{date} · {count} reproducir en {span}", other: "{date} · {count} juega contra {span}" },
   thisImageBy: "esta imagen de {name}",
+  viewTaggedUsers: "Ver usuarios etiquetados",
+  noTaggedUsers: "Ningún usuario tiene esta etiqueta.",
 } satisfies Translation<typeof en>;

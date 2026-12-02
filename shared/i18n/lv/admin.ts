@@ -1063,4 +1063,6 @@ export default {
     other: "{date} · {count} tiek atskaņots virs {span}",
   },
   thisImageBy: "šis attēls — autors {name}",
+  viewTaggedUsers: "Apskatīt lietotājus ar atzīmēm",
+  noTaggedUsers: "Nevienam lietotājam nav šīs birkas.",
 } satisfies Translation<typeof en>;

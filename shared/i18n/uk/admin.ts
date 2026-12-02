@@ -1139,4 +1139,6 @@ export default {
   listeningGapOf: "Розрив {gap}s, потребує {minimum}s",
   listeningRun: { one: "{date} · {count} грати поверх {span}", other: "{date} · {count} грає поверх {span}" },
   thisImageBy: "це зображення від {name}",
+  viewTaggedUsers: "Переглянути користувачів із тегами",
+  noTaggedUsers: "Жоден користувач не має цього тегу.",
 } satisfies Translation<typeof en>;

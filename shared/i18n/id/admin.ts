@@ -971,4 +971,6 @@ export default {
   listeningGapOf: "Kesenjangan {gap}s, membutuhkan {minimum}s",
   listeningRun: { one: "{date} · {count} diputar di atas {span}", other: "{date} · {count} diputar di atas {span}" },
   thisImageBy: "gambar ini oleh {name}",
+  viewTaggedUsers: "Lihat pengguna yang diberi tag",
+  noTaggedUsers: "Tidak ada pengguna yang memiliki tag ini.",
 } satisfies Translation<typeof en>;

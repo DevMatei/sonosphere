@@ -984,4 +984,6 @@ export default {
     other: "{date} · {count}, {span} üzerinden oynatılır",
   },
   thisImageBy: "{name}'nin bu fotoğrafı",
+  viewTaggedUsers: "Etiketli kullanıcıları görüntüle",
+  noTaggedUsers: "Bu etikete sahip hiçbir kullanıcı yok.",
 } satisfies Translation<typeof en>;

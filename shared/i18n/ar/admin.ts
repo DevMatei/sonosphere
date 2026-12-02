@@ -1248,4 +1248,6 @@ export default {
   listeningGapOf: "فجوة {gap}، تحتاج إلى {minimum}",
   listeningRun: { one: "{date} · تشغيل {count} على {span}", other: "{date} · تشغيل {count} على {span}" },
   thisImageBy: "هذه الصورة بواسطة {name}",
+  viewTaggedUsers: "عرض المستخدمين الموسومين",
+  noTaggedUsers: "لا يوجد مستخدمون يحملون هذه العلامة.",
 } satisfies Translation<typeof en>;

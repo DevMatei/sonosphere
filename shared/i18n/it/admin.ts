@@ -982,4 +982,6 @@ export default {
   listeningGapOf: "Spazio {gap}, sono necessari {minimum}",
   listeningRun: { one: "{date} · {count} riproduci su {span}", other: "{date} · {count} viene riprodotto su {span}" },
   thisImageBy: "questa immagine di {name}",
+  viewTaggedUsers: "Visualizza gli utenti contrassegnati",
+  noTaggedUsers: "Nessun utente ha questo tag.",
 } satisfies Translation<typeof en>;

@@ -1179,4 +1179,6 @@ export default {
   listeningGapOf: "Szczelina {gap}, wymaga {minimum}",
   listeningRun: { one: "{date} · {count} gra na {span}", other: "{date} · {count} odtwarza {span}" },
   thisImageBy: "ten obraz autorstwa {name}",
+  viewTaggedUsers: "Wyświetl użytkowników oznaczonych tagiem",
+  noTaggedUsers: "Żaden użytkownik nie ma tego tagu.",
 } satisfies Translation<typeof en>;

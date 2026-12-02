@@ -983,4 +983,6 @@ export default {
   listeningGapOf: "{gap}s gap, behöver {minimum}s",
   listeningRun: { one: "{date} · {count} spela över {span}", other: "{date} · {count} spelar över {span}" },
   thisImageBy: "denna bild av {name}",
+  viewTaggedUsers: "Visa taggade användare",
+  noTaggedUsers: "Ingen användare har den här taggen.",
 } satisfies Translation<typeof en>;

@@ -928,4 +928,6 @@ export default {
   listeningGapOf: "{gap}s 差距，需要 {minimum}s",
   listeningRun: { one: "{date} · {count} 超越 {span}", other: "{date} · {count} 胜过 {span}" },
   thisImageBy: "此图片由 {name} 提供",
+  viewTaggedUsers: "查看被标记的用户",
+  noTaggedUsers: "没有用户拥有此标签。",
 } satisfies Translation<typeof en>;

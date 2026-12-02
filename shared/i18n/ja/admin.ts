@@ -956,4 +956,6 @@ export default {
   listeningGapOf: "{gap}秒のギャップ、{minimum}秒必要",
   listeningRun: { one: "{date} · {count} {span}で再生", other: "{date} · {count} は {span} よりも長く続く" },
   thisImageBy: "この画像は {name} によるものです",
+  viewTaggedUsers: "タグ付けされたユーザーを表示する",
+  noTaggedUsers: "このタグを付けているユーザーはいません。",
 } satisfies Translation<typeof en>;

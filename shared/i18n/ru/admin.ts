@@ -1177,4 +1177,6 @@ export default {
   listeningGapOf: "Зазор {gap}s, необходимы {minimum}s",
   listeningRun: { one: "{date} · {count} игра поверх {span}", other: "{date} · {count} играет над {span}" },
   thisImageBy: "это изображение {name}",
+  viewTaggedUsers: "Просмотреть пользователей с тегами",
+  noTaggedUsers: "Ни у одного пользователя нет этого тега.",
 } satisfies Translation<typeof en>;

@@ -1057,4 +1057,6 @@ export default {
   listeningGapOf: "{gap} secunde, este nevoie de {minimum} secunde",
   listeningRun: { one: "{date} · {count} redare peste {span}", other: "{date} · {count} se joacă pe {span}" },
   thisImageBy: "această imagine de {name}",
+  viewTaggedUsers: "Afișează utilizatorii etichetați",
+  noTaggedUsers: "Niciun utilizator nu are această etichetă.",
 } satisfies Translation<typeof en>;
