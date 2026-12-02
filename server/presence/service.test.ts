@@ -201,7 +201,6 @@ const linkRow = (overrides: Record<string, unknown> = {}) => ({
   layout: "stacked",
   branding: true,
   activityType: "listening",
-  customStatus: "",
   broken: false,
   createdAt: T - 100,
   ...overrides,
@@ -417,7 +416,6 @@ test("status explains an unlinked and a linked account", async () => {
       layout: "stacked",
       branding: true,
       activityType: "listening",
-      customStatus: "",
     },
   });
 
@@ -649,35 +647,24 @@ test("startPresence follows the listener's details, layout, image and branding c
   });
 });
 
-test("startPresence follows the chosen activity type and custom status", async () => {
+test("startPresence follows the chosen activity type", async () => {
   process.env.DISCORD_CLIENT_SECRET = "secret";
   state.playing = [
     row(701, { activityType: "playing" }, playing({ trackId: 71 })),
     row(702, { activityType: "watching" }, playing({ trackId: 72 })),
-    row(703, { activityType: "scrobbling" }, playing({ trackId: 73 })),
-    row(704, { activityType: "custom", customStatus: "vibing" }, playing({ trackId: 74 })),
-    row(705, { activityType: "custom", customStatus: "" }, playing({ trackId: 75 })),
+    row(703, { activityType: "listening" }, playing({ trackId: 73 })),
   ];
-  state.done = () => state.creates.length >= 5;
+  state.done = () => state.creates.length >= 3;
 
   service.startPresence();
-  await waitFor(() => state.creates.length >= 5);
+  await waitFor(() => state.creates.length >= 3);
   await finishHold();
 
-  const activities = state.creates.map(({ activity }) => activity);
-  const playingActivity = activities.find((activity) => activity.type === 0)!;
-  expect(playingActivity).toMatchObject({ name: "Sonosphere", details: "Song", state: "Artist" });
-  const watchingActivity = activities.find((activity) => activity.type === 3)!;
-  expect(watchingActivity).toMatchObject({ name: "Sonosphere", details: "Song", state: "Artist" });
-  const scrobblingActivity = activities.find((activity) => activity.state === "Scrobbling to Sonosphere")!;
-  expect(scrobblingActivity).toMatchObject({ type: 4, name: "Custom Status", details: "Song" });
-  expect(scrobblingActivity.assets).toMatchObject({ large_image: `${SITE}/api/image/cover` });
-  const customActivity = activities.find((activity) => activity.state === "vibing")!;
-  expect(customActivity).toMatchObject({ type: 4, name: "Custom Status", details: "Song" });
-  expect(customActivity.assets).toMatchObject({ large_image: `${SITE}/api/image/cover`, small_image: "asset-id" });
-  expect(customActivity.timestamps).toMatchObject({ start: String((T - 30) * 1000) });
-  const fallbackActivity = activities.find((activity) => activity.type === 4 && activity.state === "Sonosphere")!;
-  expect(fallbackActivity).toBeDefined();
+  const types = state.creates.map(({ activity }) => activity.type).sort();
+  expect(types).toEqual([0, 2, 3]);
+  for (const { activity } of state.creates) {
+    expect(activity).toMatchObject({ name: "Sonosphere", details: "Song", state: "Artist" });
+  }
 });
 
 test("startPresence refreshes an existing session, marks broken grants and drops expired playback", async () => {

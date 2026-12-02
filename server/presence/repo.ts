@@ -23,7 +23,6 @@ const statusColumns = {
   layout: discordRichPresence.layout,
   branding: discordRichPresence.branding,
   activityType: discordRichPresence.activityType,
-  customStatus: discordRichPresence.customStatus,
 };
 export type LinkStatus = Pick<Link, keyof typeof statusColumns>;
 

@@ -1,0 +1,1 @@
+ALTER TABLE "discord_rich_presence" DROP COLUMN "custom_status";

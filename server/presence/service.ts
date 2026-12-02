@@ -12,6 +12,7 @@ import { bad, fail, limit } from "../http";
 import * as api from "./api";
 import * as repo from "./repo";
 import type {
+  PresenceActivityType,
   PresencePreferences,
   PresencePreferencesPatch,
   PresenceStatus,
@@ -209,24 +210,16 @@ function logoImage(): Promise<string> {
 
 const activityText = (s: string, max = TEXT_LIMIT) => s.slice(0, max).toWellFormed();
 
-const ACTIVITY_TYPES: Record<PresencePreferences["activityType"], number> = {
-  listening: 2,
-  playing: 0,
-  watching: 3,
-  scrobbling: 4,
-  custom: 4,
-};
+const ACTIVITY_TYPES: Record<PresenceActivityType, number> = { listening: 2, playing: 0, watching: 3 };
 
 async function activityOf(
   p: repo.PlayingLink["playing"],
   startedAt: number,
   prefs: PresencePreferences
 ): Promise<api.Activity> {
-  const custom = prefs.activityType === "custom" || prefs.activityType === "scrobbling";
-
   const a: api.Activity = {
     type: ACTIVITY_TYPES[prefs.activityType],
-    name: custom ? "Custom Status" : APP_NAME,
+    name: APP_NAME,
     application_id: api.CLIENT_ID,
     platform: "desktop",
     timestamps: {
@@ -235,12 +228,7 @@ async function activityOf(
     },
   };
 
-  if (custom) {
-    a.details = prefs.details === "artist" ? activityText(p.artist) : activityText(p.title);
-    a.state = activityText(
-      prefs.activityType === "scrobbling" ? "Scrobbling to Sonosphere" : prefs.customStatus.trim() || APP_NAME
-    );
-  } else if (prefs.details === "artist") a.details = activityText(p.artist);
+  if (prefs.details === "artist") a.details = activityText(p.artist);
   else if (prefs.details === "track") a.details = activityText(p.title);
   else if (prefs.layout === "inline") {
     const separator = " · ";
@@ -455,7 +443,6 @@ function presenceStatus(linked: boolean, link: repo.LinkStatus | null): Presence
           layout: link.layout,
           branding: link.branding,
           activityType: link.activityType,
-          customStatus: link.customStatus,
         }
       : null,
   };

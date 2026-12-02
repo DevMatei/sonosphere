@@ -524,8 +524,6 @@ const PRESENCE_ACTIVITY_LABELS: Record<PresenceActivityType, MessageKey> = {
   listening: "settings.presenceActivityListening",
   playing: "settings.presenceActivityPlaying",
   watching: "settings.presenceActivityWatching",
-  scrobbling: "settings.presenceActivityScrobbling",
-  custom: "settings.presenceActivityCustom",
 };
 
 // What /api/discord/presence/callback reports back in ?presence=.
@@ -662,13 +660,6 @@ function DiscordSettings() {
                     }}
                   />
                 </label>
-                {link.activityType === "custom" && (
-                  <CustomStatusField
-                    value={link.customStatus}
-                    disabled={pact.busy}
-                    onSave={(customStatus) => savePresence({ customStatus })}
-                  />
-                )}
                 <label>
                   {t("settings.presenceDetails")}
                   <Select
@@ -1229,33 +1220,6 @@ function NewApp({ onCreated }: { onCreated: () => void }) {
         {t("settings.createApiAccount")}
       </Button>
     </form>
-  );
-}
-
-function CustomStatusField({
-  value,
-  disabled,
-  onSave,
-}: {
-  value: string;
-  disabled: boolean;
-  onSave: (value: string) => void;
-}) {
-  const [v, setV] = useState(value);
-  return (
-    <label>
-      {t("settings.presenceCustomStatus")}
-      <Input
-        value={v}
-        onChange={(e) => setV(e.target.value)}
-        onBlur={() => {
-          if (v !== value) onSave(v);
-        }}
-        maxLength={128}
-        disabled={disabled}
-        placeholder={t("settings.presenceCustomStatusPlaceholder")}
-      />
-    </label>
   );
 }
 

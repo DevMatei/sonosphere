@@ -1121,6 +1121,13 @@
       "when": 1796161622691,
       "tag": "0159_dark_vision",
       "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1796198307893,
+      "tag": "0160_majestic_alex_wilder",
+      "breakpoints": true
     }
   ]
 }

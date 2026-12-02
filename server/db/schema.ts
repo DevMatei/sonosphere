@@ -1831,7 +1831,6 @@ export const discordRichPresence = pgTable("discord_rich_presence", {
   layout: text().$type<PresenceLayout>().default("stacked").notNull(),
   branding: boolean().default(true).notNull(),
   activityType: text("activity_type").$type<PresenceActivityType>().default("listening").notNull(),
-  customStatus: text("custom_status").default("").notNull(),
   // set when Discord refuses the link; updates stop until the listener connects again
   broken: boolean().default(false).notNull(),
   createdAt: integer("created_at").notNull(),
