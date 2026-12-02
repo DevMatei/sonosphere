@@ -184,6 +184,27 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
     ).toBe(403);
   });
 
+  test("delegates can add default inheritance without holding every default permission", async () => {
+    const created = await call("/admin/access/roles", { name: "Trusted" }, memberToken);
+    expect(created.status).toBe(200);
+    const { id } = await created.json();
+    try {
+      await pg`INSERT INTO access_user_permissions (user_id, permission, allow) VALUES (${memberId}, 'messages.send', false)`;
+      const path = `/admin/access/roles/${id}`;
+      const overview: AccessOverview = await (await call("/admin/access")).json();
+      const defaultRole = overview.roles.find((role) => role.system === "default")!;
+      const draft = { name: "Trusted", permissions: ["users.read"], inherits: [defaultRole.id] };
+      expect((await call(`${path}/preview`, draft, memberToken)).status).toBe(200);
+      expect((await call(path, draft, memberToken, "PATCH")).status).toBe(200);
+      expect((await call(path, { ...draft, permissions: ["tags.higherLimit"] }, memberToken, "PATCH")).status).toBe(
+        403
+      );
+    } finally {
+      await pg`DELETE FROM access_user_permissions WHERE user_id = ${memberId} AND permission = 'messages.send'`;
+      await pg`DELETE FROM access_roles WHERE id = ${id}`;
+    }
+  });
+
   test("role previews use effective access without saving and enforce edit permissions", async () => {
     const path = `/admin/access/roles/${roleId}/preview`;
     const draft = { name: "Access reviewer", permissions: ["users.ban"], inherits: [] };

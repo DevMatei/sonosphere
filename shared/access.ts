@@ -136,6 +136,18 @@ function defaultRoles(roles: AccessRole[]) {
   return roles.filter((role) => role.system === "default").map((role) => role.id);
 }
 
+export function rolePermissions(roles: AccessRole[], id: number): Permission[] {
+  const permissions = new Set<Permission>();
+  visitRoles(
+    roles.filter((role) => role.system !== "default" || role.id === id),
+    [id],
+    (role) => {
+      for (const permission of role.permissions) permissions.add(permission);
+    }
+  );
+  return [...permissions];
+}
+
 export function resolveAccess(
   roles: AccessRole[],
   assigned: number[],

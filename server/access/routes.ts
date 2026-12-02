@@ -7,6 +7,7 @@ import {
   hasRoleCycle,
   isPermission,
   resolveAccess,
+  rolePermissions,
   type AccessOverview,
   type Permission,
   type PermissionOverride,
@@ -138,7 +139,7 @@ async function validateRoleEdit(edit: ReturnType<typeof roleEdit>, tx: Parameter
   const updatedRole = { ...role, name, permissions: grants, inherits, tagLimit, imageLimit };
   const updated = all.map((r) => (r.id === id ? updatedRole : r));
   if (hasRoleCycle(updated)) bad("accessCycle");
-  for (const r of [all, updated]) within(actor, resolveAccess(r, [id], []).permissions);
+  for (const r of [all, updated]) within(actor, rolePermissions(r, id));
   return { all, role, updated, updatedRole, badgeOnly: false };
 }
 
