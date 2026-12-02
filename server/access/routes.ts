@@ -139,7 +139,12 @@ async function validateRoleEdit(edit: ReturnType<typeof roleEdit>, tx: Parameter
   const updatedRole = { ...role, name, permissions: grants, inherits, tagLimit, imageLimit };
   const updated = all.map((r) => (r.id === id ? updatedRole : r));
   if (hasRoleCycle(updated)) bad("accessCycle");
-  for (const r of [all, updated]) within(actor, rolePermissions(r, id));
+  if (!actor.access?.owner) {
+    const blocked = [...new Set([...rolePermissions(all, id), ...rolePermissions(updated, id)])].filter(
+      (permission) => !actor.access?.permissions.includes(permission)
+    );
+    if (blocked.length) fail(403, "rolePermissionsRequired", { permissions: blocked.join(", ") });
+  }
   return { all, role, updated, updatedRole, badgeOnly: false };
 }
 

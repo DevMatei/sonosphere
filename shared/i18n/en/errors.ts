@@ -7,6 +7,8 @@ export default {
   accessCycle: "Roles cannot inherit from themselves, directly or indirectly.",
   protectedAccess: "Protected ownership and built-in roles cannot be removed here.",
   accessEscalation: "You cannot grant or change access beyond your own permissions.",
+  rolePermissionsRequired:
+    "Your account lacks these permissions on the current or proposed role: {permissions}. Ask a site owner to save this role.",
   databaseRestartUnavailable: "Database restart is unavailable on this instance.",
   invalidRelayMirror: "Invalid relay mirror request.",
   relayMirrorUnavailable: "This batch is no longer available to retry.",

@@ -89,6 +89,8 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
     expect(data.roles.find((r) => r.system === "moderator")!.permissions).not.toContain("users.ban");
     const admin = data.roles.find((r) => r.system === "admin")!;
     expect(admin.inherits).toEqual([data.roles.find((r) => r.system === "moderator")!.id]);
+    expect(admin.permissions).toContain("tags.higherLimit");
+    expect(admin.permissions).toContain("images.higherLimit");
   });
 
   test("members cannot manage access", async () => {
@@ -196,9 +198,13 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
       const draft = { name: "Trusted", permissions: ["users.read"], inherits: [defaultRole.id] };
       expect((await call(`${path}/preview`, draft, memberToken)).status).toBe(200);
       expect((await call(path, draft, memberToken, "PATCH")).status).toBe(200);
-      expect((await call(path, { ...draft, permissions: ["tags.higherLimit"] }, memberToken, "PATCH")).status).toBe(
-        403
-      );
+      const withoutInheritance = { ...draft, inherits: [] };
+      expect((await call(path, withoutInheritance, memberToken, "PATCH")).status).toBe(200);
+      const elevated = { ...withoutInheritance, permissions: ["tags.higherLimit", "images.higherLimit"] };
+      const blocked = await call(path, elevated, memberToken, "PATCH");
+      expect(blocked.status).toBe(403);
+      expect(await blocked.text()).toContain("tags.higherLimit, images.higherLimit");
+      expect((await call(path, elevated, ownerToken, "PATCH")).status).toBe(200);
     } finally {
       await pg`DELETE FROM access_user_permissions WHERE user_id = ${memberId} AND permission = 'messages.send'`;
       await pg`DELETE FROM access_roles WHERE id = ${id}`;
