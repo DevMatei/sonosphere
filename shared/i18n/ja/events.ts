@@ -54,4 +54,13 @@ export default {
   saveChanges: "変更を保存",
   onlyCreatorEdit: "このイベントを編集できるのは作成者のみです。",
   editAnEvent: "イベントを編集",
+  choosePlace: "都市または国を選択してください",
+  downloadCalendar: "カレンダーの予定をダウンロード",
+  attendingCalendar: "私の予定表",
+  calendarHelp:
+    "「参加予定」とマークしたイベントを購読しましょう。リンクを知っている人なら誰でもこのカレンダーを閲覧できます。今すぐリンクをコピーしてください。リンクを変更または無効にすると、既存の購読情報が更新されなくなります。",
+  calendarUrl: "非公開カレンダーのリンク",
+  createCalendar: "非公開リンクを作成する",
+  replaceCalendar: "非公開リンクを置き換える",
+  revokeCalendar: "非公開リンクを無効にする",
 } satisfies Translation<typeof en>;

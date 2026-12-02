@@ -396,4 +396,15 @@ export default {
   moveToTop: "Retour en haut de la page",
   wikiCompareLatest: "Comparer avec la dernière version",
   wikiViewRevision: "Afficher la révision",
+  moveToBottom: "Aller en bas de la page",
+  wikiDiffVersions: "Modifications entre la version {from} et la version {to}",
+  wikiDiffEmpty: "Ces versions comportent le même texte.",
+  wikiLineAdded: "Ajouté :",
+  wikiLineRemoved: "Supprimé :",
+  wikiRestore: "Restaurer la version",
+  wikiRestoreTitle: "Restaurer la version {version} ?",
+  wikiRestoreBody:
+    "Cela permettra de copier son texte dans une nouvelle version tout en conservant l'historique existant.",
+  wikiRestoreConflict:
+    "Le wiki a été modifié. Consultez la dernière version avant de procéder à une nouvelle restauration.",
 } satisfies Translation<typeof en>;

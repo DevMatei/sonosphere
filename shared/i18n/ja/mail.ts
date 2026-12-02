@@ -104,4 +104,11 @@ export default {
   readIt: "読む",
   pageReply: "{who}さんが{title}へのあなたの投稿に返信しました",
   pageReplyBySomeone: "{title}にあるあなたの投稿に、誰かが返信しました。",
+  eventChanged: "{title}が更新されました。",
+  eventCancelled: "{title}は中止となりました。",
+  eventScheduleChange: "日時：{before} から {after} まで。",
+  eventLocationChange: "位置：{before} から {after} まで。",
+  eventLocationUnknown: "不明な場所",
+  seeEvent: "イベントを見る",
+  seeEvents: "イベントを閲覧する",
 } satisfies Translation<typeof en>;
