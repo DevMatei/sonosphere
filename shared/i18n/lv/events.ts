@@ -54,4 +54,13 @@ export default {
   saveChanges: "Saglabāt izmaiņas",
   onlyCreatorEdit: "Šo notikumu var rediģēt tikai tā izveidotājs.",
   editAnEvent: "Rediģēt notikumu",
+  choosePlace: "Izvēlieties pilsētu vai valsti",
+  downloadCalendar: "Lejupielādēt kalendāra notikumu",
+  attendingCalendar: "Mans vizīšu grafiks",
+  calendarHelp:
+    "Abonējiet pasākumus, kurus esat atzīmējuši kā „Piedalīšos”. Ikviens, kam ir šī saite, var apskatīt šo kalendāru. Kopējiet saiti tagad; ja to aizstāsiet vai atcelsiet, esošie abonementi vairs netiks atjaunināti.",
+  calendarUrl: "Privātā kalendāra saite",
+  createCalendar: "Izveidot privātu saiti",
+  replaceCalendar: "Aizstāt privāto saiti",
+  revokeCalendar: "Atcelt privāto saiti",
 } satisfies Translation<typeof en>;

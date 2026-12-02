@@ -112,4 +112,11 @@ export default {
   readIt: "Lasīt",
   pageReply: "{who} atbildēja uz tavu ierakstu par {title}",
   pageReplyBySomeone: "Kāds atbildēja uz tavu ierakstu {title}",
+  eventChanged: "{title} tika atjaunināts.",
+  eventCancelled: "{title} tika atcelts.",
+  eventScheduleChange: "Datums un laiks: no {before} līdz {after}.",
+  eventLocationChange: "Atrašanās vieta: no {before} līdz {after}.",
+  eventLocationUnknown: "Nezināma atrašanās vieta",
+  seeEvent: "Apskatiet pasākumu",
+  seeEvents: "Pārlūkot pasākumus",
 } satisfies Translation<typeof en>;

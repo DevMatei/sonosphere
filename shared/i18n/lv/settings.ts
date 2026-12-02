@@ -417,4 +417,53 @@ export default {
   presenceActivityListening: "Klausīšanās",
   presenceActivityPlaying: "Spēlēšana",
   presenceActivityWatching: "Skatīšanās",
+  sessionBrowserOnOs: "{browser} uz {os}",
+  signOutSessionLabel: "Iziet no sistēmas {device}, {activity}",
+  signOutSessionTitle: "Vai vēlaties iziet no šīs sesijas?",
+  signOutSessionBody: "Tādējādi tiks pārtraukta {device} ({activity}) sesija.",
+  signOutOtherSessionsTitle: "Iziet no visām pārējām ierīcēm?",
+  signOutOtherSessionsBody:
+    "Tādējādi tiks pārtrauktas visas pārējās jūsu konta tīmekļa sesijas. Šajā ierīcē jūs paliksiet pieteicies.",
+  browserNotifications: "Pārlūka paziņojumi",
+  browserNotificationsHint:
+    "Saņemiet paziņojumus par jaunām ziņām šajā pārlūkprogrammā, ja „Sonosphere“ darbojas fonā un joprojām ir savienota. Aizvērta vai apturēta cilne nevar nosūtīt paziņojumus. Kamēr „Sonosphere“ ir redzama, izmantojiet paziņojumus lietotnē.",
+  browserNotificationsUnsupported: "Šajā pārlūkprogrammā pārlūkprogrammas paziņojumi nav pieejami.",
+  browserNotificationsBlocked:
+    "Paziņojumi ir bloķēti. Lai tos aktivizētu, atļaujiet paziņojumus savas pārlūkas vietnes iestatījumos.",
+  browserNotificationsEnable: "Iespējot pārlūka paziņojumus",
+  browserNotificationsDisable: "Atspējot pārlūka paziņojumus",
+  browserNotificationPreviews: "Rādīt ziņojumu priekšskatus",
+  browserNotificationPreviewsHint:
+    "Iekļaujiet ziņojuma tekstu brīdinājumos. Tas var būt redzams uz jūsu bloķēšanas ekrāna.",
+  emailKindEventChange: "Ir notikušas izmaiņas pasākumā, uz kuru tu dodies vai par kuru tev ir interese",
+  badgeAuthorized: "Apstiprināts",
+  spotifyAuthorizedAs: "Apstiprināts kā {name}",
+  spotifyNoSyncSuccess: "Vēl nav reģistrētas nekādas veiksmīgas pārbaudes par nesenajām spēlēm.",
+  spotifyLastSyncSuccess: "Pēdējā veiksmīgā nesenās spēles pārbaude: {ago}.",
+  spotifyLastSyncError: "Pēdējā neveiksmīgā „nesen spēlēto” pārbaude: {ago}.",
+  spotifySyncIssue: "Pēdējās spēles pārbaude neizdevās",
+  spotifySyncFailed: "Neizdevās pārbaudīt nesen atskaņotos Spotify ierakstus. Mēģini vēlāk.",
+  relayDeliveryTitle: "„ListenBrainz“ piegādes statuss",
+  relayDeliveryHint:
+    "Šīs partijas ir apstiprinājis „ListenBrainz“, un tās gaida, kad tiks kopētas uz „Sonosphere“. Partijas, kas atrodas karantīnā, vairs netiek automātiski mēģinātas atkārtoti.",
+  relayDeliveryQueued: "Rindā",
+  relayDeliveryRetrying: "Atkārtota mēģināšana",
+  relayDeliveryQuarantined: "Karantīnā",
+  relayDeliveryRefresh: "Atjaunot statusu",
+  appAuthorizationNote:
+    "Šīs lietotnes ir autorizētas. Uzskaitītā autorizācija nenozīmē, ka tiek saņemti skrobbēšanas dati.",
+  sessionNeverUsed: "Pieslēgts {created}, nekad nav izmantots",
+  sessionLabel: "Savienojuma uzlīme",
+  sessionLabelOptional: "Savienojuma apzīmējums (pēc izvēles)",
+  editSessionLabel: "Rediģēt etiķeti",
+  exportScrobbleFiltersHint:
+    "Lai eksportētu visu vēsturi, atstājiet filtrus tukšus. Datumi ir iekļauti un norādīti pēc UTC laika.",
+  exportFrom: "Sākuma datums",
+  exportTo: "Beigu datums",
+  exportArtist: "Precīzs izpildītāja vārds",
+  exportInvalidDate: "Ievadiet derīgu datumu formātā YYYY-MM-DD.",
+  exportInvalidDateRange: "Sākuma datumam jābūt ne vēlāk kā beigu datumā.",
+  exportAccountArchive: "Eksportējiet sava konta arhīvu",
+  exportAccountArchiveHint:
+    "Lejupielādējiet savus žurnālus, atskaņošanas sarakstus, atslēgvārdus un profila iestatījumus JSON formātā.",
 } satisfies Translation<typeof en>;

@@ -16,4 +16,17 @@ export default {
   yearAgoBlurb: "Ko tu visvairāk klausījies šajā laikā pērn",
   lovedTitle: "Mīļākās dziesmas",
   lovedBlurb: "Tavas 50 pēdējās mīļākajām pievienotās dziesmas",
+  csvImport: "Importēt CSV",
+  csvExport: "Eksportēt CSV",
+  csvFile: "Atskaņošanas saraksta CSV fails",
+  csvTooLarge: "Izvēlieties CSV failu, kura izmērs nepārsniedz 1 MB.",
+  csvFormat:
+    "Izmantojiet CSV failu, kurā ir kolonnas „izpildītājs” un „dziesma”. Importēt var tikai tās dziesmas, kas jau atrodas katalogā.",
+  csvPreview: "Spēļu priekšskatījums",
+  csvPreviewSummary: "{matched} atbilst · {unmatched} neatbilst",
+  csvMatched: "Saskaņotie ieraksti",
+  csvUnmatched: "Nesaskaņotās rindas (izlaistas)",
+  csvRow: "Rinda {row}: {artist} / {track}",
+  csvMissingValue: "Trūkst",
+  copiedFrom: "Kopēts no {playlist} — {owner}",
 } satisfies Translation<typeof en>;

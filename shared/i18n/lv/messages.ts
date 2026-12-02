@@ -168,4 +168,5 @@ export default {
   blockFailed: "Nav iespējams apstiprināt, ka {name} tika bloķēts. Mēģiniet to bloķēt vēlreiz.",
   blockedDeclineFailed: "Jūs bloķējāt {name}, taču nevarējāt noraidīt viņa pieprasījumu. Mēģiniet to noraidīt vēlreiz.",
   confirmDeleteConversation: "Vai vēlaties dzēst sarunu ar {name} no saviem ziņojumiem?",
+  browserNotificationTitle: "Sonosphere",
 } satisfies Translation<typeof en>;

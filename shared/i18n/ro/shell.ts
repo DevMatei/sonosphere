@@ -191,6 +191,9 @@ export default {
     },
     music: {
       dismiss: "Închide",
+      recFromListeningArtist: "De la {artist}, un artist pe care îl asculți",
+      recFromRecommendedArtist: "De la artistul recomandat {artist}: {reason}",
+      recListeningModel: "Se potrivește cu modelele din istoricul tău de ascultare",
     },
     messages: {
       browserNotificationBody: "Ai un mesaj nou.",
