@@ -20,7 +20,7 @@ import { Pagination } from "@astryxdesign/core/Pagination";
 import { XCircleIcon, SearchIcon } from "./icons";
 import { t } from "./i18n";
 
-const SERVER_PATHS = /^(https?:|\/api\/|\/discord$|\/(?:help|developers)(?:[/?#]|$))/;
+const SERVER_PATHS = /^(https?:|\/api\/|\/discord$)/;
 
 export const isServerLink = (href: string) => SERVER_PATHS.test(href);
 

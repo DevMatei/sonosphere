@@ -15,10 +15,10 @@ test("recognizes server and API links", () => {
   expect(isServerLink("http://example.com")).toBe(true);
   expect(isServerLink("/api/image/abc")).toBe(true);
   expect(isServerLink("/discord")).toBe(true);
-  expect(isServerLink("/help")).toBe(true);
-  expect(isServerLink("/help/faq")).toBe(true);
-  expect(isServerLink("/developers?tab=api")).toBe(true);
-  expect(isServerLink("/developers#keys")).toBe(true);
+  expect(isServerLink("/help")).toBe(false);
+  expect(isServerLink("/help/faq")).toBe(false);
+  expect(isServerLink("/developers?tab=api")).toBe(false);
+  expect(isServerLink("/developers#keys")).toBe(false);
 
   expect(isServerLink("/music/Artist")).toBe(false);
   expect(isServerLink("/helpful")).toBe(false);

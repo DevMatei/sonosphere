@@ -1,4 +1,4 @@
-import { docResponse } from "./developer-docs";
+import { docMarkdown } from "./developer-docs";
 import { readdir } from "node:fs/promises";
 import { viewerOf } from "./auth/session";
 import { cacheAnonymousAtEdge } from "./edge-cache";
@@ -120,8 +120,9 @@ export async function appRoutes() {
   const shell = async (req: Request) => {
     const url = new URL(req.url);
     const doc = url.pathname.replace(/\/+$/, "").toLowerCase();
-    if (doc === "/developers" || doc === "/help") {
-      return docResponse(req, doc);
+    const docs = doc === "/developers" || doc === "/help";
+    if (docs && req.headers.get("accept")?.includes("text/markdown")) {
+      return docMarkdown(req, doc, true);
     }
     if (doc === "/guidelines") {
       const nonce = crypto.randomUUID().replaceAll("-", "");
@@ -169,7 +170,7 @@ export async function appRoutes() {
       "Content-Security-Policy": policy(nonce),
       ...(preload && { Link: preload }),
       "Cache-Control": "private, no-cache",
-      Vary: "Cookie, Authorization, Accept-Language, X-Locale",
+      Vary: `Cookie, Authorization, Accept-Language, X-Locale${docs ? ", Accept" : ""}`,
     });
     const status = seo.status ?? 200;
     const artist = seo.schema?.["@type"] === "MusicGroup";

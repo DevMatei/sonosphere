@@ -123,6 +123,8 @@ const modules = {
   verify: translatedPage(() => import("./pages/verify"), "auth", "settings"),
   terms: () => import("./pages/terms"),
   privacy: () => import("./pages/privacy"),
+  help: translatedPage(() => import("./pages/help"), "dev"),
+  developers: translatedPage(() => import("./pages/developers"), "dev"),
   guidelines: () => import("./pages/guidelines"),
   admin: translatedPage(() => import("./admin/index"), "music", "events", "messages", "settings"),
 };
@@ -160,6 +162,8 @@ const InviteLanding = lazy(() => modules.invites().then((m) => ({ default: m.Inv
 const Changelog = lazy(() => modules.changelog().then((m) => ({ default: m.Changelog })));
 const Terms = lazy(modules.terms);
 const PrivacyPolicy = lazy(modules.privacy);
+const Help = lazy(() => modules.help().then((m) => ({ default: m.Help })));
+const Developers = lazy(() => modules.developers().then((m) => ({ default: m.Developers })));
 const Guidelines = lazy(modules.guidelines);
 
 const loadAccountMenu = () => import("./ui/account-menu");
@@ -594,6 +598,8 @@ const routeEntries: Record<string, string> = {
   changelog: "changelog",
   terms: "terms",
   privacy: "privacy",
+  help: "help",
+  developers: "developers",
   guidelines: "guidelines",
 };
 
@@ -643,6 +649,8 @@ function chunkFor(pathname: string) {
     changelog: modules.changelog,
     terms: modules.terms,
     privacy: modules.privacy,
+    help: modules.help,
+    developers: modules.developers,
     guidelines: modules.guidelines,
   };
   return entry ? routes[entry] : undefined;
@@ -953,6 +961,8 @@ const pages = createRoutesFromElements(
     <Route path="/changelog" element={<Changelog />} />
     <Route path="/terms" element={<Terms />} />
     <Route path="/privacy" element={<PrivacyPolicy />} />
+    <Route path="/help" element={<Help />} />
+    <Route path="/developers" element={<Developers />} />
     <Route path="/guidelines" element={<Guidelines />} />
     <Route path="*" element={<NotFound />} />
   </>

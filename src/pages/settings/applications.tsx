@@ -1013,7 +1013,7 @@ export function AppSettings() {
           <Suspense fallback={<Spinner />}>
             <NewToken onCreated={q.reload} />
           </Suspense>
-          <Link className="connect-more" reloadDocument to="/help#pano-scrobbler">
+          <Link className="connect-more" to="/help#pano-scrobbler">
             {t("settings.setupDetails")} <Arrow />
           </Link>
           <Relay onCreated={q.reload} />

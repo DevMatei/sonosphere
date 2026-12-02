@@ -20,9 +20,7 @@ mock.module("./db/client", () => ({
 
 const previousSiteUrl = process.env.SITE_URL;
 process.env.SITE_URL = "https://sonosphere.test";
-const { docMarkdown, docResponse, docsRoutes, llmsTxt } = await import(
-  `./developer-docs.ts?test=${crypto.randomUUID()}`
-);
+const { docMarkdown, docsRoutes, llmsTxt } = await import(`./developer-docs.ts?test=${crypto.randomUUID()}`);
 
 afterAll(() => {
   if (previousSiteUrl === undefined) delete process.env.SITE_URL;
@@ -34,72 +32,21 @@ const request = (path: string, headers: Record<string, string> = {}) =>
 const english = (key: keyof typeof enDev) => enDev[key];
 
 test("publishes every documentation route", () => {
-  expect(Object.keys(docsRoutes)).toEqual([
-    "/help",
-    "/developers",
-    "/llms.txt",
-    "/llms-full.txt",
-    "/developers.md",
-    "/help.md",
-  ]);
-});
-
-test("renders the developer page with navigation, methods and security headers", async () => {
-  const response = await docsRoutes["/developers"](request("/developers"));
-  expect(response.status).toBe(200);
-  expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
-  expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
-  expect(response.headers.get("content-language")).toBe("en");
-  expect(response.headers.get("vary")).toBe("Accept, Accept-Language");
-  expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-  expect(response.headers.get("etag")).toStartWith('W/"');
-
-  const html = await response.text();
-  expect(html).toStartWith("<!doctype html>");
-  expect(html).toContain('<html lang="en" dir="ltr">');
-  expect(html).toContain(`<h1>${enDev.apiHeading}</h1>`);
-  expect(html).toContain(`<h2>${enDev.otherApis}</h2>`);
-  expect(html).toContain(`<h2>${enDev.methods}</h2>`);
-  expect(html).toContain("<code>track.scrobble</code>");
-  expect(html).toContain('<a href="/settings/applications">');
-  expect(html).toContain(`<title>${enDev.apiHeading}</title>`);
-});
-
-test("renders the help page with in-page navigation", async () => {
-  const response = await docsRoutes["/help"](request("/help"));
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain(`<h1>${enDev.helpHeading}</h1>`);
-  expect(html).toContain(`<h2>${enDev.onThisPage}</h2>`);
-  expect(html).toContain(`<h2>${enDev.developers}</h2>`);
-  expect(html).toContain('<a href="/developers">');
+  expect(Object.keys(docsRoutes)).toEqual(["/llms.txt", "/llms-full.txt", "/developers.md", "/help.md"]);
 });
 
 test("answers conditional requests without a body", async () => {
-  const first = await docsRoutes["/developers"](request("/developers"));
+  const first = await docsRoutes["/developers.md"](request("/developers.md"));
   const etag = first.headers.get("etag")!;
 
-  const cached = await docsRoutes["/developers"](request("/developers", { "if-none-match": etag }));
+  const cached = await docsRoutes["/developers.md"](request("/developers.md", { "if-none-match": etag }));
   expect(cached.status).toBe(304);
   expect(await cached.text()).toBe("");
   expect(cached.headers.get("etag")).toBe(etag);
 });
 
-test("localizes documentation from Accept-Language", async () => {
-  const response = await docsRoutes["/developers"](request("/developers", { "accept-language": "es-ES,es;q=0.9" }));
-  expect(response.headers.get("content-language")).toBe("es");
-  const html = await response.text();
-  expect(html).toContain('<html lang="es" dir="ltr">');
-  expect(html).toContain(`<h1>${esDev.apiHeading}</h1>`);
-  expect(html).toContain(`<h2>${esDev.otherApis}</h2>`);
-
-  const fallback = await docsRoutes["/developers"](request("/developers", { "accept-language": "xx" }));
-  expect(fallback.headers.get("content-language")).toBe("en");
-  expect(await fallback.text()).toContain(`<h1>${enDev.apiHeading}</h1>`);
-});
-
 test("returns Markdown when the client asks for it", async () => {
-  const response = await docsRoutes["/developers"](request("/developers", { accept: "text/markdown" }));
+  const response = await docMarkdown(request("/developers", { accept: "text/markdown" }), "/developers", true);
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
   expect(response.headers.get("content-language")).toBe("en");
@@ -133,11 +80,6 @@ test("docMarkdown negotiates header based caching", async () => {
   const plain = await docMarkdown(request("/help"), "/help");
   expect(plain.headers.get("vary")).toBe("Accept-Language");
   expect(await plain.text()).toContain(`# ${enDev.helpHeading}`);
-});
-
-test("serves HTML when the client does not ask for Markdown", async () => {
-  const response = await docResponse(request("/developers", { accept: "text/html" }), "/developers");
-  expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
 });
 
 test("llms.txt lists every page in Markdown and the full corpus link", async () => {

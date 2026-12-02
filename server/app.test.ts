@@ -37,7 +37,7 @@ const escapeHtml = (value: string) =>
   value.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 mock.module("./developer-docs", () => ({
-  docResponse: async (_req: Request, path: string) => {
+  docMarkdown: async (_req: Request, path: string) => {
     state.docCalls.push(path);
     return new Response(`doc:${path}`, { status: 200, headers: { "content-type": "text/markdown" } });
   },
@@ -334,14 +334,16 @@ test("treats a failing session lookup as anonymous", async () => {
   expect(await response.text()).toContain('window.__ME={"user":null}');
 });
 
-test("routes developer and help pages to the documentation renderer", async () => {
-  const developers = await get("/developers");
-  expect(developers.headers.get("content-type")).toBe("text/markdown");
-  expect(await developers.text()).toBe("doc:/developers");
-
-  const help = await get("/Help/");
-  expect(await help.text()).toBe("doc:/help");
-
+test("serves the app shell for docs and negotiates Markdown", async () => {
+  for (const path of ["/developers", "/help"]) {
+    const html = await get(path, { accept: "text/html" });
+    expect(html.status).toBe(200);
+    expect(html.headers.get("content-type")).toContain("text/html");
+    expect(html.headers.get("vary")).toContain(", Accept");
+    expect(await html.text()).toContain("window.__ME");
+    const markdown = await get(path, { accept: "text/markdown" });
+    expect(await markdown.text()).toBe(`doc:${path}`);
+  }
   expect(state.docCalls).toEqual(["/developers", "/help"]);
 });
 
