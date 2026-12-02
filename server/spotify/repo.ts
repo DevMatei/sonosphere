@@ -5,7 +5,7 @@ import { notifyWatched } from "../discord/repo";
 
 export type Link = typeof spotifyLinks.$inferSelect;
 type NewLink = typeof spotifyLinks.$inferInsert;
-type PendingAuth = typeof spotifyAuth.$inferSelect;
+export type PendingAuth = typeof spotifyAuth.$inferSelect;
 type LinkIdentity = Pick<Link, "userId" | "spotifyId" | "createdAt">;
 type LinkPatch = Partial<Omit<NewLink, "userId" | "spotifyId" | "createdAt">>;
 

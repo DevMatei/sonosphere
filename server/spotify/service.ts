@@ -188,9 +188,32 @@ export async function callbackHop(viewerId: number | null, q: URLSearchParams): 
   return `${pending.origin}/api/spotify/callback?${next}`;
 }
 
+type Answered = { userId: number; outcome: Outcome | null };
+const answerKey = (state: string) => `spotify-answer:${state}`;
+
 export async function finishConnect(viewerId: number | null, q: URLSearchParams): Promise<Outcome> {
-  const pending = await repo.takePending(q.get("state") || "");
-  if (!pending || pending.createdAt < now() - PENDING_FOR || pending.userId !== viewerId) return "expired";
+  const state = q.get("state") || "";
+  const pending = await repo.takePending(state);
+  if (!pending) return viewerId === null ? "expired" : repeatedAnswer(viewerId, state);
+  if (pending.createdAt < now() - PENDING_FOR || pending.userId !== viewerId) return "expired";
+  await setJson(answerKey(state), { userId: pending.userId, outcome: null }, PENDING_FOR * 1000);
+  const outcome = await exchangeCode(pending, q);
+  await setJson(answerKey(state), { userId: pending.userId, outcome }, PENDING_FOR * 1000);
+  return outcome;
+}
+
+/** A repeated callback (a double click, a retried navigation) gets the first one's answer once it has one. */
+async function repeatedAnswer(viewerId: number, state: string): Promise<Outcome> {
+  for (let tries = 0; tries < 60; tries++) {
+    const seen = await getJson<Answered>(answerKey(state));
+    if (!seen || seen.userId !== viewerId) return "expired";
+    if (seen.outcome) return seen.outcome;
+    await Bun.sleep(500);
+  }
+  return "expired";
+}
+
+async function exchangeCode(pending: repo.PendingAuth, q: URLSearchParams): Promise<Outcome> {
   if (q.get("error")) return "denied";
   try {
     const t = await tokenRequest(pending.clientId, {
