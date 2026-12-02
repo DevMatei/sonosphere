@@ -38,6 +38,8 @@ function localUrl(value: string, protocol: string) {
 
 async function seed() {
   await pg.begin(async (tx) => {
+    // Bulk fixture inserts run the real scrobble triggers; keep their deadline separate from request queries.
+    await tx`SET LOCAL statement_timeout = '120s'`;
     await tx`
       INSERT INTO users (id, username, username_norm, email, password_hash, registered_at, private_listening)
       SELECT i, 'perf' || i, 'perf' || i, i || '@example.invalid', 'unused', ${at - 30 * 86400}, i = ${followees + 2}
