@@ -10482,19 +10482,38 @@ html[data-profile-shell="custom"] :focus-visible {
   padding-top: 0.9rem;
   border-top: 1px solid var(--line);
 }
-.listening-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(9rem, 0.65fr);
-  gap: 1rem;
-  padding-block: 0.75rem;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
+.listening-pairs table {
+  min-width: 36rem;
 }
-@media (max-width: 640px) {
-  .listening-pair {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.5rem;
-  }
+.listening-pairs td:first-child,
+.listening-pairs td:last-child {
+  white-space: nowrap;
+}
+.listening-run > tr:first-child > th {
+  padding-top: 1rem;
+  border-bottom-width: 1px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.listening-flagged > td:last-child {
+  background: var(--bad-tint);
+}
+.listening-short {
+  color: var(--bad);
+}
+.listening-switch {
+  font-weight: 700;
+  text-decoration: underline dotted;
+}
+.listening-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.listening-investigation details {
+  margin-bottom: 1rem;
 }
 .wiki-diff li {
   min-height: 1.5em;

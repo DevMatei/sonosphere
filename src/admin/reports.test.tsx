@@ -32,6 +32,7 @@ mock.module("../lib", () => ({
   date: () => "1 Jan 2024",
   dateTime: () => "1 Jan 2024, 00:00",
   num: (n: number) => String(n),
+  dur: (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`,
   qs: (o: Record<string, string | number | boolean | null | undefined>) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));

@@ -107,11 +107,14 @@ test("expands into captured evidence with both plays and gap details", () => {
   expect(paths).toEqual(["/admin/reports/5/listening"]);
   expect($(".listening-investigation").length).toBe(1);
   expect($("h3").first().text()).toBe("Saved evidence from the latest triggering batch");
-  expect($(".listening-investigation").text()).toContain("2 pairs added 4 points at 2× weight; accumulated score 9.");
-  expect($(".listening-pairs").first().text()).toContain("First track");
-  expect($(".listening-pairs").first().text()).toContain("Second track");
-  expect($(".listening-pairs").first().text()).toContain("Gap 10s · minimum 30s");
-  expect($(".listening-pairs").first().text()).toContain("Previous track duration: 200s");
+  expect($(".stat").first().text()).toContain("Score9+4 points at 2× weight");
+  const table = $(".listening-pairs").first();
+  expect(table.find("tbody tr:not(:first-child)").length).toBe(2);
+  expect(table.text()).toContain("First track");
+  expect(table.text()).toContain("Second track");
+  expect(table.find(".listening-flagged").text()).toContain("20s too soon");
+  expect(table.find(".listening-flagged").text()).toContain("10s gap, needs 30s");
+  expect(table.text()).toContain("3:20");
   expect($("input[type=datetime-local]").length).toBe(2);
 });
 
@@ -128,7 +131,7 @@ test("legacy evidence and an empty reconstruction explain what is missing", () =
   expect($(".listening-pairs").length).toBe(0);
 });
 
-test("unknown previous durations use the fallback wording", () => {
+test("unknown previous durations are marked", () => {
   result.data = {
     captured: null,
     from: 1_699_999_000,
@@ -136,8 +139,22 @@ test("unknown previous durations use the fallback wording", () => {
     pairs: [{ ...pair, previous: { ...play(1, "Unknown length"), duration: null } }],
   };
   const $ = renderOpen();
-  expect($(".listening-investigation").text()).toContain("duration unknown; fallback applied");
+  expect($(".listening-pairs td").eq(3).text()).toBe("Unknown");
   expect($(".listening-pairs").length).toBe(1);
+});
+
+test("chained pairs share one run and source switches stand out", () => {
+  const third = { ...play(3, "Third track"), at: 1_700_000_012, source: "spotify" };
+  result.data = {
+    captured: null,
+    from: 1_699_999_000,
+    to: 1_700_001_000,
+    pairs: [pair, { previous: pair.current, current: third, gap: 12, minimum: 95 }],
+  };
+  const $ = renderOpen();
+  expect($(".listening-run").length).toBe(1);
+  expect($(".listening-run th").text()).toContain("3 plays over 0:12");
+  expect($(".listening-switch").text()).toBe("spotify");
 });
 
 test("caps a long reconstruction at 100 pairs", () => {
@@ -152,7 +169,7 @@ test("caps a long reconstruction at 100 pairs", () => {
     })),
   };
   const $ = renderOpen();
-  expect($(".listening-pair").length).toBe(100);
+  expect($(".listening-flagged").length).toBe(100);
   expect($("body").text()).toContain("Showing the first 100 pairs");
 });
 
