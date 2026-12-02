@@ -11,7 +11,7 @@ import { requestLocale, tr, type ErrorKey } from "./i18n";
 import * as Sentry from "@sentry/bun";
 import type { Params } from "../shared/i18n/core";
 import { compilePath, RouteIndex } from "./route-index";
-import type { Access } from "../shared/access";
+import { contributionLimit, type Access } from "../shared/access";
 import { memberPermission } from "../shared/access-policy";
 
 /** The message is a key in the errors catalog, shown in the language of whoever made the request. */
@@ -276,6 +276,17 @@ async function budget(req: Request, user: Viewer | null, matchedPath: string): P
   // imports upload in big chunks and have their own limits (listening/imports.ts)
   else if (user && matchedPath.startsWith("/api/import")) rules = [];
   else rules = WRITES;
+  if (user && req.method === "POST" && rules === WRITES) {
+    const cap =
+      matchedPath === "/api/tags"
+        ? contributionLimit(user, "tagLimit")
+        : matchedPath === "/api/image"
+          ? contributionLimit(user, "imageLimit")
+          : 0;
+    if (cap > WRITES[1][0]) {
+      rules = [WRITES[0], [cap, 3600], [Math.max(WRITES[2][0], cap * 5), 86_400]];
+    }
+  }
   const kind = isRead ? "r" : "w";
   const wait = await hitWindows([
     ...rules.map(([max, secs]) => [`api-${kind}:${who}`, max, secs] as const),

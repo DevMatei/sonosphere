@@ -5,6 +5,7 @@ import type { ItemTags, TagPage, TagSuggestions } from "../../shared/tags";
 import * as repo from "./repo";
 import { namesFrom, suggest, tagPage, tagsOn } from "./service";
 import { limit } from "../trust/service";
+import { contributionLimit } from "../../shared/access";
 
 const TAGGABLE = ["artist", "album", "track"] as const;
 
@@ -22,7 +23,8 @@ router.get<TagSuggestions>("/api/tags/suggest", async (c) => {
 
 router.post<ItemTags>("/api/tags", async (c) => {
   const u = confirmed(poster(c));
-  await limit(u, `tag:${u.id}`, 100, 3600, "tooManyTagEdits");
+  const hourly = contributionLimit(u, "tagLimit");
+  await limit(u, `tag:${u.id}`, hourly, 3600, "tooManyTagEdits");
   const it = await requireItem(c.body.type, c.body.id, TAGGABLE);
   await repo.addTags(u.id, it.type, it.row.id, namesFrom(c.body.tags));
   return tagsOn(u.id, it.type, it.row.id);

@@ -13,6 +13,7 @@ const data: AccessOverview = {
 
 mock.module("../lib", () => ({
   useApi: () => ({ data, error: null, loading: false, reload: () => {} }),
+  invalidateMatching: () => {},
   api: async () => ({}),
   imageUrl: () => "",
   ago: () => "",

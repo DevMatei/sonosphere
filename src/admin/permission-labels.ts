@@ -36,7 +36,9 @@ const labels: Record<Permission, Parameters<typeof t>[0]> = {
   "messages.send": "admin.permissionMessagesSend",
   "wiki.edit": "admin.permissionWiki",
   "tags.manage": "admin.permissionTags",
+  "tags.higherLimit": "admin.permissionHigherTagLimit",
   "images.upload": "admin.permissionImages",
+  "images.higherLimit": "admin.permissionHigherImageLimit",
   "listening.write": "admin.permissionListening",
 };
 

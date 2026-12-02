@@ -7,8 +7,12 @@ import {
   accessRoles,
   accessUserPermissions,
   accessUserRoles,
+  userLabels,
 } from "../db/schema";
 import { isPermission, type AccessRole, type PermissionOverride } from "../../shared/access";
+
+export const badges = () =>
+  db.select({ id: userLabels.id, text: userLabels.text }).from(userLabels).orderBy(userLabels.text);
 
 export async function roles(conn: Conn = db): Promise<AccessRole[]> {
   const [rows, permissions, parents] = await Promise.all([

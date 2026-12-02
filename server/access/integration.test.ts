@@ -223,6 +223,43 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
     }
   });
 
+  test("owners can edit contribution limits and preview who is affected", async () => {
+    const path = `/admin/access/roles/${roleId}`;
+    const overview: AccessOverview = await (await call("/admin/access")).json();
+    const role = overview.roles.find(({ id }) => id === roleId)!;
+    const draft = { ...role, permissions: [...role.permissions, "tags.higherLimit"], tagLimit: 350 };
+    expect((await call(path, { ...draft, tagLimit: 3001 }, ownerToken, "PATCH")).status).toBe(400);
+    expect((await call(path, { ...role, tagLimit: 350 }, memberToken, "PATCH")).status).toBe(403);
+    try {
+      expect((await call(path, draft, ownerToken, "PATCH")).status).toBe(200);
+      const { accessFor } = await import("./service");
+      expect((await accessFor(memberId)).limits?.tagLimit).toBe(350);
+      const preview = await call(`${path}/preview`, { ...draft, tagLimit: 3000 });
+      expect((await preview.json()).affectedUsers).toBe(1);
+      expect((await accessFor(memberId)).limits?.tagLimit).toBe(350);
+    } finally {
+      await call(path, role, ownerToken, "PATCH");
+    }
+  });
+
+  test("role badges appear publicly without becoming manual assignments", async () => {
+    const [{ id }] =
+      await pg`INSERT INTO user_labels (text, icon, color) VALUES ('Staff fixture', 'medal', '#123456') RETURNING id`;
+    const path = `/admin/access/roles/${roleId}`;
+    const overview: AccessOverview = await (await call("/admin/access")).json();
+    const role = overview.roles.find(({ id }) => id === roleId)!;
+    try {
+      expect((await call(path, { ...role, badgeId: id }, memberToken, "PATCH")).status).toBe(403);
+      expect((await call(path, { ...role, badgeId: id }, ownerToken, "PATCH")).status).toBe(200);
+      expect((await (await call("/user-labels")).json()).users.accessmember).toContain(id);
+      expect((await (await call("/admin/user-labels")).json()).users.accessmember).toBeUndefined();
+      expect((await call(path, { ...role, badgeId: null }, ownerToken, "PATCH")).status).toBe(200);
+      expect((await (await call("/user-labels")).json()).users.accessmember ?? []).not.toContain(id);
+    } finally {
+      await pg`DELETE FROM user_labels WHERE id = ${id}`;
+    }
+  });
+
   test("denials override roles immediately and revocations affect existing sessions", async () => {
     expect(
       (

@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { userLabels, userLabelAssignments, users } from "../db/schema";
 import { adminOnly } from "../guards";
@@ -16,7 +16,7 @@ const DIRECTORY_MS = 5 * 60_000;
 
 /** Bumped whenever a label or an assignment changes, which retires every cached copy. */
 const stamp = async () => (await getJson<number>(STAMP)) ?? 0;
-const directoryChanged = () => setJson(STAMP, Date.now(), 24 * 3600_000);
+export const directoryChanged = () => setJson(STAMP, Date.now(), 24 * 3600_000);
 
 async function directory(includeBanned = false): Promise<LabelDirectory> {
   const key = `user-labels:${includeBanned ? "all" : "public"}:${await stamp()}`;
@@ -31,6 +31,27 @@ async function directory(includeBanned = false): Promise<LabelDirectory> {
     .orderBy(asc(userLabelAssignments.position), userLabelAssignments.labelId);
   const users_: Record<string, number[]> = Object.create(null);
   for (const row of assignments) (users_[row.name.toLowerCase()] ??= []).push(row.labelId);
+  if (!includeBanned) {
+    const badges = await db.execute<{ name: string; labelId: number }>(sql`
+      WITH RECURSIVE badges(role_id, badge_id) AS (
+        SELECT id, badge_id FROM access_roles WHERE badge_id IS NOT NULL
+        UNION
+        SELECT p.role_id, b.badge_id FROM badges b JOIN access_role_parents p ON p.parent_id = b.role_id
+      ), members(user_id, badge_id) AS (
+        SELECT a.user_id, b.badge_id FROM badges b JOIN access_user_roles a ON a.role_id = b.role_id
+        UNION
+        SELECT u.id, b.badge_id FROM badges b JOIN access_roles r ON r.id = b.role_id AND r.system = 'default'
+        CROSS JOIN users u
+      )
+      SELECT u.username AS name, m.badge_id AS "labelId"
+      FROM members m JOIN users u ON u.id = m.user_id WHERE NOT u.banned
+      ORDER BY m.badge_id
+    `);
+    for (const { name, labelId } of badges) {
+      const ids = (users_[name.toLowerCase()] ??= []);
+      if (!ids.includes(labelId)) ids.push(labelId);
+    }
+  }
   const built = { labels: labels as UserLabel[], users: users_ };
   await setJson(key, built, DIRECTORY_MS);
   return built;

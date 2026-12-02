@@ -1,5 +1,8 @@
 import { eq } from "drizzle-orm";
 import {
+  allows,
+  CONTRIBUTION_LIMITS,
+  type ContributionLimit,
   PERMISSIONS,
   hasRoleCycle,
   isPermission,
@@ -17,6 +20,7 @@ import {
   accessRoleParents,
   accessUserRoles,
   accessUserPermissions,
+  userLabels,
 } from "../db/schema";
 import { bad, fail, Router, type Viewer } from "../http";
 import { owner, permitted } from "../guards";
@@ -24,6 +28,7 @@ import { auditTx } from "../site/audit";
 import { findByName } from "../users/repo";
 import { accessFor, roleImpact } from "./service";
 import * as repo from "./repo";
+import { directoryChanged } from "../users/labels";
 
 async function currentManager(actor: Viewer, tx: Parameters<typeof repo.lock>[0]) {
   actor.access = await accessFor(actor.id, tx);
@@ -54,8 +59,14 @@ function within(actor: Viewer, values: Permission[]) {
 }
 
 router.get<AccessOverview>("/api/admin/access", async (c) => {
-  manager(c);
-  return { roles: await repo.roles(), permissions: [...PERMISSIONS] };
+  const actor = manager(c);
+  const badges = allows(actor, "labels.manage") ? await repo.badges() : undefined;
+  return {
+    roles: await repo.roles(),
+    permissions: [...PERMISSIONS],
+    badges,
+    canEditLimits: actor.access?.owner === true,
+  };
 });
 
 router.post("/api/admin/access/roles", async (c) => {
@@ -80,7 +91,23 @@ function roleEdit(c: Parameters<typeof manager>[0]) {
   const inherits = ids(c.body.inherits);
   const name = c.body.name;
   if (typeof name !== "string" || !name.trim() || name.trim().length > 80) return bad("invalidAccess");
-  return { actor, id, grants, inherits, name: name.trim() };
+  const readLimit = (key: ContributionLimit) => {
+    const value = c.body[key];
+    if (value === undefined || value === null) return value;
+    const { standard, max } = CONTRIBUTION_LIMITS[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < standard || value > max)
+      return bad("invalidContributionLimit", { min: standard, max });
+    return value;
+  };
+  return {
+    actor,
+    id,
+    grants,
+    inherits,
+    name: name.trim(),
+    tagLimit: readLimit("tagLimit"),
+    imageLimit: readLimit("imageLimit"),
+  };
 }
 
 async function validateRoleEdit(edit: ReturnType<typeof roleEdit>, tx: Parameters<typeof repo.lock>[0]) {
@@ -92,10 +119,15 @@ async function validateRoleEdit(edit: ReturnType<typeof roleEdit>, tx: Parameter
   if (all.some((r) => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) bad("invalidAccess");
   if (inherits.some((parent) => !all.some((r) => r.id === parent))) bad("invalidAccess");
   if (role.system && !actor.access?.owner) fail(403, "protectedAccess");
-  const updated = all.map((r) => (r.id === id ? { ...r, name, permissions: grants, inherits } : r));
+  const tagLimit = edit.tagLimit === undefined ? role.tagLimit : edit.tagLimit;
+  const imageLimit = edit.imageLimit === undefined ? role.imageLimit : edit.imageLimit;
+  if (!actor.access?.owner && (tagLimit !== role.tagLimit || imageLimit !== role.imageLimit))
+    fail(403, "permissionDenied");
+  const updatedRole = { ...role, name, permissions: grants, inherits, tagLimit, imageLimit };
+  const updated = all.map((r) => (r.id === id ? updatedRole : r));
   if (hasRoleCycle(updated)) bad("accessCycle");
   for (const r of [all, updated]) within(actor, resolveAccess(r, [id], []).permissions);
-  return { all, role, updated };
+  return { all, role, updated, updatedRole };
 }
 
 router.post<RoleImpact>("/api/admin/access/roles/:id/preview", async (c) => {
@@ -110,8 +142,30 @@ router.patch("/api/admin/access/roles/:id", async (c) => {
   const edit = roleEdit(c);
   const { actor, id, grants, inherits, name } = edit;
   await transact(async (tx) => {
-    const { role } = await validateRoleEdit(edit, tx);
-    await tx.update(accessRoles).set({ name }).where(eq(accessRoles.id, id));
+    const { role, updatedRole } = await validateRoleEdit(edit, tx);
+    const { tagLimit, imageLimit } = updatedRole;
+    const requestedBadge = c.body.badgeId;
+    const badgeId = requestedBadge === undefined ? (role.badgeId ?? null) : requestedBadge;
+    if (
+      badgeId !== null &&
+      (typeof badgeId !== "number" || !Number.isInteger(badgeId) || badgeId <= 0 || badgeId > 2147483647)
+    )
+      return bad("invalidAccess");
+    if (badgeId !== (role.badgeId ?? null)) {
+      if (!allows(actor, "labels.manage")) fail(403, "permissionDenied");
+      if (badgeId !== null) {
+        const [badge] = await tx
+          .select({ id: userLabels.id })
+          .from(userLabels)
+          .where(eq(userLabels.id, badgeId))
+          .for("key share");
+        if (!badge) bad("oneThoseTagsNoLonger");
+      }
+    }
+    await tx
+      .update(accessRoles)
+      .set({ name, tagLimit, imageLimit, ...(requestedBadge === undefined ? {} : { badgeId }) })
+      .where(eq(accessRoles.id, id));
     await tx.delete(accessRolePermissions).where(eq(accessRolePermissions.roleId, id));
     await tx.delete(accessRoleParents).where(eq(accessRoleParents.roleId, id));
     if (grants.length)
@@ -123,9 +177,10 @@ router.patch("/api/admin/access/roles/:id", async (c) => {
       targetType: "role",
       targetId: id,
       label: name,
-      data: { before: role, after: { permissions: grants, inherits } },
+      data: { before: role, after: { permissions: grants, inherits, badgeId, tagLimit, imageLimit } },
     });
   });
+  await directoryChanged();
   return { ok: true };
 });
 
@@ -142,6 +197,7 @@ router.delete("/api/admin/access/roles/:id", async (c) => {
     await tx.delete(accessRoles).where(eq(accessRoles.id, id));
     await auditTx(tx, actor, { action: "access.role.delete", targetType: "role", targetId: id, label: role.name });
   });
+  await directoryChanged();
   return { ok: true };
 });
 
@@ -196,5 +252,6 @@ router.patch("/api/admin/access/users/:name", async (c) => {
       data: { before, after: { roles: assigned, overrides } },
     });
   });
+  await directoryChanged();
   return { ok: true };
 });

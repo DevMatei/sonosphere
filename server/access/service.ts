@@ -1,4 +1,4 @@
-import { PERMISSIONS, resolveAccess, type Access, type RoleImpact } from "../../shared/access";
+import { contributionLimit, PERMISSIONS, resolveAccess, type Access, type RoleImpact } from "../../shared/access";
 import type { Conn } from "../db/client";
 import { db } from "../db/client";
 import { sql } from "drizzle-orm";
@@ -19,19 +19,32 @@ export async function roleImpact(
   const inheritingRoles = before
     .filter((r) => r.id !== id && dependents.has(r.id))
     .map(({ id, name }) => ({ id, name }));
-  const oldPermissions = resolveAccess(before, [id], []).permissions;
-  const newPermissions = resolveAccess(after, [id], []).permissions;
+  const oldRole = resolveAccess(before, [id], []);
+  const newRole = resolveAccess(after, [id], []);
+  const oldPermissions = oldRole.permissions;
+  const newPermissions = newRole.permissions;
   const added = PERMISSIONS.filter((p) => newPermissions.includes(p) && !oldPermissions.includes(p));
   const removed = PERMISSIONS.filter((p) => oldPermissions.includes(p) && !newPermissions.includes(p));
   const impact = { added, removed, inheritingRoles, affectedUsers: 0 };
-  if (!added.length && !removed.length) return impact;
+  if (
+    !added.length &&
+    !removed.length &&
+    oldRole.limits?.tagLimit === newRole.limits?.tagLimit &&
+    oldRole.limits?.imageLimit === newRole.limits?.imageLimit
+  )
+    return impact;
 
   const includesDefault = before.some((r) => r.system === "default" && dependents.has(r.id));
   const candidates = await roleImpactCandidates([...dependents], includesDefault, conn);
   for (const { assigned, overrides, count } of candidates) {
-    const oldAccess = resolveAccess(before, assigned, overrides).permissions;
-    const newAccess = resolveAccess(after, assigned, overrides).permissions;
-    if (oldAccess.length !== newAccess.length || oldAccess.some((p) => !newAccess.includes(p))) {
+    const oldAccess = resolveAccess(before, assigned, overrides);
+    const newAccess = resolveAccess(after, assigned, overrides);
+    if (
+      oldAccess.permissions.length !== newAccess.permissions.length ||
+      oldAccess.permissions.some((p) => !newAccess.permissions.includes(p)) ||
+      contributionLimit({ access: oldAccess }, "tagLimit") !== contributionLimit({ access: newAccess }, "tagLimit") ||
+      contributionLimit({ access: oldAccess }, "imageLimit") !== contributionLimit({ access: newAccess }, "imageLimit")
+    ) {
       impact.affectedUsers += count;
     }
   }
@@ -47,6 +60,7 @@ export async function accessFor(userId: number, conn?: Conn): Promise<Access> {
         FROM access_user_permissions WHERE user_id = ${userId}), '[]') AS overrides,
       COALESCE((SELECT json_agg(json_build_object(
         'id', r.id, 'name', r.name, 'system', r.system,
+        'tagLimit', r.tag_limit, 'imageLimit', r.image_limit,
         'permissions', COALESCE((SELECT json_agg(permission) FROM access_role_permissions WHERE role_id = r.id), '[]'),
         'inherits', COALESCE((SELECT json_agg(parent_id) FROM access_role_parents WHERE role_id = r.id), '[]')
       )) FROM access_roles r), '[]') AS roles

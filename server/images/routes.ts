@@ -13,6 +13,7 @@ import * as gallery from "./gallery";
 import * as repo from "./repo";
 import type { Ok } from "../../shared/auth";
 import type { GalleryList, ImageSaved } from "../../shared/images";
+import { contributionLimit, CONTRIBUTION_LIMITS } from "../../shared/access";
 
 export const router = new Router();
 
@@ -22,9 +23,23 @@ const IMMUTABLE = { "Cache-Control": "public, max-age=31536000, immutable", "X-C
 type Pending = { kind: "gif"; data: Uint8Array } | { kind: "image"; staged: repo.StagedImage };
 
 async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<string> {
+  const hourly = contributionLimit(c.user ?? {}, "imageLimit");
+  const trusted = hourly > CONTRIBUTION_LIMITS.imageLimit.standard;
   await limitWindows(
-    { kind: "sliding", key: `upload:${userId}`, max: 20, seconds: 3600, message: "tooManyUploadsWaitWhile" },
-    { kind: "sliding", key: `upload-ip:${ipOf(c.req)}`, max: 40, seconds: 3600, message: "tooManyUploadsWaitWhile" }
+    {
+      kind: "sliding",
+      key: `upload:${userId}`,
+      max: hourly,
+      seconds: 3600,
+      message: "tooManyUploadsWaitWhile",
+    },
+    {
+      kind: "sliding",
+      key: `upload-ip:${ipOf(c.req)}`,
+      max: trusted ? Math.max(200, hourly * 2) : 40,
+      seconds: 3600,
+      message: "tooManyUploadsWaitWhile",
+    }
   );
   const full = "pictureSpaceFull";
   const used = await repo.bytesBy(userId);

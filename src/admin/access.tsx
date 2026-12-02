@@ -1,12 +1,19 @@
 import { Suspense, useState, type FormEvent } from "react";
-import { api, useApi } from "../lib";
+import { api, invalidateMatching, useApi } from "../lib";
 import { Button, Input, Select, useConfirm } from "../kit";
 import { Async, useAction } from "../ui/base";
 import { t as common } from "../i18n";
 import { t } from "./i18n";
 import { permissionLabel } from "./permission-labels";
 import { AccessProvenance } from "./access-provenance";
-import type { AccessOverview, AccessRole, Permission, RoleImpact, UserAccess } from "../../shared/access";
+import {
+  CONTRIBUTION_LIMITS,
+  type AccessOverview,
+  type AccessRole,
+  type Permission,
+  type RoleImpact,
+  type UserAccess,
+} from "../../shared/access";
 
 export function AccessSettings() {
   const q = useApi<AccessOverview>("/admin/access");
@@ -129,11 +136,22 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
   const [name, setName] = useState(role.name);
   const [permissions, setPermissions] = useState(role.permissions);
   const [inherits, setInherits] = useState(role.inherits);
+  const [badge, setBadge] = useState(role.badgeId?.toString() ?? "");
+  const [tagLimit, setTagLimit] = useState(role.tagLimit?.toString() ?? "");
+  const [imageLimit, setImageLimit] = useState(role.imageLimit?.toString() ?? "");
   const [preview, setPreview] = useState<{ draft: string; impact: RoleImpact }>();
   const [previewing, setPreviewing] = useState(false);
   const act = useAction({ immediate: true });
   const confirm = useConfirm();
-  const body = { name, permissions, inherits };
+  const body = {
+    name,
+    permissions,
+    inherits,
+    ...(data.canEditLimits && {
+      tagLimit: tagLimit ? Number(tagLimit) : null,
+      imageLimit: imageLimit ? Number(imageLimit) : null,
+    }),
+  };
   const draft = JSON.stringify([data.roles, body]);
   const impact = preview?.draft === draft ? preview.impact : undefined;
   const url = `/admin/access/roles/${role.id}`;
@@ -144,7 +162,10 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
         onSubmit={(e) => {
           e.preventDefault();
           act.run(async () => {
-            await api(url, { method: "PATCH", body });
+            const badgeId = badge ? Number(badge) : null;
+            const changes = data.badges && badgeId !== (role.badgeId ?? null) ? { ...body, badgeId } : body;
+            await api(url, { method: "PATCH", body: changes });
+            invalidateMatching((path) => path === "/user-labels");
             setPreview(undefined);
             reload();
           });
@@ -163,6 +184,20 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
+            {data.badges && (
+              <label>
+                {t("admin.accessRoleBadge")}
+                <Select
+                  label={t("admin.accessRoleBadge")}
+                  value={badge}
+                  onChange={setBadge}
+                  options={[
+                    ["", t("admin.accessNoRoleBadge")],
+                    ...data.badges.map(({ id, text }): [string, string] => [String(id), text]),
+                  ]}
+                />
+              </label>
+            )}
           </div>
           <fieldset className="access-group">
             <legend>{t("admin.accessInherits")}</legend>
@@ -190,6 +225,30 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
             <legend>{t("admin.accessPermissions")}</legend>
             <PermissionChecks permissions={data.permissions} selected={permissions} change={setPermissions} />
           </fieldset>
+          {data.canEditLimits && (
+            <fieldset className="access-group">
+              <legend>{t("admin.accessContributionLimits")}</legend>
+              <p>{t("admin.accessContributionLimitsHelp")}</p>
+              {(
+                [
+                  ["tagLimit", "admin.accessTagLimit", tagLimit, setTagLimit],
+                  ["imageLimit", "admin.accessImageLimit", imageLimit, setImageLimit],
+                ] as const
+              ).map(([key, label, value, setValue]) => (
+                <label key={key}>
+                  {t(label)}
+                  <Input
+                    type="number"
+                    min={CONTRIBUTION_LIMITS[key].standard}
+                    max={CONTRIBUTION_LIMITS[key].max}
+                    placeholder={String(CONTRIBUTION_LIMITS[key].standard)}
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                  />
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className="access-actions">
             <Button
               type="button"
@@ -225,6 +284,7 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
                     danger: true,
                     run: async () => {
                       await api(url, { method: "DELETE" });
+                      invalidateMatching((path) => path === "/user-labels");
                       reload();
                     },
                   })
@@ -287,6 +347,7 @@ function UserForm({ user, data, reload }: { user: UserAccess; data: AccessOvervi
             method: "PATCH",
             body: { roles, overrides },
           });
+          invalidateMatching((path) => path === "/user-labels");
           reload();
         });
       }}

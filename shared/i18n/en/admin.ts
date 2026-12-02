@@ -50,7 +50,16 @@ export default {
   permissionMessagesSend: "Send messages and create group conversations",
   permissionWiki: "Edit wiki pages",
   permissionTags: "Add and remove own tags",
+  permissionHigherTagLimit: "Use a higher tagging limit",
   permissionImages: "Upload images",
+  permissionHigherImageLimit: "Use a higher image upload limit",
+  accessContributionLimits: "Hourly contribution limits",
+  accessContributionLimitsHelp:
+    "Enable the matching permission on this role to use its custom limit. Leave a field blank to use the standard limit unless another role raises it.",
+  accessTagLimit: "Tagging requests per hour",
+  accessImageLimit: "Image uploads per hour",
+  accessRoleBadge: "Role badge",
+  accessNoRoleBadge: "No badge",
   permissionListening: "Submit and manage listening data",
   accessTitle: "Roles and permissions",
   accessHelp:

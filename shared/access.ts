@@ -33,21 +33,41 @@ export const PERMISSIONS = [
   "messages.send",
   "wiki.edit",
   "tags.manage",
+  "tags.higherLimit",
   "images.upload",
+  "images.higherLimit",
   "listening.write",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
 export type PermissionOverride = { permission: Permission; allow: boolean };
-export type Access = { owner: boolean; permissions: Permission[]; roles: number[]; administrator?: boolean };
-export type AccessRole = {
+export const CONTRIBUTION_LIMITS = {
+  tagLimit: { permission: "tags.higherLimit", standard: 100, max: 3000 },
+  imageLimit: { permission: "images.higherLimit", standard: 20, max: 1000 },
+} as const;
+export type ContributionLimit = keyof typeof CONTRIBUTION_LIMITS;
+type ContributionLimits = Partial<Record<ContributionLimit, number | null>>;
+export type Access = {
+  owner: boolean;
+  permissions: Permission[];
+  roles: number[];
+  administrator?: boolean;
+  limits?: ContributionLimits;
+};
+export type AccessRole = ContributionLimits & {
   id: number;
   name: string;
   system: string | null;
   permissions: Permission[];
   inherits: number[];
+  badgeId?: number | null;
 };
-export type AccessOverview = { roles: AccessRole[]; permissions: Permission[] };
+export type AccessOverview = {
+  roles: AccessRole[];
+  permissions: Permission[];
+  badges?: { id: number; text: string }[];
+  canEditLimits?: boolean;
+};
 export type RoleImpact = {
   added: Permission[];
   removed: Permission[];
@@ -123,15 +143,35 @@ export function resolveAccess(
   owner = false
 ): Access {
   const permissions = new Set<Permission>();
+  const limits: ContributionLimits = {};
   const visited = visitRoles(roles, [...defaultRoles(roles), ...assigned], (role) => {
     for (const permission of role.permissions) permissions.add(permission);
+    for (const key of ["tagLimit", "imageLimit"] as const) {
+      const limit = role[key];
+      if (limit != null && role.permissions.includes(CONTRIBUTION_LIMITS[key].permission)) {
+        limits[key] = Math.max(limit, limits[key] ?? 0);
+      }
+    }
   });
   for (const override of overrides) {
     if (override.allow) permissions.add(override.permission);
     else permissions.delete(override.permission);
   }
   const administrator = roles.some((role) => role.system === "admin" && visited.has(role.id));
-  return { owner, permissions: owner ? [...PERMISSIONS] : [...permissions], roles: assigned, administrator };
+  for (const key of ["tagLimit", "imageLimit"] as const) {
+    if (!owner && !permissions.has(CONTRIBUTION_LIMITS[key].permission)) delete limits[key];
+  }
+  return {
+    owner,
+    permissions: owner ? [...PERMISSIONS] : [...permissions],
+    roles: assigned,
+    administrator,
+    ...(Object.keys(limits).length ? { limits } : {}),
+  };
+}
+
+export function contributionLimit(user: { access?: Access }, key: ContributionLimit) {
+  return user.access?.limits?.[key] ?? CONTRIBUTION_LIMITS[key].standard;
 }
 
 export function explainAccess(roles: AccessRole[], assigned: number[], overrides: PermissionOverride[], owner = false) {

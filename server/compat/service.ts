@@ -10,6 +10,7 @@ import { fail as refuse, limit } from "../http";
 import { addTags, myTags, relatedTags, removeTag, taggerCount, taggingCount, topTags } from "../tags/repo";
 import { namesFrom } from "../tags/service";
 import { limit as trustLimit } from "../trust/service";
+import { contributionLimit } from "../../shared/access";
 import { findById, findByName, followingCount, lovedCount, type User } from "../users/repo";
 import { like, now, norm, rid } from "../util";
 import { canSeeCharts } from "../users/service";
@@ -100,6 +101,7 @@ async function session(c: Call): Promise<User> {
     const { accessFor } = await import("../access/service");
     const access = await accessFor(user.id);
     if (!access.owner && !access.permissions.includes(permission)) fail(6, "Permission denied");
+    return { ...user, access };
   }
   return user;
 }
@@ -295,7 +297,8 @@ async function tagMutation(c: Call, type: string, id: number, remove: boolean): 
   }
   if (u.suspended) refuse(403, "accountSuspendedFromPosting");
   confirmed(u);
-  await trustLimit(u, `tag:${u.id}`, 100, 3600, "tooManyTagEdits");
+  const hourly = contributionLimit(u, "tagLimit");
+  await trustLimit(u, `tag:${u.id}`, hourly, 3600, "tooManyTagEdits");
   await addTags(u.id, type, id, namesFrom(c.p.tags));
   return {};
 }

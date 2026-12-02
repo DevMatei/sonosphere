@@ -1,4 +1,5 @@
 export default {
+  invalidContributionLimit: "Enter a whole number between {min} and {max} for the hourly limit.",
   invalidComparisonDates: "Choose valid date ranges ending today or earlier.",
   invalidMessageSearch: "Invalid message search.",
   permissionDenied: "You do not have permission to do this.",
