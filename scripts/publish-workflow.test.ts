@@ -31,7 +31,7 @@ const [publish, ci, translate] = await Promise.all([
 test("main pushes, including English copy changes, publish independently of Auto-translate after the CI gate passes", () => {
   expect(publish.on.push).toEqual({ branches: ["main"] });
   expect(publish.jobs.gate.needs).toBe("changes");
-  expect(publish.jobs.suites.needs).toBe("gate");
+  expect(publish.jobs.suites.needs).toBe("changes");
   expect(publish.jobs.build.needs).toEqual(["gate", "suites"]);
   expect(publish.jobs.build.if).toContain("needs.gate.result == 'success' && needs.suites.result == 'success'");
   expect(publish.jobs.publish).toBeUndefined();
@@ -49,12 +49,23 @@ test("a successful Auto-translate follow-up passes its own SHA to the same publi
     uses: "./.github/workflows/publish.yml",
     with: { ref: "${{ needs.translate.outputs.sha }}" },
   });
-  expect(translate.jobs.publish.if).toBe("needs.translate.outputs.sha != ''");
+  expect(translate.jobs.publish.if).toBe("${{ !cancelled() && needs.translate.outputs.sha != '' }}");
   expect(translate.jobs.translate.outputs?.sha).toBe("${{ steps.sync.outputs.sha }}");
 
   const sync = translate.jobs.translate.steps?.find((step) => step.id === "sync");
   expect(sync?.run).toMatch(/git push origin HEAD:main[\s\S]+sha=\$\(git rev-parse HEAD\)/);
   expect(publish.on.workflow_call).toBeDefined();
+});
+
+test("the browser suite uses preinstalled Chromium and requires test results", async () => {
+  const browser = ci.jobs.browser as Job & { container?: string };
+  const { devDependencies } = await Bun.file(new URL("../e2e/package.json", import.meta.url)).json();
+  expect(browser.container).toBe(`mcr.microsoft.com/playwright:v${devDependencies["@playwright/test"]}-noble`);
+  expect(browser.steps?.some((step) => step.run?.includes("install --with-deps"))).toBe(false);
+  const tests = browser.steps?.find((step) => step.id === "tests");
+  expect(tests?.run).toContain("playwright/cli.js test");
+  expect(tests?.run).toContain("test -s junit.xml");
+  expect(tests?.run).toContain("grep -q '<testcase ' junit.xml");
 });
 
 test("pushes and translation follow-ups check out the same revision for CI and for the image", () => {
@@ -99,8 +110,8 @@ test("dev refs cannot reach production publishing through either workflow", () =
   expect(publish.jobs.gate.if).toContain(
     "(inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot'))"
   );
-  expect(publish.jobs.suites.needs).toBe("gate");
-  expect(publish.jobs.suites.if).toBe("${{ !cancelled() && needs.gate.result == 'success' }}");
+  expect(publish.jobs.suites.needs).toBe("changes");
+  expect(publish.jobs.suites.if).toBe(publish.jobs.gate.if);
   expect(publish.jobs.build.needs).toEqual(["gate", "suites"]);
   expect(publish.jobs.build.if).toBe(
     "${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' }}"

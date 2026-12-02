@@ -39,6 +39,7 @@ const TARGET: Record<Exclude<Locale, "en">, string> = {
 const CONCURRENCY = 3;
 const RETRIES = 3;
 const ATTEMPT_TIMEOUT_MS = 20_000;
+const RUN_TIMEOUT_MS = 5 * 60_000;
 const unavailable = new AbortController();
 let unavailableStreak = 0;
 
@@ -222,12 +223,18 @@ async function main() {
       await Bun.sleep(250);
     }
   }
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  const deadline = setTimeout(
+    () => unavailable.abort(new Error("Translation exceeded its five-minute budget")),
+    RUN_TIMEOUT_MS
+  );
+  try {
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  } finally {
+    clearTimeout(deadline);
+  }
 
   if (unavailable.signal.aborted) {
-    log.error("translation stopped after ten HTTP 503 responses in a row");
-    process.exitCode = 1;
-    return;
+    log.error("Translation stopped; saving completed entries", { error: unavailable.signal.reason });
   }
   for (const [path, text] of pruned) await Bun.write(path, text);
 

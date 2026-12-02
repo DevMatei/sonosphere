@@ -36,6 +36,9 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - run: bun run scripts/translate.ts
+        id: generate
+        continue-on-error: true
+        timeout-minutes: 7
         env:
           TOKEN: ${{ secrets.DEEPL_TOKEN }}
 
@@ -56,9 +59,12 @@ jobs:
             echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
 
+      - if: steps.generate.outcome == 'failure'
+        run: exit 1
+
   publish:
     needs: translate
-    if: needs.translate.outputs.sha != ''
+    if: ${{ !cancelled() && needs.translate.outputs.sha != '' }}
     permissions:
       actions: read
       contents: read

@@ -492,8 +492,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-24.04
-    # Sequential step limits total 23 minutes; leave time for setup and reports.
-    timeout-minutes: 30
+    container: mcr.microsoft.com/playwright:v1.56.1-noble
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17
@@ -501,8 +501,6 @@ jobs:
           POSTGRES_DB: sonosphere_e2e
           POSTGRES_USER: sonosphere_e2e
           POSTGRES_PASSWORD: sonosphere_e2e
-        ports:
-          - 55432:5432
         options: >-
           --health-cmd "pg_isready -U sonosphere_e2e -d sonosphere_e2e"
           --health-interval 5s
@@ -523,13 +521,15 @@ jobs:
         timeout-minutes: 4
       - run: bun install --cwd e2e --frozen-lockfile
         timeout-minutes: 3
-      - run: bun --bun e2e/node_modules/.bin/playwright install --with-deps chromium
-        timeout-minutes: 5
-      - run: bun --bun e2e/node_modules/.bin/playwright test --config e2e/playwright.config.ts --reporter=line,junit
+      - run: |
+          bun e2e/node_modules/playwright/cli.js test --config e2e/playwright.config.ts --reporter=line,junit
+          test -s junit.xml
+          grep -q '<testcase ' junit.xml
         id: tests
         timeout-minutes: 8
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit.xml
+          E2E_POSTGRES_HOST: postgres:5432
 
       - uses: actions/upload-artifact@v4
         if: failure()

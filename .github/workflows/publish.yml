@@ -26,7 +26,6 @@ jobs:
       contents: read
     uses: ./.github/workflows/changes.yml
 
-  # Start fast checks first so slower suites only consume runners for revisions that pass the gate.
   gate:
     needs: changes
     if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot')) }}
@@ -38,9 +37,8 @@ jobs:
       suite: gate
 
   suites:
-    needs: gate
-    # Called releases skip the change classifier, so check the gate result explicitly.
-    if: ${{ !cancelled() && needs.gate.result == 'success' }}
+    needs: changes
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot')) }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml

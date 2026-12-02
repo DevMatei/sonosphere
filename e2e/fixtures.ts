@@ -15,7 +15,13 @@ export const test = base.extend<{ account: Account }>({
   account: async ({}, use) => {
     const result = execFileSync("bun", ["--no-env-file", "seed-account.ts"], {
       cwd: import.meta.dirname,
-      env: { PATH: process.env.PATH, DATABASE_URL: databaseURL, NODE_ENV: "production", PREFLIGHT: "1" },
+      env: {
+        PATH: process.env.PATH,
+        E2E_POSTGRES_HOST: process.env.E2E_POSTGRES_HOST,
+        DATABASE_URL: databaseURL,
+        NODE_ENV: "production",
+        PREFLIGHT: "1",
+      },
       encoding: "utf8",
     });
     await use(JSON.parse(result) as Account);
