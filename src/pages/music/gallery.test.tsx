@@ -87,15 +87,11 @@ function render(url: string) {
         <Routes>
           <Route
             path="/music/:artist/:album/+images"
-            element={
-              <ImageGallery type="album" id={3} name="Souvlaki" base="/music/Slowdive/Souvlaki" onChanged={() => {}} />
-            }
+            element={<ImageGallery type="album" id={3} name="Souvlaki" base="/music/Slowdive/Souvlaki" />}
           />
           <Route
             path="/music/:artist/:album/+images/:image"
-            element={
-              <ImageGallery type="album" id={3} name="Souvlaki" base="/music/Slowdive/Souvlaki" onChanged={() => {}} />
-            }
+            element={<ImageGallery type="album" id={3} name="Souvlaki" base="/music/Slowdive/Souvlaki" />}
           />
         </Routes>
       </MemoryRouter>

@@ -371,26 +371,26 @@ test("albumPage maps the track list and totals its duration", async () => {
   expect(state.calls).toContain("want:album:4");
 });
 
-test("albumPage reuses cached wiki text and gallery counts", async () => {
+test("albumPage reuses cached wiki text but shows gallery changes", async () => {
   await albumPage(album, 7);
   state.calls = [];
+  state.imageCount = 5;
 
   const page = (await albumPage(album, 7)) as unknown as Record<string, unknown>;
 
   expect(page.wiki).toBe(state.wiki);
-  expect(page.imageCount).toBe(4);
+  expect(page.imageCount).toBe(5);
   expect(state.calls).not.toContain("wiki:album:5");
-  expect(state.calls).not.toContain("images:album:5");
+  expect(state.calls).toContain("images:album:5");
 });
 
-test("albumPage coalesces concurrent wiki and gallery lookups", async () => {
+test("albumPage coalesces concurrent wiki lookups", async () => {
   const [first, second] = await Promise.all([albumPage(album, 7), albumPage(album, 7)]);
   const pages = [first, second] as unknown as Record<string, unknown>[];
 
   expect(pages[0]!.wiki).toBe(state.wiki);
   expect(pages[1]!.wiki).toBe(state.wiki);
   expect(state.calls.filter((call) => call.startsWith("wiki:album:5"))).toHaveLength(1);
-  expect(state.calls.filter((call) => call.startsWith("images:album:5"))).toHaveLength(1);
 });
 
 test("albumPage uses the corrected MusicBrainz id before the stored one", async () => {

@@ -107,7 +107,7 @@ export function AlbumPage({ tab }: { tab: "overview" | "wiki" | "images" }) {
               {tab === "wiki" ? (
                 <WikiPage key={a.id} type="album" id={a.id} title={a.title} />
               ) : tab === "images" ? (
-                <ImageGallery type="album" id={a.id} name={a.title} base={base} onChanged={q.reload} />
+                <ImageGallery type="album" id={a.id} name={a.title} base={base} />
               ) : (
                 <div className="cols">
                   <div className="main">

@@ -215,7 +215,7 @@ export function ArtistPage({ tab }: { tab: ArtistTab }) {
           <>
             <MusicHero
               image={a.image}
-              imageHref={a.image ? `${base}/+images/${a.image}` : undefined}
+              imageHref={a.image && a.imageCount ? `${base}/+images/${a.image}` : undefined}
               imageCount={a.imageCount}
               title={a.name}
               tabs={<Tabs items={tabs} />}
@@ -253,9 +253,7 @@ export function ArtistPage({ tab }: { tab: ArtistTab }) {
                 {tab === "tracks" && <ArtistTracks name={a.name} />}
                 {tab === "albums" && <ArtistAlbums name={a.name} />}
                 {tab === "similar" && <ArtistSimilar name={a.name} />}
-                {tab === "images" && (
-                  <ImageGallery type="artist" id={a.id} name={a.name} base={base} onChanged={q.reload} />
-                )}
+                {tab === "images" && <ImageGallery type="artist" id={a.id} name={a.name} base={base} />}
                 {tab === "wiki" && <WikiPage key={a.id} type="artist" id={a.id} title={a.name} />}
                 {tab === "listeners" && <ArtistListeners name={a.name} />}
                 {tab === "shoutbox" && <Shoutbox type="artist" id={a.id} />}

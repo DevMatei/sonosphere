@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { createPortal, preload } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { t } from "../../i18n";
-import { api, date, imageUrl, qs, useApi, useAuth, userUrl } from "../../lib";
+import { api, date, imageUrl, invalidateMatching, qs, useApi, useAuth, userUrl } from "../../lib";
 import { Async, Empty, Section, useAction } from "../../ui/base";
 import { ImageWithFallback } from "../../ui/image";
 import { ReportButton, Shoutbox } from "../../ui/shoutbox";
@@ -12,19 +12,22 @@ import { UploadImage } from "./shared";
 import { IMAGE_EDGES, type GalleryImage, type GalleryList, type GalleryVote } from "../../../shared/images";
 
 type Kind = "artist" | "album";
-type Props = { type: Kind; id: number; name: string; base: string; onChanged: () => void };
+type Props = { type: Kind; id: number; name: string; base: string };
 
-export function ImageGallery({ type, id, name, base, onChanged }: Props) {
+export function ImageGallery({ type, id, name, base }: Props) {
   const q = useApi<GalleryList>(`/gallery${qs({ type, id })}`);
   const { me } = useAuth();
   const { image: shown } = useParams();
+  const refreshArtwork = () => {
+    invalidateMatching((path) => /^\/(?:artist\/(?:albums|tracks|similar)|track|album|artist)\?/.test(path));
+  };
   const refresh = () => {
     q.reload();
-    onChanged();
+    refreshArtwork();
   };
   const apply = (list: GalleryList) => {
     q.setData(list);
-    onChanged();
+    refreshArtwork();
   };
 
   return (

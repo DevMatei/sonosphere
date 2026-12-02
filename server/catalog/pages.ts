@@ -19,35 +19,25 @@ const EXTRAS_TTL = 15 * 60_000;
 const COUNTS_TTL = 60_000;
 const TREND_TTL = 5 * 60_000;
 
-type PageExtras = {
-  wiki: Awaited<ReturnType<typeof latestWiki>>;
-  images: number;
-};
+const wikiPending = new Map<number, ReturnType<typeof latestWiki>>();
 
-const extrasPending = new Map<string, Promise<PageExtras>>();
-
-/** Wiki text and gallery size change rarely, so repeated views share one lookup. */
-async function pageExtras(kind: "artist" | "album", id: number): Promise<PageExtras> {
-  const key = `catalog-extras:${kind}:${id}`;
-  const inflight = extrasPending.get(key);
-  if (inflight) return inflight;
-
-  const cached = await getJson<PageExtras>(key);
-  if (cached) return cached;
-  const started = extrasPending.get(key);
-  if (started) return started;
+async function albumWiki(id: number) {
+  const key = `catalog-album-wiki:${id}`;
+  const cached = await getJson<{ wiki: Awaited<ReturnType<typeof latestWiki>> }>(key);
+  if (cached) return cached.wiki;
+  const pending = wikiPending.get(id);
+  if (pending) return pending;
 
   const load = (async () => {
-    const [wiki, images] = await Promise.all([latestWiki(kind, id), imageCount(kind, id)]);
-    const extras = { wiki, images };
-    await setJson(key, extras, EXTRAS_TTL);
-    return extras;
+    const wiki = await latestWiki("album", id);
+    await setJson(key, { wiki }, EXTRAS_TTL);
+    return wiki;
   })();
-  extrasPending.set(key, load);
+  wikiPending.set(id, load);
   try {
     return await load;
   } finally {
-    extrasPending.delete(key);
+    wikiPending.delete(id);
   }
 }
 
@@ -186,8 +176,7 @@ export async function similarWithTags(artistId: number): Promise<ArtistSimilar["
 }
 
 export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Promise<AlbumPage> {
-  const extras = pageExtras("album", al.id);
-  const [stats, viewerStats, trackRows, tags, userTags, otherAlbums, trendPoints, listeners, shouts] =
+  const [stats, viewerStats, trackRows, tags, userTags, otherAlbums, trendPoints, listeners, shouts, wiki, images] =
     await Promise.all([
       counts({ albumId: al.id }, { l: al.baseListeners, p: al.basePlaycount }),
       viewerId ? counts({ albumId: al.id, userId: viewerId }) : null,
@@ -198,8 +187,9 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
       trend({ albumId: al.id }),
       repo.topListeners("album", al.id, 8),
       catalogShoutCount("album", al.id),
+      albumWiki(al.id),
+      imageCount("album", al.id),
     ]);
-  const { wiki, images } = await extras;
   const { artistImage } = al;
   const tracks = trackRows.map((t) => ({
     position: t.position,
