@@ -512,9 +512,9 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
+          expected-sha: ${{ inputs.ref }}
 
       - run: bun install --frozen-lockfile
         timeout-minutes: 3

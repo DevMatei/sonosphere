@@ -86,9 +86,9 @@ jobs:
       - name: Verify the image revision belongs to main
         run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-ci
         with:
-          bun-version: 1.4.5
+          expected-sha: ${{ inputs.ref || github.sha }}
 
       - name: Log in to the registry
         timeout-minutes: 1

@@ -67,6 +67,7 @@ test("a successful Auto-translate follow-up passes its own SHA to the same publi
 test("the browser suite caches Chromium on the runner and requires test results", () => {
   const browser = ci.jobs.browser as Job & { container?: string };
   expect(browser.container).toBeUndefined();
+  expect(browser.steps?.some((step) => step.uses === "./.github/actions/setup-ci")).toBe(true);
   const cache = browser.steps?.find((step) => step.id === "chromium");
   expect(cache?.with?.key).toContain("hashFiles('e2e/bun.lock')");
   const install = browser.steps?.find((step) => step.name === "Install Chromium headless shell");
@@ -97,6 +98,7 @@ test("pushes and translation follow-ups check out the same revision for CI and f
   expect(ci.jobs.check.steps?.[0].with?.ref).toBe("${{ inputs.ref }}");
 
   const steps = publish.jobs.build.steps ?? [];
+  expect(steps.some((step) => step.uses === "./.github/actions/setup-ci")).toBe(true);
   const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"));
   expect(checkout?.with?.ref).toBe(chosenRef);
   const meta = steps.find((step) => step.id === "meta");
