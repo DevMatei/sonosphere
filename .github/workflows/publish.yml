@@ -28,7 +28,7 @@ jobs:
 
   gate:
     needs: changes
-    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot')) }}
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && inputs.ref == '' && needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot' }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -38,7 +38,7 @@ jobs:
 
   suites:
     needs: changes
-    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot')) }}
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && inputs.ref == '' && needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot' }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -85,6 +85,17 @@ jobs:
 
       - name: Verify the image revision belongs to main
         run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+
+      - name: Verify the translation-only revision
+        if: inputs.ref != ''
+        env:
+          BASE_SHA: ${{ github.sha }}
+        run: |
+          test "$(git rev-list --parents -n 1 HEAD)" = "$(git rev-parse HEAD) $BASE_SHA"
+          git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
+            ':(exclude,top,glob)shared/i18n/*/*.ts' \
+            || exit 1
+          git diff --quiet --no-renames "$BASE_SHA" HEAD -- shared/i18n/en
 
       - uses: ./.github/actions/setup-ci
         with:
@@ -160,6 +171,7 @@ jobs:
           docker load --input "$RUNNER_TEMP/app-image.tar"
 
       - name: Smoke test the packaged image
+        if: inputs.ref == ''
         timeout-minutes: 6
         env:
           SHA: ${{ steps.meta.outputs.sha }}
@@ -175,7 +187,7 @@ jobs:
 
   publish:
     needs: [gate, suites, build]
-    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && ((inputs.ref == '' && needs.gate.result == 'success' && needs.suites.result == 'success') || (inputs.ref != '' && needs.gate.result == 'skipped' && needs.suites.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -186,7 +198,20 @@ jobs:
           name: ${{ needs.build.outputs.image-name }}
           path: ${{ runner.temp }}/release
 
-      - name: Push the smoke-tested image
+      - name: Wait for the tested parent image
+        if: inputs.ref != ''
+        timeout-minutes: 5
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          BASE_SHA: ${{ github.sha }}
+        run: |
+          timeout 30s docker login ghcr.io -u "$ACTOR" --password-stdin <<< "$TOKEN"
+          until timeout 15s docker manifest inspect "ghcr.io/sonosphere-fm/sonosphere:$BASE_SHA" >/dev/null; do
+            sleep 10
+          done
+
+      - name: Push the release image
         timeout-minutes: 5
         env:
           SHA: ${{ needs.build.outputs.sha }}

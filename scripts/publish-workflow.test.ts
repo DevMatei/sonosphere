@@ -33,7 +33,7 @@ test("main pushes, including English copy changes, publish independently of Auto
   expect(publish.jobs.gate.needs).toBe("changes");
   expect(publish.jobs.suites.needs).toBe("changes");
   expect(publish.jobs.build.needs).toBe("changes");
-  expect(publish.jobs.build.if).toBe(publish.jobs.gate.if);
+  expect(publish.jobs.build.if).toContain("inputs.ref != '' ||");
   expect(publish.jobs.publish.needs).toEqual(["gate", "suites", "build"]);
   expect(publish.jobs.report).toMatchObject({ needs: "suites", if: "failure() && needs.suites.result == 'failure'" });
 
@@ -44,10 +44,9 @@ test("main pushes, including English copy changes, publish independently of Auto
   expect(publish.jobs.build.outputs?.["image-name"]).toBe(build.at(-1)?.with?.name);
   expect(publish.jobs.publish.steps?.[0]?.with?.name).toBe("${{ needs.build.outputs.image-name }}");
   expect(build.some((step) => step.run?.includes("docker push"))).toBe(false);
-  expect(build.some((step) => step.run?.includes("shared/i18n/en"))).toBe(false);
 });
 
-test("a successful Auto-translate follow-up passes its own SHA to the same publish workflow", () => {
+test("Auto-translate rebuilds only a verified catalog-only child of a published revision", () => {
   expect(translate.jobs.publish).toMatchObject({
     needs: "translate",
     uses: "./.github/workflows/publish.yml",
@@ -62,6 +61,14 @@ test("a successful Auto-translate follow-up passes its own SHA to the same publi
   const localeCheck = translate.jobs.translate.steps?.find((step) => step.run === "bun run typecheck:locales");
   expect(localeCheck?.if).toBe(sync?.if);
   expect(publish.on.workflow_call).toBeDefined();
+  const verify = publish.jobs.build.steps?.find((step) => step.name === "Verify the translation-only revision");
+  expect(verify?.if).toBe("inputs.ref != ''");
+  expect(verify?.run).toContain("git rev-list --parents -n 1 HEAD");
+  expect(verify?.run).toContain("shared/i18n/en");
+  expect(publish.jobs.build.steps?.at(-2)?.if).toBe("inputs.ref == ''");
+  const parent = publish.jobs.publish.steps?.at(-2);
+  expect(parent?.if).toBe("inputs.ref != ''");
+  expect(parent?.run).toContain("docker manifest inspect");
 });
 
 test("the browser suite caches Chromium on the runner and requires test results", () => {
@@ -122,12 +129,12 @@ test("dev refs cannot reach production publishing through either workflow", () =
   const botGuard = "(github.event_name != 'push' || github.event.head_commit.author.name != 'sonosphere-bot')";
   expect(publish.jobs.gate.if).toContain(mainOnly);
   expect(publish.jobs.gate.if).toContain(
-    "(inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot'))"
+    "inputs.ref == '' && needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot'"
   );
   expect(publish.jobs.suites.needs).toBe("changes");
   expect(publish.jobs.suites.if).toBe(publish.jobs.gate.if);
   expect(publish.jobs.publish.if).toBe(
-    "${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' && needs.build.result == 'success' }}"
+    "${{ !cancelled() && needs.build.result == 'success' && ((inputs.ref == '' && needs.gate.result == 'success' && needs.suites.result == 'success') || (inputs.ref != '' && needs.gate.result == 'skipped' && needs.suites.result == 'skipped')) }}"
   );
   expect(translate.on.push?.branches).toEqual(["main"]);
   expect(translate.jobs.translate.if).toBe(`github.ref == 'refs/heads/main' && ${botGuard}`);
