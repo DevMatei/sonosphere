@@ -116,6 +116,15 @@ export default {
   helpLbPlay: "Play music. The token shows up under {applications}, where you can disconnect it at any time.",
   helpLbRelay:
     "Want new listens in both places? Under {applications}, create a Scrobble relay link. Set the app's ListenBrainz server to the relay URL and use your real ListenBrainz token. Existing history still needs an import.",
+  helpNavidromePluginIntro:
+    "With Navidrome 0.63.1 or later, the Sonosphere plugin sends plays directly to Sonosphere without changing your server's ListenBrainz URL.",
+  helpNavidromePluginInstall:
+    "Get {archive} from {releases} or {build}. Copy it to {folder} on the Navidrome server and restart Navidrome.",
+  helpNavidromePluginReleases: "GitHub Releases",
+  helpNavidromePluginBuild: "build it from source",
+  helpNavidromePluginConfigure:
+    "In Navidrome, open Settings, then Plugins, and select navidrome-sonosphere-plugin. Set User tokens to {token}, using your Navidrome login name on the left. Assign your user, save, and enable the plugin.",
+  helpNavidromeBuiltIn: "Alternative: built-in ListenBrainz scrobbling",
   helpNavidromeConfig:
     "In Navidrome's configuration, set {option} (or the {env} environment variable) to {url}, then restart Navidrome.",
   helpNavidromeLink:

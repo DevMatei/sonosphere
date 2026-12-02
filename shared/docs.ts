@@ -352,6 +352,26 @@ export function helpDocs(origin: string): DocPage {
       },
       { note: true, p: tr("dev.helpLbRelay", { applications }) },
       { h2: "Navidrome", id: "navidrome" },
+      { p: tr("dev.helpNavidromePluginIntro") },
+      {
+        ol: [
+          tr("dev.helpNavidromePluginInstall", {
+            archive: code("navidrome-sonosphere-plugin.ndp"),
+            releases: {
+              href: "https://github.com/sonosphere-fm/navidrome-sonosphere-plugin/releases",
+              label: tr("dev.helpNavidromePluginReleases"),
+            },
+            build: {
+              href: "https://github.com/sonosphere-fm/navidrome-sonosphere-plugin#development",
+              label: tr("dev.helpNavidromePluginBuild"),
+            },
+            folder: code("<data>/plugins/"),
+          }),
+          listenToken,
+          tr("dev.helpNavidromePluginConfigure", { token: code("navidromeUsername=token") }),
+        ],
+      },
+      { p: b(tr("dev.helpNavidromeBuiltIn")) },
       {
         ol: [
           tr("dev.helpNavidromeConfig", {
