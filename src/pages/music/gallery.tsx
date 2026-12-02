@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { api, date, imageUrl, qs, useApi, useAuth, userUrl } from "../../lib";
 import { Async, Empty, Section, useAction } from "../../ui/base";
 import { ImageWithFallback } from "../../ui/image";
-import { Shoutbox } from "../../ui/shoutbox";
+import { ReportButton, Shoutbox } from "../../ui/shoutbox";
 import { useConfirm } from "../../kit";
 import { ThumbsUpIcon, ThumbsDownIcon, DeleteIcon, ChevLeftIcon, ChevronIcon } from "../../icons";
 import { UploadImage } from "./shared";
@@ -314,6 +314,7 @@ function GalleryPhoto({
           {item.main && <span className="gallery-main-open">{t("music.currentImage")}</span>}
           {item.uploader && <Link to={userUrl(item.uploader)}>{t("music.uploadedBy", { name: item.uploader })}</Link>}
           <time dateTime={new Date(item.createdAt * 1000).toISOString()}>{date(item.createdAt)}</time>
+          {me && item.uploaderId !== me.id && <ReportButton type="image" id={item.id} />}
         </p>
         <div className="photo-votes">
           <VoteButtons item={item} busy={act.busy} canVote={!!me} counts onVote={vote} />

@@ -597,6 +597,23 @@ function Garden() {
   );
 }
 
+// The logo's tilted ring: it passes behind the avatar on top and in front of it below.
+function SonoRing() {
+  const back = useId();
+  return (
+    <svg className="cos-sono" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+      <mask id={back} maskUnits="userSpaceOnUse" x="-50" y="-50" width="200" height="200">
+        <rect x="-50" y="-50" width="200" height="200" fill="#fff" />
+        <path d="M-2 50a52 52 0 0 1 104 0z" fill="#000" />
+      </mask>
+      <g transform="rotate(-22 50 50)">
+        <ellipse className="cos-sono-ring" cx="50" cy="50" rx="74" ry="24" mask={`url(#${back})`} />
+        <ellipse className="cos-sono-glint" cx="50" cy="50" rx="74" ry="24" pathLength="100" mask={`url(#${back})`} />
+      </g>
+    </svg>
+  );
+}
+
 function Frame({ id }: { id: string }) {
   const kind = id.slice(id.indexOf(".") + 1);
   const pixel = pixelCollection(id);
@@ -639,6 +656,7 @@ function Frame({ id }: { id: string }) {
     <span aria-hidden="true" className={`cos-frame cos-frame-${kind}`}>
       {kind === "laurel" && <Laurel />}
       {kind === "garden" && <Garden />}
+      {kind === "sono" && <SonoRing />}
       {kind === "tape" && (
         <span className="cos-frame-reels">
           <i />

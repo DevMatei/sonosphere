@@ -184,10 +184,11 @@ test("anonymous lists are cached per item, main picture and kind", async () => {
   expect(state.queries).toHaveLength(4);
 });
 
-test("a new picture is added and becomes main when the item has none", async () => {
+test("an upload starts with its uploader's like and becomes main when the item has none", async () => {
   state.lockRows = [[[null]]];
   state.counts = [0];
   state.insertRows = [[[42]]];
+  state.candidateRows = [[[42, "image-a", 100, 1]]];
 
   expect(await gallery.add("artist", 3, "image-a", 7, 100)).toBe(42);
 
@@ -197,9 +198,28 @@ test("a new picture is added and becomes main when the item has none", async () 
   expect(state.insertRows).toEqual([]);
   const insert = state.queries.find(({ sql }) => sql.startsWith('insert into "catalogue_images"'))!;
   expect(insert.params).toEqual(["artist", 3, "image-a", 7, 100]);
+  const like = state.queries.find(({ sql }) => sql.startsWith('insert into "catalogue_image_votes"'))!;
+  expect(like.params).toEqual([42, 7, 1, 100]);
   expect(state.updates).toHaveLength(1);
   expect(state.updates[0]!.sql).toContain('update "artists"');
   expect(state.updates[0]!.params).toEqual(["image-a", 3]);
+});
+
+test("a fetched picture joins without a like and leaves a held main picture alone", async () => {
+  state.lockRows = [[["image-a"]]];
+  state.counts = [1];
+  state.insertRows = [[[43]]];
+  state.candidateRows = [
+    [
+      [1, "image-a", 50, 0],
+      [43, "image-b", 100, 0],
+    ],
+  ];
+
+  expect(await gallery.add("album", 5, "image-b", null, 100)).toBe(43);
+
+  expect(state.queries.some(({ sql }) => sql.startsWith('insert into "catalogue_image_votes"'))).toBe(false);
+  expect(state.updates).toEqual([]);
 });
 
 test("adding an existing picture returns its entry without touching the main picture", async () => {

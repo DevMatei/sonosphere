@@ -81,6 +81,7 @@ export const COSMETICS: Cosmetic[] = [
     ["eclipse", "Eclipse Ring"],
     ["garden", "Garden Ring"],
     ["arcade", "Arcade Ring"],
+    ["sono", "Sonosphere Ring"],
   ].map(([id, name]) => item(`frame.${id}`, name, "frame")),
   item("name.rainbow", "Rainbow Cycle", "name_fx", "non-pastel,pastel"),
   ...[

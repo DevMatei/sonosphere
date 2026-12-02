@@ -112,6 +112,12 @@ mock.module("../events/repo", () => ({
     return true;
   },
 }));
+mock.module("../images/gallery", () => ({
+  dropEntryTx: async (_tx: Tx, kind: string, itemId: number, entryId: number) => {
+    state.calls.push(`dropImage:${kind}:${itemId}:${entryId}`);
+    return { name: "", main: null };
+  },
+}));
 mock.module("../shouts/delete", () => ({
   deleteShoutTx: async () => {
     state.calls.push("deleteShout");
@@ -352,6 +358,20 @@ test("an empty profile is still reportable", async () => {
   expect((await repo.reportTarget("user", 9))!.text).toBe("(empty profile)");
 });
 
+test("image reports name the uploader and keep the picture's id", async () => {
+  state.rows.catalogue_images = [[{ id: 9, uploaderId: 7, imageId: "pic", itemType: "artist", itemId: 2 }]];
+  state.rows.artists = [[{ name: "Glass Harbor" }]];
+  state.rows.users = [[{ username: "Alice" }]];
+
+  expect(await repo.reportTarget("image", 9)).toEqual({
+    authorId: 7,
+    author: "Alice",
+    text: "pic",
+    where: "Image for Glass Harbor",
+    link: "/music/Glass+Harbor/+images/pic",
+  });
+});
+
 test("unknown or missing report targets are null", async () => {
   expect(await repo.reportTarget("mystery", 1)).toBeNull();
 
@@ -389,6 +409,10 @@ test("removing content dispatches to the right delete helper", async () => {
   await repo.removeContentTx(tx, "playlist", 1, 7);
   await repo.removeContentTx(tx, "obsession", 1, 7);
   expect(state.deleted).toEqual(["wikis", "playlists", "obsessions"]);
+
+  state.rows.catalogue_images = [[{ itemType: "album", itemId: 4 }]];
+  await repo.removeContentTx(tx, "image", 9, 7);
+  expect(state.calls).toContain("dropImage:album:4:9");
 
   expect(await repo.removeContentTx(tx, "mystery", 1, 7)).toBeNull();
 });

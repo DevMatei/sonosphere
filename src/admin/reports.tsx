@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { RightIcon } from "../icons";
 import { Button, Input, Select } from "../kit";
-import { ago, api, dateTime, invalidateMatching, qs, useApi, useAuth, useTitle } from "../lib";
+import { ago, api, dateTime, imageUrl, invalidateMatching, qs, useApi, useAuth, useTitle } from "../lib";
 import { Async, Empty, Pager } from "../ui/base";
 import { CHECK, NOTE, PICKED_BG, TOOLBAR, TYPE_LABEL, usePermission } from "./common";
 import { REASONS, TYPES, adminUrl, outcomeLabel, reasonLabel, typeLabel, useQuery, useConfirm } from "./common";
@@ -29,6 +29,7 @@ const THIS_TYPE: Partial<Record<string, AdminKey>> = {
   event: "admin.thisEvent",
   playlist: "admin.thisPlaylist",
   obsession: "admin.thisObsession",
+  image: "admin.thisImage",
   dm: "admin.thisDm",
   group: "admin.thisGroup",
 };
@@ -39,6 +40,7 @@ const THIS_TYPE_BY: Partial<Record<string, AdminKey>> = {
   event: "admin.thisEventBy",
   playlist: "admin.thisPlaylistBy",
   obsession: "admin.thisObsessionBy",
+  image: "admin.thisImageBy",
   dm: "admin.thisDmBy",
   group: "admin.thisGroupBy",
 };
@@ -93,6 +95,7 @@ function decisionCopy(r: StaffReport, action: Decision) {
 const PILL = "text-[12px] font-semibold text-site-accent-dark";
 const AUTHOR_LINE: Record<string, AdminKey> = {
   user: "admin.authorAccount",
+  image: "admin.authorUploaded",
   dm: "admin.authorSent",
   group: "admin.authorSent",
 };
@@ -294,9 +297,13 @@ export function Reports() {
                           <span className={PILL}>{t("admin.moreReports", { count: r.others })}</span>
                         )}
                       </div>
-                      <blockquote className={dm ? "adm-dm-snap" : undefined}>
-                        {(automatic ? r.detail : r.text) || <span className="muted">{t("admin.emptyParen")}</span>}
-                      </blockquote>
+                      {r.type === "image" ? (
+                        <img className="adm-report-image" src={imageUrl(r.text, "small")} alt="" loading="lazy" />
+                      ) : (
+                        <blockquote className={dm ? "adm-dm-snap" : undefined}>
+                          {(automatic ? r.detail : r.text) || <span className="muted">{t("admin.emptyParen")}</span>}
+                        </blockquote>
+                      )}
                       <p className="small">
                         {tx(AUTHOR_LINE[r.type] ?? "admin.authorWritten", {
                           author: r.author ? (

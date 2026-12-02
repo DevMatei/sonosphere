@@ -37,6 +37,7 @@ const TYPE_KEY: Record<string, AdminKey> = {
   event: "admin.typeEvent",
   playlist: "admin.typePlaylist",
   obsession: "admin.typeObsession",
+  image: "admin.typeImage",
   user: "admin.typeUser",
   dm: "admin.typeDm",
   group: "admin.typeGroup",

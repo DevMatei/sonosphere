@@ -164,7 +164,10 @@ export async function add(
       .insert(catalogueImages)
       .values({ itemType: kind, itemId, imageId, uploaderId, createdAt: at })
       .returning({ id: catalogueImages.id });
-    if (!current.imageId) await setMainTx(tx, kind, itemId, imageId);
+    if (uploaderId !== null) {
+      await tx.insert(catalogueImageVotes).values({ entryId: entry!.id, userId: uploaderId, value: 1, createdAt: at });
+    }
+    await syncMainLockedTx(tx, kind, itemId, current.imageId);
     return entry!.id;
   });
 }
@@ -217,6 +220,18 @@ export async function vote(
   });
 }
 
+export async function dropEntryTx(
+  tx: Tx,
+  kind: GalleryKind,
+  itemId: number,
+  entryId: number
+): Promise<{ name: string; main: string | null } | null> {
+  const locked = await lockItem(tx, kind, itemId);
+  if (!locked) return null;
+  await tx.delete(catalogueImages).where(eq(catalogueImages.id, entryId));
+  return { name: locked.name, main: await syncMainLockedTx(tx, kind, itemId, locked.imageId) };
+}
+
 export async function remove(
   viewer: Viewer,
   actor: Viewer,
@@ -237,16 +252,14 @@ export async function remove(
     const staff = allows(viewer, "content.manage");
     if (entry.uploaderId !== viewer.id && !staff) fail(403, "notYourImage");
     const kind: GalleryKind = entry.itemType === "artist" ? "artist" : "album";
-    const locked = await lockItem(tx, kind, entry.itemId);
-    if (!locked) return missing("itemNotFound");
-    await tx.delete(catalogueImages).where(eq(catalogueImages.id, entryId));
-    const main = await syncMainLockedTx(tx, kind, entry.itemId, locked.imageId);
+    const dropped = (await dropEntryTx(tx, kind, entry.itemId, entryId)) ?? missing("itemNotFound");
+    const { name, main } = dropped;
     if (staff) {
       await auditTx(tx, actor, {
         action: "image.remove",
         targetType: kind,
         targetId: entry.itemId,
-        label: `Image for ${locked.name}`,
+        label: `Image for ${name}`,
         data: { entryId, imageId: entry.imageId, uploaderId: entry.uploaderId },
       });
     }

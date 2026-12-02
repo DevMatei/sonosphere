@@ -6529,6 +6529,14 @@
   .adm-dm-snap {
     white-space: pre-wrap;
   }
+  .adm-report-image {
+    display: block;
+    max-width: min(240px, 100%);
+    max-height: 240px;
+    margin: 8px 0;
+    border-radius: 6px;
+    object-fit: contain;
+  }
   .adm-flag-head {
     display: flex;
     flex-wrap: wrap;
@@ -8955,6 +8963,40 @@ html[data-profile-shell="custom"] :focus-visible {
 }
 .cos-decoration[data-motion="on"] .cos-frame-eclipse::before {
   animation: cos-eclipse-turn 30s linear infinite;
+}
+.cos-sono {
+  position: absolute;
+  inset: calc(var(--cos-ring) * 1.2);
+  overflow: visible;
+}
+.cos-sono ellipse {
+  fill: none;
+  stroke-width: 7;
+}
+.cos-sono-ring {
+  stroke: var(--accent);
+  filter: drop-shadow(0 1px 1px #0005);
+}
+.cos-sono-glint {
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-dasharray: 0 100;
+  opacity: 0.55;
+}
+.cos-decoration[data-motion="on"] .cos-sono-glint {
+  stroke-dasharray: 6 94;
+  animation: cos-sono-glint 9s linear infinite;
+}
+@keyframes cos-sono-glint {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cos-decoration[data-motion="on"] .cos-sono-glint {
+    animation: none;
+    stroke-dasharray: 0 100;
+  }
 }
 /* framed avatars already move while scrobbling */
 .nav-avatar {

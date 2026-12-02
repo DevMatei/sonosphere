@@ -29,7 +29,7 @@ const reasons = (): [string, string][] => [
 ];
 
 type ReportProps = {
-  type: "shout" | "wiki" | "journal" | "event" | "playlist" | "obsession" | "user" | "dm" | "group";
+  type: "shout" | "wiki" | "journal" | "event" | "playlist" | "obsession" | "image" | "user" | "dm" | "group";
   id: number;
   label?: string;
   kind?: string;

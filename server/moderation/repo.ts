@@ -25,6 +25,7 @@ import {
 import { dropJournalTx } from "../journals/repo";
 import { deleteEventTx } from "../events/repo";
 import { deleteShoutTx } from "../shouts/delete";
+import { dropEntryTx } from "../images/gallery";
 import { parseObject } from "../site/repo";
 import { now } from "../util";
 import type { PageRef } from "../../shared/admin";
@@ -306,6 +307,29 @@ async function reportContents(conn: Conn, type: string, ids: number[]): Promise<
         }),
       }));
     }
+    case "image": {
+      const rows = await conn
+        .select({
+          id: catalogueImages.id,
+          uploaderId: catalogueImages.uploaderId,
+          imageId: catalogueImages.imageId,
+          itemType: catalogueImages.itemType,
+          itemId: catalogueImages.itemId,
+        })
+        .from(catalogueImages)
+        .where(inArray(catalogueImages.id, ids));
+      return rows.map((g) => ({
+        id: g.id,
+        authorId: g.uploaderId,
+        // The image id lets staff see the picture after it is removed.
+        text: g.imageId,
+        page: { type: g.itemType, id: g.itemId },
+        context: (page) => ({
+          where: page ? `Image for ${page.label}` : "Image",
+          link: page ? `${page.link}/+images/${g.imageId}` : null,
+        }),
+      }));
+    }
     case "user": {
       const rows = await conn
         .select({ id: users.id, realname: users.realname, about: users.about, profileLinks: users.profileLinks })
@@ -388,9 +412,20 @@ export async function removeContentTx(
   else if (type === "event") await deleteEventTx(tx, id);
   else if (type === "playlist") await tx.delete(playlists).where(eq(playlists.id, id));
   else if (type === "obsession") await tx.delete(obsessions).where(eq(obsessions.id, id));
+  else if (type === "image") await dropImageTx(tx, id);
   else if (type === "dm") return softDeleteTx(tx, id, by, now());
   else if (type === "group") return softDeleteGroupTx(tx, id, by, now());
   return null;
+}
+
+async function dropImageTx(tx: Tx, entryId: number): Promise<void> {
+  const [entry] = await tx
+    .select({ itemType: catalogueImages.itemType, itemId: catalogueImages.itemId })
+    .from(catalogueImages)
+    .where(eq(catalogueImages.id, entryId));
+  if (entry?.itemType === "artist" || entry?.itemType === "album") {
+    await dropEntryTx(tx, entry.itemType, entry.itemId, entryId);
+  }
 }
 
 // Returns how many reports were open.
