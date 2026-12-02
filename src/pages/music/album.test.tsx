@@ -115,7 +115,7 @@ test("renders the album hero, facts and tracklist", () => {
   expect($(".main").text()).not.toContain("listed track");
   expect($(".main").text()).toContain("More by Slowdive");
   expect($("a[href='https://musicbrainz.org/mbid/mbid-123']").text()).toBe("MusicBrainz");
-  expect($(".mhero-open").attr("href")).toBe("/music/Slowdive/Souvlaki/+images/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  expect($(".mhero-open").length).toBe(0);
 });
 
 test("shows personal coverage of listed tracks only when there are tracks to count", () => {

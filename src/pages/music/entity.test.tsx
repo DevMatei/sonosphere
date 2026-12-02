@@ -55,7 +55,7 @@ beforeEach(() => {
   me = null;
 });
 
-test("MusicHero renders the cover link, title, facts, cards and tabs", () => {
+test("MusicHero renders the title, facts, cards and tabs, and links the cover only once it loads", () => {
   const $ = render(
     <MusicHero
       image={"b".repeat(32)}
@@ -72,10 +72,7 @@ test("MusicHero renders the cover link, title, facts, cards and tabs", () => {
     </MusicHero>
   );
   expect($("h1").text()).toBe("Souvlaki");
-  expect($(".mhero-open").attr("href")).toBe("/music/Slowdive/+images/bbb");
-  expect($(".mhero-open").attr("aria-label")).toBe("3 photos");
-  expect($(".mhero-open-label").text()).toContain("3 photos");
-  expect($("a[href='/music/Slowdive/+images/bbb']").last().text()).toBe("View current image");
+  expect($("a[href='/music/Slowdive/+images/bbb']").length).toBe(0);
   expect($(".note").text()).toBe("About this album");
   expect($(".card").text()).toBe("Latest release");
   expect($("img[src='/api/image/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb']").length).toBe(1);
