@@ -184,8 +184,13 @@ export default {
     },
     music: {
       dismiss: "Descartar",
+      recFromListeningArtist: "De {artist}, un artista que escuchas",
+      recFromRecommendedArtist: "Del artista recomendado {artist}: {reason}",
+      recListeningModel: "Coincide con los patrones de tu historial de escucha",
     },
     messages: {
+      browserNotificationBody: "Tienes un mensaje nuevo.",
+      browserNotificationTitle: "Sonosphere",
       hudInGroup: "{name} en {group}",
       justYou: "Solo tú",
     },

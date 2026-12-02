@@ -55,4 +55,13 @@ export default {
   saveChanges: "Änderungen speichern",
   onlyCreatorEdit: "Nur der Ersteller kann dieses Ereignis bearbeiten.",
   editAnEvent: "Veranstaltung bearbeiten",
+  choosePlace: "Wählen Sie eine Stadt oder ein Land aus",
+  downloadCalendar: "Kalendertermin herunterladen",
+  attendingCalendar: "Mein Terminkalender",
+  calendarHelp:
+    "Abonnieren Sie Veranstaltungen, bei denen Sie „Teilnahme“ angegeben haben. Jeder, der den Link hat, kann diesen Kalender einsehen. Kopieren Sie den Link jetzt; wenn Sie ihn ersetzen oder widerrufen, werden bestehende Abonnements nicht mehr aktualisiert.",
+  calendarUrl: "Link zum privaten Kalender",
+  createCalendar: "Privaten Link erstellen",
+  replaceCalendar: "Privaten Link ersetzen",
+  revokeCalendar: "Privaten Link widerrufen",
 } satisfies Translation<typeof en>;

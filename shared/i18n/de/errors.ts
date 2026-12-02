@@ -408,4 +408,24 @@ export default {
   protectedAccess: "Geschützte Eigentumsrechte und integrierte Rollen können hier nicht entfernt werden.",
   accessEscalation:
     "Sie können keine Zugriffsrechte gewähren oder ändern, die über Ihre eigenen Berechtigungen hinausgehen.",
+  invalidContributionLimit: "Geben Sie eine ganze Zahl zwischen {min} und {max} als Stundenlimit ein.",
+  invalidComparisonDates: "Wählen Sie gültige Datumsbereiche aus, die heute oder früher enden.",
+  invalidMessageSearch: "Ungültige Nachrichtensuche.",
+  invalidRelayMirror: "Ungültige Anfrage zur Spiegelung über ein Relais.",
+  relayMirrorUnavailable: "Dieser Durchlauf steht für einen erneuten Versuch nicht mehr zur Verfügung.",
+  invalidExportDate: "Geben Sie ein gültiges Datum im Format JJJJ-MM-TT ein.",
+  invalidExportDateRange: "Das Startdatum muss am oder vor dem Enddatum liegen.",
+  invalidSessionLabel: "Geben Sie eine Bezeichnung mit maximal 60 Zeichen ein",
+  invalidInboxFilter: "Ungültiger Posteingangsfilter",
+  scrobbleEditConflict: "Dieser Scrobble hat sich geändert. Aktualisiere die Seite und versuche es erneut.",
+  scrobbleUndoUnavailable: "Diese Änderung am Scrobble kann nicht mehr rückgängig gemacht werden.",
+  scrobbleUndoConflict: "Das Rückgängigmachen würde zu Konflikten mit späteren Änderungen an Ihren Scrobbles führen.",
+  pickTheOtherArtist: "Wähle den anderen Künstler aus",
+  wikiRestoreVersionRequired: "Wählen Sie eine gültige Wiki-Version zum Wiederherstellen aus",
+  playlistCsvInvalid:
+    "Wählen Sie eine CSV-Datei mit Spalten für „Interpret“ und „Titel“ sowie mindestens einer Zeile mit einem Titel aus.",
+  playlistCsvTooLarge: "Wählen Sie eine CSV-Datei aus, die nicht größer als 1 MB ist.",
+  playlistCsvNoMatches: "Für den Import ist mindestens ein passender Titel erforderlich.",
+  playlistCsvMatchesChanged:
+    "Einige Spiele sind nicht mehr verfügbar. Zeigen Sie die CSV-Datei erneut in der Vorschau an.",
 } satisfies Translation<typeof en>;

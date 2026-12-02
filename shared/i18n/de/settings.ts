@@ -412,4 +412,53 @@ export default {
   presenceActivityListening: "Zuhören",
   presenceActivityPlaying: "Spielen",
   presenceActivityWatching: "Zuschauen",
+  sessionBrowserOnOs: "{browser} auf {os}",
+  signOutSessionLabel: "Abmelden {device}, {activity}",
+  signOutSessionTitle: "Diese Sitzung beenden?",
+  signOutSessionBody: "Dadurch wird die Sitzung für {device} ({activity}) beendet.",
+  signOutOtherSessionsTitle: "Alle anderen Geräte abmelden?",
+  signOutOtherSessionsBody:
+    "Dadurch werden alle anderen Websitzungen Ihres Kontos beendet. Auf diesem Gerät bleibt die Anmeldung bestehen.",
+  browserNotifications: "Browser-Benachrichtigungen",
+  browserNotificationsHint:
+    "Erhalten Sie Benachrichtigungen über neue Nachrichten in diesem Browser, wenn Sonosphere im Hintergrund geöffnet und weiterhin verbunden ist. Ein geschlossener oder angehaltener Tab kann keine Benachrichtigungen anzeigen. Solange Sonosphere sichtbar ist, nutzen Sie stattdessen die Benachrichtigungen innerhalb der App.",
+  browserNotificationsUnsupported: "Browser-Benachrichtigungen sind in diesem Browser nicht verfügbar.",
+  browserNotificationsBlocked:
+    "Benachrichtigungen sind blockiert. Um sie zu aktivieren, müssen Sie Benachrichtigungen in den Website-Einstellungen Ihres Browsers zulassen.",
+  browserNotificationsEnable: "Browser-Benachrichtigungen aktivieren",
+  browserNotificationsDisable: "Browser-Benachrichtigungen deaktivieren",
+  browserNotificationPreviews: "Nachrichtenvorschau anzeigen",
+  browserNotificationPreviewsHint:
+    "Fügen Sie den Text der Nachricht in die Benachrichtigungen ein. Er wird möglicherweise auf Ihrem Sperrbildschirm angezeigt.",
+  emailKindEventChange: "Eine Veranstaltung, an der du teilnehmen wirst oder an der du interessiert bist, ändert sich",
+  badgeAuthorized: "Autorisiert",
+  spotifyAuthorizedAs: "Autorisiert als {name}",
+  spotifyNoSyncSuccess: "Es wurden noch keine erfolgreichen Überprüfungen der zuletzt gespielten Titel aufgezeichnet.",
+  spotifyLastSyncSuccess: "Letzte erfolgreiche Überprüfung der zuletzt gespielten Titel: {ago}.",
+  spotifyLastSyncError: "Letzte fehlgeschlagene Überprüfung der zuletzt gespielten Titel: {ago}.",
+  spotifySyncIssue: "Die Überprüfung der zuletzt gespielten Titel ist fehlgeschlagen",
+  spotifySyncFailed: "Die letzten Spotify-Wiedergaben konnten nicht überprüft werden. Bitte versuche es später erneut.",
+  relayDeliveryTitle: "Lieferstatus von ListenBrainz",
+  relayDeliveryHint:
+    "Diese Stapel wurden von ListenBrainz akzeptiert und warten darauf, in Sonosphere kopiert zu werden. Stapel in der Quarantäne werden nicht mehr automatisch erneut versucht.",
+  relayDeliveryQueued: "In der Warteschlange",
+  relayDeliveryRetrying: "Erneuter Versuch",
+  relayDeliveryQuarantined: "Unter Quarantäne gestellt",
+  relayDeliveryRefresh: "Status aktualisieren",
+  appAuthorizationNote:
+    "Diese Apps sind autorisiert. Eine aufgeführte Autorisierung bedeutet nicht, dass Scrobbles auch tatsächlich eingehen.",
+  sessionNeverUsed: "Angeschlossen {created}, noch nie verwendet",
+  sessionLabel: "Anschlussbezeichnung",
+  sessionLabelOptional: "Anschlussbezeichnung (optional)",
+  editSessionLabel: "Beschriftung bearbeiten",
+  exportScrobbleFiltersHint:
+    "Lassen Sie die Filterfelder leer, um Ihren gesamten Verlauf zu exportieren. Die Datumsangaben sind inklusive und basieren auf UTC.",
+  exportFrom: "Startdatum",
+  exportTo: "Enddatum",
+  exportArtist: "Genauer Künstlername",
+  exportInvalidDate: "Geben Sie ein gültiges Datum im Format JJJJ-MM-TT ein.",
+  exportInvalidDateRange: "Das Startdatum muss am oder vor dem Enddatum liegen.",
+  exportAccountArchive: "Exportieren Sie Ihr Kontoarchiv",
+  exportAccountArchiveHint:
+    "Lade deine Tagebücher, Wiedergabelisten, Tags und Profileinstellungen als JSON-Datei herunter.",
 } satisfies Translation<typeof en>;

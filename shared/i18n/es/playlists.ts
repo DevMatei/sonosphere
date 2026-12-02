@@ -20,4 +20,14 @@ export default {
   csvExport: "Exportar CSV",
   csvFile: "Archivo CSV de la lista de reproducción",
   csvTooLarge: "Elige un archivo CSV que no supere 1 MB.",
+  csvFormat:
+    "Utiliza un archivo CSV con columnas para el intérprete y la canción. Solo se pueden importar las canciones que ya figuran en el catálogo.",
+  csvPreview: "Partidos en directo",
+  csvPreviewSummary: "{matched} coincidido · {unmatched} no coincidido",
+  csvMatched: "Pistas coincidentes",
+  csvUnmatched: "Filas sin coincidencia (omitidas)",
+  csvRow: "Fila {row}: {artist} / {track}",
+  csvMissingValue: "Desaparecido",
+  saveCopy: "Guardar una copia",
+  copiedFrom: "Copiado de {playlist} por {owner}",
 } satisfies Translation<typeof en>;
