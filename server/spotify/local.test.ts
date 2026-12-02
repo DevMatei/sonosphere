@@ -58,6 +58,14 @@ beforeEach(() => {
   scrobbled.length = 0;
 });
 
+test("an unfinished local file requests a follow-up when it can qualify", async () => {
+  expect(await poll(T0, 10, "short", 40)).toBe(10);
+  expect(await poll(T0 + 10, 20, "short", 40)).toBeUndefined();
+  expect(await poll(T0 + 15, 25, "short", 40)).toBeUndefined();
+  expect(await poll(T0 + 30, 5, "streamed", 40, false)).toBeUndefined();
+  expect(scrobbled).toEqual([{ track: "short", timestamp: T0 - 10 }]);
+});
+
 test("a local file scrobbles once enough of it has played, stamped with its start", async () => {
   await poll(T0, 20, "a", 200);
   expect(scrobbled).toEqual([]);

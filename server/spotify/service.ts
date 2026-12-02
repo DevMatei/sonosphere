@@ -448,7 +448,8 @@ const listenedEnough = (duration: number) => Math.min(duration / 2, 240);
  * been heard, or when the next track starts only after the local file would have ended.
  */
 export async function followLocal(userId: number, reply: Json, input: ScrobbleInput | null) {
-  const heard = Math.floor(numOr(reply.progress_ms) / 1000);
+  const progress = numOr(reply.progress_ms) / 1000;
+  const heard = Math.floor(progress);
   const start = now() - heard;
   const previous = await getJson<LocalPlay>(localKey(userId));
   const local = asObject(reply.item)?.is_local === true && input && Number(input.duration) >= 30 ? input : null;
@@ -473,6 +474,7 @@ export async function followLocal(userId: number, reply: Json, input: ScrobbleIn
     play.done = true;
   }
   await setJson(localKey(userId), play, (duration + 3600) * 1000);
+  if (!play.done) return Math.ceil(listenedEnough(duration)) - progress;
 }
 
 async function mirrorPlaying(link: repo.Link) {
@@ -495,9 +497,13 @@ async function mirrorPlaying(link: repo.Link) {
       const recentDue = await nextPoll(link, RECENT_EVERY, IDLE_RECENT_EVERY, QUIET_AFTER);
       if (recentDue < current.recentAt) await repo.updateLink(link, { recentAt: recentDue });
       const input = trackInput(reply.item);
+      const followUp = await followLocal(link.userId, reply, input);
+      if (followUp !== undefined) {
+        const due = now() + Math.ceil(followUp);
+        if (due < playingAt) await repo.updateLink(link, { playingAt: due });
+      }
       const ref = input && (await setNowPlaying(link.userId, input));
       if (ref) await setJson(mirrored, ref.trackId, 3600_000);
-      await followLocal(link.userId, reply, input);
     });
   } catch (e) {
     await failed(link, e);
