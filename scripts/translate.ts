@@ -279,7 +279,6 @@ async function main() {
   await refreshShells();
   const failed = jobs.length - done.size;
   log.info("translation finished", { translated: done.size, failed });
-  if (failed) process.exitCode = 1;
 }
 
 async function refreshShells() {

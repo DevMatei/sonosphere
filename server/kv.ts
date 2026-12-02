@@ -119,6 +119,7 @@ g.__spinKvSweep = setInterval(() => {
   );
   sweepCounts(t, SWEEP_BUDGET);
 }, 60_000);
+g.__spinKvSweep.unref();
 
 // sliding window as a sorted set of attempt times; an attempt over the limit is not counted
 const SLIDING_WINDOW = `

@@ -23,6 +23,7 @@ export const test = base.extend<{ account: Account }>({
         PREFLIGHT: "1",
       },
       encoding: "utf8",
+      timeout: 15_000,
     });
     await use(JSON.parse(result) as Account);
   },
