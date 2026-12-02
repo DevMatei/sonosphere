@@ -32,14 +32,18 @@ test("main pushes, including English copy changes, publish independently of Auto
   expect(publish.on.push).toEqual({ branches: ["main"] });
   expect(publish.jobs.gate.needs).toBe("changes");
   expect(publish.jobs.suites.needs).toBe("changes");
-  expect(publish.jobs.build.needs).toEqual(["gate", "suites"]);
-  expect(publish.jobs.build.if).toContain("needs.gate.result == 'success' && needs.suites.result == 'success'");
-  expect(publish.jobs.publish).toBeUndefined();
+  expect(publish.jobs.build.needs).toBe("changes");
+  expect(publish.jobs.build.if).toBe(publish.jobs.gate.if);
+  expect(publish.jobs.publish.needs).toEqual(["gate", "suites", "build"]);
   expect(publish.jobs.report).toMatchObject({ needs: "suites", if: "failure() && needs.suites.result == 'failure'" });
 
   const build = publish.jobs.build.steps ?? [];
   expect(build.at(-2)?.name).toBe("Smoke test the packaged image");
-  expect(build.at(-1)?.name).toBe("Push the smoke-tested image");
+  expect(build.at(-1)?.uses).toBe("actions/upload-artifact@v4");
+  expect(build.at(-1)?.with?.path).toBe("${{ runner.temp }}/app-image.tar");
+  expect(publish.jobs.build.outputs?.["image-name"]).toBe(build.at(-1)?.with?.name);
+  expect(publish.jobs.publish.steps?.[0]?.with?.name).toBe("${{ needs.build.outputs.image-name }}");
+  expect(build.some((step) => step.run?.includes("docker push"))).toBe(false);
   expect(build.some((step) => step.run?.includes("shared/i18n/en"))).toBe(false);
 });
 
@@ -54,13 +58,20 @@ test("a successful Auto-translate follow-up passes its own SHA to the same publi
 
   const sync = translate.jobs.translate.steps?.find((step) => step.id === "sync");
   expect(sync?.run).toMatch(/git push origin HEAD:main[\s\S]+sha=\$\(git rev-parse HEAD\)/);
+  expect(sync?.if).toBe("steps.changes.outputs.catalogs == 'true'");
+  const localeCheck = translate.jobs.translate.steps?.find((step) => step.run === "bun run typecheck:locales");
+  expect(localeCheck?.if).toBe(sync?.if);
   expect(publish.on.workflow_call).toBeDefined();
 });
 
-test("the browser suite uses preinstalled Chromium and requires test results", async () => {
+test("the browser suite caches Chromium on the runner and requires test results", () => {
   const browser = ci.jobs.browser as Job & { container?: string };
-  const { devDependencies } = await Bun.file(new URL("../e2e/package.json", import.meta.url)).json();
-  expect(browser.container).toBe(`mcr.microsoft.com/playwright:v${devDependencies["@playwright/test"]}-noble`);
+  expect(browser.container).toBeUndefined();
+  const cache = browser.steps?.find((step) => step.id === "chromium");
+  expect(cache?.with?.key).toContain("hashFiles('e2e/bun.lock')");
+  const install = browser.steps?.find((step) => step.name === "Install Chromium headless shell");
+  expect(install?.if).toBe("steps.chromium.outputs.cache-hit != 'true'");
+  expect(install?.run).toContain("install --only-shell chromium");
   expect(browser.steps?.some((step) => step.run?.includes("install --with-deps"))).toBe(false);
   const tests = browser.steps?.find((step) => step.id === "tests");
   expect(tests?.run).toContain("node e2e/node_modules/@playwright/test/cli.js test");
@@ -95,11 +106,12 @@ test("pushes and translation follow-ups check out the same revision for CI and f
   expect(build?.run).toContain('--env "SENTRY_RELEASE=$SHA"');
   expect(build?.run).toContain('--label "org.opencontainers.image.revision=$SHA"');
   const smoke = steps.at(-2);
-  const push = steps.at(-1);
+  const push = publish.jobs.publish.steps?.at(-1);
   expect(smoke?.env?.SHA).toBe(build?.env?.SHA);
-  expect(push?.env?.SHA).toBe(build?.env?.SHA);
+  expect(publish.jobs.build.outputs?.sha).toBe(build?.env?.SHA);
+  expect(push?.env?.SHA).toBe("${{ needs.build.outputs.sha }}");
   expect(smoke?.run).toBe('bash deploy/tests/image-smoke.sh "ghcr.io/sonosphere-fm/sonosphere:$SHA"');
-  expect(push?.run).toBe('docker push "ghcr.io/sonosphere-fm/sonosphere:$SHA"');
+  expect(push?.run).toContain('docker push "ghcr.io/sonosphere-fm/sonosphere:$SHA"');
 });
 
 test("dev refs cannot reach production publishing through either workflow", () => {
@@ -112,9 +124,8 @@ test("dev refs cannot reach production publishing through either workflow", () =
   );
   expect(publish.jobs.suites.needs).toBe("changes");
   expect(publish.jobs.suites.if).toBe(publish.jobs.gate.if);
-  expect(publish.jobs.build.needs).toEqual(["gate", "suites"]);
-  expect(publish.jobs.build.if).toBe(
-    "${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' }}"
+  expect(publish.jobs.publish.if).toBe(
+    "${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' && needs.build.result == 'success' }}"
   );
   expect(translate.on.push?.branches).toEqual(["main"]);
   expect(translate.jobs.translate.if).toBe(`github.ref == 'refs/heads/main' && ${botGuard}`);

@@ -66,10 +66,13 @@ jobs:
           }' | curl -s -o /dev/null --max-time 10 -H "content-type: application/json" -d @- "$WEBHOOK"
 
   build:
-    needs: [gate, suites]
-    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' }}
+    needs: changes
+    if: ${{ !cancelled() && github.repository == 'sonosphere-fm/sonosphere' && github.ref == 'refs/heads/main' && (inputs.ref != '' || (needs.changes.outputs.run-full == 'true' && github.event.head_commit.author.name != 'sonosphere-bot')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      image-name: release-image-${{ steps.meta.outputs.sha }}-${{ github.run_attempt }}
     permissions:
       contents: read
       packages: write
@@ -155,7 +158,33 @@ jobs:
           SHA: ${{ steps.meta.outputs.sha }}
         run: bash deploy/tests/image-smoke.sh "ghcr.io/sonosphere-fm/sonosphere:$SHA"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-image-${{ steps.meta.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/app-image.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [gate, suites, build]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.suites.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.image-name }}
+          path: ${{ runner.temp }}/release
+
       - name: Push the smoke-tested image
         env:
-          SHA: ${{ steps.meta.outputs.sha }}
-        run: docker push "ghcr.io/sonosphere-fm/sonosphere:$SHA"
+          SHA: ${{ needs.build.outputs.sha }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          docker load --input "$RUNNER_TEMP/release/app-image.tar"
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker push "ghcr.io/sonosphere-fm/sonosphere:$SHA"

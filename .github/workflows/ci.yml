@@ -492,7 +492,6 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && inputs.suite != 'gate' && (inputs.ref != '' || needs.changes.outputs.run-full == 'true') }}
     runs-on: ubuntu-24.04
-    container: mcr.microsoft.com/playwright:v1.56.1-noble
     timeout-minutes: 20
     services:
       postgres:
@@ -501,6 +500,8 @@ jobs:
           POSTGRES_DB: sonosphere_e2e
           POSTGRES_USER: sonosphere_e2e
           POSTGRES_PASSWORD: sonosphere_e2e
+        ports:
+          - 55432:5432
         options: >-
           --health-cmd "pg_isready -U sonosphere_e2e -d sonosphere_e2e"
           --health-interval 5s
@@ -510,15 +511,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-
-      - name: Install unzip for Bun setup
-        run: |
-          apt-get -o Acquire::Retries=2 update
-          apt-get -o Acquire::Retries=2 install -y --no-install-recommends unzip
-        timeout-minutes: 2
-
-      - name: Trust the mounted checkout for Bun install
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -530,6 +522,23 @@ jobs:
         timeout-minutes: 4
       - run: bun install --cwd e2e --frozen-lockfile
         timeout-minutes: 3
+      - uses: actions/cache@v5
+        id: chromium
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('e2e/bun.lock') }}
+      - name: Install Chromium headless shell
+        if: steps.chromium.outputs.cache-hit != 'true'
+        run: node e2e/node_modules/@playwright/test/cli.js install --only-shell chromium
+        timeout-minutes: 3
+      - name: Check Chromium can launch
+        working-directory: e2e
+        run: |
+          if ! node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch({ timeout: 10000 }); await browser.close();'; then
+            echo '::warning::Chromium failed to launch on the runner; installing Playwright dependencies'
+            node node_modules/@playwright/test/cli.js install-deps chromium
+          fi
+        timeout-minutes: 5
       - run: |
           node e2e/node_modules/@playwright/test/cli.js test --config e2e/playwright.config.ts --reporter=line,junit
           if ! test -s junit.xml || ! grep -q '<testcase ' junit.xml; then
@@ -540,7 +549,6 @@ jobs:
         timeout-minutes: 8
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit.xml
-          E2E_POSTGRES_HOST: postgres:5432
 
       - uses: actions/upload-artifact@v4
         if: failure()
