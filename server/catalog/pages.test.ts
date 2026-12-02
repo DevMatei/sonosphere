@@ -108,7 +108,7 @@ mock.module("../tags/repo", () => ({
     return state.tags;
   },
 }));
-mock.module("../util", () => ({ now: () => AT }));
+mock.module("../util", () => ({ now: () => AT, norm: (s: string) => s.trim().toLowerCase() }));
 mock.module("../wiki/repo", () => ({
   latestWiki: async (kind: string, id: number) => {
     state.calls.push(`wiki:${kind}:${id}`);

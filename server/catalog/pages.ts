@@ -1,4 +1,5 @@
 import { mbidOfAlbum, mbidOfArtist } from "../corrections/service";
+import { foldVersions } from "./fold";
 import { count as imageCount } from "../images/gallery";
 import { exclusive, getJson, setJson } from "../kv";
 import { counts, series, topTracks, type Scope } from "../listening/repo";
@@ -191,7 +192,7 @@ export async function albumPage(al: repo.AlbumWithArtist, viewerId: number): Pro
       imageCount("album", al.id),
     ]);
   const { artistImage } = al;
-  const tracks = trackRows.map((t) => ({
+  const tracks = foldVersions(trackRows).map((t) => ({
     position: t.position,
     id: t.id,
     title: t.title,
