@@ -255,7 +255,15 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
       expect((await (await call("/admin/user-labels")).json()).users.accessmember).toBeUndefined();
       expect((await call(path, { ...role, badgeId: null }, ownerToken, "PATCH")).status).toBe(200);
       expect((await (await call("/user-labels")).json()).users.accessmember ?? []).not.toContain(id);
+      const builtIn = overview.roles.find((r) => r.system === "admin")!;
+      const builtInPath = `/admin/access/roles/${builtIn.id}`;
+      await pg`INSERT INTO access_user_permissions (user_id, permission, allow) VALUES (${memberId}, 'labels.manage', true)`;
+      expect((await call(builtInPath, { ...builtIn, badgeId: id }, memberToken, "PATCH")).status).toBe(200);
+      expect((await call(builtInPath, { ...builtIn, badgeId: null, inherits: [] }, memberToken, "PATCH")).status).toBe(
+        403
+      );
     } finally {
+      await pg`DELETE FROM access_user_permissions WHERE user_id = ${memberId} AND permission = 'labels.manage'`;
       await pg`DELETE FROM user_labels WHERE id = ${id}`;
     }
   });

@@ -58,6 +58,10 @@ function within(actor: Viewer, values: Permission[]) {
   if (!actor.access?.owner && values.some((p) => !actor.access?.permissions.includes(p))) fail(403, "accessEscalation");
 }
 
+function sameMembers<T>(before: T[], after: T[]) {
+  return before.length === after.length && before.every((value) => after.includes(value));
+}
+
 router.get<AccessOverview>("/api/admin/access", async (c) => {
   const actor = manager(c);
   const badges = allows(actor, "labels.manage") ? await repo.badges() : undefined;
@@ -105,6 +109,7 @@ function roleEdit(c: Parameters<typeof manager>[0]) {
     grants,
     inherits,
     name: name.trim(),
+    badgeRequested: c.body.badgeId !== undefined,
     tagLimit: readLimit("tagLimit"),
     imageLimit: readLimit("imageLimit"),
   };
@@ -118,16 +123,23 @@ async function validateRoleEdit(edit: ReturnType<typeof roleEdit>, tx: Parameter
   const role = all.find((r) => r.id === id) ?? bad("invalidAccess");
   if (all.some((r) => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) bad("invalidAccess");
   if (inherits.some((parent) => !all.some((r) => r.id === parent))) bad("invalidAccess");
-  if (role.system && !actor.access?.owner) fail(403, "protectedAccess");
   const tagLimit = edit.tagLimit === undefined ? role.tagLimit : edit.tagLimit;
   const imageLimit = edit.imageLimit === undefined ? role.imageLimit : edit.imageLimit;
+  const badgeOnly =
+    name === role.name &&
+    tagLimit === role.tagLimit &&
+    imageLimit === role.imageLimit &&
+    sameMembers(role.permissions, grants) &&
+    sameMembers(role.inherits, inherits);
+  if (badgeOnly && edit.badgeRequested) return { all, role, updated: all, updatedRole: role, badgeOnly };
+  if (role.system && !actor.access?.owner) fail(403, "permissionDenied");
   if (!actor.access?.owner && (tagLimit !== role.tagLimit || imageLimit !== role.imageLimit))
     fail(403, "permissionDenied");
   const updatedRole = { ...role, name, permissions: grants, inherits, tagLimit, imageLimit };
   const updated = all.map((r) => (r.id === id ? updatedRole : r));
   if (hasRoleCycle(updated)) bad("accessCycle");
   for (const r of [all, updated]) within(actor, resolveAccess(r, [id], []).permissions);
-  return { all, role, updated, updatedRole };
+  return { all, role, updated, updatedRole, badgeOnly: false };
 }
 
 router.post<RoleImpact>("/api/admin/access/roles/:id/preview", async (c) => {
@@ -142,7 +154,7 @@ router.patch("/api/admin/access/roles/:id", async (c) => {
   const edit = roleEdit(c);
   const { actor, id, grants, inherits, name } = edit;
   await transact(async (tx) => {
-    const { role, updatedRole } = await validateRoleEdit(edit, tx);
+    const { role, updatedRole, badgeOnly } = await validateRoleEdit(edit, tx);
     const { tagLimit, imageLimit } = updatedRole;
     const requestedBadge = c.body.badgeId;
     const badgeId = requestedBadge === undefined ? (role.badgeId ?? null) : requestedBadge;
@@ -162,16 +174,21 @@ router.patch("/api/admin/access/roles/:id", async (c) => {
         if (!badge) bad("oneThoseTagsNoLonger");
       }
     }
-    await tx
-      .update(accessRoles)
-      .set({ name, tagLimit, imageLimit, ...(requestedBadge === undefined ? {} : { badgeId }) })
-      .where(eq(accessRoles.id, id));
-    await tx.delete(accessRolePermissions).where(eq(accessRolePermissions.roleId, id));
-    await tx.delete(accessRoleParents).where(eq(accessRoleParents.roleId, id));
-    if (grants.length)
-      await tx.insert(accessRolePermissions).values(grants.map((permission) => ({ roleId: id, permission })));
-    if (inherits.length)
-      await tx.insert(accessRoleParents).values(inherits.map((parentId) => ({ roleId: id, parentId })));
+    if (badgeOnly) {
+      if (!allows(actor, "labels.manage")) fail(403, "permissionDenied");
+      await tx.update(accessRoles).set({ badgeId }).where(eq(accessRoles.id, id));
+    } else {
+      await tx
+        .update(accessRoles)
+        .set({ name, tagLimit, imageLimit, ...(requestedBadge === undefined ? {} : { badgeId }) })
+        .where(eq(accessRoles.id, id));
+      await tx.delete(accessRolePermissions).where(eq(accessRolePermissions.roleId, id));
+      await tx.delete(accessRoleParents).where(eq(accessRoleParents.roleId, id));
+      if (grants.length)
+        await tx.insert(accessRolePermissions).values(grants.map((permission) => ({ roleId: id, permission })));
+      if (inherits.length)
+        await tx.insert(accessRoleParents).values(inherits.map((parentId) => ({ roleId: id, parentId })));
+    }
     await auditTx(tx, actor, {
       action: "access.role.update",
       targetType: "role",
