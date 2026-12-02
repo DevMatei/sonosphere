@@ -228,7 +228,6 @@ export default {
     other:
       "Останній імпорт {ago} · імпортовано {count} прослуховування. Нові прослуховування підтягуються кожні кілька хвилин.",
   },
-  spotifyImporting: "Імпортуємо твої нещодавні прослуховування. Нові підтягуються кожні кілька хвилин.",
   spotifyResting: "Spotify попросив сповільнитися, тож імпорт відновиться приблизно о {time}.",
   spotifyPlaybackOn: "Spotify is available as a playback source in the player.",
   spotifyPlaybackOff: "To play through Spotify (Premium) too, choose Change app and tick the playback option.",
@@ -333,7 +332,6 @@ export default {
   importHistory: "Імпорт історії прослуховувань",
   importHint: "Перенеси скробли й вподобані треки з Last.fm, CSV або JSON.",
   exportScrobbles: "Експорт скроблів",
-  exportScrobblesHint: "Завантаж усі скробли з виконавцем, альбомом, треком і часом.",
   exportLoved: "Експорт вподобаних треків",
   exportLovedHint: "Завантаж треки, які ти вподобав, з датою кожного вподобання.",
   downloadCsv: "Завантажити CSV",
@@ -425,8 +423,4 @@ export default {
   presenceActivityListening: "Слухання",
   presenceActivityPlaying: "Гра",
   presenceActivityWatching: "Перегляд",
-  presenceActivityCustom: "Індивідуальний статус",
-  presenceCustomStatus: "Текст статусу, визначений користувачем",
-  presenceCustomStatusPlaceholder: "Що ви робите",
-  presenceActivityScrobbling: "Скроблінг у Sonosphere",
 } satisfies Translation<typeof en>;

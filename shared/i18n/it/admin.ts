@@ -560,8 +560,6 @@ export default {
   listeningRule:
     "Il rilevatore confronta gli ascolti consecutivi che non provengono da importazioni. L’intervallo minimo è metà della durata del brano precedente, con un limite di 240 secondi, meno 5 secondi di tolleranza. Se la durata non è nota, si usano 25 secondi. Si escludono gli ascolti dello stesso brano da fonti diverse a meno di 60 secondi di distanza. Il punteggio cala di 10 punti all’ora; gli ascolti concentrati hanno un peso di 2× o 3×.",
   listeningCaptured: "Dati salvati dall’ultimo invio che ha attivato la segnalazione",
-  listeningScore:
-    "Coppie: {count}. Punti aggiunti: {points} (peso: {weight}×). Punteggio accumulato: {score}. Registrato: {at}.",
   listeningSample:
     "Vengono salvate fino a 100 coppie dall’invio che ha attivato la segnalazione. Gli invii precedenti che hanno contribuito al punteggio accumulato non sono inclusi. Le durate dei brani provengono dal catalogo e non sono state verificate rispetto alla riproduzione effettiva.",
   listeningLegacy:
@@ -571,10 +569,6 @@ export default {
     "Scegli un intervallo di massimo 7 giorni nel tuo fuso orario. Le anomalie sono ricalcolate usando gli scrobble attuali e le durate del catalogo, senza usare la segnalazione originale. Le fonti sono i nomi registrati dei client o dei servizi, non dispositivi verificati. Gli orari di invio e le versioni dei client non sono stati registrati.",
   listeningFrom: "Da",
   listeningTo: "A",
-  listeningSource: "Fonte o client: {source}",
-  listeningGap: "Intervallo: {gap} s · minimo: {minimum} s",
-  listeningDuration: "Durata del brano precedente: {seconds} s",
-  listeningUnknownDuration: "La durata del brano precedente è sconosciuta. È stato usato il valore predefinito.",
   listeningNone:
     "In questo intervallo non sono state trovate anomalie. Questo non permette di stabilire se la segnalazione iniziale fosse corretta.",
   listeningLimit: "Sono mostrate le prime 100 coppie. Restringi l’intervallo per esaminare altre coppie.",

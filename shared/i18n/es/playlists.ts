@@ -16,4 +16,8 @@ export default {
   yearAgoBlurb: "Lo que más escuchabas por estas fechas el año pasado",
   lovedTitle: "Canciones favoritas",
   lovedBlurb: "Tus 50 canciones marcadas como favoritas más recientes",
+  csvImport: "Importar CSV",
+  csvExport: "Exportar CSV",
+  csvFile: "Archivo CSV de la lista de reproducción",
+  csvTooLarge: "Elige un archivo CSV que no supere 1 MB.",
 } satisfies Translation<typeof en>;

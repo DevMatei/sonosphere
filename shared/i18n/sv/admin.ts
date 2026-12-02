@@ -566,8 +566,6 @@ export default {
   listeningRule:
     "Kontrollen jämför uppspelningar som följer på varandra och hoppar över importerade poster. Det minsta intervallet är halva längden på föregående låt, högst 240 sekunder, minus 5 sekunders tolerans. Om längden är okänd används 25 sekunder. Uppspelningar av samma låt från olika källor med mindre än 60 sekunders mellanrum räknas bort. Poängen minskar med 10 per timme; koncentrerade uppspelningar viktas 2× eller 3×.",
   listeningCaptured: "Sparat underlag från den senaste omgången som utlöste flaggningen",
-  listeningScore:
-    "Antal par: {count}. Tillagda poäng: {points} (vikt: {weight}×). Samlad poäng: {score}. Sparat: {at}.",
   listeningSample:
     "Upp till 100 par från omgången som utlöste flaggningen sparas. Tidigare omgångar som bidrog till den samlade poängen ingår inte. Låtarnas längder kommer från katalogen och har inte jämförts med faktisk uppspelningstid.",
   listeningLegacy:
@@ -577,10 +575,6 @@ export default {
     "Välj en period på högst 7 dagar i din lokala tidszon. Avvikelserna räknas om utifrån aktuella scrobblingar och katalogens låtlängder utan att använda den ursprungliga rapporten. Källorna är de registrerade namnen på klienter eller tjänster, inte verifierade enheter. Inskickningstider och klientversioner registrerades inte.",
   listeningFrom: "Från",
   listeningTo: "Till",
-  listeningSource: "Källa eller klient: {source}",
-  listeningGap: "Intervall: {gap} s · minimum: {minimum} s",
-  listeningDuration: "Längd på föregående låt: {seconds} s",
-  listeningUnknownDuration: "Längden på föregående låt är okänd. Standardvärdet användes.",
   listeningNone:
     "Inga avvikelser hittades i den här perioden. Det visar inte om den ursprungliga flaggningen var riktig.",
   listeningLimit: "De första 100 paren visas. Begränsa perioden för att granska fler par.",

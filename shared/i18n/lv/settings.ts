@@ -223,7 +223,6 @@ export default {
     other:
       "Pēdējais imports {ago} · importēti {count} atskaņojumi. Jauni atskaņojumi tiek paņemti ik pēc dažām minūtēm.",
   },
-  spotifyImporting: "Importē tavus nesenos atskaņojumus. Jauni atskaņojumi tiek paņemti ik pēc dažām minūtēm.",
   spotifyResting: "Spotify lūdza samazināt tempu, tāpēc imports atsāksies ap {time}.",
   spotifyPlaybackOn: "Spotify is available as a playback source in the player.",
   spotifyPlaybackOff: "To play through Spotify (Premium) too, choose Change app and tick the playback option.",
@@ -327,7 +326,6 @@ export default {
   importHistory: "Importēt klausīšanās vēsturi",
   importHint: "Ienes skrobļus un mīļākās dziesmas no Last.fm, CSV vai JSON.",
   exportScrobbles: "Eksportēt savus skrobļus",
-  exportScrobblesHint: "Lejupielādē visus skrobļus ar izpildītāju, albumu, dziesmu un laiku.",
   exportLoved: "Eksportēt mīļākās dziesmas",
   exportLovedHint: "Lejupielādē dziesmas, kuras esi atzīmējis kā mīļākās, ar katras atzīmēšanas datumu.",
   downloadCsv: "Lejupielādēt CSV",
@@ -419,8 +417,4 @@ export default {
   presenceActivityListening: "Klausīšanās",
   presenceActivityPlaying: "Spēlēšana",
   presenceActivityWatching: "Skatīšanās",
-  presenceActivityCustom: "Pielāgots statuss",
-  presenceCustomStatus: "Pielāgots statusa teksts",
-  presenceCustomStatusPlaceholder: "Ko tu dari?",
-  presenceActivityScrobbling: "Ievadīšana Sonosphere",
 } satisfies Translation<typeof en>;

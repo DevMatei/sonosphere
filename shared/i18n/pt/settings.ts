@@ -217,7 +217,6 @@ export default {
     other:
       "Última importação {ago} · {count} reproduções importadas. Novas reproduções são buscadas a cada poucos minutos.",
   },
-  spotifyImporting: "Importando suas reproduções recentes. Novas reproduções são buscadas a cada poucos minutos.",
   spotifyResting: "O Spotify pediu para irmos mais devagar, então a importação volta por volta de {time}.",
   spotifyPlaybackOn: "Spotify is available as a playback source in the player.",
   spotifyPlaybackOff: "To play through Spotify (Premium) too, choose Change app and tick the playback option.",
@@ -316,7 +315,6 @@ export default {
   importHistory: "Importar histórico de reprodução",
   importHint: "Traga scrobbles e faixas amadas do Last.fm, de CSV ou de JSON.",
   exportScrobbles: "Exportar seus scrobbles",
-  exportScrobblesHint: "Baixe todos os scrobbles com artista, álbum, faixa e data e hora.",
   exportLoved: "Exportar suas faixas amadas",
   exportLovedHint: "Baixe as faixas que você amou, com a data em que amou cada uma.",
   downloadCsv: "Baixar CSV",
@@ -409,8 +407,4 @@ export default {
   presenceActivityListening: "Ouvir",
   presenceActivityPlaying: "Jogando",
   presenceActivityWatching: "Assistindo",
-  presenceActivityCustom: "Status personalizado",
-  presenceCustomStatus: "Texto de status personalizado",
-  presenceCustomStatusPlaceholder: "O que você está fazendo",
-  presenceActivityScrobbling: "Enviando registros para o Sonosphere",
 } satisfies Translation<typeof en>;

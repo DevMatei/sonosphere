@@ -564,8 +564,6 @@ export default {
   listeningRule:
     "Algılayıcı, içe aktarılmamış ardışık dinlemeleri karşılaştırır. Asgari aralık, önceki parçanın süresinin yarısı en fazla 240 saniye olacak şekilde hesaplanır ve tolerans için 5 saniye çıkarılır. Süre bilinmiyorsa 25 saniye kullanılır. Aynı parçanın farklı kaynaklardan 60 saniyeden kısa aralıkla gelen dinlemeleri hariç tutulur. Puan saatte 10 puan azalır; belirli bir hedefte yoğunlaşan dinlemeler 2× veya 3× ağırlıkla hesaplanır.",
   listeningCaptured: "İşaretlemeyi tetikleyen son gruptan kaydedilen kanıtlar",
-  listeningScore:
-    "Çift sayısı: {count}. Eklenen puan: {points} (ağırlık: {weight}×). Biriken puan: {score}. Kayıt: {at}.",
   listeningSample:
     "İşaretlemeyi tetikleyen gruptan en fazla 100 çift kaydedilir. Biriken puana katkı yapan önceki gruplar dahil edilmez. Parça süreleri katalogdan alınır ve gerçek çalma süreleriyle doğrulanmamıştır.",
   listeningLegacy:
@@ -575,10 +573,6 @@ export default {
     "Yerel saat diliminde en fazla 7 günlük bir aralık seç. Olağan dışı kayıtlar, ilk rapor kullanılmadan güncel scrobble kayıtları ve katalogdaki sürelerle yeniden hesaplanır. Kaynaklar, kaydedilen istemci veya hizmet adlarıdır; doğrulanmış cihazlar değildir. Gönderim zamanları ve istemci sürümleri kaydedilmemiştir.",
   listeningFrom: "Başlangıç",
   listeningTo: "Bitiş",
-  listeningSource: "Kaynak veya istemci: {source}",
-  listeningGap: "Aralık: {gap} sn · asgari: {minimum} sn",
-  listeningDuration: "Önceki parçanın süresi: {seconds} sn",
-  listeningUnknownDuration: "Önceki parçanın süresi bilinmiyor. Varsayılan değer kullanıldı.",
   listeningNone:
     "Bu aralıkta olağan dışı kayıt bulunmadı. Bu sonuç, ilk işaretlemenin doğru olup olmadığını göstermez.",
   listeningLimit: "İlk 100 çift gösteriliyor. Diğer çiftleri incelemek için aralığı daralt.",

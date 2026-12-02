@@ -212,7 +212,6 @@ export default {
   spotifyLastImport: {
     other: "마지막 가져오기 {ago} · 재생 기록 {count}개. 새 재생 기록은 몇 분마다 가져와요.",
   },
-  spotifyImporting: "최근 재생 기록을 가져오고 있어요. 새 재생 기록은 몇 분마다 가져와요.",
   spotifyResting: "Spotify에서 속도를 늦춰 달라고 해서 {time}쯤 가져오기를 다시 시작해요.",
   spotifyPlaybackOn: "Spotify is available as a playback source in the player.",
   spotifyPlaybackOff: "To play through Spotify (Premium) too, choose Change app and tick the playback option.",
@@ -310,7 +309,6 @@ export default {
   importHistory: "감상 기록 가져오기",
   importHint: "Last.fm, CSV 또는 JSON에서 스크로블과 좋아하는 트랙을 가져와요.",
   exportScrobbles: "스크로블 내보내기",
-  exportScrobblesHint: "아티스트, 앨범, 트랙, 시각이 담긴 모든 스크로블을 다운로드해요.",
   exportLoved: "좋아하는 트랙 내보내기",
   exportLovedHint: "좋아요한 트랙을 좋아요한 날짜와 함께 다운로드해요.",
   downloadCsv: "CSV 다운로드",
@@ -403,8 +401,4 @@ export default {
   presenceActivityListening: "듣기",
   presenceActivityPlaying: "재생 중",
   presenceActivityWatching: "보고 있다",
-  presenceActivityCustom: "사용자 정의 상태",
-  presenceCustomStatus: "사용자 정의 상태 텍스트",
-  presenceCustomStatusPlaceholder: "지금 하고 계신 일",
-  presenceActivityScrobbling: "Sonosphere로 스크로블링하기",
 } satisfies Translation<typeof en>;

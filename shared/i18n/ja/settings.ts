@@ -212,7 +212,6 @@ export default {
   spotifyLastImport: {
     other: "前回のインポート: {ago} · {count}件の再生をインポート。新しい再生は数分ごとに取り込まれます。",
   },
-  spotifyImporting: "最近の再生をインポートしています。新しい再生は数分ごとに取り込まれます。",
   spotifyResting: "Spotifyから間隔を空けるよう求められたため、インポートは{time}ごろに再開します。",
   spotifyPlaybackOn: "Spotify is available as a playback source in the player.",
   spotifyPlaybackOff: "To play through Spotify (Premium) too, choose Change app and tick the playback option.",
@@ -311,7 +310,6 @@ export default {
   importHistory: "再生履歴のインポート",
   importHint: "Last.fm、CSV、JSONからスクロブルとお気に入りトラックを取り込めます。",
   exportScrobbles: "スクロブルをエクスポート",
-  exportScrobblesHint: "すべてのスクロブルをアーティスト、アルバム、トラック、タイムスタンプ付きでダウンロードします。",
   exportLoved: "お気に入りトラックをエクスポート",
   exportLovedHint: "お気に入りにしたトラックを、それぞれお気に入りにした日付付きでダウンロードします。",
   downloadCsv: "CSVをダウンロード",
@@ -405,8 +403,4 @@ export default {
   presenceActivityListening: "リスニング",
   presenceActivityPlaying: "再生中",
   presenceActivityWatching: "見ている",
-  presenceActivityCustom: "カスタムステータス",
-  presenceCustomStatus: "カスタムステータステキスト",
-  presenceCustomStatusPlaceholder: "今、あなたがしていること",
-  presenceActivityScrobbling: "Sonosphereへのスクロブ",
 } satisfies Translation<typeof en>;

@@ -724,8 +724,6 @@ export default {
   listeningRule:
     "Mechanizm porównuje kolejne odtworzenia, pomijając importy. Minimalny odstęp to połowa długości poprzedniego utworu (nie więcej niż 240 sekund) pomniejszona o 5 sekund tolerancji. Jeśli długość jest nieznana, przyjmuje się 25 sekund. Pomija się odtworzenia tego samego utworu z różnych źródeł w odstępie krótszym niż 60 sekund. Wynik spada o 10 punktów na godzinę, a odtworzenia skupione na jednym obiekcie mają wagę 2× lub 3×.",
   listeningCaptured: "Dane zapisane z ostatniej partii, która wywołała oznaczenie",
-  listeningScore:
-    "Liczba par: {count}. Dodane punkty: {points} (waga: {weight}×). Wynik łączny: {score}. Zapisano: {at}.",
   listeningSample:
     "Zapisywanych jest do 100 par z partii, która wywołała oznaczenie. Wcześniejsze partie, które wpłynęły na łączny wynik, nie są uwzględnione. Czasy trwania utworów pochodzą z katalogu i nie są zweryfikowanymi czasami odtworzeń.",
   listeningLegacy:
@@ -735,10 +733,6 @@ export default {
     "Wybierz okres do 7 dni w swojej strefie czasowej. Anomalie są przeliczane na podstawie aktualnych scrobbli i długości utworów z katalogu, bez użycia pierwotnego zgłoszenia. Źródła to zapisane nazwy klientów lub usług, a nie zweryfikowane urządzenia. Nie zapisano czasów przesłania ani wersji klientów.",
   listeningFrom: "Od",
   listeningTo: "Do",
-  listeningSource: "Źródło lub klient: {source}",
-  listeningGap: "Odstęp: {gap} s · minimum: {minimum} s",
-  listeningDuration: "Długość poprzedniego utworu: {seconds} s",
-  listeningUnknownDuration: "Długość poprzedniego utworu jest nieznana. Użyto wartości domyślnej.",
   listeningNone: "W tym zakresie nie znaleziono anomalii. Nie rozstrzyga to, czy pierwotne oznaczenie było zasadne.",
   listeningLimit: "Wyświetlono pierwsze 100 par. Zawęź zakres, aby sprawdzić pozostałe pary.",
   reportersNote: "{label} {note}",

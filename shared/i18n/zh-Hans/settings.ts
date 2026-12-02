@@ -206,7 +206,6 @@ export default {
   spotifyLastImport: {
     other: "上次导入 {ago} · 导入了 {count} 次播放。每隔几分钟会获取新的播放。",
   },
-  spotifyImporting: "正在导入你最近的播放。每隔几分钟会获取新的播放。",
   spotifyResting: "Spotify 要求我们放慢速度，导入将在 {time} 左右恢复。",
   spotifyPlaybackOn: "Spotify is available as a playback source in the player.",
   spotifyPlaybackOff: "To play through Spotify (Premium) too, choose Change app and tick the playback option.",
@@ -300,7 +299,6 @@ export default {
   importHistory: "导入收听历史",
   importHint: "从 Last.fm、CSV 或 JSON 导入播放记录和喜爱的曲目。",
   exportScrobbles: "导出你的播放记录",
-  exportScrobblesHint: "下载每一条播放记录，包含艺人、专辑、曲目和时间戳。",
   exportLoved: "导出你喜爱的曲目",
   exportLovedHint: "下载你喜爱的曲目，以及每首的喜爱日期。",
   downloadCsv: "下载 CSV",
@@ -392,8 +390,4 @@ export default {
   presenceActivityListening: "听力",
   presenceActivityPlaying: "播放",
   presenceActivityWatching: "观看",
-  presenceActivityCustom: "自定义状态",
-  presenceCustomStatus: "自定义状态文本",
-  presenceCustomStatusPlaceholder: "你在做什么",
-  presenceActivityScrobbling: "将播放记录同步到 Sonosphere",
 } satisfies Translation<typeof en>;

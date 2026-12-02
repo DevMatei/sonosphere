@@ -569,8 +569,6 @@ export default {
   listeningRule:
     "Die Erkennung vergleicht aufeinanderfolgende Wiedergaben, die nicht importiert wurden. Der Mindestabstand ist die halbe Laufzeit des vorherigen Titels, höchstens 240 Sekunden, abzüglich 5 Sekunden Toleranz. Bei unbekannter Laufzeit gelten 25 Sekunden. Wiedergaben desselben Titels aus verschiedenen Quellen im Abstand von weniger als 60 Sekunden zählen nicht. Der Punktestand sinkt um 10 Punkte pro Stunde; stark konzentrierte Wiedergaben werden 2× oder 3× gewichtet.",
   listeningCaptured: "Gespeicherte Hinweise aus dem letzten Paket, das die Markierung ausgelöst hat",
-  listeningScore:
-    "Wiedergabepaare: {count}. Hinzugekommene Punkte: {points} (Gewichtung: {weight}×). Gesamtpunktestand: {score}. Erfasst: {at}.",
   listeningSample:
     "Aus dem auslösenden Paket werden bis zu 100 Wiedergabepaare gespeichert. Frühere Pakete, die zum Gesamtpunktestand beigetragen haben, sind nicht enthalten. Die Laufzeiten stammen aus dem Katalog und wurden nicht anhand der tatsächlichen Wiedergabe überprüft.",
   listeningLegacy:
@@ -580,10 +578,6 @@ export default {
     "Wähle in deiner lokalen Zeitzone einen Zeitraum von bis zu 7 Tagen. Auffälligkeiten werden anhand der aktuellen Scrobbles und der Laufzeiten im Katalog neu berechnet. Die ursprüngliche Meldung dient dabei nicht als Grundlage. Als Quellen werden die erfassten Clients oder Dienste angezeigt; die Geräte wurden nicht verifiziert. Übermittlungszeiten und Client-Versionen wurden nicht erfasst.",
   listeningFrom: "Von",
   listeningTo: "Bis",
-  listeningSource: "Quelle oder Client: {source}",
-  listeningGap: "Abstand: {gap} s · mindestens: {minimum} s",
-  listeningDuration: "Laufzeit des vorherigen Titels: {seconds} s",
-  listeningUnknownDuration: "Die Laufzeit des vorherigen Titels ist unbekannt. Der Ersatzwert wurde verwendet.",
   listeningNone:
     "Keine entsprechenden Auffälligkeiten in diesem Zeitraum. Daraus lässt sich nicht ableiten, ob die ursprüngliche Markierung berechtigt war.",
   listeningLimit: "Die ersten 100 Paare werden angezeigt. Grenze den Zeitraum ein, um weitere Paare zu prüfen.",

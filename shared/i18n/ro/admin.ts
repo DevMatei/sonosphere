@@ -620,8 +620,6 @@ export default {
   listeningRule:
     "Detectorul compară redările consecutive care nu provin din importuri. Intervalul minim este jumătate din durata piesei anterioare, plafonată la 240 de secunde, din care se scad 5 secunde de toleranță. Când durata nu este cunoscută, se folosesc 25 de secunde. Se exclud redările aceleiași piese din surse diferite la mai puțin de 60 de secunde distanță. Scorul scade cu 10 puncte pe oră, iar redările concentrate au o pondere de 2× sau 3×.",
   listeningCaptured: "Dovezi salvate din ultimul lot care a declanșat semnalarea",
-  listeningScore:
-    "Perechi: {count}. Puncte adăugate: {points} (pondere: {weight}×). Scor acumulat: {score}. Înregistrat la {at}.",
   listeningSample:
     "Se salvează până la 100 de perechi din lotul care a declanșat semnalarea. Loturile anterioare care au contribuit la scorul acumulat nu sunt incluse. Duratele pieselor provin din catalog și nu au fost verificate după redarea efectivă.",
   listeningLegacy:
@@ -631,10 +629,6 @@ export default {
     "Alege un interval de cel mult 7 zile, în fusul tău orar. Anomaliile se recalculează din scrobble-urile actuale și duratele din catalog, fără a folosi sesizarea inițială. Sursele sunt denumirile înregistrate ale aplicațiilor sau serviciilor, nu dispozitive verificate. Orele de trimitere și versiunile aplicațiilor nu au fost înregistrate.",
   listeningFrom: "De la",
   listeningTo: "Până la",
-  listeningSource: "Sursă sau aplicație: {source}",
-  listeningGap: "Interval: {gap} s · minim: {minimum} s",
-  listeningDuration: "Durata piesei anterioare: {seconds} s",
-  listeningUnknownDuration: "Durata piesei anterioare nu este cunoscută. S-a folosit valoarea implicită.",
   listeningNone:
     "Nu s-au găsit anomalii în acest interval. Acest lucru nu stabilește dacă semnalarea inițială a fost corectă.",
   listeningLimit: "Se afișează primele 100 de perechi. Restrânge intervalul pentru a verifica mai multe perechi.",
