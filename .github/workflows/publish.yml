@@ -90,17 +90,24 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      - name: Build the app
-        id: meta
+      - name: Log in to the registry
+        timeout-minutes: 1
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
+        run: timeout 30s docker login ghcr.io -u "$ACTOR" --password-stdin <<< "$TOKEN"
+
+      - name: Install app dependencies
+        timeout-minutes: 2
+        run: bun install --frozen-lockfile
+
+      - name: Build the app
+        id: meta
+        timeout-minutes: 2
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           git log -30 --first-parent --diff-merges=first-parent --numstat \
             --format='%x00%H%x00%cI%x00%an%x00%s%x00' HEAD -- > server/changelog/history.gitlog
-          bun install --frozen-lockfile
           CHANGELOG_GIT_LOG=server/changelog/history.gitlog bun scripts/changelog.ts
           rm server/changelog/history.gitlog
           SENTRY_RELEASE=$(git rev-parse HEAD) bun run build
@@ -180,11 +187,12 @@ jobs:
           path: ${{ runner.temp }}/release
 
       - name: Push the smoke-tested image
+        timeout-minutes: 5
         env:
           SHA: ${{ needs.build.outputs.sha }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: |
           docker load --input "$RUNNER_TEMP/release/app-image.tar"
-          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          timeout 30s docker login ghcr.io -u "$ACTOR" --password-stdin <<< "$TOKEN"
           docker push "ghcr.io/sonosphere-fm/sonosphere:$SHA"
