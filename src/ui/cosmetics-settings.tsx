@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type KeyboardEvent } from "rea
 import { COSMETIC_SLOTS, PIXEL_COSMETIC_NAMES, type CosmeticSlot, type CosmeticsState } from "../../shared/cosmetics";
 import type { UserRecent } from "../../shared/users";
 import { t, type MessageKey } from "../i18n";
-import { api, imageUrl, invalidateAll, qs, useApi, useAuth } from "../lib";
+import { api, imageUrl, invalidateProfile, qs, useApi, useAuth } from "../lib";
 import { Button } from "../kit";
 import { Async, Section, useAction } from "./base";
 import { CosmeticIcon } from "./cosmetic-icon";
@@ -61,7 +61,7 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
     act.run(async () => {
       try {
         await api("/me/cosmetics", { method: "PATCH", body: patch });
-        invalidateAll();
+        invalidateProfile(me!.username);
         reload();
         refresh();
       } catch (e) {

@@ -30,7 +30,7 @@ const setMe = mock();
 mock.module("../lib", () => ({
   ...lib,
   api: mock(async () => ({})),
-  invalidateAll: mock(),
+  invalidateProfile: mock(),
   useApi: (path: string) => ({
     ...(path.startsWith("/user/recent") ? { data: recent, error: null, loading: false } : query),
     reload: () => {},
