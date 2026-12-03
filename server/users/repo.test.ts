@@ -131,6 +131,7 @@ test("tag usage pages count the filtered rows in the same query", async () => {
   });
   expect(state.queries).toHaveLength(1);
   expect(state.queries[0]!.sql.toLowerCase()).toContain("count(*) over ()");
+  expect(state.queries[0]!.sql).toContain('order by "usage"."tag_use_count" desc');
 });
 
 test("an empty tag page past the end still reports the total", async () => {

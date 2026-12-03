@@ -430,7 +430,7 @@ export async function tagsUsedBy(
   limit: number,
   offset: number
 ): Promise<{ items: TagCount[]; total: number }> {
-  const uses = count().as("count");
+  const uses = count().as("tag_use_count");
   const usage = db
     .select({ tagId: taggings.tagId, count: uses })
     .from(taggings)
@@ -438,10 +438,14 @@ export async function tagsUsedBy(
     .groupBy(taggings.tagId)
     .as("usage");
   const rows = await db
-    .select({ name: tags.name, count: usage.count, total: sql<number>`count(*) over ()`.mapWith(Number) })
+    .select({
+      name: tags.name,
+      count: usage.count,
+      total: sql<number>`count(*) over ()`.mapWith(Number).as("tag_total"),
+    })
     .from(usage)
     .innerJoin(tags, eq(tags.id, usage.tagId))
-    .orderBy(desc(usage.count), tags.name, tags.id)
+    .orderBy(desc(sql`"usage".${sql.identifier(uses.fieldAlias)}`), tags.name, tags.id)
     .limit(limit)
     .offset(offset);
   return {
