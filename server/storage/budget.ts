@@ -12,7 +12,7 @@ const count = (v: string | undefined) => {
 
 export const caps = {
   siteBytes: mb(process.env.STORAGE_MAX_MB, null),
-  userBytes: mb(process.env.STORAGE_USER_MB, 25_000_000)!,
+  userBytes: mb(process.env.STORAGE_USER_MB, 250_000_000)!,
   dailyWrites: count(process.env.STORAGE_DAILY_WRITES),
   dailyReads: count(process.env.STORAGE_DAILY_READS),
 };
