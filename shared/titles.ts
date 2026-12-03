@@ -55,6 +55,7 @@ const ARTIST_TAB_KEYS: Record<string, CommonKey> = {
 const USER_TAB_KEYS: Record<string, CommonKey> = {
   library: "userTabLibrary",
   "listening-report": "userTabReport",
+  "full-orbit": "userTabFullOrbit",
   journal: "userTabJournal",
   following: "userTabFollowing",
   followers: "userTabFollowers",

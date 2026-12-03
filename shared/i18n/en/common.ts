@@ -53,6 +53,7 @@ export default {
   artistTabShoutbox: "Shoutbox",
   userTabLibrary: "Music Library",
   userTabReport: "Listening Report",
+  userTabFullOrbit: "Full Orbit",
   userTabJournal: "Journal",
   userTabFollowing: "Following",
   userTabFollowers: "Followers",

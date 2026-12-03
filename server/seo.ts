@@ -340,7 +340,12 @@ async function lookup(url: URL, resolvedUser?: User | null): Promise<Page> {
       (!own(USER_TABS, canonicalTab) ||
         !(
           libraryArtist ||
-          (!fourth && (!third || canonicalTab === "library" || canonicalTab === "listening-report" || journalPost))
+          (!fourth &&
+            (!third ||
+              canonicalTab === "library" ||
+              canonicalTab === "listening-report" ||
+              (canonicalTab === "full-orbit" && /^\d{4}$/.test(third)) ||
+              journalPost))
         ))
     )
       return missing;

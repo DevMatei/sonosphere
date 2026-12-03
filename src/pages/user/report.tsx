@@ -115,6 +115,13 @@ function ReportBody({ r, name, type, offset }: { r: ListeningReport; name: strin
           {offset === 0 && type !== "all" ? ` ${t("user.soFar")}` : ""}
         </span>
       </h2>
+      {type === "year" && (
+        <p>
+          <Link className="btn" to={`${userUrl(name)}/full-orbit/${title}`}>
+            {t("user.orbitOpen", { year: title })}
+          </Link>
+        </p>
+      )}
       <div className="stats boxed">
         <Stat
           label={t("user.statScrobbles")}
