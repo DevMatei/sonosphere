@@ -502,6 +502,8 @@ export const date = (ts: number, opts?: Intl.DateTimeFormatOptions) => {
   if (opts || Number.isNaN(value.getTime())) return value.toLocaleDateString(locale(), opts ?? DATE_OPTS);
   return dateFormatter().format(value);
 };
+// Noon keeps a bare date from shifting a day in any timezone; year-only dates pass through.
+export const releaseDate = (d: string) => (d.length > 4 ? date(Date.parse(d + "T12:00:00") / 1000) : d);
 export const dateTime = (ts: number) => {
   const value = new Date(ts * 1000);
   if (Number.isNaN(value.getTime())) return value.toLocaleString(locale());

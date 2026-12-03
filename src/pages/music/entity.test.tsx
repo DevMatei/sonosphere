@@ -23,7 +23,8 @@ mock.module("../../lib", () => ({
   useTitle: () => {},
 }));
 
-const { HeroStat, Listeners, MusicHero, releaseDate, TrendingBand, YourScrobbles } = await import("./entity");
+const { HeroStat, Listeners, MusicHero, TrendingBand, YourScrobbles } = await import("./entity");
+const { releaseDate } = lib;
 
 function render(node: React.ReactNode) {
   return load(renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>));

@@ -2,7 +2,20 @@ import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Credits } from "../../ui/credits";
 import { Link, useParams } from "react-router-dom";
 import { t } from "../../i18n";
-import { albumUrl, artistUrl, dec, dur, num, qs, releaseTitle, TITLES, useApi, useAuth, useTitle } from "../../lib";
+import {
+  albumUrl,
+  artistUrl,
+  dec,
+  dur,
+  num,
+  qs,
+  releaseDate,
+  releaseTitle,
+  TITLES,
+  useApi,
+  useAuth,
+  useTitle,
+} from "../../lib";
 import { Async, Section, Tabs, Pane } from "../../ui/base";
 import { Grid, TrackList } from "../../ui/lists";
 import { MoreMenu } from "../../ui/more-menu";
@@ -18,7 +31,6 @@ import type { AlbumPage as AlbumData } from "../../../shared/catalog";
 import {
   MusicHero,
   HeroStat,
-  releaseDate,
   YourScrobbles,
   About,
   ByArtist,

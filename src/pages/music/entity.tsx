@@ -2,7 +2,7 @@ import { ChevronIcon, RightIcon } from "../../icons";
 import { Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { t } from "../../i18n";
-import { artistUrl, date, imageUrl, num, short, trackUrl, useApi, useAuth } from "../../lib";
+import { artistUrl, imageUrl, num, short, trackUrl, useApi, useAuth } from "../../lib";
 import { Art, Avatar, Section } from "../../ui/base";
 import { ImageWithFallback } from "../../ui/image";
 import { BarChart, weekTrend } from "../../ui/charts";
@@ -159,9 +159,6 @@ export function FeatureCard({ label, to, image, title, sub }: FeatureCardProps) 
     </Link>
   );
 }
-
-// Noon keeps a bare date from shifting a day in any timezone; year-only dates pass through.
-export const releaseDate = (d: string) => (d.length > 4 ? date(Date.parse(d + "T12:00:00") / 1000) : d);
 
 export const SIDE_LINKS =
   "flex gap-3.5 mt-3 mb-0 text-[14px] [&>a+a]:ps-3.5 [&>a+a]:border-s [&>a+a]:border-s-site-line";

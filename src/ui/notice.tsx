@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { userUrl } from "../lib";
+import { albumUrl, artistUrl, userUrl } from "../lib";
+import { NEW_RELEASE, type NewReleaseNotice } from "../../shared/releases";
 import type { Notification } from "../../shared/notifications";
 import { shoutLink } from "../../shared/notification-links";
 import { UserLabels } from "./user-labels";
@@ -36,6 +37,17 @@ export function NoticeText({ n, me }: { n: Notification; me: string }) {
         {location && (
           <> {t("messages.eventLocationChange", { before: location[0] || unknown, after: location[1] || unknown })}</>
         )}
+      </span>
+    );
+  }
+  if (n.type === NEW_RELEASE) {
+    const release = n.data as NewReleaseNotice;
+    return (
+      <span>
+        {tx("messages.notifyNewRelease", {
+          artist: <Link to={artistUrl(release.artist)}>{release.artist}</Link>,
+          title: <Link to={albumUrl(release.artist, release.title)}>{release.title}</Link>,
+        })}
       </span>
     );
   }
