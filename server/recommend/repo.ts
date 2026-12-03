@@ -253,7 +253,9 @@ export async function topTrackIdsByArtist(artistIds: number[], per: number): Pro
     WITH candidate_tracks AS MATERIALIZED (
       SELECT id, title, artist_id, base_listeners, base_playcount FROM ${tracks}
       WHERE artist_id IN (${idList(artistIds)})
-        OR id IN (SELECT track_id FROM ${trackArtists} WHERE artist_id IN (${idList(artistIds)}))
+      UNION
+      SELECT id, title, artist_id, base_listeners, base_playcount FROM ${tracks}
+      WHERE id IN (SELECT track_id FROM ${trackArtists} WHERE artist_id IN (${idList(artistIds)}))
     ),
     pairs AS (
       SELECT artist_id, id, title, base_listeners, base_playcount FROM candidate_tracks
@@ -262,8 +264,11 @@ export async function topTrackIdsByArtist(artistIds: number[], per: number): Pro
       FROM candidate_tracks t JOIN ${trackArtists} ta ON ta.track_id = t.id AND ta.artist_id IN (${idList(artistIds)})
     ),
     totals AS (
-      SELECT ut.track_id, SUM(ut.plays) AS pc, COUNT(*) AS ls FROM ${userTracks} ut
-      JOIN candidate_tracks c ON c.id = ut.track_id GROUP BY ut.track_id
+      SELECT c.id AS track_id, x.pc, x.ls FROM candidate_tracks c
+      CROSS JOIN LATERAL (
+        SELECT SUM(ut.plays) AS pc, COUNT(*) AS ls FROM ${userTracks} ut WHERE ut.track_id = c.id
+      ) x
+      WHERE x.ls > 0
     ),
     ranked AS (
       SELECT p.artist_id AS artist, p.id, ROW_NUMBER() OVER (PARTITION BY p.artist_id
