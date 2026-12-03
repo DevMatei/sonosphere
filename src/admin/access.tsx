@@ -1,5 +1,7 @@
 import { Suspense, useState, type FormEvent } from "react";
-import { api, invalidateMatching, useApi } from "../lib";
+import { api, invalidateMatching, qs, useApi, userUrl } from "../lib";
+import { Link } from "react-router-dom";
+import { Spinner } from "../icons";
 import { Button, Input, Select, useConfirm } from "../kit";
 import { Async, useAction } from "../ui/base";
 import { t as common } from "../i18n";
@@ -12,6 +14,7 @@ import {
   type AccessRole,
   type Permission,
   type RoleImpact,
+  type RoleMembers,
   type UserAccess,
 } from "../../shared/access";
 
@@ -65,6 +68,7 @@ export function AccessSettings() {
                       {t(role.system ? "admin.accessBuiltInRole" : "admin.accessCustomRole")}
                     </span>
                   </summary>
+                  <RoleMemberList role={role} />
                   <RoleEditor key={JSON.stringify(role)} role={role} data={data} reload={q.reload} />
                 </details>
               ))}
@@ -129,6 +133,55 @@ function PermissionChecks({
         </label>
       ))}
     </div>
+  );
+}
+
+function RoleMemberList({ role }: { role: AccessRole }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="access-group">
+      <Button type="button" kind="btn ghost" aria-expanded={shown} onClick={() => setShown(!shown)}>
+        {t(shown ? "admin.accessHideMembers" : "admin.accessViewMembers")}
+      </Button>
+      {shown && (
+        <Suspense fallback={<Spinner />}>
+          <RoleMemberPage role={role} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+function RoleMemberPage({ role }: { role: AccessRole }) {
+  const [page, setPage] = useState(1);
+  const q = useApi<RoleMembers>(`/admin/access/roles/${role.id}/members${qs({ page })}`);
+  return (
+    <Async q={q}>
+      {({ items, hasMore }) => (
+        <>
+          <p>{t(role.system === "default" ? "admin.accessDefaultMembers" : "admin.accessAssignedMembers")}</p>
+          {items.length ? (
+            <ul>
+              {items.map((user) => (
+                <li key={user.id}>
+                  <Link to={userUrl(user.username)}>{user.username}</Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{t("admin.accessNoMembers")}</p>
+          )}
+          <div className="access-actions">
+            <Button type="button" kind="btn ghost" disabled={page === 1 || q.loading} onClick={() => setPage(page - 1)}>
+              {t("admin.accessPreviousMembers")}
+            </Button>
+            <Button type="button" kind="btn ghost" disabled={!hasMore || q.loading} onClick={() => setPage(page + 1)}>
+              {t("admin.accessNextMembers")}
+            </Button>
+          </div>
+        </>
+      )}
+    </Async>
   );
 }
 
@@ -350,7 +403,7 @@ function UserForm({ user, data, reload }: { user: UserAccess; data: AccessOvervi
             method: "PATCH",
             body: { roles, overrides },
           });
-          invalidateMatching((path) => path === "/user-labels");
+          invalidateMatching((path) => path === "/user-labels" || /^\/admin\/access\/roles\/\d+\/members\?/.test(path));
           reload();
         });
       }}

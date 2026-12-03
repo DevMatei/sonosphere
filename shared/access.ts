@@ -77,6 +77,10 @@ export type RoleImpact = {
   affectedUsers: number;
   inheritingRoles: Pick<AccessRole, "id" | "name">[];
 };
+export type RoleMembers = {
+  items: { id: number; username: string }[];
+  hasMore: boolean;
+};
 export type UserAccess = {
   id: number;
   username: string;

@@ -152,6 +152,12 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
       (await call("/admin/access/users/accessmember", { roles: [roleId], overrides: [] }, ownerToken, "PATCH")).status
     ).toBe(200);
     expect((await call("/admin/access", undefined, memberToken)).status).toBe(200);
+    const members = await call(`/admin/access/roles/${roleId}/members?limit=1`, undefined, memberToken);
+    expect(members.status).toBe(200);
+    expect(await members.json()).toEqual({
+      items: [{ id: memberId, username: "accessmember" }],
+      hasMore: false,
+    });
     const list = await call("/admin/users?filter=staff", undefined, memberToken);
     expect(list.status).toBe(200);
     expect((await list.json()).items.some((u: { username: string }) => u.username === "accessmember")).toBe(true);

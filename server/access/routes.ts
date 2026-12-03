@@ -12,6 +12,7 @@ import {
   type Permission,
   type PermissionOverride,
   type RoleImpact,
+  type RoleMembers,
   type UserAccess,
 } from "../../shared/access";
 import { transact } from "../db/client";
@@ -23,7 +24,7 @@ import {
   accessUserPermissions,
   userLabels,
 } from "../db/schema";
-import { bad, fail, Router, type Viewer } from "../http";
+import { bad, fail, missing, paging, Router, type Viewer } from "../http";
 import { owner, permitted } from "../guards";
 import { auditTx } from "../site/audit";
 import { findByName } from "../users/repo";
@@ -72,6 +73,16 @@ router.get<AccessOverview>("/api/admin/access", async (c) => {
     badges,
     canEditLimits: actor.access?.owner === true,
   };
+});
+
+router.get<RoleMembers>("/api/admin/access/roles/:id/members", async (c) => {
+  manager(c);
+  const id = Number(c.params[0]);
+  const { limit, offset } = paging(c.q, 25, 50);
+  if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(offset)) return bad("invalidAccess");
+  const role = (await repo.roles()).find((role) => role.id === id) ?? missing("notFound");
+  const rows = await repo.roleMembers(role, limit + 1, offset);
+  return { items: rows.slice(0, limit), hasMore: rows.length > limit };
 });
 
 router.post("/api/admin/access/roles", async (c) => {

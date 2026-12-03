@@ -8,11 +8,20 @@ import {
   accessUserPermissions,
   accessUserRoles,
   userLabels,
+  users,
 } from "../db/schema";
 import { isPermission, type AccessRole, type PermissionOverride } from "../../shared/access";
 
 export const badges = () =>
   db.select({ id: userLabels.id, text: userLabels.text }).from(userLabels).orderBy(userLabels.text);
+
+export function roleMembers(role: Pick<AccessRole, "id" | "system">, limit: number, offset: number) {
+  const query = db.select({ id: users.id, username: users.username }).from(users).$dynamic();
+  if (role.system !== "default") {
+    query.innerJoin(accessUserRoles, eq(accessUserRoles.userId, users.id)).where(eq(accessUserRoles.roleId, role.id));
+  }
+  return query.orderBy(users.usernameNorm, users.id).limit(limit).offset(offset);
+}
 
 export async function roles(conn: Conn = db): Promise<AccessRole[]> {
   const [rows, permissions, parents] = await Promise.all([

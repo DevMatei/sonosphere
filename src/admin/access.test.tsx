@@ -15,6 +15,7 @@ mock.module("../lib", () => ({
   useApi: () => ({ data, error: null, loading: false, reload: () => {} }),
   invalidateMatching: () => {},
   api: async () => ({}),
+  qs: () => "",
   imageUrl: () => "",
   ago: () => "",
   num: (value: number) => String(value),
@@ -36,6 +37,7 @@ test("access controls show role inheritance and permissions with protected built
       .get()
   ).toEqual(["Roles", "User access"]);
   expect($("details")).toHaveLength(2);
+  expect($("button[aria-expanded='false']").filter((_, button) => $(button).text() === "View members")).toHaveLength(2);
   expect($("details").first().text()).not.toContain("Delete role");
   expect($("details").last().text()).toContain("Delete role");
   expect($("details").last().find("input[type=checkbox]:checked")).toHaveLength(2);
