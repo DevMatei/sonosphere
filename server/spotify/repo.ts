@@ -112,8 +112,6 @@ export const dueLinks = (at: number, limit: number): Promise<Link[]> =>
     .orderBy(asc(spotifyLinks.recentAt))
     .limit(limit);
 
-export const workingLinks = (): Promise<Link[]> => db.select().from(spotifyLinks).where(working());
-
 /** A bounded app pool for catalogue lookups, spread across apps that have waited longest. */
 export const catalogueLinks = (limit: number): Promise<Link[]> =>
   db.select().from(spotifyLinks).where(working()).orderBy(asc(spotifyLinks.recentAt)).limit(limit);

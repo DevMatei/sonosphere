@@ -199,7 +199,6 @@ export type StaffUserPage = {
 export type SuspendResult = { suspended: boolean };
 export type BanResult = { banned: boolean };
 export type ProbationResult = { probation: boolean };
-export type RoleResult = { role: Role };
 export type SessionsResult = { revoked: number };
 export type VerifyResult = { verifiedAt: number };
 export type NoteAdded = { id: number };

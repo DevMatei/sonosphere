@@ -7,7 +7,6 @@ import type {
   Ok,
   ProbationResult,
   ReportBrief,
-  RoleResult,
   SessionsResult,
   StaffTrust,
   StaffUserPage,
@@ -25,7 +24,6 @@ import { Username } from "../ui/username";
 import { AuditList } from "./audit";
 import {
   type AdminKey,
-  type Role,
   COMPACT_LIST,
   FACTS,
   LIST,
@@ -40,7 +38,6 @@ import {
   cx,
   outcomeLabel,
   reasonLabel,
-  roleLabel,
   typeLabel,
   useConfirm,
   usePermission,
@@ -52,15 +49,7 @@ import { t, tx } from "./i18n";
 import { ManageUserLabels } from "./user-labels";
 import { ManageUsernames } from "./usernames";
 
-type AccountReply =
-  | NoteAdded
-  | DmMuteResult
-  | SuspendResult
-  | BanResult
-  | SessionsResult
-  | RoleResult
-  | ProbationResult;
-const ROLES: Role[] = ["user", "moderator", "admin"];
+type AccountReply = NoteAdded | DmMuteResult | SuspendResult | BanResult | SessionsResult | ProbationResult;
 
 const POLICY: Record<string, AdminKey> = {
   everyone: "admin.policyEveryone",
@@ -68,17 +57,6 @@ const POLICY: Record<string, AdminKey> = {
   following: "admin.policyFollowing",
   nobody: "admin.policyNobody",
 };
-const ROLE_BLURB: Record<Role, AdminKey> = {
-  admin: "admin.roleBlurbAdmin",
-  moderator: "admin.roleBlurbModerator",
-  user: "admin.roleBlurbUser",
-};
-const MAKE_ROLE: Record<Role, AdminKey> = {
-  admin: "admin.makeAdmin",
-  moderator: "admin.makeModerator",
-  user: "admin.makeUser",
-};
-
 const NOTE_FORM = "flex gap-[10px] items-start mb-2 max-[860px]:flex-col max-[860px]:items-stretch";
 const STAFF_NOTE = cx("py-[10px] px-3 mb-2 bg-[light-dark(#fffbea,#2a2718)]", "border-s-[3px] border-s-site-sun");
 const ACTIONS = "flex flex-col items-stretch gap-2 *:w-full";
@@ -233,14 +211,6 @@ export function UserDetail() {
                 </p>
               ),
               run: (note) => post("sessions", { note }).then(() => {}),
-            });
-          const changeRole = (r: Role) =>
-            ask({
-              title: t(MAKE_ROLE[r], { name: u.username }),
-              action: t("admin.changeRole"),
-              danger: r === "admin",
-              body: <p>{t(ROLE_BLURB[r])}</p>,
-              run: (note) => post("role", { role: r, note }),
             });
           const deleteAccount = () =>
             ask({
@@ -559,9 +529,6 @@ export function UserDetail() {
                               {t("admin.revokeSessions")}
                             </Button>
                           )}
-                          {!me?.access && !u.banned && !locked && role === "admin" && (
-                            <RolePicker current={u.role} onPick={changeRole} />
-                          )}
                           {can("access.manage") && <Link to="/admin/access">{t("admin.accessTitle")}</Link>}
                           {can("users.delete") && (
                             <Button
@@ -630,36 +597,6 @@ function Probation({ trust }: { trust: StaffTrust }) {
         </ul>
       )}
     </>
-  );
-}
-
-const ROLE_BUTTON = cx(
-  "flex-1 py-[7px] px-1.5 [border:0] not-last:[border-right:1px_solid_var(--line)]",
-  "font-semibold text-[13px]"
-);
-const ROLE_ON = "bg-site-ink text-site-bg cursor-default";
-const ROLE_OFF = "bg-site-card text-site-ink-2 cursor-pointer hover:bg-site-panel hover:text-site-ink";
-const roleButton = (on: boolean) => `${ROLE_BUTTON} ${on ? ROLE_ON : ROLE_OFF}`;
-
-function RolePicker({ current, onPick }: { current: Role; onPick: (r: Role) => void }) {
-  return (
-    <div
-      className="flex border border-site-line rounded-[4px] overflow-hidden"
-      role="group"
-      aria-label={t("admin.role")}
-    >
-      {ROLES.map((r) => (
-        <button
-          key={r}
-          type="button"
-          className={roleButton(r === current)}
-          aria-pressed={r === current}
-          onClick={() => r !== current && onPick(r)}
-        >
-          {roleLabel(r)}
-        </button>
-      ))}
-    </div>
   );
 }
 

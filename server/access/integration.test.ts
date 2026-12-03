@@ -169,7 +169,7 @@ describe.skipIf(!url)("RBAC with disposable PostgreSQL", () => {
     expect(
       (await call("/admin/access/users/accessowner", { roles: [], overrides: [] }, memberToken, "PATCH")).status
     ).toBe(400);
-    expect((await call("/admin/users/accessmember/role", { role: "admin" }, memberToken)).status).toBe(400);
+    expect((await call("/admin/users/accessmember/role", { role: "admin" }, memberToken)).status).toBe(404);
     expect(
       (
         await call(

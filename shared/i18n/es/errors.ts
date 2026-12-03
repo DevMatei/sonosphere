@@ -80,9 +80,6 @@ export default {
   cantChangeOwnSuspension: "No puedes cambiar tu propia suspensión",
   cantChangeOwnBan: "No puedes cambiar tu propio veto",
   staffNeverProbation: "El equipo nunca está en período de prueba",
-  unknownRole: "Rol desconocido",
-  liftBanBeforeGivingAccount: "Levanta el veto antes de darle un rol a esta cuenta",
-  thatsLastAdminPromoteSomeone: "Es el último administrador; asciende a otra persona primero",
   placeholderAddressCantConfirm:
     "Esta cuenta tiene una dirección provisional de una importación; no se puede confirmar",
   writeNoteFirst: "Escribe una nota primero",
@@ -305,7 +302,6 @@ export default {
   albumTooManyTracks: "Un álbum puede tener como máximo {max} canciones",
   cantSuspendOwnAccount: "No puedes suspender tu propia cuenta",
   cantBanOwnAccount: "No puedes vetar tu propia cuenta",
-  cantChangeOwnRole: "No puedes cambiar el rol de tu propia cuenta",
   cantDeleteOwnAccount: "No puedes eliminar tu propia cuenta",
   cantSignOutOwnAccount: "No puedes cerrar la sesión de tu propia cuenta",
   cantMuteOwnAccount: "No puedes desactivar la mensajería de tu propia cuenta",

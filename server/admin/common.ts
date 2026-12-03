@@ -11,11 +11,10 @@ export const paging = (q: URLSearchParams, def = 25) => pageInput(q, def, 100);
 export const idList = (v: unknown, max: number): number[] =>
   (Array.isArray(v) ? v : []).map(Number).filter(Number.isFinite).slice(0, max);
 
-type AccountAction = "suspend" | "ban" | "role" | "delete" | "sessions" | "mute" | "impersonate";
+type AccountAction = "suspend" | "ban" | "delete" | "sessions" | "mute" | "impersonate";
 const OWN_ACCOUNT: Record<AccountAction, ErrorKey> = {
   suspend: "cantSuspendOwnAccount",
   ban: "cantBanOwnAccount",
-  role: "cantChangeOwnRole",
   delete: "cantDeleteOwnAccount",
   sessions: "cantSignOutOwnAccount",
   mute: "cantMuteOwnAccount",
@@ -29,7 +28,7 @@ export function checkCanAct(actor: User, target: User, action: AccountAction, co
   if (action !== "sessions" && configured.includes(target.id)) {
     bad("configuredAdmin", { username: target.username });
   }
-  if (action !== "role" && action !== "sessions" && isStaff(target)) {
+  if (action !== "sessions" && isStaff(target)) {
     bad("demoteStaffFirst", { username: target.username });
   }
 }

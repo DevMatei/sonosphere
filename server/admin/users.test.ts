@@ -50,7 +50,6 @@ const state = {
   note: null as Record<string, unknown> | null,
   noteId: 11,
   configured: [] as number[],
-  roleChanged: true,
   username: "alice",
   status: { available: true },
   held: [] as string[],
@@ -85,15 +84,6 @@ mock.module("../site/roles", () => ({
 mock.module("../site/audit", () => ({
   audit: async (...args: unknown[]) => {
     state.audits.push(args);
-  },
-  auditTx: async (...args: unknown[]) => {
-    state.audits.push(args);
-  },
-}));
-mock.module("../site/repo", () => ({
-  changeRole: async (...args: unknown[]) => {
-    state.calls.push(["changeRole", ...args]);
-    return state.roleChanged;
   },
 }));
 mock.module("../kv", () => ({
@@ -284,7 +274,6 @@ beforeEach(() => {
   state.note = null;
   state.noteId = 11;
   state.configured = [];
-  state.roleChanged = true;
   state.username = "alice";
   state.status = { available: true };
   state.held = [];
@@ -511,34 +500,6 @@ test("probation refuses staff and otherwise records the decision", async () => {
   expect(await response.json()).toEqual({ probation: true });
   expect(state.calls).toContainEqual(["setProbation", alice, true, admin]);
   expect(state.audits[0]![1]).toMatchObject({ action: "user.probation" });
-});
-
-test("role changes validate the role and the last-admin guard", async () => {
-  const unknown = await request("/api/admin/users/alice/role", "POST", { role: "owner" });
-  expect(unknown.status).toBe(400);
-  expect(await unknown.json()).toEqual({ error: "Unknown role" });
-
-  state.roleChanged = false;
-  const last = await request("/api/admin/users/alice/role", "POST", { role: "admin" });
-  expect(last.status).toBe(400);
-  expect(await last.json()).toEqual({ error: "That's the last admin; promote someone else first" });
-
-  state.roleChanged = true;
-  const changed = await request("/api/admin/users/alice/role", "POST", { role: "admin" });
-  expect(await changed.json()).toEqual({ role: "admin" });
-  const call = state.calls.find((c) => c[0] === "changeRole")!;
-  expect(call.slice(1, 4)).toEqual([9, "user", "admin"]);
-});
-
-test("a banned account cannot be given a role and the same role is a no-op", async () => {
-  state.target = { ...alice, banned: true } as Viewer;
-  const banned = await request("/api/admin/users/alice/role", "POST", { role: "moderator" });
-  expect(banned.status).toBe(400);
-  expect(await banned.json()).toEqual({ error: "Lift the ban before giving this account a role" });
-
-  state.target = { ...alice, role: "moderator", isAdmin: true } as Viewer;
-  const same = await request("/api/admin/users/alice/role", "POST", { role: "moderator" });
-  expect(await same.json()).toEqual({ role: "moderator" });
 });
 
 test("verifying an email skips verified accounts and rejects placeholders", async () => {

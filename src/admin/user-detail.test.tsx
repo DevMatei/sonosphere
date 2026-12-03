@@ -234,8 +234,7 @@ test("admins get account actions while staff targets stay protected", () => {
   expect($("button").filter((_, b) => $(b).text() === "Ban account").length).toBe(1);
   expect($("button").filter((_, b) => $(b).text() === "Revoke sessions").length).toBe(1);
   expect($("button").filter((_, b) => $(b).text() === "Delete account").length).toBe(1);
-  expect($("[role='group'][aria-label='Role'] button").length).toBe(3);
-  expect($("[role='group'][aria-label='Role'] button[aria-pressed='true']").text()).toBe("User");
+  expect($("[role='group'][aria-label='Role'] button")).toHaveLength(0);
   expect($("button").filter((_, b) => $(b).text() === "Put on probation").length).toBe(1);
 
   state.page = {

@@ -83,18 +83,6 @@ export type UserAccess = {
   effective: Permission[];
 };
 
-export const MEMBER_PERMISSIONS: Permission[] = [
-  "shouts.publish",
-  "journals.publish",
-  "playlists.manage",
-  "events.manage",
-  "messages.send",
-  "wiki.edit",
-  "tags.manage",
-  "images.upload",
-  "listening.write",
-];
-
 export const MODERATOR_PERMISSIONS: Permission[] = [
   "staff.access",
   "dashboard.read",

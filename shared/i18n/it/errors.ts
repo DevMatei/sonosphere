@@ -79,9 +79,6 @@ export default {
   cantChangeOwnSuspension: "Non puoi cambiare la tua sospensione",
   cantChangeOwnBan: "Non puoi cambiare il tuo ban",
   staffNeverProbation: "Lo staff non è mai in periodo di prova",
-  unknownRole: "Ruolo sconosciuto",
-  liftBanBeforeGivingAccount: "Revoca il ban prima di assegnare un ruolo a questo account",
-  thatsLastAdminPromoteSomeone: "È l’ultimo admin: prima promuovi qualcun altro",
   placeholderAddressCantConfirm:
     "Questo account ha un indirizzo segnaposto da un’importazione: non può essere confermato",
   writeNoteFirst: "Scrivi prima una nota",
@@ -304,7 +301,6 @@ export default {
   albumTooManyTracks: "Un album può contenere al massimo {max} brani",
   cantSuspendOwnAccount: "Non puoi sospendere il tuo account",
   cantBanOwnAccount: "Non puoi bannare il tuo account",
-  cantChangeOwnRole: "Non puoi cambiare il ruolo del tuo account",
   cantDeleteOwnAccount: "Non puoi eliminare il tuo account",
   cantSignOutOwnAccount: "Non puoi disconnettere il tuo account",
   cantMuteOwnAccount: "Non puoi disattivare la messaggistica del tuo account",

@@ -1012,15 +1012,6 @@
     white-space: nowrap;
     text-align: end;
   }
-  .row-actions {
-    display: inline-flex;
-    gap: 10px;
-    visibility: hidden;
-  }
-  tr:hover .row-actions,
-  tr:focus-within .row-actions {
-    visibility: visible;
-  }
   .c-bar {
     width: 1%;
   }
@@ -2388,9 +2379,6 @@
   .recs.four {
     columns: 4;
   }
-  .rec .art-artist:has(img) {
-    aspect-ratio: 4 / 5;
-  }
   .rec .rcard-cap {
     inset-inline-end: 44px;
   }
@@ -2580,9 +2568,6 @@
     }
     .c-bar .bar b {
       font-weight: 500;
-    }
-    .row-actions {
-      visibility: visible;
     }
     .cardgrid {
       gap: 14px 10px;
@@ -3309,9 +3294,6 @@
     }
   }
   @media (hover: none) {
-    .row-actions {
-      visibility: visible;
-    }
     .track-tail:has(.scrobble-menu-trigger) > .track-time {
       translate: calc(-1 * var(--scrobble-action-space)) 0;
     }
@@ -3342,9 +3324,6 @@
       padding: 10px 0;
       margin: -10px 0;
     }
-    .row-actions .astryx-button {
-      min-height: 36px;
-    }
     .inline-form > .astryx-button,
     .toolbar .astryx-button {
       min-height: 40px;
@@ -3360,15 +3339,6 @@
       width: 1%;
       padding-inline-start: 4px;
       padding-inline-end: 4px;
-    }
-    .c-actions .row-actions {
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 0;
-    }
-    .c-actions .row-actions .astryx-button {
-      font-size: 13px;
-      min-height: 28px;
     }
   }
   @media (max-width: 520px) {
@@ -3801,9 +3771,6 @@
   .suggest-list .art {
     width: 38px;
     flex: none;
-  }
-  .suggest-list .art-artist {
-    border-radius: 50%;
   }
   .suggest-list li > span {
     display: flex;
@@ -6549,10 +6516,6 @@
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 8px;
-  }
-  .act-dm {
-    background: light-dark(#e8eefc, #1f2659);
-    color: light-dark(#1f4396, #e2e0ec);
   }
 
   .api-apps {
@@ -9860,25 +9823,6 @@ html[data-profile-shell="custom"] :focus-visible {
 .cos-swatches {
   display: flex;
   gap: 6px;
-}
-.cos-palette {
-  padding: 4px 8px;
-  border: 1px solid var(--edge);
-  background: var(--fill);
-  color: var(--ink);
-  cursor: pointer;
-}
-.cos-palette[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-}
-.cos-palette:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.cos-palette:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 .cos-swatch {
   width: 22px;

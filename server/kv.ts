@@ -170,20 +170,6 @@ export async function attempt(key: string, max: number, ms: number, strict = fal
   }
 }
 
-const REFUND = `redis.call('ZREMRANGEBYRANK', KEYS[1], -1, -1)`;
-
-/** Frees the most recent attempt slot when the work it reserved failed. */
-export async function refundAttempt(key: string): Promise<void> {
-  popLocal(key);
-  if (!client) return;
-  if (ready) await ready;
-  try {
-    await client.send("EVAL", [REFUND, "1", PREFIX + "rl:" + key]);
-  } catch (e) {
-    warn(e);
-  }
-}
-
 /** Gives back the latest attempt, for work that failed before it happened. */
 export async function refund(key: string): Promise<void> {
   popLocal(key);

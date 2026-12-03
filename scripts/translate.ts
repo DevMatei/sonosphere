@@ -106,7 +106,9 @@ async function referencedWords() {
   const catalog = new RegExp(`^${DIR}/(?:${LOCALES.join("|")})/`);
   for (const path of files.stdout.toString().split("\0")) {
     if (!/\.(?:[cm]?[jt]sx?|html|mdx?|json|ya?ml)$/.test(path) || catalog.test(path)) continue;
-    for (const word of (await Bun.file(path).text()).matchAll(/[\w$]+/g)) words.add(word[0]);
+    const file = Bun.file(path);
+    if (!(await file.exists())) continue;
+    for (const word of (await file.text()).matchAll(/[\w$]+/g)) words.add(word[0]);
   }
   return words;
 }

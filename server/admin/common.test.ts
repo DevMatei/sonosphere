@@ -92,7 +92,6 @@ test("staff accounts must be demoted before other actions", () => {
   expect(error.status).toBe(400);
   expect(error.key).toBe("demoteStaffFirst");
 
-  expect(() => checkCanAct(admin, moderator, "role", [])).not.toThrow();
   expect(() => checkCanAct(admin, account(), "ban", [])).not.toThrow();
 });
 

@@ -82,9 +82,6 @@ export default {
   cantChangeOwnSuspension: "Du kannst deine eigene Sperre nicht ändern",
   cantChangeOwnBan: "Du kannst deinen eigenen Bann nicht ändern",
   staffNeverProbation: "Teammitglieder sind nie auf Probe",
-  unknownRole: "Unbekannte Rolle",
-  liftBanBeforeGivingAccount: "Hebe den Bann auf, bevor du diesem Konto eine Rolle gibst",
-  thatsLastAdminPromoteSomeone: "Das ist der letzte Admin; befördere zuerst jemand anderen",
   placeholderAddressCantConfirm:
     "Dieses Konto hat eine Platzhalteradresse aus einem Import; sie kann nicht bestätigt werden",
   writeNoteFirst: "Schreib zuerst eine Notiz",
@@ -312,7 +309,6 @@ export default {
   albumTooManyTracks: "Ein Album kann höchstens {max} Titel enthalten",
   cantSuspendOwnAccount: "Du kannst dein eigenes Konto nicht sperren",
   cantBanOwnAccount: "Du kannst dein eigenes Konto nicht bannen",
-  cantChangeOwnRole: "Du kannst die Rolle deines eigenen Kontos nicht ändern",
   cantDeleteOwnAccount: "Du kannst dein eigenes Konto nicht löschen",
   cantSignOutOwnAccount: "Du kannst dein eigenes Konto nicht abmelden",
   cantMuteOwnAccount: "Du kannst Nachrichten für dein eigenes Konto nicht deaktivieren",

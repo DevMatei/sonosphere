@@ -70,10 +70,6 @@ export async function resolveHost(host: string): Promise<ResolvedHost> {
   return resolved;
 }
 
-export async function checkHost(host: string): Promise<HostCheck> {
-  return (await resolveHost(host)).state;
-}
-
 export function isPrivateAddress(address: string): boolean {
   const version = isIP(address);
   if (version === 4) {

@@ -25,9 +25,7 @@ mock.module("./repo", () => ({
   promote: async (ids: number[]) => {
     state.promoted.push(ids);
   },
-  adminCount: async () => 0,
   clearAdminClaims: () => {},
-  setRole: async () => {},
 }));
 
 const { configAdminClaims, configAdminIds, configAdmins, isAdmin, isStaff, roleOf, syncAdmins } = await import(

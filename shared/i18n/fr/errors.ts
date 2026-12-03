@@ -81,9 +81,6 @@ export default {
   cantChangeOwnSuspension: "Tu ne peux pas modifier ta propre suspension",
   cantChangeOwnBan: "Tu ne peux pas modifier ton propre bannissement",
   staffNeverProbation: "Les membres de l’équipe ne sont jamais en période probatoire",
-  unknownRole: "Rôle inconnu",
-  liftBanBeforeGivingAccount: "Lève le bannissement avant de donner un rôle à ce compte",
-  thatsLastAdminPromoteSomeone: "C’est le dernier admin ; promeus d’abord quelqu’un d’autre",
   placeholderAddressCantConfirm:
     "Ce compte a une adresse provisoire issue d’un import ; elle ne peut pas être confirmée",
   writeNoteFirst: "Écris d’abord une note",
@@ -306,7 +303,6 @@ export default {
   albumTooManyTracks: "Un album peut contenir {max} titres maximum",
   cantSuspendOwnAccount: "Tu ne peux pas suspendre ton propre compte",
   cantBanOwnAccount: "Tu ne peux pas bannir ton propre compte",
-  cantChangeOwnRole: "Tu ne peux pas changer le rôle de ton propre compte",
   cantDeleteOwnAccount: "Tu ne peux pas supprimer ton propre compte",
   cantSignOutOwnAccount: "Tu ne peux pas déconnecter ton propre compte",
   cantMuteOwnAccount: "Tu ne peux pas couper la messagerie de ton propre compte",

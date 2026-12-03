@@ -3,17 +3,6 @@ import { pickMatches, type MusicMatch } from "./music-match";
 export const SUBSONIC_VERSION = "1.16.1";
 export const SUBSONIC_CLIENT = "Sonosphere";
 
-export type SubsonicStatus =
-  | { connected: false }
-  | {
-      connected: true;
-      url: string;
-      username: string;
-      name: string;
-      version: string;
-      openSubsonic: boolean;
-    };
-
 export type SubsonicConnectBody = { url: string; username: string; password: string };
 
 export type SubsonicAuth = {

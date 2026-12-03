@@ -2374,10 +2374,6 @@ async function insertLoves(conn: Conn, userId: number, list: LovedEntry[]): Prom
   return added;
 }
 
-export async function loveTracksByIds(userId: number, list: LovedEntry[]): Promise<number> {
-  return transact((tx) => insertLoves(tx, userId, list));
-}
-
 /** Returns how many were not loved already. */
 export async function loveTracks(
   userId: number,

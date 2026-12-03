@@ -24,8 +24,7 @@ rejected. Role deletion cascades assignments and inheritance edges.
 
 Authenticated requests resolve access from a single database snapshot rather
 than session-caching it. Revocations therefore apply on the next request,
-including existing sessions. The legacy single-role write endpoint is disabled
-for migrated viewers.
+including existing sessions.
 
 Run isolated database coverage with:
 

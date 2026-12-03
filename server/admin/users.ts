@@ -3,8 +3,7 @@ import { bad, fail, missing, oneOf, Router } from "../http";
 import { ipsOf } from "../auth/ips";
 import { adminOnly, staff } from "../guards";
 import { configAdminIds, isAdmin, isStaff, roleOf } from "../site/roles";
-import { audit, auditTx } from "../site/audit";
-import { changeRole } from "../site/repo";
+import { audit } from "../site/audit";
 import { like, norm, now } from "../util";
 import { disconnect, listeningProfileChanged } from "../realtime";
 import { canAct, note, paging } from "./common";
@@ -23,7 +22,6 @@ import type {
   NoteAdded,
   Ok,
   ProbationResult,
-  RoleResult,
   SessionsResult,
   StaffUserList,
   StaffUserPage,
@@ -80,7 +78,6 @@ const FILTERS = [
   "probation",
 ] as const;
 const SORTS = ["username", "registered", "scrobbles", "reports", "login"] as const;
-const ROLES = ["user", "moderator", "admin"] as const;
 
 const userAction = (
   action: string,
@@ -257,22 +254,6 @@ router.post<ProbationResult>("/api/admin/users/:name/probation", async (c) => {
   await setProbation(t, probation, me);
   await audit(me, userAction(probation ? "user.probation" : "user.release", t, note(c)));
   return { probation };
-});
-
-router.post<RoleResult>("/api/admin/users/:name/role", async (c) => {
-  const me = adminOnly(c, "access.manage");
-  if (me.access) bad("protectedAccess");
-  const t = await requireUser(c.params[0]!);
-  const role = oneOf(String(c.body.role), ROLES) ?? bad("unknownRole");
-  await canAct(me, t, "role");
-  if (t.banned) bad("liftBanBeforeGivingAccount");
-  const was = roleOf(t);
-  if (was === role) return { role };
-  const changed = await changeRole(t.id, was, role, (tx) =>
-    auditTx(tx, me, userAction("user.role", t, note(c), { from: was, to: role }))
-  );
-  if (!changed) bad("thatsLastAdminPromoteSomeone");
-  return { role };
 });
 
 router.post<VerifyResult>("/api/admin/users/:name/verify", async (c) => {
