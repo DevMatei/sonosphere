@@ -9151,9 +9151,12 @@ html[data-profile-shell="custom"] :focus-visible {
   background-image: linear-gradient(180deg, var(--ink) 0%, var(--muted) 45%, var(--ink) 50%, var(--muted) 90%);
 }
 [data-name-fx="neon"] {
-  --_lit: color-mix(in srgb, #fff 70%, var(--link));
+  --_lit: light-dark(color-mix(in srgb, var(--link) 45%, var(--ink)), color-mix(in srgb, #fff 70%, var(--link)));
   --_glow:
-    0 0 1px #fff, 0 0 3px var(--link), 0 0 8px color-mix(in srgb, var(--link) 75%, transparent),
+    0 0 1px light-dark(transparent, #fff),
+    0 0 3px light-dark(color-mix(in srgb, var(--link) 50%, transparent), var(--link)),
+    0 0 8px
+    light-dark(color-mix(in srgb, var(--link) 45%, transparent), color-mix(in srgb, var(--link) 75%, transparent)),
     0 0 18px color-mix(in srgb, var(--link) 45%, transparent), 0 0 36px color-mix(in srgb, var(--link) 20%, transparent);
   color: var(--_lit);
   text-shadow: var(--_glow);
@@ -9627,15 +9630,15 @@ html[data-profile-shell="custom"] :focus-visible {
   isolation: isolate;
 }
 .cos-preview-panel {
-  display: grid;
-  justify-items: end;
-  gap: 8px;
-  padding: 12px;
+  position: relative;
   border: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--bg);
 }
-.cos-preview-panel > .cos-preview {
-  width: 100%;
+.cos-replay {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  z-index: 3;
 }
 .cos-item-icon {
   display: inline-grid;
@@ -9720,11 +9723,15 @@ html[data-profile-shell="custom"] :focus-visible {
   display: flex;
   align-items: center;
   gap: 18px;
-  min-height: 150px;
-  padding: 32px 24px 24px;
+  min-height: 160px;
+  padding: 36px 28px;
   border-radius: 0;
-  overflow: visible;
+  overflow: hidden;
   background: transparent;
+}
+.cos-empty {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .cos-preview .hero-name {
   font-size: 28px;

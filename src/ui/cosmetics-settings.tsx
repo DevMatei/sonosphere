@@ -1,10 +1,11 @@
 import { useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { COSMETIC_SLOTS, PIXEL_COSMETIC_NAMES, type CosmeticSlot, type CosmeticsState } from "../../shared/cosmetics";
 import { t, type MessageKey } from "../i18n";
-import { api, invalidateAll, useApi, useAuth } from "../lib";
+import { api, imageUrl, invalidateAll, useApi, useAuth } from "../lib";
 import { Button } from "../kit";
 import { Async, Section, useAction } from "./base";
 import { CosmeticIcon } from "./cosmetic-icon";
+import { ImageWithFallback } from "./image";
 import { COSMETIC_COLORS, CosmeticAvatar } from "./cosmetics";
 import { ProfileCosmetics } from "./profile-cosmetics";
 import { Username } from "./username";
@@ -83,6 +84,7 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
     <div className="cos-settings">
       <div className="cos-preview-panel">
         <div className="cos-preview profile-theme" key={replay}>
+          {me!.banner && <ImageWithFallback className="hero-banner" src={imageUrl(me!.banner)} alt="" />}
           <CosmeticAvatar
             name={me!.username}
             image={me!.image}
@@ -97,7 +99,7 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
         </div>
         <Button
           type="button"
-          kind="btn ghost small"
+          kind="btn ghost small cos-replay"
           disabled={!view.showCosmetics || !view.equipped.length}
           onClick={() => setReplay((value) => value + 1)}
         >
@@ -149,7 +151,7 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
         </nav>
 
         <div id="cos-panel" role="tabpanel" aria-labelledby={`cos-tab-${slot}`} className="cos-grid">
-          {owned.length === 0 && <p className="muted">{t("settings.cosmeticSlotEmpty")}</p>}
+          {owned.length === 0 && <p className="muted cos-empty">{t("settings.cosmeticSlotEmpty")}</p>}
           {owned.length > 0 && (
             <div className="cos-item" data-equipped={current ? undefined : ""}>
               <button
