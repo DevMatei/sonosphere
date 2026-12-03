@@ -1081,6 +1081,7 @@ html.orbit-on body {
 }
 .o-poster > .o-big {
   grid-area: head;
+  font-size: min(var(--big), 8svh);
 }
 .o-poster > .o-sub,
 .o-templates {
@@ -1118,7 +1119,7 @@ html.orbit-on body {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  max-width: 420px;
+  max-width: min(420px, 40svh);
 }
 .o-tpl {
   aspect-ratio: 9 / 16;
