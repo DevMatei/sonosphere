@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { Mark } from "../../ui/brand";
 import { listTemplates, renderAll, type Template, wrappedHome } from "./posters";
@@ -53,8 +53,9 @@ export function PosterPanel({ name, year }: { name: string; year: number }) {
   };
 
   return (
-    <div className="o-poster-col">
-      <div className={`o-stage o-reveal ${current && !rendered ? "loading" : ""}`}>
+    <div className="o-poster">
+      <p className="o-kicker">{t("user.orbitPoster")}</p>
+      <div className={`o-poster-stage ${current && !rendered ? "loading" : ""}`}>
         {rendered ? (
           <img key={rendered.url} src={rendered.url} alt={t("user.orbitPosterAlt", { name, year })} />
         ) : current ? (
@@ -63,54 +64,43 @@ export function PosterPanel({ name, year }: { name: string; year: number }) {
           <Mark />
         )}
       </div>
-      <div className="o-poster-side">
-        <p className="o-label o-reveal">{t("user.orbitPoster")}</p>
-        <h2 className="o-display small o-reveal" style={{ "--d": ".1s" } as CSSProperties}>
-          {t("user.orbitMakePoster")}
-        </h2>
-        {unreachable ? (
-          <p className="o-note">{t("user.orbitPosterUnavailable")}</p>
-        ) : (
-          <div
-            className="o-templates o-reveal"
-            style={{ "--d": ".2s" } as CSSProperties}
-            role="radiogroup"
-            aria-label={t("user.orbitPosterStyle")}
-          >
-            {templates?.map((tpl) => {
-              const ready = done[tpl.slug];
-              const state = ready ? "" : failed[tpl.slug] ? "failed" : "loading";
-              return (
-                <button
-                  key={tpl.slug}
-                  type="button"
-                  role="radio"
-                  aria-checked={tpl.slug === chosen}
-                  aria-label={tpl.name}
-                  className={`o-tpl ${state}`}
-                  onClick={() => setChosen(tpl.slug)}
-                >
-                  <img src={ready ? ready.url : tpl.preview} alt="" referrerPolicy="no-referrer" />
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <div className="o-actions o-reveal" style={{ "--d": ".3s" } as CSSProperties}>
-          {rendered && canShare && (
-            <button type="button" className="o-btn primary" onClick={share}>
-              {t("user.orbitShare")}
-            </button>
-          )}
-          {rendered && (
-            <a className={`o-btn ${canShare ? "dark" : "primary"}`} href={rendered.url} download={rendered.file.name}>
-              {t("user.orbitDownload")}
-            </a>
-          )}
-          <a className="o-btn text" href={wrappedHome(chosen ?? "")} target="_blank" rel="noopener noreferrer">
-            {t("user.orbitMakeWrapped")}
-          </a>
+      {unreachable ? (
+        <p className="o-sub">{t("user.orbitPosterUnavailable")}</p>
+      ) : (
+        <div className="o-templates" role="radiogroup" aria-label={t("user.orbitPosterStyle")}>
+          {templates?.map((tpl) => {
+            const ready = done[tpl.slug];
+            const state = ready ? "" : failed[tpl.slug] ? "failed" : "loading";
+            return (
+              <button
+                key={tpl.slug}
+                type="button"
+                role="radio"
+                aria-checked={tpl.slug === chosen}
+                aria-label={tpl.name}
+                className={`o-tpl ${state}`}
+                onClick={() => setChosen(tpl.slug)}
+              >
+                <img src={ready ? ready.url : tpl.preview} alt="" referrerPolicy="no-referrer" />
+              </button>
+            );
+          })}
         </div>
+      )}
+      <div className="o-row">
+        {rendered && canShare && (
+          <button type="button" className="o-btn primary" onClick={share}>
+            {t("user.orbitShare")}
+          </button>
+        )}
+        {rendered && (
+          <a className={`o-btn${canShare ? "" : " primary"}`} href={rendered.url} download={rendered.file.name}>
+            {t("user.orbitSave")}
+          </a>
+        )}
+        <a className="o-link" href={wrappedHome(chosen ?? "")} target="_blank" rel="noopener noreferrer">
+          {t("user.orbitMakeWrapped")}
+        </a>
       </div>
     </div>
   );

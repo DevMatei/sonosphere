@@ -1,73 +1,44 @@
 import orbitCss from "./orbit.css" with { type: "text" };
-import { type CSSProperties, useEffect, useMemo, useRef } from "react";
-import { Link, useParams } from "react-router-dom";
+import {
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import type { ListeningStats, Report } from "../../../shared/listening";
-import { albumUrl, artistUrl, tagUrl, trackUrl, userUrl } from "../../../shared/paths";
-import { locale, t, tx } from "../../i18n";
-import { clock, num, qs, useApi } from "../../lib";
+import { type Orbit, type OrbitCard, type OrbitExtras, orbitOf } from "../../../shared/orbit";
+import { artistUrl, userUrl } from "../../../shared/paths";
+import { CloseIcon, LeftIcon, PauseIcon, PlayIcon, RightIcon } from "../../icons";
+import { locale, t } from "../../i18n";
+import { clock, imageUrl, num, qs, useApi } from "../../lib";
 import { ErrorBox } from "../../ui/base";
-import { Lockup, Mark } from "../../ui/brand";
+import { Mark } from "../../ui/brand";
 import { NotFound } from "../notfound";
 import { PosterPanel } from "./poster";
-import { createScene, DEFAULTS, type Keyframe, type SceneState } from "./scene";
 
-type Scene =
-  | "hero"
-  | "listens"
-  | "topArtist"
-  | "artists"
-  | "tracks"
-  | "albums"
-  | "months"
-  | "clock"
-  | "genres"
-  | "poster"
-  | "outro";
+type Theme = "sun" | "blue" | "ink" | "paper" | "solar";
+type Slide = { id: string; theme: Theme; card?: OrbitCard; hold?: boolean; body: ReactNode };
 
-// x and y are fractions of the half screen (-1..1 is edge to edge), z is depth.
-const DESKTOP: Record<Scene, Keyframe> = {
-  hero: { x: 0.5, y: -0.04, z: 0, scale: 0.74, flat: 1, field: 1, glow: 0.5, spin: 0.15 },
-  listens: { x: 0.46, y: -0.03, z: -1.2, scale: 1.3, tilt: 1.25, roll: 0.3, warp: 1, glow: 0.9, spin: 0.6 },
-  topArtist: { x: 0.42, y: 0, z: 0, scale: 1.1, tilt: 1.32, roll: 0.22, photo: 1, glow: 1.1, spin: 0.3 },
-  artists: { x: -0.5, y: -0.03, z: -1.6, scale: 0.7, tilt: 1.15, roll: 0.4, moons: 1, glow: 0.8, spin: 0.2 },
-  tracks: { x: 0.5, y: 0, z: 0, scale: 1.2, tilt: 0.55, roll: -0.15, grooves: 1, spin: 2.2, glow: 0.6 },
-  albums: { x: 0.5, y: -1.9, z: -3, scale: 1, tilt: 1.2, glow: 0.4, spin: 0.2 },
-  months: { x: 0, y: -0.24, z: -1.5, scale: 0.62, tilt: 0.98, roll: 0, bars: 1, glow: 0.6, spin: 0.1 },
-  clock: { x: -0.52, y: 0, z: -1, scale: 1.3, ring: 0, sun: 1, glow: 1.3, spin: 0.25 },
-  genres: { x: 0.98, y: -0.15, z: -2, scale: 2, tilt: 1.3, roll: 0.5, ringR: 1.3, glow: 1, spin: 0.35, warp: 0.15 },
-  poster: { x: -0.55, y: 0.35, z: -28, scale: 1.6, tilt: 1.2, glow: 0.8, spin: 0.2 },
-  outro: { x: 0, y: 0.36, z: 0, scale: 0.34, flat: 1, field: 1, glow: 0.5, spin: 0.15 },
-};
+const DURATION = 6500;
+const HOLD_MS = 220;
+const NO_EXTRAS: OrbitExtras = { firstTrack: null, topPercent: null, twin: null };
 
-// Phones: the planet keeps to the top of the screen and the story sits below it.
-const PHONE: Record<Scene, Keyframe> = {
-  hero: { x: 0, y: 0.4, z: 0, scale: 0.52, flat: 1, field: 1, glow: 0.5, spin: 0.15 },
-  listens: { x: 0, y: 0.42, z: -1.2, scale: 0.78, tilt: 1.25, roll: 0.3, warp: 1, glow: 0.9, spin: 0.6 },
-  topArtist: { x: 0, y: 0.38, z: 0, scale: 0.62, tilt: 1.32, roll: 0.22, photo: 1, glow: 1.1, spin: 0.3 },
-  artists: { x: 0, y: 0.58, z: -1.6, scale: 0.36, tilt: 1.15, roll: 0.4, moons: 1, glow: 0.8, spin: 0.2 },
-  tracks: { x: 0, y: 0.46, z: 0, scale: 0.56, tilt: 0.55, roll: -0.15, grooves: 1, spin: 2.2, glow: 0.6 },
-  albums: { x: 0, y: -1.9, z: -3, scale: 1, tilt: 1.2, glow: 0.4, spin: 0.2 },
-  months: { x: 0, y: -0.12, z: -1.5, scale: 0.4, tilt: 0.98, roll: 0, bars: 1, glow: 0.6, spin: 0.1 },
-  clock: { x: 0, y: 0.42, z: -1, scale: 0.72, ring: 0, sun: 1, glow: 1.3, spin: 0.25 },
-  genres: { x: 0.8, y: 0.62, z: -2, scale: 1.2, tilt: 1.3, roll: 0.5, ringR: 1.3, glow: 1, spin: 0.35, warp: 0.15 },
-  poster: { x: 0, y: 1.2, z: -28, scale: 1.6, tilt: 1.2, glow: 0.8, spin: 0.2 },
-  outro: { x: 0, y: 0.4, z: 0, scale: 0.3, flat: 1, field: 1, glow: 0.5, spin: 0.15 },
-};
-
-const PHONE_QUERY = "(max-width: 760px), (max-aspect-ratio: 4/5)";
-const smooth = (a: number, b: number, v: number) => {
-  const x = Math.min(1, Math.max(0, (v - a) / (b - a)));
-  return x * x * (3 - 2 * x);
-};
-const easeInOut = (v: number) => (v < 0.5 ? 4 * v * v * v : 1 - (-2 * v + 2) ** 3 / 2);
-const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
-
-const hourName = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString(locale(), { hour: "numeric" });
-const monthName = (year: number, month: number, style: "short" | "long") =>
-  new Date(Date.UTC(year, month, 1)).toLocaleDateString(locale(), { month: style, timeZone: "UTC" });
+const pct = (v: number) => new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 1 }).format(v);
+const hourName = (h: number) =>
+  new Date(Date.UTC(2000, 0, 1, h)).toLocaleTimeString(locale(), { hour: "numeric", timeZone: "UTC" });
+const monthName = (year: number, m: number, style: "short" | "long") =>
+  new Date(Date.UTC(year, m, 1)).toLocaleDateString(locale(), { month: style, timeZone: "UTC" });
 // 1 January 2023 was a Sunday, so day n of that week matches getUTCDay().
-const weekdayName = (day: number) =>
-  new Date(Date.UTC(2023, 0, 1 + day)).toLocaleDateString(locale(), { weekday: "long", timeZone: "UTC" });
+const weekdayName = (d: number) =>
+  new Date(Date.UTC(2023, 0, 1 + d)).toLocaleDateString(locale(), { weekday: "long", timeZone: "UTC" });
+const dayName = (ts: number) => new Date(ts * 1000).toLocaleDateString(locale(), { month: "long", day: "numeric" });
+const vars = (v: Record<string, string | number>) => v as CSSProperties;
+const plays = (count: number) => t("user.orbitPlaysCount", { count, n: num(count) });
 
 export function FullOrbit() {
   const { name = "", year: yearParam } = useParams();
@@ -78,6 +49,7 @@ export function FullOrbit() {
   const zone = clock();
   const report = useApi<Report>(valid ? `/user/report${qs({ name, type: "year", offset, ...zone })}` : null);
   const stats = useApi<ListeningStats>(valid ? `/user/stats${qs({ name, offset, ...zone })}` : null);
+  const extras = useApi<OrbitExtras>(valid ? `/user/orbit-extras${qs({ name, year, ...zone })}` : null);
 
   useEffect(() => {
     document.documentElement.classList.add("orbit-on");
@@ -86,6 +58,7 @@ export function FullOrbit() {
 
   if (!valid) return <NotFound />;
   const error = report.error ?? stats.error;
+  const ready = report.data && stats.data;
   return (
     <div className="orbit">
       <style href="orbit" precedence="route">
@@ -95,658 +68,578 @@ export function FullOrbit() {
         <div className="o-empty">
           <ErrorBox error={error} />
         </div>
-      ) : report.data && stats.data ? (
-        <Orbit key={`${name}/${year}`} name={name} year={year} r={report.data} s={stats.data} />
+      ) : ready && report.data!.totals.playcount ? (
+        <Story
+          key={`${name}/${year}`}
+          name={name}
+          year={year}
+          o={orbitOf(report.data!, stats.data!)}
+          x={extras.data ?? NO_EXTRAS}
+        />
+      ) : ready ? (
+        <div className="o-empty">
+          <p>{t("user.orbitEmpty", { year })}</p>
+          <Link className="o-btn" to={userUrl(name)}>
+            {t("user.orbitProfile")}
+          </Link>
+        </div>
       ) : null}
     </div>
   );
 }
 
-function Split({ text, className = "" }: { text: string; className?: string }) {
-  let i = 0;
-  const words = text.split(" ");
+function Count({ value, on }: { value: number; on: boolean }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (!on) return setShown(0);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(value);
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / 1600);
+      setShown(Math.round(value * (1 - (1 - p) ** 3)));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, on]);
+  return <>{num(shown)}</>;
+}
+
+function Cover({ image, round, label }: { image: string | null; round?: boolean; label: string }) {
+  const [broken, setBroken] = useState(false);
   return (
-    <span className={`o-split ${className}`} aria-label={text}>
-      {words.map((word, w) => (
-        <span key={w}>
-          {w > 0 && <span className="sp"> </span>}
-          <span className="word" aria-hidden="true">
-            {[...word].map((ch) => (
-              <span key={i} className="ch" style={{ "--ci": i++ } as CSSProperties}>
-                {ch}
-              </span>
-            ))}
-          </span>
-        </span>
-      ))}
-    </span>
+    <div className={`o-cover${round ? " round" : ""}`}>
+      {image && !broken ? (
+        <img src={imageUrl(image)} alt="" onError={() => setBroken(true)} />
+      ) : (
+        <span>{label.slice(0, 1).toUpperCase()}</span>
+      )}
+    </div>
   );
 }
 
-const Count = ({ value }: { value: number }) => <span data-count={value}>0</span>;
-const style = (vars: Record<string, string | number>) => vars as CSSProperties;
+const Bars = ({ values, peak, ticks }: { values: number[]; peak: number; ticks: string[] }) => {
+  const max = Math.max(1, ...values);
+  return (
+    <div className="o-bars" aria-hidden="true">
+      <div className="o-bars-row">
+        {values.map((v, i) => (
+          <i key={i} className={i === peak ? "peak" : ""} style={vars({ "--h": Math.max(0.02, v / max), "--i": i })} />
+        ))}
+      </div>
+      <div className="o-ticks">
+        {ticks.map((tick) => (
+          <span key={tick}>{tick}</span>
+        ))}
+      </div>
+    </div>
+  );
+};
 
-function Orbit({ name, year, r, s }: { name: string; year: number; r: Report; s: ListeningStats }) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const labelsRef = useRef<HTMLDivElement>(null);
-  const fieldRef = useRef<HTMLDivElement>(null);
-  const sunRef = useRef<HTMLDivElement>(null);
-  const flatRef = useRef<HTMLSpanElement>(null);
-  const dotsRef = useRef<HTMLElement>(null);
-  const nav = useRef<{ go: (i: number) => void }>({ go: () => {} });
-
-  const d = useMemo(() => {
-    const plays = r.totals.playcount;
-    const top = r.topArtists[0];
-    const months = r.buckets.map((b, i) => ({
-      label: monthName(year, i, "short"),
-      long: monthName(year, i, "long"),
-      count: b.count,
-    }));
-    const peakMonth = months.reduce((a, b) => (b.count > a.count ? b : a), months[0] ?? { long: "", count: 0 });
-    const hours = Array.from({ length: 24 }, (_, h) => r.clock.find((c) => c.hour === h)?.count ?? 0);
-    const peakHour = hours.indexOf(Math.max(...hours));
-    const weekdays = Array.from({ length: 7 }, () => 0);
-    for (const day of s.days) weekdays[new Date(`${day.date}T00:00:00Z`).getUTCDay()]! += day.count;
-    const tags = [...r.tags].sort((a, b) => b.weight - a.weight).slice(0, 8);
-    return {
-      plays,
-      top,
-      hours,
-      peakHour,
-      months,
-      peakMonth,
-      peakDay: weekdays.indexOf(Math.max(...weekdays)),
-      tags,
-      maxArtist: Math.max(1, ...r.topArtists.map((a) => a.playcount)),
-      maxTrack: Math.max(1, ...r.topTracks.map((a) => a.playcount)),
-      maxHour: Math.max(1, ...hours),
-      maxTag: Math.max(1e-9, ...tags.map((g) => g.weight)),
-    };
-  }, [r, s, year]);
-
-  const scenes: { id: Scene; title: string }[] = [
-    { id: "hero", title: t("user.orbitNavStart") },
-    { id: "listens", title: t("user.orbitPlays") },
-    { id: "topArtist", title: t("user.orbitNavTopArtist") },
-    { id: "artists", title: t("user.orbitTopArtists") },
-    { id: "tracks", title: t("user.orbitTopTrack") },
-    ...(r.topAlbums.length ? [{ id: "albums" as const, title: t("user.orbitTopAlbums") }] : []),
-    { id: "months", title: t("user.orbitBiggestMonth") },
-    { id: "clock", title: t("user.orbitPeakHour") },
-    ...(d.tags.length ? [{ id: "genres" as const, title: t("user.orbitTopTags") }] : []),
-    { id: "poster", title: t("user.orbitPoster") },
-    { id: "outro", title: t("user.orbitNavEnd") },
+function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active: string): Slide[] {
+  const top = o.topArtists[0];
+  const list: Slide[] = [
+    {
+      id: "intro",
+      theme: "sun",
+      body: (
+        <div className="o-stack">
+          <div className="o-planet">
+            <Mark />
+          </div>
+          <p className="o-kicker">@{name}</p>
+          <h1 className="o-huge">{t("user.orbitTitle", { year })}</h1>
+          <p className="o-sub">{t("user.orbitIntro")}</p>
+          <p className="o-hint">{t("user.orbitTapToStart")}</p>
+        </div>
+      ),
+    },
   ];
+  if (x.firstTrack) {
+    list.push({
+      id: "first",
+      theme: "ink",
+      body: (
+        <div className="o-stack center">
+          <p className="o-kicker">{t("user.orbitFirstTrack", { year })}</p>
+          <div className="o-disc">
+            <Cover image={x.firstTrack.image} label={x.firstTrack.title} round />
+          </div>
+          <h2 className="o-big">{x.firstTrack.title}</h2>
+          <p className="o-sub">
+            {t("user.orbitFirstTrackSub", { artist: x.firstTrack.artist, date: dayName(x.firstTrack.playedAt) })}
+          </p>
+        </div>
+      ),
+    });
+  }
+  list.push(
+    {
+      id: "minutes",
+      theme: "blue",
+      card: "minutes",
+      body: (
+        <div className="o-stack">
+          <p className="o-kicker">{t("user.orbitMinutes")}</p>
+          <h2 className="o-huge num">
+            <Count value={o.minutes} on={active === "minutes"} />
+          </h2>
+          <p className="o-sub">{t("user.orbitMinutesSub", { count: Math.floor(o.minutes / 1440) })}</p>
+        </div>
+      ),
+    },
+    {
+      id: "artistCount",
+      theme: "paper",
+      body: (
+        <div className="o-stack">
+          <p className="o-kicker">{t("user.orbitArtists")}</p>
+          <h2 className="o-huge num">
+            <Count value={o.artists} on={active === "artistCount"} />
+          </h2>
+          {o.newArtists > 0 && <p className="o-sub">{t("user.orbitArtistsSub", { count: o.newArtists })}</p>}
+        </div>
+      ),
+    }
+  );
+  if (top) {
+    list.push({
+      id: "topArtist",
+      theme: "ink",
+      card: "artist",
+      body: (
+        <div className="o-stack">
+          <div className="o-photo">
+            <Cover image={top.image} label={top.name} />
+          </div>
+          <p className="o-kicker">{t("user.orbitTopArtist")}</p>
+          <h2 className="o-big">
+            <Link to={artistUrl(top.name)}>{top.name}</Link>
+          </h2>
+          <p className="o-sub">{t("user.orbitArtistMeta", { plays: num(top.playcount), share: pct(o.topShare) })}</p>
+        </div>
+      ),
+    });
+    if (x.topPercent) {
+      list.push({
+        id: "fan",
+        theme: "solar",
+        body: (
+          <div className="o-stack">
+            <p className="o-kicker">{t("user.orbitFanLabel")}</p>
+            <h2 className="o-huge">{t("user.orbitTopPercent", { pct: x.topPercent })}</h2>
+            <p className="o-sub">{t("user.orbitFan", { pct: x.topPercent, artist: top.name })}</p>
+          </div>
+        ),
+      });
+    }
+    list.push({
+      id: "topArtists",
+      theme: "sun",
+      card: "artists",
+      body: (
+        <div className="o-stack">
+          <p className="o-kicker">{t("user.orbitTopArtists")}</p>
+          <ol className="o-list">
+            {o.topArtists.map((a, i) => (
+              <li key={a.id} style={vars({ "--i": i })}>
+                <b>{i + 1}</b>
+                <Cover image={a.image} label={a.name} />
+                <span>
+                  <strong>{a.name}</strong>
+                  <small>{plays(a.playcount)}</small>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ),
+    });
+  }
+  if (o.topTracks.length) {
+    list.push({
+      id: "topTracks",
+      theme: "blue",
+      card: "tracks",
+      body: (
+        <div className="o-stack">
+          <p className="o-kicker">{t("user.orbitTopTracks")}</p>
+          <ol className="o-list">
+            {o.topTracks.map((tr, i) => (
+              <li key={tr.id} style={vars({ "--i": i })}>
+                <b>{i + 1}</b>
+                <Cover image={tr.image} label={tr.title} />
+                <span>
+                  <strong>{tr.title}</strong>
+                  <small>
+                    {tr.artist} · {plays(tr.playcount)}
+                  </small>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ),
+    });
+  }
+  if (o.topAlbum) {
+    list.push({
+      id: "album",
+      theme: "ink",
+      body: (
+        <div className="o-stack">
+          <div className="o-photo">
+            <Cover image={o.topAlbum.image} label={o.topAlbum.title} />
+          </div>
+          <p className="o-kicker">{t("user.orbitTopAlbum")}</p>
+          <h2 className="o-big">{o.topAlbum.title}</h2>
+          <p className="o-sub">
+            {t("user.orbitTrackMeta", { artist: o.topAlbum.artist, plays: num(o.topAlbum.playcount) })}
+          </p>
+        </div>
+      ),
+    });
+  }
+  list.push(
+    {
+      id: "month",
+      theme: "paper",
+      card: "month",
+      body: (
+        <div className="o-stack top">
+          <p className="o-kicker">{t("user.orbitBiggestMonth")}</p>
+          <h2 className="o-huge">{monthName(year, o.peakMonth, "long")}</h2>
+          <p className="o-sub">{plays(o.months[o.peakMonth] ?? 0)}</p>
+          <Bars values={o.months} peak={o.peakMonth} ticks={[0, 3, 6, 9, 11].map((m) => monthName(year, m, "short"))} />
+        </div>
+      ),
+    },
+    {
+      id: "clock",
+      theme: "solar",
+      card: "clock",
+      body: (
+        <div className="o-stack top">
+          <p className="o-kicker">{t("user.orbitPeakHour")}</p>
+          <h2 className="o-huge">{hourName(o.peakHour)}</h2>
+          <p className="o-sub">{t("user.orbitPeakDay", { day: weekdayName(o.peakWeekday) })}</p>
+          <Bars values={o.hours} peak={o.peakHour} ticks={[0, 6, 12, 18, 23].map(hourName)} />
+        </div>
+      ),
+    }
+  );
+  if (o.longestStreak > 1) {
+    list.push({
+      id: "streak",
+      theme: "blue",
+      body: (
+        <div className="o-stack">
+          <p className="o-kicker">{t("user.orbitStreak")}</p>
+          <h2 className="o-huge">{t("user.orbitStreakDays", { count: o.longestStreak })}</h2>
+          <p className="o-sub">{t("user.orbitActiveDays", { count: o.activeDays })}</p>
+        </div>
+      ),
+    });
+  }
+  if (x.twin) {
+    const twin = x.twin;
+    const match = Math.round(twin.match * 100);
+    list.push(
+      {
+        id: "twinIntro",
+        theme: "ink",
+        body: (
+          <div className="o-stack center">
+            <div className="o-planet small">
+              <Mark />
+            </div>
+            <h2 className="o-big">{t("user.orbitTwinIntro")}</h2>
+          </div>
+        ),
+      },
+      {
+        id: "twin",
+        theme: "paper",
+        card: "twin",
+        body: (
+          <div className="o-stack center">
+            <p className="o-kicker">{t("user.orbitTwinLabel")}</p>
+            <div className="o-twins">
+              <span className="o-me">
+                <Mark />
+              </span>
+              <Link to={userUrl(twin.username)} className="o-them" aria-label={twin.username}>
+                <Cover image={twin.image} label={twin.username} round />
+              </Link>
+            </div>
+            <h2 className="o-big">
+              <Link to={userUrl(twin.username)}>@{twin.username}</Link>
+            </h2>
+            <p className="o-sub">
+              {twin.shared.length
+                ? t("user.orbitTwinShared", { pct: match, artists: twin.shared.join(", ") })
+                : t("user.orbitTwinMatch", { pct: match })}
+            </p>
+          </div>
+        ),
+      }
+    );
+  }
+  list.push(
+    {
+      id: "status",
+      theme: "sun",
+      card: "status",
+      body: (
+        <div className="o-stack">
+          <p className="o-kicker">{t("user.orbitStatusLabel")}</p>
+          <h2 className="o-huge">{t(`user.orbitStatus_${o.status}`)}</h2>
+          <p className="o-sub">{t(`user.orbitStatus_${o.status}Sub`)}</p>
+        </div>
+      ),
+    },
+    {
+      id: "summary",
+      theme: "blue",
+      card: "summary",
+      hold: true,
+      body: (
+        <div className="o-summary">
+          <div className="o-photo">
+            <Cover image={top?.image ?? null} label={top?.name ?? name} />
+          </div>
+          <h2 className="o-big">{t("user.orbitSummary", { year })}</h2>
+          <div className="o-cols">
+            <div>
+              <p className="o-kicker">{t("user.orbitTopArtistsShort")}</p>
+              <ol>
+                {o.topArtists.map((a) => (
+                  <li key={a.id}>{a.name}</li>
+                ))}
+              </ol>
+            </div>
+            <div>
+              <p className="o-kicker">{t("user.orbitTopSongsShort")}</p>
+              <ol>
+                {o.topTracks.map((tr) => (
+                  <li key={tr.id}>{tr.title}</li>
+                ))}
+              </ol>
+            </div>
+            <div>
+              <p className="o-kicker">{t("user.orbitMinutesShort")}</p>
+              <strong>{num(o.minutes)}</strong>
+            </div>
+            <div>
+              <p className="o-kicker">{t("user.orbitStatusLabel")}</p>
+              <strong>{t(`user.orbitStatus_${o.status}`)}</strong>
+            </div>
+          </div>
+        </div>
+      ),
+    },
+    { id: "poster", theme: "ink", hold: true, body: <PosterPanel name={name} year={year} /> },
+    {
+      id: "outro",
+      theme: "sun",
+      hold: true,
+      body: (
+        <div className="o-stack center">
+          <div className="o-planet">
+            <Mark />
+          </div>
+          <h2 className="o-huge">{t("user.orbitOutro")}</h2>
+        </div>
+      ),
+    }
+  );
+  return list;
+}
+
+function Story({ name, year, o, x }: { name: string; year: number; o: Orbit; x: OrbitExtras }) {
+  const navigate = useNavigate();
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const press = useRef<{ at: number; timer: number } | null>(null);
+  const ids = useMemo(() => slidesFor(name, year, o, x, "").map((s) => s.id), [name, year, o, x]);
+  const slides = slidesFor(name, year, o, x, ids[index] ?? "");
+  const slide = slides[Math.min(index, slides.length - 1)]!;
+  const last = slides.length - 1;
+  const stopped = paused || held || !!slide.hold;
+
+  const go = useCallback((i: number) => setIndex(Math.max(0, Math.min(last, i))), [last]);
 
   useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const coarse = matchMedia("(pointer: coarse)").matches;
-    const phone = matchMedia(PHONE_QUERY);
-    const sections = [...root.querySelectorAll<HTMLElement>("[data-scene]")];
-    const ids = sections.map((el) => el.dataset.scene as Scene);
-    const frames = () => {
-      const set = phone.matches ? PHONE : DESKTOP;
-      return ids.map((id) => ({ ...DEFAULTS, ...set[id] }));
+    const bar = barRef.current;
+    if (!bar) return;
+    if (bar.dataset.slide !== String(index)) bar.dataset.elapsed = "0";
+    bar.dataset.slide = String(index);
+    let elapsed = Number(bar.dataset.elapsed);
+    bar.style.setProperty("--p", slide.hold ? "1" : String(elapsed / DURATION));
+    if (stopped) return;
+    let raf = 0;
+    let from = performance.now() - elapsed;
+    const tick = (now: number) => {
+      if (document.hidden) from = now - elapsed;
+      elapsed = now - from;
+      bar.dataset.elapsed = String(elapsed);
+      bar.style.setProperty("--p", String(Math.min(1, elapsed / DURATION)));
+      if (elapsed >= DURATION) go(index + 1);
+      else raf = requestAnimationFrame(tick);
     };
-    let keyframes = frames();
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [index, stopped, slide.hold, go]);
 
-    let flatAt = { x: 0, y: 0, r: 0 };
-    const scene = (() => {
-      try {
-        return createScene(canvasRef.current!, labelsRef.current!, { reduced });
-      } catch {
-        // No WebGL: a flat logo still drifts between sections.
-        const img = flatRef.current!;
-        canvasRef.current!.hidden = true;
-        img.hidden = false;
-        let hook: ((v: SceneState) => void) | null = null;
-        let raf = 0;
-        const state = { ...DEFAULTS, flat: 1, field: 1 };
-        const loop = () => {
-          hook?.(state);
-          raf = requestAnimationFrame(loop);
-        };
-        raf = requestAnimationFrame(loop);
-        return {
-          setTarget(v: Keyframe) {
-            Object.assign(state, v);
-            const depth = 1 / (1 - state.z / 8);
-            img.style.transform = `translate(-50%, -50%) translate(${state.x * 50}vw, ${-state.y * 50}vh) scale(${state.scale * depth})`;
-            flatAt = {
-              x: innerWidth * (0.5 + state.x / 2),
-              y: innerHeight * (0.5 - state.y / 2),
-              r: innerHeight * 0.17 * state.scale * depth,
-            };
-          },
-          onFrame(fn: (v: SceneState) => void) {
-            hook = fn;
-          },
-          planetScreen: () => flatAt,
-          setMoons() {},
-          setMonths() {},
-          setPhoto: async () => false,
-          dispose: () => cancelAnimationFrame(raf),
-        };
-      }
-    })();
-
-    scene.setMoons(r.topArtists.slice(1, 10).map((a) => ({ name: a.name, count: a.playcount })));
-    scene.setMonths(d.months);
-    if (d.top?.image) void scene.setPhoto(d.top.image);
-
-    let anchors: number[] = [];
-    const measure = () => {
-      anchors = sections.map((el) => el.offsetTop + el.offsetHeight / 2 - innerHeight / 2);
-      anchors[0] = 0;
-      if (phone.matches) anchors = sections.map((el) => el.offsetTop);
-    };
-    const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
-    const stops = () => anchors.map((a) => Math.round(Math.min(maxScroll(), Math.max(0, a))));
-    const dots = [...(dotsRef.current?.children ?? [])];
-
-    const onScroll = () => {
-      const y = scrollY;
-      let i = 0;
-      while (i < anchors.length - 1 && y >= anchors[i + 1]!) i++;
-      const a = keyframes[i]!;
-      let p = 0;
-      if (i < anchors.length - 1) {
-        const b = keyframes[i + 1]!;
-        p = (y - anchors[i]!) / (anchors[i + 1]! - anchors[i]!);
-        const k = smooth(0.2, 0.8, p);
-        const out = { ...a };
-        for (const key of Object.keys(a) as (keyof SceneState)[]) out[key] = a[key] + (b[key] - a[key]) * k;
-        scene.setTarget(out);
-      } else scene.setTarget(a);
-      const active = p > 0.5 ? i + 1 : i;
-      dots.forEach((el, j) => el.classList.toggle("active", j === active));
-    };
-
-    // Checkpoints: a small push carries you to the next section, a small push back returns you.
-    const snap = { active: false, raf: 0, timer: 0 as ReturnType<typeof setTimeout> | 0, lastY: scrollY, dir: 0 };
-    let target: number | undefined;
-    const cancelGlide = () => {
-      if (!snap.active) return;
-      cancelAnimationFrame(snap.raf);
-      snap.active = false;
-    };
-    const glideTo = (y: number) => {
-      cancelGlide();
-      const from = scrollY;
-      const dist = y - from;
-      if (Math.abs(dist) < 2) return;
-      if (reduced) {
-        scrollTo({ top: y, behavior: "instant" });
-        return;
-      }
-      const dur = Math.min(900, 460 + Math.abs(dist) * 0.25);
-      const t0 = performance.now();
-      snap.active = true;
-      const step = (now: number) => {
-        const v = Math.min(1, (now - t0) / dur);
-        scrollTo({ top: from + dist * easeInOut(v), behavior: "instant" });
-        if (v < 1) snap.raf = requestAnimationFrame(step);
-        else {
-          snap.active = false;
-          target = undefined;
-        }
-      };
-      snap.raf = requestAnimationFrame(step);
-    };
-    const go = (dir: number) => {
-      const pts = stops();
-      const y = snap.active && target !== undefined ? target : scrollY;
-      const to = dir > 0 ? pts.find((p) => p > y + 3) : [...pts].reverse().find((p) => p < y - 3);
-      if (to === undefined) return false;
-      glideTo(to);
-      target = to;
-      return true;
-    };
-    nav.current.go = (i: number) => {
-      const to = stops()[i];
-      if (to !== undefined) glideTo(to);
-    };
-    const settle = () => {
-      if (snap.active || coarse) return;
-      const y = scrollY;
-      const pts = stops();
-      if (pts.some((p) => Math.abs(p - y) < 3)) return;
-      let i = 0;
-      while (i < pts.length - 1 && y >= pts[i + 1]!) i++;
-      if (i >= pts.length - 1) return;
-      const p = (y - pts[i]!) / (pts[i + 1]! - pts[i]!);
-      const forward = snap.dir > 0 ? p > 0.06 : snap.dir < 0 ? p >= 0.94 : p >= 0.5;
-      glideTo(pts[forward ? i + 1 : i]!);
-    };
-    const onScrollSettle = () => {
-      if (snap.active) return;
-      const y = scrollY;
-      if (y !== snap.lastY) snap.dir = Math.sign(y - snap.lastY);
-      snap.lastY = y;
-      clearTimeout(snap.timer || undefined);
-      snap.timer = setTimeout(settle, 120);
-    };
-    // Trackpad momentum keeps firing after a glide, so a new step needs a pause or a harder flick.
-    const wheel = { last: 0, mag: 0, lockUntil: 0 };
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || coarse) return;
-      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-      if (!dy) return;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
+      if (e.key === "ArrowRight") go(index + 1);
+      else if (e.key === "ArrowLeft") go(index - 1);
+      else if (e.key === " ") setPaused((p) => !p);
+      else if (e.key === "Escape") navigate(userUrl(name));
+      else return;
       e.preventDefault();
-      const now = performance.now();
-      const mag = Math.abs(dy);
-      const fresh = now - wheel.last > 160 || mag > wheel.mag * 1.6 + 4;
-      wheel.last = now;
-      wheel.mag = mag;
-      if (now < wheel.lockUntil || !fresh) return;
-      if (go(Math.sign(dy))) wheel.lockUntil = now + 380;
     };
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, select, [contenteditable]")) return;
-      const next = ({ ArrowDown: 1, PageDown: 1, " ": 1, ArrowUp: -1, PageUp: -1 } as Record<string, number>)[e.key];
-      if (!next && e.key !== "Home" && e.key !== "End") return;
-      if (e.key === " " && el?.closest("button, a")) return;
-      e.preventDefault();
-      const pts = stops();
-      if (e.key === "Home") glideTo(0);
-      else if (e.key === "End") glideTo(pts[pts.length - 1]!);
-      else go(next!);
-    };
-    const onResize = () => {
-      keyframes = frames();
-      measure();
-      onScroll();
-    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [index, go, navigate, name]);
 
-    let lastSun = -1;
-    let lastClip = "";
-    let lastGlow = "";
-    let onField: boolean | null = null;
-    scene.onFrame((st) => {
-      const v = Math.round(st.sun * 100) / 100;
-      if (v !== lastSun) {
-        root.style.setProperty("--sunmix", String(v));
-        lastSun = v;
-      }
-      const p = scene.planetScreen();
-      const f = st.field;
-      const diag = Math.hypot(innerWidth, innerHeight);
-      const rad = f < 0.004 ? 0 : p.r * 0.98 + (diag - p.r) * f * f * (3 - 2 * f);
-      const clip = rad === 0 ? "none" : `circle(${Math.round(rad)}px at ${Math.round(p.x)}px ${Math.round(p.y)}px)`;
-      if (clip !== lastClip) {
-        fieldRef.current!.style.visibility = rad === 0 ? "hidden" : "visible";
-        if (rad) fieldRef.current!.style.clipPath = clip;
-        lastClip = clip;
-      }
-      if (v > 0) {
-        const g = `${Math.round((p.x / innerWidth) * 100)}% ${Math.round((p.y / innerHeight) * 100)}%`;
-        if (g !== lastGlow) {
-          sunRef.current!.style.setProperty("--pos", g);
-          lastGlow = g;
-        }
-      }
-      if (f > 0.5 !== onField) {
-        onField = f > 0.5;
-        root.classList.toggle("on-field", onField);
-      }
-    });
+  const down = (e: PointerEvent) => {
+    if ((e.target as HTMLElement).closest("a, button, [role=radiogroup]")) return;
+    press.current = { at: performance.now(), timer: window.setTimeout(() => setHeld(true), HOLD_MS) };
+  };
+  const up = (e: PointerEvent) => {
+    const p = press.current;
+    press.current = null;
+    if (!p) return;
+    clearTimeout(p.timer);
+    setHeld(false);
+    if (performance.now() - p.at >= HOLD_MS) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    go(e.clientX - box.left < box.width * 0.3 ? index - 1 : index + 1);
+  };
+  const cancel = () => {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+    setHeld(false);
+  };
 
-    const counted = new WeakSet<Element>();
-    const countUp = (el: HTMLElement) => {
-      if (counted.has(el)) return;
-      counted.add(el);
-      const end = Number(el.dataset.count) || 0;
-      if (reduced) {
-        el.textContent = num(end);
-        return;
+  const share = async () => {
+    if (!slide.card || sharing) return;
+    setSharing(true);
+    setPaused(true);
+    try {
+      const res = await fetch(`/api/user/story-card${qs({ name, year, card: slide.card, ...clock() })}`);
+      if (!res.ok) throw new Error(String(res.status));
+      const file = new File([await res.blob()], `sonosphere-${year}-${name}-${slide.card}.png`, { type: "image/png" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: t("user.orbitTitle", { year }) }).catch(() => {});
+      } else {
+        const url = URL.createObjectURL(file);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = file.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
-      const start = performance.now();
-      const tick = (now: number) => {
-        const v = Math.min(1, (now - start) / 1800);
-        el.textContent = num(Math.round(end * (1 - (1 - v) ** 4)));
-        if (v < 1 && el.isConnected) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    };
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          e.target.classList.add("in");
-          for (const el of e.target.querySelectorAll<HTMLElement>("[data-count]")) countUp(el);
-        }
-      },
-      { threshold: 0.3 }
-    );
-    for (const el of sections) io.observe(el);
-    requestAnimationFrame(() => sections[0]?.classList.add("in"));
-
-    measure();
-    onScroll();
-    addEventListener("scroll", onScroll, { passive: true });
-    addEventListener("scroll", onScrollSettle, { passive: true });
-    addEventListener("wheel", onWheel, { passive: false });
-    addEventListener("keydown", onKey);
-    addEventListener("resize", onResize);
-    addEventListener("touchstart", cancelGlide, { passive: true });
-    addEventListener("pointerdown", cancelGlide, { passive: true });
-    phone.addEventListener("change", onResize);
-    return () => {
-      cancelGlide();
-      clearTimeout(snap.timer || undefined);
-      io.disconnect();
-      scene.dispose();
-      removeEventListener("scroll", onScroll);
-      removeEventListener("scroll", onScrollSettle);
-      removeEventListener("wheel", onWheel);
-      removeEventListener("keydown", onKey);
-      removeEventListener("resize", onResize);
-      removeEventListener("touchstart", cancelGlide);
-      removeEventListener("pointerdown", cancelGlide);
-      phone.removeEventListener("change", onResize);
-    };
-  }, [d, r.topArtists]);
-
-  const profile = userUrl(name);
-  const top = d.top;
-  const topTrack = r.topTracks[0];
-
-  if (!d.plays || !top)
-    return (
-      <div className="o-empty">
-        <p className="o-label">{t("user.orbitTitle", { year })}</p>
-        <h1 className="o-display small">{t("user.orbitEmpty", { year })}</h1>
-        <div className="o-actions centered">
-          <Link className="o-btn primary" to={profile}>
-            {t("user.orbitProfile")}
-          </Link>
-        </div>
-      </div>
-    );
+    } catch {
+      // the card stays put, only the share failed
+    } finally {
+      setSharing(false);
+    }
+  };
 
   return (
-    <div ref={rootRef}>
-      <div className="o-space" aria-hidden="true">
-        <div className="o-sun-glow" ref={sunRef} />
-      </div>
-      <div className="o-field" ref={fieldRef} aria-hidden="true" />
-      <canvas className="o-canvas" ref={canvasRef} aria-hidden="true" />
-      <span className="o-flat" ref={flatRef} hidden aria-hidden="true">
-        <Mark />
-      </span>
-      <div className="o-labels" ref={labelsRef} aria-hidden="true" />
-      <div className="o-grain" aria-hidden="true" />
-
-      <header className="o-topbar">
-        <Link className="o-brand" to="/" aria-label="sonosphere">
-          <Lockup />
-        </Link>
-        <span className="o-topbar-tag">{t("user.orbitTitle", { year })}</span>
-        <Link className="o-user" to={profile}>
-          <Mark />
-          <span>{name}</span>
-        </Link>
-      </header>
-
-      <nav className="o-dots" ref={dotsRef} aria-label={t("user.orbitSections")}>
-        {scenes.map((sc, i) => (
-          <button
-            key={sc.id}
-            type="button"
-            data-title={sc.title}
-            aria-label={sc.title}
-            onClick={() => nav.current.go(i)}
-          />
-        ))}
-      </nav>
-
-      <main className="o-main">
-        <section className="o-panel o-ink" data-scene="hero">
-          <div className="o-wide-left">
-            <p className="o-label o-reveal">@{name}</p>
-            <h1 className="o-hero-title">
-              <Split className="line" text={t("user.orbitHeroTop")} />
-              <Split className="line" text={t("user.orbitHeroBottom")} />
-            </h1>
-          </div>
-          <div className="o-scroll-hint o-reveal" style={style({ "--d": ".9s" })}>
-            {t("user.orbitScroll")}
-          </div>
-        </section>
-
-        <section className="o-panel" data-scene="listens">
-          <div className="o-wide-left">
-            <p className="o-label o-reveal">{t("user.orbitPlays")}</p>
-            <p className="o-mega o-reveal" style={style({ "--d": ".1s" })}>
-              <Count value={d.plays} />
-            </p>
-            <div className="o-stats o-reveal" style={style({ "--d": ".3s" })}>
-              <div>
-                <b>
-                  <Count value={Math.round(r.listeningSeconds / 3600)} />
-                </b>
-                <span>{t("user.orbitHours")}</span>
-              </div>
-              <div>
-                <b>
-                  <Count value={r.totals.artists} />
-                </b>
-                <span>{t("user.orbitArtists")}</span>
-              </div>
-              <div>
-                <b>
-                  <Count value={r.totals.tracks} />
-                </b>
-                <span>{t("user.orbitTracks")}</span>
-              </div>
-              <div>
-                <b>
-                  <Count value={r.totals.albums} />
-                </b>
-                <span>{t("user.orbitAlbums")}</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="o-panel" data-scene="topArtist">
-          <div className="o-left">
-            <p className="o-label o-reveal">{t("user.orbitNavTopArtist")}</p>
-            <h2 className="o-display">
-              <Link to={artistUrl(top.name)}>
-                <Split text={top.name} />
-              </Link>
-            </h2>
-            <p className="o-meta o-reveal" style={style({ "--d": ".35s" })}>
-              {tx("user.orbitArtistMeta", {
-                plays: <b>{num(top.playcount)}</b>,
-                share: <b>{pct(top.playcount / d.plays)}</b>,
-              })}
-            </p>
-          </div>
-        </section>
-
-        <section className="o-panel" data-scene="artists">
-          <div className="o-right">
-            <p className="o-label o-reveal">{t("user.orbitTopArtists")}</p>
-            <ol className="o-board o-reveal" style={style({ "--d": ".1s" })}>
-              {r.topArtists.slice(0, 10).map((a, i) => (
-                <li
-                  key={a.id}
-                  className={`${i ? "" : "first"} ${i >= 6 ? "o-hide-phone" : ""}`}
-                  style={style({ "--i": i })}
-                >
-                  <span className="o-rank">{i + 1}</span>
-                  <Link className="o-name" to={artistUrl(a.name)}>
-                    {a.name}
-                  </Link>
-                  <span className="o-count">{num(a.playcount)}</span>
-                  <span className="o-bar">
-                    <i style={style({ "--w": `${(a.playcount / d.maxArtist) * 100}%` })} />
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        <section className="o-panel" data-scene="tracks">
-          <div className="o-left">
-            <p className="o-label o-reveal">{t("user.orbitTopTrack")}</p>
-            {topTrack && (
-              <>
-                <h2 className="o-display">
-                  <Link to={trackUrl(topTrack.artist, topTrack.title)}>
-                    <Split text={topTrack.title} />
-                  </Link>
-                </h2>
-                <p className="o-meta o-reveal" style={style({ "--d": ".3s" })}>
-                  {tx("user.orbitTrackMeta", { artist: topTrack.artist, plays: <b>{num(topTrack.playcount)}</b> })}
-                </p>
-              </>
+    <div className="o-stage">
+      <section className={`o-frame t-${slide.theme}`} aria-label={t("user.orbitTitle", { year })}>
+        <div className="o-progress" ref={barRef}>
+          {slides.map((s, i) => (
+            <span key={s.id} className={i < index ? "done" : i === index ? "now" : ""}>
+              <i />
+            </span>
+          ))}
+        </div>
+        <header className="o-top">
+          <span className="o-brand">
+            <Mark /> sonosphere
+          </span>
+          <span className="o-tools">
+            {!slide.hold && (
+              <button
+                type="button"
+                onClick={() => setPaused((p) => !p)}
+                aria-label={paused ? t("user.orbitPlay") : t("user.orbitPause")}
+              >
+                {paused ? <PlayIcon /> : <PauseIcon />}
+              </button>
             )}
-            <ol className="o-board compact o-reveal" style={style({ "--d": ".4s" })}>
-              {r.topTracks.slice(0, 5).map((tr, i) => (
-                <li key={tr.id} className={i ? "" : "first"} style={style({ "--i": i })}>
-                  <span className="o-rank">{i + 1}</span>
-                  <Link className="o-name" to={trackUrl(tr.artist, tr.title)}>
-                    {tr.title} <span className="o-sub">{tr.artist}</span>
-                  </Link>
-                  <span className="o-count">{num(tr.playcount)}</span>
-                  <span className="o-bar">
-                    <i style={style({ "--w": `${(tr.playcount / d.maxTrack) * 100}%` })} />
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        {r.topAlbums.length > 0 && (
-          <section className="o-panel middle" data-scene="albums">
-            <div className="o-full">
-              <p className="o-label o-reveal">{t("user.orbitTopAlbums")}</p>
-              <div className="o-albums">
-                {r.topAlbums.slice(0, 7).map((a, i) => {
-                  const caption = (
-                    <>
-                      <h3>{a.title}</h3>
-                      <p>{t("user.orbitAlbumMeta", { artist: a.artist, plays: num(a.playcount) })}</p>
-                    </>
-                  );
-                  return (
-                    <Link key={a.id} className="o-album" to={albumUrl(a.artist, a.title)} style={style({ "--i": i })}>
-                      <div className="o-cover">
-                        <span className="o-fallback">{a.title.trim()[0] ?? "?"}</span>
-                        {a.image && <img src={a.image} alt="" loading="lazy" />}
-                        <span className="o-album-rank">{i + 1}</span>
-                        {i === 0 && <div className="o-cap">{caption}</div>}
-                      </div>
-                      {i > 0 && caption}
-                    </Link>
-                  );
-                })}
-              </div>
+            <Link to={userUrl(name)} aria-label={t("user.orbitClose")}>
+              <CloseIcon />
+            </Link>
+          </span>
+        </header>
+        <div
+          className="o-slides"
+          onPointerDown={down}
+          onPointerUp={up}
+          onPointerCancel={cancel}
+          onPointerLeave={cancel}
+        >
+          {slides.map((s, i) => (
+            <div
+              key={s.id}
+              className={`o-slide t-${s.theme}${i === index ? " on" : ""}`}
+              aria-hidden={i !== index}
+              inert={i !== index}
+              role="group"
+              aria-label={t("user.orbitProgress", { n: i + 1, total: slides.length })}
+            >
+              {Math.abs(i - index) <= 1 && s.body}
             </div>
-          </section>
-        )}
-
-        <section className="o-panel top" data-scene="months">
-          <div className="o-center">
-            <p className="o-label o-reveal">{t("user.orbitBiggestMonth")}</p>
-            <h2 className="o-display o-reveal" style={style({ "--d": ".1s" })}>
-              {d.peakMonth.long}
-            </h2>
-            <p className="o-meta o-reveal" style={style({ "--d": ".2s" })}>
-              {tx("user.orbitPlaysCount", { plays: <b>{num(d.peakMonth.count)}</b> })}
-            </p>
-          </div>
-        </section>
-
-        <section className="o-panel" data-scene="clock">
-          <div className="o-right">
-            <p className="o-label o-reveal">{t("user.orbitPeakHour")}</p>
-            <h2 className="o-display o-reveal" style={style({ "--d": ".1s" })}>
-              {hourName(d.peakHour)}
-            </h2>
-            <p className="o-meta o-reveal" style={style({ "--d": ".2s" })}>
-              {tx("user.orbitClockMeta", {
-                day: <b>{weekdayName(d.peakDay)}</b>,
-                streak: <b>{num(s.longestStreak.days)}</b>,
-              })}
-            </p>
-            <div className="o-reveal" style={style({ "--d": ".3s" })}>
-              <div className="o-hours" role="img" aria-label={t("user.orbitHoursChart")}>
-                {d.hours.map((count, h) => (
-                  <i
-                    key={h}
-                    className={h === d.peakHour ? "peak" : ""}
-                    style={style({ "--v": `${(count / d.maxHour) * 100}%`, "--i": h })}
-                  />
-                ))}
-              </div>
-              <div className="o-hour-axis" aria-hidden="true">
-                {[0, 6, 12, 18].map((h) => (
-                  <span key={h}>{hourName(h)}</span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {d.tags.length > 0 && (
-          <section className="o-panel" data-scene="genres">
-            <div className="o-tags-col">
-              <p className="o-label o-reveal">{t("user.orbitTopTags")}</p>
-              <div className="o-tag-cloud">
-                {d.tags.map((g, i) => {
-                  const v = g.weight / d.maxTag;
-                  return (
-                    <Link
-                      key={g.name}
-                      className="o-tag"
-                      to={tagUrl(g.name)}
-                      style={style({
-                        "--i": i,
-                        "--fs": `${(2.8 + 11.5 * v ** 1.1).toFixed(2)}vh`,
-                        "--a": (0.55 + 0.45 * Math.sqrt(v)).toFixed(2),
-                      })}
-                    >
-                      {g.name}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        )}
-
-        <section className="o-panel poster" data-scene="poster">
-          <PosterPanel name={name} year={year} />
-        </section>
-
-        <section className="o-panel outro o-ink" data-scene="outro">
-          <div className="o-center">
-            <h2 className="o-hero-title small">
-              <Split className="line" text={t("user.orbitOutroTop")} />
-              <Split className="line" text={t("user.orbitOutroBottom")} />
-            </h2>
-            <div className="o-actions centered o-reveal" style={style({ "--d": ".4s" })}>
-              <Link className="o-btn ink" to={profile}>
+          ))}
+        </div>
+        <footer className="o-bottom">
+          <button
+            type="button"
+            className="o-nav"
+            onClick={() => go(index - 1)}
+            disabled={index === 0}
+            aria-label={t("user.orbitPrevious")}
+          >
+            <LeftIcon />
+          </button>
+          {slide.card ? (
+            <button type="button" className="o-btn primary" onClick={share} disabled={sharing}>
+              {t("user.orbitShareCard")}
+            </button>
+          ) : slide.id === "outro" ? (
+            <span className="o-row">
+              <button type="button" className="o-btn primary" onClick={() => go(0)}>
+                {t("user.orbitReplay")}
+              </button>
+              <Link className="o-btn" to={userUrl(name)}>
                 {t("user.orbitProfile")}
               </Link>
-              <button type="button" className="o-btn outline-ink" onClick={() => nav.current.go(0)}>
-                {t("user.orbitBackToTop")}
-              </button>
-            </div>
-          </div>
-        </section>
-      </main>
+            </span>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            className="o-nav"
+            onClick={() => go(index + 1)}
+            disabled={index === last}
+            aria-label={t("user.orbitNext")}
+          >
+            <RightIcon />
+          </button>
+        </footer>
+      </section>
     </div>
   );
 }
