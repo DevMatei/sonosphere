@@ -148,6 +148,9 @@ export default {
   notFoundBody: "The link may be broken, or the page may have moved.",
 
   dismissAnnouncement: "Dismiss announcement",
+  orbitBannerKicker: "Your year in music",
+  orbitBannerTitle: "Full Orbit {year} is out now",
+  orbitBannerOpen: "See your year",
   actingAs: "Acting as {user} from {by}'s account.",
   returning: "Returning…",
   returnToAccount: "Return to your account",

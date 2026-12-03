@@ -280,6 +280,8 @@ html.orbit-on body {
   flex-direction: column;
   gap: 2.2vh;
   min-width: 0;
+  width: 100%;
+  container-type: inline-size;
 }
 
 .o-copy > *,
@@ -338,15 +340,18 @@ html.orbit-on body {
   text-transform: uppercase;
   opacity: 0.8;
 }
+/* --n is the longest word, so a single long word shrinks instead of breaking */
 .o-huge {
   font: 700 var(--huge) / 0.92 var(--display);
+  font-size: min(var(--huge), 100cqi / (var(--n, 1) * 0.62));
   letter-spacing: -0.035em;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .o-big {
   font: 700 var(--big) / 0.98 var(--display);
+  font-size: min(var(--big), 100cqi / (var(--n, 1) * 0.6));
   letter-spacing: -0.025em;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .o-giant {
   font: 700 var(--giant) / 1 var(--display);

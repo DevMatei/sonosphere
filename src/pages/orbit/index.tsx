@@ -94,6 +94,8 @@ export function FullOrbit() {
   );
 }
 
+const fit = (text: string) => vars({ "--n": Math.max(1, ...text.split(/\s+/).map((w) => [...w].length)) });
+
 function Scene({
   visual,
   children,
@@ -120,7 +122,9 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
       body: (
         <Scene visual={<PlanetRing items={o.topArtists} />}>
           <p className="o-kicker">@{name}</p>
-          <h1 className="o-huge">{t("user.orbitTitle", { year })}</h1>
+          <h1 className="o-huge" style={fit(t("user.orbitTitle", { year }))}>
+            {t("user.orbitTitle", { year })}
+          </h1>
           <p className="o-sub">{t("user.orbitIntro")}</p>
           <p className="o-hint">{t("user.orbitTapToStart")}</p>
         </Scene>
@@ -137,7 +141,9 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
           <Backdrop image={f.image} />
           <Scene layout="flip" visual={<Vinyl image={f.image} label={f.title} />}>
             <p className="o-kicker">{t("user.orbitFirstTrack", { year })}</p>
-            <h2 className="o-big">{f.title}</h2>
+            <h2 className="o-big" style={fit(f.title)}>
+              {f.title}
+            </h2>
             <p className="o-sub">{t("user.orbitFirstTrackSub", { artist: f.artist, date: dayName(f.playedAt) })}</p>
           </Scene>
         </>
@@ -188,7 +194,7 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
           </div>
           <Scene layout="stack">
             <p className="o-kicker">{t("user.orbitTopArtist")}</p>
-            <h2 className="o-huge">
+            <h2 className="o-huge" style={fit(top.name)}>
               <Link to={artistUrl(top.name)}>{top.name}</Link>
             </h2>
             <p className="o-sub">{t("user.orbitArtistMeta", { plays: num(top.playcount), share: pct(o.topShare) })}</p>
@@ -242,7 +248,7 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
               <li key={tr.id} style={vars({ "--i": i })}>
                 <b>{i + 1}</b>
                 <span>
-                  {tr.title}
+                  <strong>{tr.title}</strong>
                   <small>
                     {tr.artist} · {plays(tr.playcount)}
                   </small>
@@ -270,7 +276,9 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
             }
           >
             <p className="o-kicker">{t("user.orbitTopAlbum")}</p>
-            <h2 className="o-big">{album.title}</h2>
+            <h2 className="o-big" style={fit(album.title)}>
+              {album.title}
+            </h2>
             <p className="o-sub">{t("user.orbitTrackMeta", { artist: album.artist, plays: num(album.playcount) })}</p>
           </Scene>
         </>
@@ -289,7 +297,9 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
           }
         >
           <p className="o-kicker">{t("user.orbitBiggestMonth")}</p>
-          <h2 className="o-huge">{monthName(year, o.peakMonth, "long")}</h2>
+          <h2 className="o-huge" style={fit(monthName(year, o.peakMonth, "long"))}>
+            {monthName(year, o.peakMonth, "long")}
+          </h2>
           <p className="o-sub">{plays(o.months[o.peakMonth] ?? 0)}</p>
         </Scene>
       ),
@@ -304,7 +314,9 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
           }
         >
           <p className="o-kicker">{t("user.orbitPeakHour")}</p>
-          <h2 className="o-huge">{hourName(o.peakHour)}</h2>
+          <h2 className="o-huge" style={fit(hourName(o.peakHour))}>
+            {hourName(o.peakHour)}
+          </h2>
           <p className="o-sub">{t("user.orbitPeakDay", { day: weekdayName(o.peakWeekday) })}</p>
         </Scene>
       ),
@@ -345,7 +357,7 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
         body: (
           <Scene layout="flip" visual={<Binary me={name} them={{ name: twin.username, image: twin.image }} />}>
             <p className="o-kicker">{t("user.orbitTwinLabel")}</p>
-            <h2 className="o-big">
+            <h2 className="o-big" style={fit(`@${twin.username}`)}>
               <Link to={userUrl(twin.username)}>@{twin.username}</Link>
             </h2>
             <p className="o-sub">
@@ -365,7 +377,9 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
       body: (
         <Scene visual={<Emblem status={o.status} />}>
           <p className="o-kicker">{t("user.orbitStatusLabel")}</p>
-          <h2 className="o-huge">{t(`user.orbitStatus_${o.status}`)}</h2>
+          <h2 className="o-huge" style={fit(t(`user.orbitStatus_${o.status}`))}>
+            {t(`user.orbitStatus_${o.status}`)}
+          </h2>
           <p className="o-sub">{t(`user.orbitStatus_${o.status}Sub`)}</p>
         </Scene>
       ),

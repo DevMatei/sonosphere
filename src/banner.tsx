@@ -1,7 +1,8 @@
 import { memo, useEffect, useState } from "react";
-import { CloseIcon } from "./icons";
+import { Arrow, CloseIcon } from "./icons";
+import { Mark } from "./ui/brand";
 import { Button } from "./kit";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, useAuth } from "./lib";
 import { t, tx } from "./i18n";
 import { logger } from "../shared/log";
@@ -199,3 +200,58 @@ export const VerifyBanner = memo(function VerifyBanner() {
   );
 });
 import { Username } from "./ui/username";
+
+const ORBIT_DISMISSED = "spin.orbit.dismissed";
+
+// wrapped season: all of December, plus January for anyone catching up
+function orbitYear(now: Date) {
+  const month = now.getMonth();
+  if (month === 11) return now.getFullYear();
+  if (month === 0) return now.getFullYear() - 1;
+  return null;
+}
+
+function readOrbitDismissed() {
+  try {
+    return Number(localStorage.getItem(ORBIT_DISMISSED)) || 0;
+  } catch (e) {
+    log.debug("could not read full orbit banner dismissal", { error: e });
+    return 0;
+  }
+}
+
+export const OrbitBanner = memo(function OrbitBanner() {
+  const { me } = useAuth();
+  const [hidden, setHidden] = useState<number>(readOrbitDismissed);
+  const year = orbitYear(new Date());
+  if (!me || me.impersonating || !year || hidden === year) return null;
+  const dismiss = () => {
+    setHidden(year);
+    try {
+      localStorage.setItem(ORBIT_DISMISSED, String(year));
+    } catch (e) {
+      log.debug("could not save full orbit banner dismissal", { error: e });
+    }
+  };
+  return (
+    <section className="orbit-banner" aria-label={t("common.userTabFullOrbit")}>
+      <div className="wrap orbit-banner-in">
+        <Link to={`/user/${encodeURIComponent(me.username)}/full-orbit/${year}`} className="orbit-banner-link">
+          <span className="orbit-banner-mark">
+            <Mark />
+          </span>
+          <span className="orbit-banner-text">
+            <small>{t("common.orbitBannerKicker")}</small>
+            <strong>{t("common.orbitBannerTitle", { year })}</strong>
+          </span>
+          <span className="orbit-banner-go">
+            {t("common.orbitBannerOpen")} <Arrow say="" />
+          </span>
+        </Link>
+        <Button kind="orbit-banner-x" type="button" aria-label={t("common.dismissAnnouncement")} onClick={dismiss}>
+          <CloseIcon />
+        </Button>
+      </div>
+    </section>
+  );
+});

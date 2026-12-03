@@ -73,7 +73,7 @@ import { PlayerProvider } from "./player";
 import { Art, Empty, Logo } from "./ui/base";
 import { NotFound } from "./pages/notfound";
 import { Private } from "./pages/private";
-import { ImpersonationBanner, SiteBanner, VerifyBanner } from "./banner";
+import { ImpersonationBanner, OrbitBanner, SiteBanner, VerifyBanner } from "./banner";
 
 const log = logger("main");
 let sessionRefreshFailed = false;
@@ -1199,6 +1199,7 @@ function App() {
                 <HeaderAnnouncement />
                 <ImpersonationBanner />
                 <VerifyBanner />
+                <OrbitBanner />
               </SiteChrome>
               <main>
                 <Routed />
