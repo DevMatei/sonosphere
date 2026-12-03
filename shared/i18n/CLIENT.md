@@ -9,20 +9,11 @@ namespaces, including player controls, track lists, date filters and HUD message
 Route loaders must include namespaces used by shared features such as shoutboxes,
 report dialogs and event lists, not only keys directly in the page component.
 
-`*/shell.ts` files are generated copies, not translation sources. After changing
-source catalogs or `shell-keys.ts`, run:
-
-```sh
-bun --no-env-file scripts/i18n-shell.ts
-bunx --no-install biome format --write shared/i18n/*/shell.ts
-bun run test src/i18n.test.tsx
-```
-
-Auto-translate refreshes these copies after successful translation and pruning.
-It never translates shell files separately. The tests compare shell values to
-their source namespace in every locale and check literal keys in selected eager
-consumers. When adding an eager component, extend that coverage list. Computed
-keys and route dependency coverage still require review.
+Each `*/shell.ts` loads the locale's shared `common` strings and uses a Bun
+macro to inline the selected strings from the source catalogs at build time.
+There are no generated locale copies to refresh after changing a translation.
+Tests compare these subsets with the source catalogs and check literal keys in
+eager consumers. Computed keys and route dependencies still require review.
 
 Direct-render component tests bypass route loaders. Import `src/test-i18n.ts`
 in those tests to load English namespaces in a test-only `beforeAll` hook. This

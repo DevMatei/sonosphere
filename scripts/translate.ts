@@ -180,7 +180,6 @@ async function main() {
 
   if (preview || pruneOnly) {
     if (pruneOnly) for (const [path, text] of pruned) await Bun.write(path, text);
-    if (pruneOnly) await refreshShells();
     return;
   }
 
@@ -278,15 +277,8 @@ async function main() {
     log.info("added translations", { path, count: complete.length });
   }
 
-  await refreshShells();
   const failed = jobs.length - done.size;
   log.info("translation finished", { translated: done.size, failed });
-}
-
-async function refreshShells() {
-  const script = new URL("./i18n-shell.ts", import.meta.url).pathname;
-  const result = Bun.spawn([process.execPath, "--no-env-file", script], { stdout: "inherit", stderr: "inherit" });
-  if (await result.exited) throw new Error("Could not refresh i18n shells");
 }
 
 await main();

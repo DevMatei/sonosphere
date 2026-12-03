@@ -12,7 +12,6 @@ import {
   matchLocale,
   pick,
   RTL,
-  type Catalog,
   type Key,
   type Locale,
   type Namespace,
@@ -47,9 +46,9 @@ export function switchLocale(next: Locale | "") {
   location.reload();
 }
 
-type Loaders<D> = Record<Exclude<Locale, "en">, () => Promise<{ default: Partial<Catalog<D>> }>>;
+type Loaders = Record<Exclude<Locale, "en">, () => Promise<{ default: Record<string, Partial<Namespace>> }>>;
 
-export function translator<D extends Record<string, Namespace>>(base: D, loaders: Loaders<D>) {
+export function translator<D extends Record<string, Namespace>>(base: D, loaders: Loaders) {
   let dict: Record<string, Partial<Namespace>> = base;
   let fallback: Record<string, Partial<Namespace>> = base;
   let revision = 0;
