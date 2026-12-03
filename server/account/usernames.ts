@@ -7,6 +7,7 @@ import { auditTx } from "../site/audit";
 import { configAdminClaims, configAdmins } from "../site/roles";
 import { first, norm, now } from "../util";
 import { shortestUsername } from "../../shared/invites";
+import { SHORT_PAGES } from "../../shared/paths";
 import { inviteCount } from "../invites/repo";
 import type { User } from "../users/repo";
 import { canUndoUsername, checkUsername, USERNAME_COOLDOWN, USERNAME_RESERVATION } from "./username-policy";
@@ -22,7 +23,45 @@ const reservation = (name: string, at: number) =>
   );
 
 // A user's own name and reserved names stay open to them.
+/** Short links, staff-sounding names and places the site may link to later. */
+const RESERVED = new Set([
+  ...Object.keys(SHORT_PAGES),
+  "about",
+  "abuse",
+  "admin",
+  "administrator",
+  "api",
+  "blog",
+  "bluesky",
+  "donate",
+  "everyone",
+  "github",
+  "help",
+  "instagram",
+  "login",
+  "mod",
+  "moderator",
+  "news",
+  "official",
+  "privacy",
+  "root",
+  "security",
+  "settings",
+  "signup",
+  "sonosphere",
+  "staff",
+  "status",
+  "support",
+  "system",
+  "terms",
+  "tiktok",
+  "twitch",
+  "twitter",
+  "youtube",
+]);
+
 export async function usernameUnavailable(name: string, conn: Conn = db, at = now(), self?: number) {
+  if (RESERVED.has(norm(name))) return true;
   const others = (column: typeof users.id | typeof usernameHistory.userId) =>
     self === undefined ? undefined : ne(column, self);
   const current = await first(

@@ -1,4 +1,4 @@
-// sonosp.here/<username>, sonosp.here/u/<base-36 user id> and sonosp.here/<a|r|t>/<base-36 id>; Caddy sends that
+// sonosp.here/<username>, sonosp.here/discord, sonosp.here/u/<base-36 user id> and sonosp.here/<a|r|t>/<base-36 id>; Caddy sends that
 // host's paths here.
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client";
@@ -6,7 +6,7 @@ import { albums, artists, catalogueMoves, tracks, users } from "../db/schema";
 import { Router } from "../http";
 import { SITE_URL } from "../mail";
 import { first } from "../util";
-import { albumUrl, artistUrl, SHORT_KINDS, trackUrl, userUrl } from "../../shared/paths";
+import { albumUrl, artistUrl, SHORT_KINDS, SHORT_PAGES, trackUrl, userUrl } from "../../shared/paths";
 
 export const router = new Router();
 
@@ -56,7 +56,11 @@ async function pathOf(kind: Kind, id: number) {
   return kind === "album" ? albumUrl(row.artist, row.title) : trackUrl(row.artist, row.title);
 }
 
-router.get("/api/short/:name", (c) => go(userUrl(c.params[0]!)));
+router.get("/api/short/:name", (c) => {
+  const name = c.params[0]!;
+  const page = Object.hasOwn(SHORT_PAGES, name.toLowerCase()) && SHORT_PAGES[name.toLowerCase()];
+  return page ? Response.redirect(page, 302) : go(userUrl(name));
+});
 
 router.get("/api/short/u/:code", async (c) => {
   const code = c.params[0]!;

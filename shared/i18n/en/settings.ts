@@ -121,6 +121,7 @@ export default {
   showCosmeticsHint: "Turning this off stops animated effects for everyone. Static decorations stay visible.",
   cosmeticSlots: "Cosmetic slots",
   cosmeticReplay: "Replay preview",
+  cosmeticNowScrobbling: "Now scrobbling",
   slotAccessory: "accessory",
   slotFrame: "frame",
   slotNameFx: "name fx",

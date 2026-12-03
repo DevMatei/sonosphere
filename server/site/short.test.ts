@@ -78,6 +78,13 @@ test("a username short link redirects to the profile without caching", async () 
   expect(response.headers.get("cache-control")).toBe("no-store");
 });
 
+test("the discord short link goes to the server invite", async () => {
+  const response = await request("/api/short/Discord");
+
+  expect(response.status).toBe(302);
+  expect(response.headers.get("location")).toBe("https://discord.gg/sonosphere");
+});
+
 test("a numeric user code resolves to the current username", async () => {
   state.result.user = "ada";
   const response = await request("/api/short/u/a");

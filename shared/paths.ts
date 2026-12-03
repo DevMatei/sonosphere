@@ -1,3 +1,5 @@
+import { DISCORD_INVITE } from "./discord";
+
 export const enc = (s: string) =>
   encodeURIComponent(s.replace(/[%+]/g, (c) => encodeURIComponent(c))).replace(/%20/g, "+");
 export const dec = (s: string | undefined) => {
@@ -16,6 +18,8 @@ export const scrobbleAnchor = (id: number) => `scrobble-${id}`;
 export const scrobbleUrl = (name: string, id: number) => `${userUrl(name)}/library#${scrobbleAnchor(id)}`;
 export const SHORT_KINDS = { a: "artist", r: "album", t: "track" } as const;
 export const shortUrl = (path: string) => `https://sonosp.here/${path}`;
+/** Short links that aren't usernames, so no one can sign up as them. */
+export const SHORT_PAGES: Record<string, string> = { discord: DISCORD_INVITE };
 export const shortMusicUrl = (letter: keyof typeof SHORT_KINDS, id: number) => shortUrl(`${letter}/${id.toString(36)}`);
 /** By account id, so the link follows renames and never lands on whoever takes the old name. */
 export const shortUserUrl = (id: number) => shortUrl(`u/${id.toString(36)}`);

@@ -423,7 +423,9 @@ function runEngine(canvas: HTMLCanvasElement, root: HTMLElement, cfg: Config): (
   };
 
   const labelAt = () => {
-    const el = root.querySelector<HTMLElement>(cfg.contained ? ".cos-preview-details" : ".now .np");
+    const el =
+      root.querySelector<HTMLElement>(".now .np") ??
+      (cfg.contained ? root.querySelector<HTMLElement>(".cos-preview-details") : null);
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     const cr = measure();

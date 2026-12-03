@@ -9634,11 +9634,29 @@ html[data-profile-shell="custom"] :focus-visible {
   border: 1px solid var(--line);
   background: var(--bg);
 }
-.cos-replay {
+.cos-preview-controls {
   position: absolute;
   top: 10px;
   inset-inline-end: 10px;
   z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 6px;
+}
+.cos-preview-controls [aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.cos-preview-details {
+  display: grid;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+}
+.cos-preview-details table {
+  width: min(100%, 420px);
+  margin: 0;
 }
 .cos-item-icon {
   display: inline-grid;

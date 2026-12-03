@@ -5,11 +5,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import * as lib from "../lib";
 import type { ApiError } from "../lib";
+import { PlayerProvider } from "../player";
 import type { Me } from "../../shared/auth";
 import type { CosmeticsState } from "../../shared/cosmetics";
 
 type Query = { data: CosmeticsState | null; error: ApiError | null; loading: boolean };
 let query: Query = { data: null, error: null, loading: false };
+const recent = {
+  page: 1,
+  limit: 1,
+  offset: 0,
+  items: [],
+  nowPlaying: { artist: "Burial", title: "Archangel", album: "Untrue", image: null, duration: 238 },
+};
 
 const me = {
   username: "alice",
@@ -23,7 +31,11 @@ mock.module("../lib", () => ({
   ...lib,
   api: mock(async () => ({})),
   invalidateAll: mock(),
-  useApi: () => ({ ...query, reload: () => {}, setData: () => {} }),
+  useApi: (path: string) => ({
+    ...(path.startsWith("/user/recent") ? { data: recent, error: null, loading: false } : query),
+    reload: () => {},
+    setData: () => {},
+  }),
 }));
 
 const CosmeticsSettings = (await import("./cosmetics-settings")).default;
@@ -46,7 +58,9 @@ function render() {
     renderToStaticMarkup(
       <lib.AuthContext.Provider value={{ me, setMe, refresh: mock() }}>
         <MemoryRouter>
-          <CosmeticsSettings />
+          <PlayerProvider>
+            <CosmeticsSettings />
+          </PlayerProvider>
         </MemoryRouter>
       </lib.AuthContext.Provider>
     )
@@ -58,8 +72,12 @@ test("shows the preview, slot tabs and owned accessories with swatches", () => {
   const $ = render();
   expect($("section header h2").text()).toBe("Cosmetics");
   expect($(".cos-preview").length).toBe(1);
-  expect($(".cos-preview-panel button").text()).toBe("Replay preview");
-  expect($(".cos-preview-panel button").attr("disabled")).toBeUndefined();
+  const controls = $(".cos-preview-controls button");
+  expect(controls.eq(0).text()).toBe("Now scrobbling");
+  expect(controls.eq(0).attr("aria-pressed")).toBe("false");
+  expect(controls.eq(1).text()).toBe("Replay preview");
+  expect(controls.eq(1).attr("disabled")).toBeUndefined();
+  expect($(".cos-preview .now").length).toBe(0);
   expect($(".cos-master button").text()).toBe("Show cosmetics: on");
   expect($(".cos-master button").attr("aria-pressed")).toBe("true");
 
@@ -93,9 +111,21 @@ test("an empty slot explains how to get cosmetics and preview replay is unavaila
   const $ = render();
   expect($(".cos-master button").text()).toBe("Show cosmetics: off");
   expect($(".cos-master button").attr("aria-pressed")).toBe("false");
-  expect($(".cos-preview-panel button").attr("aria-disabled")).toBe("true");
+  expect($(".cos-preview-controls button").eq(1).attr("aria-disabled")).toBe("true");
   expect($("[role=tabpanel]").text()).toBe("Ask an admin to get something for this slot.");
   expect($(".cos-item").length).toBe(0);
+});
+
+test("a scrobble effect previews the latest track as now scrobbling", () => {
+  query = {
+    data: { ...state, equipped: [{ slot: "scrobble_fx", id: "scrob.spark", options: {} }] },
+    error: null,
+    loading: false,
+  };
+  const $ = render();
+  expect($(".cos-preview-controls button").eq(0).attr("aria-pressed")).toBe("true");
+  expect($(".cos-preview .now .c-name").text()).toContain("Archangel");
+  expect($(".cos-preview .now .np").text()).toContain("Scrobbling now");
 });
 
 test("a slot with cosmetics but none equipped offers the none choice", () => {

@@ -1,11 +1,13 @@
 import { useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { COSMETIC_SLOTS, PIXEL_COSMETIC_NAMES, type CosmeticSlot, type CosmeticsState } from "../../shared/cosmetics";
+import type { UserRecent } from "../../shared/users";
 import { t, type MessageKey } from "../i18n";
-import { api, imageUrl, invalidateAll, useApi, useAuth } from "../lib";
+import { api, imageUrl, invalidateAll, qs, useApi, useAuth } from "../lib";
 import { Button } from "../kit";
 import { Async, Section, useAction } from "./base";
 import { CosmeticIcon } from "./cosmetic-icon";
 import { ImageWithFallback } from "./image";
+import { TrackList } from "./lists";
 import { COSMETIC_COLORS, CosmeticAvatar } from "./cosmetics";
 import { ProfileCosmetics } from "./profile-cosmetics";
 import { Username } from "./username";
@@ -41,6 +43,8 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
   const act = useAction();
   const [slot, setSlot] = useState<CosmeticSlot>("accessory");
   const [replay, setReplay] = useState(0);
+  const [scrobbling, setScrobbling] = useState<boolean | null>(null);
+  const recent = useApi<UserRecent>(`/user/recent${qs({ name: me!.username, limit: 1 })}`);
   const [local, setLocal] = useState<View | null>(null);
   useEffect(() => setLocal(null), [d]);
   const view: View = local ?? {
@@ -78,7 +82,8 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
 
   const owned = d.owned.filter((c) => c.slot === slot);
   const current = view.equipped.find((e) => e.slot === slot);
-  const nowPlaying = view.equipped.some((item) => item.slot === "scrobble_fx");
+  const nowPlaying = scrobbling ?? view.equipped.some((item) => item.slot === "scrobble_fx");
+  const latest = recent.data && !("hidden" in recent.data) ? (recent.data.nowPlaying ?? recent.data.items[0]) : null;
 
   return (
     <div className="cos-settings">
@@ -92,19 +97,32 @@ function Editor({ d, reload }: { d: CosmeticsState; reload: () => unknown }) {
             appearance={appearance}
             nowPlaying={nowPlaying}
           />
-          <div className="hero-name cos-preview-details">
-            <Username user={{ ...me!, cosmetics: view.equipped }} font={me?.usernameFont ?? "default"} />
+          <div className="cos-preview-details">
+            <div className="hero-name">
+              <Username user={{ ...me!, cosmetics: view.equipped }} font={me?.usernameFont ?? "default"} />
+            </div>
+            {nowPlaying && latest && <TrackList items={[]} nowPlaying={latest} time compact />}
           </div>
           <ProfileCosmetics user={appearance} contained nowPlaying={nowPlaying} />
         </div>
-        <Button
-          type="button"
-          kind="btn ghost small cos-replay"
-          disabled={!view.showCosmetics || !view.equipped.length}
-          onClick={() => setReplay((value) => value + 1)}
-        >
-          {t("settings.cosmeticReplay")}
-        </Button>
+        <div className="cos-preview-controls">
+          <Button
+            type="button"
+            kind="btn ghost small"
+            aria-pressed={nowPlaying}
+            onClick={() => setScrobbling(!nowPlaying)}
+          >
+            {t("settings.cosmeticNowScrobbling")}
+          </Button>
+          <Button
+            type="button"
+            kind="btn ghost small"
+            disabled={!view.showCosmetics || !view.equipped.length}
+            onClick={() => setReplay((value) => value + 1)}
+          >
+            {t("settings.cosmeticReplay")}
+          </Button>
+        </div>
       </div>
 
       <div className="cos-master">

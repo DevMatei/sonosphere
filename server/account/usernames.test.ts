@@ -186,6 +186,12 @@ test("username availability checks current names and unexpired reservations", as
   expect(await usernames.usernameUnavailable("taken")).toBe(true);
 });
 
+test("reserved names can't be taken as usernames", async () => {
+  expect(await usernames.usernameUnavailable("Discord")).toBe(true);
+  expect(await usernames.usernameUnavailable("Staff")).toBe(true);
+  expect(state.queries).toEqual([]);
+});
+
 test("availability can ignore the account's own name", async () => {
   await usernames.usernameUnavailable("member", tx as never, 100, 7);
   expect(state.queries[0]!.sql).toContain("<>");
