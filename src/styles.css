@@ -8991,7 +8991,7 @@ html[data-profile-shell="custom"] :focus-visible {
 .cos-avatar[data-now-playing="on"]:not(:has(.cos-frame))::before {
   content: "";
   position: absolute;
-  z-index: 2;
+  z-index: -1;
   inset: calc(var(--cos-ring) * -1.6);
   border-radius: 50%;
   background: conic-gradient(var(--accent), var(--link), var(--accent));
