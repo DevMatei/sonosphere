@@ -73,7 +73,7 @@ import { PlayerProvider } from "./player";
 import { Art, Empty, Logo } from "./ui/base";
 import { NotFound } from "./pages/notfound";
 import { Private } from "./pages/private";
-import { ImpersonationBanner, SiteBanner, VerifyBanner } from "./banner";
+import { ImpersonationBanner, OrbitBanner, SiteBanner, VerifyBanner } from "./banner";
 
 const log = logger("main");
 let sessionRefreshFailed = false;
@@ -127,6 +127,7 @@ const modules = {
   developers: translatedPage(() => import("./pages/developers"), "dev"),
   guidelines: () => import("./pages/guidelines"),
   admin: translatedPage(() => import("./admin/index"), "music", "events", "messages", "settings"),
+  orbit: translatedPage(() => import("./pages/orbit/index"), "user"),
 };
 
 const Home = lazy(() => modules.home().then((m) => ({ default: m.Home })));
@@ -165,6 +166,7 @@ const PrivacyPolicy = lazy(modules.privacy);
 const Help = lazy(() => modules.help().then((m) => ({ default: m.Help })));
 const Developers = lazy(() => modules.developers().then((m) => ({ default: m.Developers })));
 const Guidelines = lazy(modules.guidelines);
+const FullOrbit = lazy(() => modules.orbit().then((m) => ({ default: m.FullOrbit })));
 
 const loadAccountMenu = () => import("./ui/account-menu");
 const warmAccountMenu = () => void loadAccountMenu();
@@ -609,6 +611,7 @@ function routeEntryFor(pathname: string) {
   if (p[0] === "charts" && p[1] === "maker") return "music/chart-maker";
   if (p[0] === "events" && p[1] === "add") return "event-add";
   if (p[0] === "event" && p[1] && p[2] === "edit") return "event-edit";
+  if (p[0] === "user" && p[2] === "full-orbit") return "orbit";
   if (p[0] === "music" && p[1]) {
     if (p[2] === "_" && p[3]) return "music/track";
     return p[2] && !p[2].startsWith("+") ? "music/album" : "music/artist";
@@ -652,6 +655,7 @@ function chunkFor(pathname: string) {
     help: modules.help,
     developers: modules.developers,
     guidelines: modules.guidelines,
+    orbit: modules.orbit,
   };
   return entry ? routes[entry] : undefined;
 }
@@ -685,6 +689,13 @@ function userTabApi(p: string[], sp: URLSearchParams, name: string): string[] {
   const page = Number(sp.get("page")) || 1;
   const period = sp.get("period");
   switch (p[2]) {
+    case "full-orbit": {
+      const offset = p[3] ? new Date().getFullYear() - Number(p[3]) : 0;
+      return [
+        `/user/report${qs({ name, type: "year", offset, ...clock() })}`,
+        `/user/stats${qs({ name, offset, ...clock() })}`,
+      ];
+    }
     case "library": {
       if (p[3] === "music" || sp.get("from") || sp.get("to")) return [];
       const params = { name, page, limit: 50, period: period || "overall" };
@@ -807,6 +818,8 @@ const pages = createRoutesFromElements(
     ).map((tab) => (
       <Route key={tab} path={`/user/:name/${tab}`} element={U(tab)} />
     ))}
+    <Route path="/user/:name/full-orbit" element={<FullOrbit />} />
+    <Route path="/user/:name/full-orbit/:year" element={<FullOrbit />} />
     <Route path="/user/:name/wall" element={U("shoutbox")} />
     <Route path="/user/:name/earworms" element={U("obsessions")} />
     <Route path="/user/:name/soundalikes" element={U("neighbours")} />
@@ -1061,6 +1074,12 @@ function Routed() {
 
 const boot = (window as { __ME?: ShellSession }).__ME;
 
+// Full Orbit is a full-screen page with its own top bar.
+function SiteChrome({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return routeEntryFor(pathname) === "orbit" ? null : children;
+}
+
 function App() {
   const [me, setMeRaw] = useState<Me | null | undefined>(boot?.user === null ? null : undefined);
   const ready = me !== undefined;
@@ -1175,14 +1194,19 @@ function App() {
             <PlayerProvider>
               <ScrollTop />
               <LookAhead />
-              <Header />
-              <HeaderAnnouncement />
-              <ImpersonationBanner />
-              <VerifyBanner />
+              <SiteChrome>
+                <Header />
+                <HeaderAnnouncement />
+                <ImpersonationBanner />
+                <VerifyBanner />
+                <OrbitBanner />
+              </SiteChrome>
               <main>
                 <Routed />
               </main>
-              <Footer />
+              <SiteChrome>
+                <Footer />
+              </SiteChrome>
               <Hud />
             </PlayerProvider>
           </BrowserRouter>

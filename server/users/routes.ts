@@ -1,11 +1,12 @@
 import { requireAlbum, requireArtist, requireTag } from "../catalog/service";
-import { zoneFrom } from "../time";
+import { midnight, zoneFrom } from "../time";
 import { confirmed, need } from "../guards";
 import { bad, fail, int, missing, oneOf, paging, Router } from "../http";
 import { coarse, FOREVER, range } from "../listening/period";
 import * as listening from "../listening/repo";
 import { blasts, milestones, report, stats } from "../listening/service";
 import { compareReports } from "../listening/comparison";
+import { orbitExtras } from "../listening/orbit";
 import { notifiedSince, notify } from "../notifications/repo";
 import { neighbours } from "../recommend/service";
 import { followingListeningChanged } from "../realtime";
@@ -33,6 +34,7 @@ import type {
   UserTags,
   UserTop,
 } from "../../shared/users";
+import type { OrbitExtras } from "../../shared/orbit";
 import { limit } from "../trust/service";
 import { clean, now } from "../util";
 import { wantCovers } from "../metadata/wanted";
@@ -182,6 +184,17 @@ router.get<ListeningStats>("/api/user/stats", async (c) => {
   if (!canSee(u, c.user)) return fail(403, PRIVATE);
   const offset = Math.max(0, Math.min(100, Number(c.q.get("offset")) || 0));
   return stats(u.id, offset, zoneFrom(c.q), c.user?.id);
+});
+
+router.get<OrbitExtras>("/api/user/orbit-extras", async (c) => {
+  const u = await requireVisibleUser(c.q.get("name"), c.user);
+  if (!canSee(u, c.user)) return fail(403, PRIVATE);
+  const year = Number(c.q.get("year"));
+  if (!Number.isInteger(year) || year < 2000 || year > new Date().getUTCFullYear()) bad("invalidNumber");
+  const z = zoneFrom(c.q);
+  const scope = { userId: u.id, from: midnight(z, year, 0, 1), to: midnight(z, year + 1, 0, 1) };
+  const [top] = await listening.topArtistsWithoutTotal(scope, 1);
+  return orbitExtras(u.id, scope.from, scope.to, top?.id ?? null, canSeeCharts(u, c.user));
 });
 
 router.get<ReportComparison>("/api/user/report-comparison", async (c) => {
