@@ -511,6 +511,14 @@ export async function similarFor(artistIds: number[]) {
     FROM ${similarArtists} WHERE ${similarArtists.similarId} IN (${idList(artistIds)})`);
 }
 
+export async function similarAmong(artistIds: number[]) {
+  if (!artistIds.length) return [];
+  return rowsOf<{ from: number; id: number; score: number }>(sql`
+    SELECT ${similarArtists.artistId} AS "from", ${similarArtists.similarId} AS id, ${similarArtists.score} AS score
+    FROM ${similarArtists}
+    WHERE ${similarArtists.artistId} IN (${idList(artistIds)}) AND ${similarArtists.similarId} IN (${idList(artistIds)})`);
+}
+
 export async function artistCards(ids: number[]) {
   if (!ids.length) return [];
   return rowsOf<{ id: number; name: string; image: string | null; listeners: number }>(sql`

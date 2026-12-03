@@ -124,6 +124,16 @@ test("similarIds reads matches stored in either direction", async () => {
   expect(query!.params).toEqual([5, 5, 6]);
 });
 
+test("similarAmong keeps only pairs inside the given artists", async () => {
+  state.rows = [[{ from: 1, id: 2, score: 0.5 }]];
+
+  expect(await repo.similarAmong([1, 2])).toEqual([{ from: 1, id: 2, score: 0.5 }]);
+
+  const [query] = state.queries;
+  expect(query!.sql).not.toContain("UNION");
+  expect(query!.params).toEqual([1, 2, 1, 2]);
+});
+
 test("similarFor reads both directions without repeating a pair", async () => {
   state.rows = [[{ from: 1, id: 2, score: 0.5 }]];
 

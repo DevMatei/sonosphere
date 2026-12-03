@@ -67,6 +67,7 @@ spyOn(repo, "topLibraryArtists").mockImplementation(async () => state.library);
 spyOn(repo, "recentWeights").mockImplementation(async () => state.recent);
 spyOn(repo, "knownArtists").mockImplementation(async () => state.known);
 spyOn(repo, "similarFor").mockImplementation(async (ids) => (ids.includes(1) ? [{ from: 1, id: 2, score: 1 }] : []));
+spyOn(repo, "similarAmong").mockImplementation(async () => []);
 spyOn(repo, "neighbourArtists").mockImplementation(async () => state.neighbours);
 spyOn(repo, "neighbourCount").mockImplementation(async () => state.neighbourCount);
 spyOn(repo, "artistCards").mockImplementation(async (ids) =>

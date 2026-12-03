@@ -319,7 +319,7 @@ async function rankFresh(userId: number, limit: number, fb: Feedback): Promise<R
   }
   const pool = [...blend.entries()].sort((a, b) => b[1].score - a[1].score || a[0] - b[0]).slice(0, POOL);
   const poolIds = pool.map(([id]) => id);
-  const [cardRows, poolSimilar] = await Promise.all([repo.artistCards(poolIds), repo.similarFor(poolIds)]);
+  const [cardRows, poolSimilar] = await Promise.all([repo.artistCards(poolIds), repo.similarAmong(poolIds)]);
   const cards = new Map(cardRows.map((c) => [c.id, c]));
   const rel = new Map(
     pool
