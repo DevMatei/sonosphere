@@ -125,6 +125,7 @@ export default {
   notifyMessage: "{actor} sent you a message.",
   openConversation: "Open conversation",
   notifyEventChange: "{title} was updated.",
+  notifyNewRelease: "{artist} released {title}.",
   notifyEventCancelled: "{title} was cancelled.",
   eventScheduleChange: "Date and time: {before} to {after}.",
   eventLocationChange: "Location: {before} to {after}.",

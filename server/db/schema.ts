@@ -392,6 +392,8 @@ export const artists = pgTable(
     spAt: integer("sp_at"),
     // Wikidata is asked again after a month: photos get added there
     wdAt: integer("wd_at"),
+    // the release radar refreshes the discography of artists people listen to, so new albums show up
+    discogAt: integer("discog_at"),
   },
   (t) => [
     index("artists_name_trgm").using("gin", t.nameNorm.op("gin_trgm_ops")),
@@ -451,6 +453,8 @@ export const albums = pgTable(
     coverAt: integer("cover_at"),
     spAt: integer("sp_at"),
     lfAt: integer("lf_at"),
+    // when the artist's fans were told it came out
+    announcedAt: integer("announced_at"),
   },
   (t) => [
     unique().on(t.artistId, t.titleNorm),
@@ -459,6 +463,7 @@ export const albums = pgTable(
     index("albums_artist_release_date")
       .on(t.artistId, t.releaseDate.desc(), t.id.desc())
       .where(sql`${t.releaseDate} is not null`),
+    index("albums_release_date").on(t.releaseDate).where(sql`${t.releaseDate} is not null`),
     index("albums_spotify_due")
       .on(t.id)
       .where(sql`${t.imageId} IS NULL AND ${t.spAt} IS NULL

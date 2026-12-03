@@ -121,12 +121,13 @@ export function RemoveScrobbles({
   );
 }
 
-export type HomeTab = "home" | "artists" | "albums" | "tracks" | "events" | "dismissed";
+export type HomeTab = "home" | "artists" | "albums" | "releases" | "tracks" | "events" | "dismissed";
 
 const homeTabs = (): [HomeTab, string, string][] => [
   ["home", t("music.allRecommendations"), "/"],
   ["artists", t("music.artists"), "/recommended"],
   ["albums", t("music.albums"), "/recommended?show=albums"],
+  ["releases", t("music.newReleases"), "/recommended?show=releases"],
   ["tracks", t("music.tracks"), "/recommended?show=tracks"],
   ["events", t("music.events"), "/recommended?show=events"],
   ["dismissed", t("music.dismissedRecommendations"), "/recommended?show=dismissed"],

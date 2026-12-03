@@ -7,10 +7,11 @@ import { Dismiss, RecCard, TrackList, recommendationReasonText, type TrackRow } 
 import { PlayButton, StationButton } from "../player";
 import { HomeTabs, ImportPrompt, type HomeTab } from "./music/shared";
 import { DismissedRecommendations } from "./dismissed-recommendations";
+import { NewReleases } from "./new-releases";
 import type { Recommended as RecommendedData } from "../../shared/home";
 import type { RecommendedTrack } from "../../shared/recommend";
 
-type RecTab = Exclude<HomeTab, "home" | "dismissed">;
+type RecTab = Exclude<HomeTab, "home" | "dismissed" | "releases">;
 
 const RECOMMENDED_TITLES: Record<RecTab, () => string> = {
   artists: () => t("music.recommendedArtists"),
@@ -82,6 +83,7 @@ function RecommendedPicks({ at }: { at: RecTab }) {
 export function Recommended() {
   const show = useSearchParams()[0].get("show");
   if (show === "dismissed") return <DismissedRecommendations />;
+  if (show === "releases") return <NewReleases />;
   const at = show === "tracks" || show === "albums" || show === "events" ? show : "artists";
   return <RecommendedPicks at={at} />;
 }

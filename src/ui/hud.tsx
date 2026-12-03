@@ -9,6 +9,7 @@ import { ScrobbleReceiptItem, useScrobbleReceipts } from "./scrobble-receipt";
 import { Username } from "./username";
 import type { DmUser } from "../../shared/dm";
 import { EVENT_CHANGE } from "../../shared/event-notifications";
+import { NEW_RELEASE } from "../../shared/releases";
 
 type Toast = { id: string; user: { username: string; image: string | null } | null; to?: string; body: ReactNode };
 
@@ -44,7 +45,8 @@ export function Hud() {
     if (!me?.notifyPopups) return;
     if (e.t === "notification") {
       const n = e.notification;
-      if (pathname === "/inbox" || n.type === "message" || (!n.actor.username && n.type !== EVENT_CHANGE)) return;
+      const system = n.type === EVENT_CHANGE || n.type === NEW_RELEASE;
+      if (pathname === "/inbox" || n.type === "message" || (!n.actor.username && !system)) return;
       add({
         id: `n${n.id}`,
         user: n.actor.username ? { username: n.actor.username, image: n.actor.image } : null,

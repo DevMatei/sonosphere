@@ -19,6 +19,7 @@ import { syncCorrections } from "./corrections/service";
 import { drainLeases, exclusive } from "./kv";
 import { drainImageDeletes, sweepUnused } from "./images/repo";
 import { warmStandings } from "./home/repo";
+import { radar } from "./releases/service";
 import { startDm } from "./dm/routes";
 import { dropExpiredNowPlaying, ensureTallies, verifyTallies } from "./listening/repo";
 import { pruneScrobbleReceipts } from "./listening/receipts";
@@ -207,6 +208,7 @@ const housekeeping = [
   { name: "discord-roles", every: 24 * 60 * 60_000, budget: 15 * 60_000, run: syncRoles },
   { name: "invite-cosmetics", every: 6 * 60 * 60_000, budget: 5 * 60_000, run: syncInviteCosmetics },
   { name: "leaderboards", every: 5 * 60_000, budget: 60_000, run: warmStandings },
+  { name: "release-radar", every: 60 * 60_000, budget: 10 * 60_000, run: radar },
   {
     name: "tallies",
     every: 24 * 60 * 60_000,
