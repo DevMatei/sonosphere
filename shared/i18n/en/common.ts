@@ -202,7 +202,7 @@ export default {
   reset: "Reset",
   imageTooLarge: "This image is too large. Choose one under 40 megapixels.",
   pictureOpenFailed: "This picture couldn't be opened. Try a PNG, JPEG or WebP image.",
-  imageUnder8: "Choose an image smaller than 8 MB.",
+  imageExceedsUploadLimit: "Choose an image no larger than {max} MB.",
   picturePrepareFailed: "Your browser couldn't prepare the picture.",
   pictureExportFailed: "Couldn't export this picture.",
 
@@ -251,7 +251,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Upload image",
   mdUploading: "Uploading image…",
-  mdImagesUnder8: "Images must be under 8 MB",
   mdNoRoom: "There isn't enough room in this post for another image.",
   mdUploadFailed: "Image upload failed. Try again.",
   mdExternalImage: "External image",

@@ -9,6 +9,7 @@ import { ImageCropper } from "../../ui/image-cropper";
 import { YourInvites } from "../invites";
 import type { InviteMine } from "../../../shared/invites";
 import { api, imageUrl, invalidateAll, invalidateProfile, mergeProfile, useApi, useAuth, type Ok } from "../../lib";
+import { contributionLimit } from "../../../shared/access";
 import type { ProfileSaved } from "../../../shared/account";
 import type { ImageSaved } from "../../../shared/images";
 import { t } from "../../i18n";
@@ -28,6 +29,7 @@ export function InviteSettings() {
 
 export function ProfileSettings() {
   const { me, setMe, refresh } = useAuth();
+  const maxMb = contributionLimit(me ?? {}, "imageUploadMb");
   const act = useAction();
   const img = useAction();
   const [crop, setCrop] = useState<File | null>(null);
@@ -72,6 +74,7 @@ export function ProfileSettings() {
       {crop && (
         <ImageCropper
           file={crop}
+          maxMb={maxMb}
           kind="avatar"
           onClose={() => setCrop(null)}
           onSave={async (image) => {
@@ -104,7 +107,7 @@ export function ProfileSettings() {
                 </button>
               )}
             </div>
-            <p className="muted small">{t("settings.avatarFormats")}</p>
+            <p className="muted small">{t("settings.avatarFormatsWithUploadLimit", { max: maxMb })}</p>
             {img.note}
           </div>
         </div>
@@ -159,7 +162,7 @@ export function ProfileSettings() {
                 imageUpload="about"
               />
             )}
-            <p className="muted small">{t("settings.aboutHint")}</p>
+            <p className="muted small">{t("settings.aboutHintWithUploadLimit", { max: maxMb })}</p>
             <p className="muted small">{t("settings.aboutTypographyHint")}</p>
           </div>
           <ProfileLinksEditor links={f.links} onChange={(links) => setF({ ...f, links })} />
@@ -175,6 +178,7 @@ export function ProfileSettings() {
 
 function BannerSettings() {
   const { me, refresh } = useAuth();
+  const maxMb = contributionLimit(me ?? {}, "imageUploadMb");
   const act = useAction();
   const file = useRef<HTMLInputElement>(null);
   const [crop, setCrop] = useState<File | null>(null);
@@ -198,6 +202,7 @@ function BannerSettings() {
       {crop && (
         <ImageCropper
           file={crop}
+          maxMb={maxMb}
           kind="banner"
           onClose={() => setCrop(null)}
           onSave={async (image) => {
@@ -235,7 +240,7 @@ function BannerSettings() {
             </button>
           )}
         </div>
-        <p className="muted small">{t("settings.bannerHint")}</p>
+        <p className="muted small">{t("settings.bannerHintWithUploadLimit", { max: maxMb })}</p>
         {act.note}
       </div>
     </Section>

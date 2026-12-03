@@ -1,4 +1,11 @@
-import { contributionLimit, PERMISSIONS, resolveAccess, type Access, type RoleImpact } from "../../shared/access";
+import {
+  contributionLimit,
+  CONTRIBUTION_LIMIT_KEYS,
+  PERMISSIONS,
+  resolveAccess,
+  type Access,
+  type RoleImpact,
+} from "../../shared/access";
 import type { Conn } from "../db/client";
 import { db } from "../db/client";
 import { sql } from "drizzle-orm";
@@ -29,8 +36,7 @@ export async function roleImpact(
   if (
     !added.length &&
     !removed.length &&
-    oldRole.limits?.tagLimit === newRole.limits?.tagLimit &&
-    oldRole.limits?.imageLimit === newRole.limits?.imageLimit
+    CONTRIBUTION_LIMIT_KEYS.every((key) => oldRole.limits?.[key] === newRole.limits?.[key])
   )
     return impact;
 
@@ -42,8 +48,9 @@ export async function roleImpact(
     if (
       oldAccess.permissions.length !== newAccess.permissions.length ||
       oldAccess.permissions.some((p) => !newAccess.permissions.includes(p)) ||
-      contributionLimit({ access: oldAccess }, "tagLimit") !== contributionLimit({ access: newAccess }, "tagLimit") ||
-      contributionLimit({ access: oldAccess }, "imageLimit") !== contributionLimit({ access: newAccess }, "imageLimit")
+      CONTRIBUTION_LIMIT_KEYS.some(
+        (key) => contributionLimit({ access: oldAccess }, key) !== contributionLimit({ access: newAccess }, key)
+      )
     ) {
       impact.affectedUsers += count;
     }
@@ -60,7 +67,7 @@ export async function accessFor(userId: number, conn?: Conn): Promise<Access> {
         FROM access_user_permissions WHERE user_id = ${userId}), '[]') AS overrides,
       COALESCE((SELECT json_agg(json_build_object(
         'id', r.id, 'name', r.name, 'system', r.system,
-        'tagLimit', r.tag_limit, 'imageLimit', r.image_limit,
+        'tagLimit', r.tag_limit, 'imageLimit', r.image_limit, 'imageUploadMb', r.image_upload_mb,
         'permissions', COALESCE((SELECT json_agg(permission) FROM access_role_permissions WHERE role_id = r.id), '[]'),
         'inherits', COALESCE((SELECT json_agg(parent_id) FROM access_role_parents WHERE role_id = r.id), '[]')
       )) FROM access_roles r), '[]') AS roles

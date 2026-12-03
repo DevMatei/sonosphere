@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import { type Conn, db, retrySql, transact } from "../db/client";
 import { images, userImageStorage, users } from "../db/schema";
 import { contentEtag } from "../etag";
@@ -163,6 +163,11 @@ export async function bytesBy(userId: number): Promise<number> {
     db.select({ used: userImageStorage.used }).from(userImageStorage).where(eq(userImageStorage.userId, userId))
   );
   return row?.used ?? 0;
+}
+
+export async function imageCountBy(userId: number): Promise<number> {
+  const [row] = await db.select({ total: count() }).from(images).where(eq(images.uploaderId, userId));
+  return row?.total ?? 0;
 }
 
 export async function setUserImage(userId: number, imageId: string | null): Promise<void> {

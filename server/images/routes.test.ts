@@ -181,6 +181,7 @@ mock.module("./repo", () => ({
   },
   fileOf: (key: string, variant: "large" | "small") => (variant === "small" ? `${key}-s.webp` : `${key}.webp`),
   bytesBy: async () => state.used,
+  imageCountBy: async () => (state.used ? 4 : 0),
   stageImage: async (image: unknown) => {
     state.events.push("stage");
     state.staged.push(image);
@@ -527,14 +528,49 @@ test("an empty or oversized upload is refused before conversion", async () => {
   expect(state.committed).toEqual([]);
 });
 
+test("a role can raise the file size cap without raising the storage quota", async () => {
+  state.user = {
+    ...member,
+    access: {
+      owner: false,
+      roles: [],
+      permissions: ["images.upload", "images.largerUpload"],
+      limits: { imageUploadMb: 12 },
+    },
+  };
+  const withinLimit = await request("/api/image?type=user", "POST", bytes("picture"), {
+    "content-length": "10000000",
+  });
+  expect(withinLimit.status).toBe(200);
+
+  const overLimit = await request("/api/image?type=user", "POST", bytes("picture"), {
+    "content-length": "12000001",
+  });
+  expect(overLimit.status).toBe(400);
+  expect(await overLimit.json()).toEqual({ error: "This image exceeds your 12 MB upload limit." });
+
+  state.used = 100;
+  const full = await request("/api/image?type=user", "POST", bytes("picture"));
+  expect(full.status).toBe(403);
+});
+
 test("the per-user quota is checked before reading and after conversion", async () => {
   state.used = 100;
-  expect((await request("/api/image?type=user", "POST", bytes("picture"))).status).toBe(403);
+  const full = await request("/api/image?type=user", "POST", bytes("picture"));
+  expect(full.status).toBe(403);
+  expect(await full.json()).toEqual({
+    error: "Picture storage is full: 100 bytes used of 100 bytes. Space left: 0 bytes. Pictures stored: 4.",
+  });
   expect(state.committed).toEqual([]);
 
   state.used = 0;
   state.converted = { width: 1, height: 1, large: new Uint8Array(60), small: new Uint8Array(60) };
-  expect((await request("/api/image?type=user", "POST", bytes("picture"))).status).toBe(403);
+  const oversized = await request("/api/image?type=user", "POST", bytes("picture"));
+  expect(oversized.status).toBe(403);
+  expect(await oversized.json()).toEqual({
+    error:
+      "This picture needs 120 bytes after processing, but you have 100 bytes left. Storage used: 0 bytes of 100 bytes. Pictures stored: 0.",
+  });
   expect(state.committed).toEqual([]);
 });
 

@@ -123,7 +123,7 @@ const secured = <T extends Record<string, unknown>>(routes: T): T =>
     Object.entries(routes).map(([path, h]) => [path, typeof h === "function" ? withHeaders(h as RouteFn) : h])
   ) as T;
 
-// Above the largest real upload: pictures stop at 8 MB.
+// Keep this above the largest configurable picture upload (32 MB).
 const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
 const checkReadiness = () => readiness(() => pg`SELECT 1`);
 

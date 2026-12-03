@@ -1,5 +1,6 @@
 export default {
   invalidContributionLimit: "Enter a whole number between {min} and {max} for the hourly limit.",
+  invalidImageUploadLimit: "Enter a whole number between {min} and {max} MB for the maximum image file size.",
   invalidComparisonDates: "Choose valid date ranges ending today or earlier.",
   invalidMessageSearch: "Invalid message search.",
   permissionDenied: "You do not have permission to do this.",
@@ -208,7 +209,7 @@ export default {
   invalidJsonBody: "Invalid JSON body",
   payloadTooLarge: "Request body is too large",
   uploadPngJpegWebpGif: "Upload a PNG, JPEG, WebP or GIF image",
-  imagesMustUnder8Mb: "Images must be under 8 MB",
+  imageExceedsUploadLimit: "This image exceeds your {max} MB upload limit.",
   tooManyUploadsWaitWhile: "Too many uploads. Wait a while and try again.",
   pictureUploadsPausedNow: "Picture uploads are paused for now.",
   emptyUpload: "Empty upload",
@@ -374,7 +375,10 @@ export default {
   pictureProcessingFailed: "The picture could not be processed. Try again.",
   imageTooManyPixels: "That image is too large. Use one under 40 megapixels.",
   fileNotAnImage: "That file could not be read as an image",
-  pictureSpaceFull: "You have used all the space for your pictures.",
+  pictureStorageFull:
+    "Picture storage is full: {used} used of {limit}. Space left: {remaining}. Pictures stored: {count}.",
+  pictureStorageWouldExceedLimit:
+    "This picture needs {incoming} after processing, but you have {remaining} left. Storage used: {used} of {limit}. Pictures stored: {count}.",
   tsNotPositiveInteger: "{name} should be a positive integer",
   cannotFindUser: "Cannot find user: {name}",
   tooManyListensForType: "JSON document contains more than one listen for {type}.",

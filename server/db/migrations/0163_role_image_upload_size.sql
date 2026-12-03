@@ -1,0 +1,1 @@
+ALTER TABLE "access_roles" ADD COLUMN "image_upload_mb" integer;

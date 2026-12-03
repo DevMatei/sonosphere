@@ -2,6 +2,7 @@ import { requireItem } from "../catalog/service";
 import { contentEtag, notModified, revalidate } from "../etag";
 import { adminOnly, confirmed, need, poster } from "../guards";
 import { bad, fail, ipOf, limit, limitWindows, missing, readCapped, Router, type Ctx } from "../http";
+import { requestLocale } from "../i18n";
 
 import { exclusive, getJson, hits, setJson } from "../kv";
 import { store } from "../storage";
@@ -17,10 +18,31 @@ import { contributionLimit, CONTRIBUTION_LIMITS } from "../../shared/access";
 
 export const router = new Router();
 
-const MAX_BYTES = 8_000_000;
 const IMMUTABLE = { "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" };
 
 type Pending = { kind: "gif"; data: Uint8Array } | { kind: "image"; staged: repo.StagedImage };
+
+async function checkPictureSpace(c: Ctx, userId: number, used: number, incoming?: number): Promise<void> {
+  const limit = caps.userBytes;
+  if (incoming === undefined ? used < limit : used + incoming <= limit) return;
+
+  const locale = requestLocale(c.req);
+  const size = (bytes: number) => {
+    const unit = bytes >= 1_000_000 ? "megabyte" : bytes >= 1_000 ? "kilobyte" : "byte";
+    const divisor = unit === "megabyte" ? 1_000_000 : unit === "kilobyte" ? 1_000 : 1;
+    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long", maximumFractionDigits: 2 }).format(
+      bytes / divisor
+    );
+  };
+  const params = {
+    used: size(used),
+    limit: size(limit),
+    remaining: size(Math.max(0, limit - used)),
+    count: await repo.imageCountBy(userId),
+  };
+  if (incoming === undefined) return fail(403, "pictureStorageFull", params);
+  fail(403, "pictureStorageWouldExceedLimit", { ...params, incoming: size(incoming) });
+}
 
 async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<string> {
   const hourly = contributionLimit(c.user ?? {}, "imageLimit");
@@ -41,11 +63,11 @@ async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<
       message: "tooManyUploadsWaitWhile",
     }
   );
-  const full = "pictureSpaceFull";
   const used = await repo.bytesBy(userId);
-  if (used >= caps.userBytes) fail(403, full);
-  const data = await readCapped(c.req, MAX_BYTES);
-  if (!data) return bad("imagesMustUnder8Mb");
+  await checkPictureSpace(c, userId, used);
+  const maxMb = contributionLimit(c.user ?? {}, "imageUploadMb");
+  const data = await readCapped(c.req, maxMb * 1_000_000);
+  if (!data) return bad("imageExceedsUploadLimit", { max: maxMb });
   if (!data.length) bad("emptyUpload");
   let pending: Pending;
   if (preserveGif && sniff(data) === "gif") {
@@ -56,11 +78,11 @@ async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<
     } catch {
       return bad("gifCouldNotRead");
     }
-    if (used + stripped.length > caps.userBytes) fail(403, full);
+    await checkPictureSpace(c, userId, used, stripped.length);
     pending = { kind: "gif", data: stripped };
   } else {
     const img = await convert(data);
-    if (used + img.large.length + img.small.length > caps.userBytes) fail(403, full);
+    await checkPictureSpace(c, userId, used, img.large.length + img.small.length);
     pending = { kind: "image", staged: await repo.stageImage(img) };
   }
 
@@ -68,11 +90,9 @@ async function storeImage(c: Ctx, userId: number, preserveGif = false): Promise<
     // Only the quota recheck and row insert wait for the user's other upload.
     const image = await exclusive(`upload-lock:${userId}`, 60_000, async () => {
       const current = await repo.bytesBy(userId);
-      if (pending.kind === "gif") {
-        if (current + pending.data.length > caps.userBytes) fail(403, full);
-        return repo.saveGif(pending.data, userId);
-      }
-      if (current + pending.staged.size > caps.userBytes) fail(403, full);
+      const size = pending.kind === "gif" ? pending.data.length : pending.staged.size;
+      await checkPictureSpace(c, userId, current, size);
+      if (pending.kind === "gif") return repo.saveGif(pending.data, userId);
       return repo.commitImage(pending.staged, userId);
     });
     return image ?? fail(429, "tooManyUploadsWaitWhile");

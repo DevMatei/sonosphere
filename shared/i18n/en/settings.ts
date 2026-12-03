@@ -59,7 +59,7 @@ export default {
   changeAvatar: "Change avatar",
   changePicture: "Change picture",
   uploadPicture: "Upload picture",
-  avatarFormats: "PNG, JPEG, WebP or GIF (max 8 MB).",
+  avatarFormatsWithUploadLimit: "PNG, JPEG, WebP or GIF (max {max} MB).",
   profile: "Profile",
   useProfileTheme: "Use my profile colors site-wide",
   displayName: "Display name",
@@ -71,8 +71,8 @@ export default {
   preview: "Preview",
   aboutTypographyHint:
     "Use [align=left], [align=center], or [align=right] to align text, and [font=Honeb] to change its font. These apply until [reset] or the end of the line. You can also use #[align=right] for a heading.",
-  aboutHint:
-    "Upload images with the image button (PNG, JPEG, WebP or GIF, max 8 MB). Headings, lists, and links are supported.",
+  aboutHintWithUploadLimit:
+    "Upload images with the image button (PNG, JPEG, WebP or GIF, max {max} MB). Headings, lists, and links are supported.",
   saveProfile: "Save profile",
   banner: "Banner",
   bannerRemoved: "Banner removed.",
@@ -82,8 +82,8 @@ export default {
   changeBanner: "Change banner",
   uploadBanner: "Upload banner",
   removeBanner: "Remove banner",
-  bannerHint:
-    "PNG, JPEG, WebP or GIF (max 8 MB). A wide image works best, around 1200 × 300 pixels. Banners are cropped to fit.",
+  bannerHintWithUploadLimit:
+    "PNG, JPEG, WebP or GIF (max {max} MB). A wide image works best, around 1200 × 300 pixels. Banners are cropped to fit.",
   appearance: "Appearance",
   theme: "Theme",
   themeLight: "Light",

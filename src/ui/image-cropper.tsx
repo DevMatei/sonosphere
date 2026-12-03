@@ -8,11 +8,13 @@ const center: Point = { x: 0, y: 0 };
 
 export function ImageCropper({
   file,
+  maxMb,
   kind,
   onClose,
   onSave,
 }: {
   file: File;
+  maxMb: number;
   kind: "avatar" | "banner";
   onClose: () => void;
   onSave: (image: Blob) => Promise<void>;
@@ -83,13 +85,13 @@ export function ImageCropper({
     image.onerror = () => {
       if (active) setError(t("common.pictureOpenFailed"));
     };
-    if (file.size > 8_000_000) setError(t("common.imageUnder8"));
+    if (file.size > maxMb * 1_000_000) setError(t("common.imageExceedsUploadLimit", { max: maxMb }));
     else image.src = url;
     return () => {
       active = false;
       URL.revokeObjectURL(url);
     };
-  }, [file]);
+  }, [file, maxMb]);
 
   const width = source ? (rotation % 180 ? source.height : source.width) : 1;
   const height = source ? (rotation % 180 ? source.width : source.height) : 1;

@@ -38,6 +38,7 @@ const labels: Record<Permission, Parameters<typeof t>[0]> = {
   "tags.manage": "admin.permissionTags",
   "tags.higherLimit": "admin.permissionHigherTagLimit",
   "images.upload": "admin.permissionImages",
+  "images.largerUpload": "admin.permissionLargerImageUpload",
   "images.higherLimit": "admin.permissionHigherImageLimit",
   "listening.write": "admin.permissionListening",
 };

@@ -101,7 +101,10 @@ function roleEdit(c: Parameters<typeof manager>[0]) {
     if (value === undefined || value === null) return value;
     const { standard, max } = CONTRIBUTION_LIMITS[key];
     if (typeof value !== "number" || !Number.isInteger(value) || value < standard || value > max)
-      return bad("invalidContributionLimit", { min: standard, max });
+      return bad(key === "imageUploadMb" ? "invalidImageUploadLimit" : "invalidContributionLimit", {
+        min: standard,
+        max,
+      });
     return value;
   };
   return {
@@ -113,6 +116,7 @@ function roleEdit(c: Parameters<typeof manager>[0]) {
     badgeRequested: c.body.badgeId !== undefined,
     tagLimit: readLimit("tagLimit"),
     imageLimit: readLimit("imageLimit"),
+    imageUploadMb: readLimit("imageUploadMb"),
   };
 }
 
@@ -126,17 +130,15 @@ async function validateRoleEdit(edit: ReturnType<typeof roleEdit>, tx: Parameter
   if (inherits.some((parent) => !all.some((r) => r.id === parent))) bad("invalidAccess");
   const tagLimit = edit.tagLimit === undefined ? role.tagLimit : edit.tagLimit;
   const imageLimit = edit.imageLimit === undefined ? role.imageLimit : edit.imageLimit;
+  const imageUploadMb = edit.imageUploadMb === undefined ? role.imageUploadMb : edit.imageUploadMb;
+  const limitsMatch =
+    tagLimit === role.tagLimit && imageLimit === role.imageLimit && imageUploadMb === role.imageUploadMb;
   const badgeOnly =
-    name === role.name &&
-    tagLimit === role.tagLimit &&
-    imageLimit === role.imageLimit &&
-    sameMembers(role.permissions, grants) &&
-    sameMembers(role.inherits, inherits);
+    name === role.name && limitsMatch && sameMembers(role.permissions, grants) && sameMembers(role.inherits, inherits);
   if (badgeOnly && edit.badgeRequested) return { all, role, updated: all, updatedRole: role, badgeOnly };
   if (role.system && !actor.access?.owner) fail(403, "permissionDenied");
-  if (!actor.access?.owner && (tagLimit !== role.tagLimit || imageLimit !== role.imageLimit))
-    fail(403, "permissionDenied");
-  const updatedRole = { ...role, name, permissions: grants, inherits, tagLimit, imageLimit };
+  if (!actor.access?.owner && !limitsMatch) fail(403, "permissionDenied");
+  const updatedRole = { ...role, name, permissions: grants, inherits, tagLimit, imageLimit, imageUploadMb };
   const updated = all.map((r) => (r.id === id ? updatedRole : r));
   if (hasRoleCycle(updated)) bad("accessCycle");
   if (!actor.access?.owner) {
@@ -161,7 +163,7 @@ router.patch("/api/admin/access/roles/:id", async (c) => {
   const { actor, id, grants, inherits, name } = edit;
   await transact(async (tx) => {
     const { role, updatedRole, badgeOnly } = await validateRoleEdit(edit, tx);
-    const { tagLimit, imageLimit } = updatedRole;
+    const { tagLimit, imageLimit, imageUploadMb } = updatedRole;
     const requestedBadge = c.body.badgeId;
     const badgeId = requestedBadge === undefined ? (role.badgeId ?? null) : requestedBadge;
     if (
@@ -186,7 +188,7 @@ router.patch("/api/admin/access/roles/:id", async (c) => {
     } else {
       await tx
         .update(accessRoles)
-        .set({ name, tagLimit, imageLimit, ...(requestedBadge === undefined ? {} : { badgeId }) })
+        .set({ name, tagLimit, imageLimit, imageUploadMb, ...(requestedBadge === undefined ? {} : { badgeId }) })
         .where(eq(accessRoles.id, id));
       await tx.delete(accessRolePermissions).where(eq(accessRolePermissions.roleId, id));
       await tx.delete(accessRoleParents).where(eq(accessRoleParents.roleId, id));
@@ -200,7 +202,7 @@ router.patch("/api/admin/access/roles/:id", async (c) => {
       targetType: "role",
       targetId: id,
       label: name,
-      data: { before: role, after: { permissions: grants, inherits, badgeId, tagLimit, imageLimit } },
+      data: { before: role, after: { permissions: grants, inherits, badgeId, tagLimit, imageLimit, imageUploadMb } },
     });
   });
   await directoryChanged();

@@ -7,7 +7,9 @@ const file = (name: string, type: string) => new File(["image"], name, { type })
 
 function render(kind: "avatar" | "banner", source = file("photo.png", "image/png")) {
   return load(
-    renderToStaticMarkup(<ImageCropper file={source} kind={kind} onClose={() => {}} onSave={async () => {}} />)
+    renderToStaticMarkup(
+      <ImageCropper maxMb={8} file={source} kind={kind} onClose={() => {}} onSave={async () => {}} />
+    )
   );
 }
 

@@ -53,10 +53,12 @@ export default {
   permissionHigherTagLimit: "Use a higher tagging limit",
   permissionImages: "Upload images",
   permissionHigherImageLimit: "Use a higher image upload limit",
-  accessContributionLimits: "Hourly contribution limits",
+  permissionLargerImageUpload: "Upload larger image files",
+  accessContributionLimitsHeading: "Contribution limits",
   accessContributionLimitsHelp:
     "Enable the matching permission on this role to use its custom limit. Leave a field blank to use the standard limit unless another role raises it.",
   accessTagLimit: "Tagging requests per hour",
+  accessImageUploadMb: "Maximum image file size (MB)",
   accessImageLimit: "Image uploads per hour",
   accessRoleBadge: "Role badge",
   accessNoRoleBadge: "No badge",

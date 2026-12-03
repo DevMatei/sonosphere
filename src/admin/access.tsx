@@ -138,6 +138,7 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
   const [inherits, setInherits] = useState(role.inherits);
   const [badge, setBadge] = useState(role.badgeId?.toString() ?? "");
   const [tagLimit, setTagLimit] = useState(role.tagLimit?.toString() ?? "");
+  const [imageUploadMb, setImageUploadMb] = useState(role.imageUploadMb?.toString() ?? "");
   const [imageLimit, setImageLimit] = useState(role.imageLimit?.toString() ?? "");
   const [preview, setPreview] = useState<{ draft: string; impact: RoleImpact }>();
   const [previewing, setPreviewing] = useState(false);
@@ -150,6 +151,7 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
     ...(data.canEditLimits && {
       tagLimit: tagLimit ? Number(tagLimit) : null,
       imageLimit: imageLimit ? Number(imageLimit) : null,
+      imageUploadMb: imageUploadMb ? Number(imageUploadMb) : null,
     }),
   };
   const draft = JSON.stringify([data.roles, body]);
@@ -227,12 +229,13 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
           </fieldset>
           {data.canEditLimits && (
             <fieldset className="access-group">
-              <legend>{t("admin.accessContributionLimits")}</legend>
+              <legend>{t("admin.accessContributionLimitsHeading")}</legend>
               <p>{t("admin.accessContributionLimitsHelp")}</p>
               {(
                 [
                   ["tagLimit", "admin.accessTagLimit", tagLimit, setTagLimit],
                   ["imageLimit", "admin.accessImageLimit", imageLimit, setImageLimit],
+                  ["imageUploadMb", "admin.accessImageUploadMb", imageUploadMb, setImageUploadMb],
                 ] as const
               ).map(([key, label, value, setValue]) => (
                 <label key={key}>

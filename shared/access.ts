@@ -36,6 +36,7 @@ export const PERMISSIONS = [
   "tags.higherLimit",
   "images.upload",
   "images.higherLimit",
+  "images.largerUpload",
   "listening.write",
 ] as const;
 
@@ -44,8 +45,10 @@ export type PermissionOverride = { permission: Permission; allow: boolean };
 export const CONTRIBUTION_LIMITS = {
   tagLimit: { permission: "tags.higherLimit", standard: 100, max: 3000 },
   imageLimit: { permission: "images.higherLimit", standard: 20, max: 1000 },
+  imageUploadMb: { permission: "images.largerUpload", standard: 8, max: 32 },
 } as const;
 export type ContributionLimit = keyof typeof CONTRIBUTION_LIMITS;
+export const CONTRIBUTION_LIMIT_KEYS = Object.keys(CONTRIBUTION_LIMITS) as ContributionLimit[];
 type ContributionLimits = Partial<Record<ContributionLimit, number | null>>;
 export type Access = {
   owner: boolean;
@@ -146,7 +149,7 @@ export function resolveAccess(
   const limits: ContributionLimits = {};
   const visited = visitRoles(roles, [...defaultRoles(roles), ...assigned], (role) => {
     for (const permission of role.permissions) permissions.add(permission);
-    for (const key of ["tagLimit", "imageLimit"] as const) {
+    for (const key of CONTRIBUTION_LIMIT_KEYS) {
       const limit = role[key];
       if (limit != null && role.permissions.includes(CONTRIBUTION_LIMITS[key].permission)) {
         limits[key] = Math.max(limit, limits[key] ?? 0);
@@ -158,7 +161,7 @@ export function resolveAccess(
     else permissions.delete(override.permission);
   }
   const administrator = roles.some((role) => role.system === "admin" && visited.has(role.id));
-  for (const key of ["tagLimit", "imageLimit"] as const) {
+  for (const key of CONTRIBUTION_LIMIT_KEYS) {
     if (!owner && !permissions.has(CONTRIBUTION_LIMITS[key].permission)) delete limits[key];
   }
   return {

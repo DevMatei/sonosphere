@@ -29,6 +29,7 @@ export const accessRoles = pgTable("access_roles", {
   badgeId: integer("badge_id").references((): AnyPgColumn => userLabels.id, { onDelete: "set null" }),
   tagLimit: integer("tag_limit"),
   imageLimit: integer("image_limit"),
+  imageUploadMb: integer("image_upload_mb"),
 });
 
 export const accessRolePermissions = pgTable(

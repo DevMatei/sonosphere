@@ -452,10 +452,6 @@ export default function MdEditor({
             event.target.value = "";
             if (!file || uploading) return;
             setUploadError("");
-            if (file.size > 8_000_000) {
-              setUploadError(t("common.mdImagesUnder8"));
-              return;
-            }
             setUploading(true);
             try {
               const saved = await api<ImageSaved>(`/image?type=${imageUpload}`, {

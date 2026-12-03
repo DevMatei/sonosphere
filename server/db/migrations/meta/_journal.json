@@ -1142,6 +1142,13 @@
       "when": 1796211650885,
       "tag": "0162_administrator_contribution_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1796289312762,
+      "tag": "0163_role_image_upload_size",
+      "breakpoints": true
     }
   ]
 }
