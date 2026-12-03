@@ -13,14 +13,15 @@ export function AccessProvenance({
   overrides: PermissionOverride[];
   owner: boolean;
 }) {
-  const decisions = explainAccess(roles, assigned, overrides, owner);
+  const decisions = explainAccess(roles, assigned, overrides, owner).filter(
+    ({ allowed, override }) => allowed || override !== undefined
+  );
   return (
-    <section className="access-group" aria-labelledby="access-effective-heading">
-      <h5 id="access-effective-heading">{t("admin.accessEffective")}</h5>
-      <p>{t("admin.accessProvenancePreview")}</p>
-      <ul className="access-grid access-provenance-grid">
+    <section aria-label={t("admin.accessEffective")}>
+      <p className="muted small">{t("admin.accessProvenancePreview")}</p>
+      <ul className="access-provenance-grid">
         {decisions.map(({ permission, allowed, owner, override, grants }) => (
-          <li className="access-option" key={permission}>
+          <li key={permission}>
             <strong>{permissionLabel(permission)}</strong>
             <span>{t(allowed ? "admin.accessGranted" : "admin.accessNotGranted")}</span>
             {owner && <span>{t("admin.accessOwnerGrant")}</span>}

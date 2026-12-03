@@ -28,7 +28,7 @@ mock.module("../lib", () => ({
 const { AccessSettings } = await import("./access");
 const { AccessProvenance } = await import("./access-provenance");
 
-test("access controls show role inheritance and permissions with protected built-in deletion", () => {
+test("access controls show grouped permissions with protected built-in deletion", () => {
   const $ = load(renderToStaticMarkup(<AccessSettings />));
   expect($("h2").text()).toBe("Roles and permissions");
   expect(
@@ -37,12 +37,13 @@ test("access controls show role inheritance and permissions with protected built
       .get()
   ).toEqual(["Roles", "User access"]);
   expect($("details")).toHaveLength(2);
-  expect($("button[aria-expanded='false']").filter((_, button) => $(button).text() === "View members")).toHaveLength(2);
+  expect($("details").first().text()).toContain("Every account inherits this role.");
+  expect($("button[aria-expanded='false']").filter((_, button) => $(button).text() === "View members")).toHaveLength(1);
   expect($("details").first().text()).not.toContain("Delete role");
   expect($("details").last().text()).toContain("Delete role");
-  expect($("details").last().find("input[type=checkbox]:checked")).toHaveLength(2);
+  expect($("details").last().find("input[type=checkbox]:checked")).toHaveLength(1);
   expect($("details").last().find("h4").text()).toBe("Reviewers");
-  expect($("details").last().find("fieldset:has(> legend:contains(Permissions)) .access-grid input")).toHaveLength(2);
+  expect($("details").last().find("fieldset:has(> legend:contains(Permissions)) .access-perm input")).toHaveLength(2);
 });
 
 test("permission provenance shows denied inherited grants alongside the deciding override", () => {

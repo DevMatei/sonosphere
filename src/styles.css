@@ -10287,17 +10287,15 @@ html[data-profile-shell="custom"] :focus-visible {
 }
 .access-workspace {
   display: grid;
-  gap: 2rem;
+  gap: 2.5rem;
+  max-width: 60rem;
 }
 .access-header h2,
-.access-section h3,
-.access-role h4,
-.access-user-editor h4 {
+.access-section h3 {
   margin: 0;
   font-family: var(--font-site-display);
   letter-spacing: -0.025em;
   line-height: 1.15;
-  overflow-wrap: anywhere;
 }
 .access-header h2 {
   font-size: clamp(1.75rem, 4vw, 2.5rem);
@@ -10314,153 +10312,217 @@ html[data-profile-shell="custom"] :focus-visible {
   min-width: 0;
 }
 .access-section h3 {
-  padding-bottom: 0.65rem;
-  border-bottom: 1px solid var(--line);
   font-size: 1.375rem;
 }
-.access-inline-form {
+.access-inline-form,
+.access-row {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 0.75rem;
 }
-.access-inline-form > label {
+.access-row {
+  align-items: start;
+}
+.access-inline-form > label,
+.access-row > label {
+  display: grid;
   flex: 1 1 14rem;
-  max-width: 23rem;
+  gap: 0.3rem;
+  max-width: 22rem;
+  min-width: 0;
+  font-weight: 600;
 }
 .access-inline-form > :not(label, button) {
   flex-basis: 100%;
 }
-.access-inline-form > label,
-.access-group > label {
+.access-role-list {
   display: grid;
-  gap: 0.3rem;
-  font-weight: 600;
-  min-width: 0;
-}
-.access-role-list,
-.access-user-editor {
-  border-top: 1px solid var(--line);
+  gap: 0.5rem;
 }
 .access-role {
-  border-bottom: 1px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
 }
 .access-role summary {
-  position: relative;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  padding: 0.85rem 1rem 0.85rem 2rem;
-  background: var(--panel);
+  gap: 1rem;
+  padding: 0.85rem 1rem;
   cursor: pointer;
-}
-.access-role summary::before {
-  position: absolute;
-  left: 0.85rem;
-  top: 1.15rem;
-  content: "";
-  width: 0.45rem;
-  height: 0.45rem;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: rotate(-45deg);
+  list-style: none;
 }
 .access-role summary::-webkit-details-marker {
   display: none;
 }
-.access-role[open] > summary {
-  box-shadow: inset 3px 0 var(--sun);
+.access-role summary:hover {
+  background: var(--panel);
 }
-.access-role[open] > summary::before {
-  transform: rotate(45deg);
-}
-.access-role summary:focus-visible,
-.access-option:focus-within {
+.access-role summary:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: -2px;
 }
+.access-role[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
 .access-role h4,
 .access-user-editor h4 {
-  font-size: 1.2rem;
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .access-role-meta {
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
 }
 .access-editor {
   display: grid;
-  gap: 1.25rem;
-  padding: 1.25rem clamp(0.5rem, 2vw, 1rem);
+  gap: 1.5rem;
+  padding: 1.25rem 1rem;
+}
+.access-user-editor {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
 }
 .access-fields,
 .access-group {
+  display: grid;
+  gap: 0.6rem;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 .access-fields {
-  display: grid;
-  gap: 1.25rem;
+  gap: 1.5rem;
 }
-.access-group > label {
-  max-width: 23rem;
-}
-.access-group > :is(legend, h5) {
-  margin: 0 0 0.55rem;
+.access-group > legend {
+  margin-bottom: 0.6rem;
   padding: 0;
-  color: var(--ink);
-  font-size: 1rem;
   font-weight: 700;
 }
-.access-grid {
+.access-group > p {
+  margin: 0;
+}
+.access-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.access-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.access-chip:has(input:checked) {
+  border-color: var(--sun);
+  background: color-mix(in srgb, var(--sun) 12%, transparent);
+}
+.access-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: 1px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1.5rem 2rem;
+}
+.access-perm-group h5 {
+  margin: 0 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.access-perm-group ul,
+.access-exceptions,
+.access-member-list {
+  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--line);
-  background: var(--line);
 }
-.access-grid:empty {
-  display: none;
+.access-perm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+  padding: 0.3rem 0;
 }
-.access-option {
+.access-perm > label {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  min-height: 2.75rem;
-  margin: 0;
-  padding: 0.45rem 0.65rem;
-  background: var(--card);
-  overflow-wrap: anywhere;
+  gap: 0.5rem;
+  cursor: pointer;
 }
-.access-option.check > :first-child {
-  flex: none;
+.access-perm > label:has(input:disabled) {
+  color: var(--muted);
+  cursor: default;
 }
-.access-option.check:has(input:checked),
-.access-role summary:hover {
-  background: color-mix(in srgb, var(--sun) 12%, var(--panel));
+.access-perm small {
+  color: var(--muted);
 }
-.access-override-grid .access-option {
-  display: grid;
-  grid-template-rows: 1fr auto;
-  align-items: start;
+.access-perm .access-limit {
+  width: 6rem;
 }
-.access-provenance-grid .access-option {
-  display: grid;
-  align-content: start;
-  gap: 0.2rem;
+.access-exceptions {
+  gap: 0.5rem;
+}
+.access-exceptions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.access-exceptions li > span {
+  flex: 1 1 14rem;
+}
+.access-add-exception {
+  max-width: 22rem;
 }
 .access-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-  padding-top: 0.9rem;
+}
+.access-members {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  padding-top: 1rem;
   border-top: 1px solid var(--line);
+}
+.access-member-list {
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.25rem 1rem;
+  width: 100%;
+}
+.access-effective summary {
+  color: var(--link);
+  cursor: pointer;
+}
+.access-provenance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem 1.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.access-provenance-grid li {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.9rem;
+}
+.access-provenance-grid li > span {
+  color: var(--muted);
 }
 .listening-pairs table {
   min-width: 36rem;

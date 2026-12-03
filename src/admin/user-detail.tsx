@@ -533,7 +533,11 @@ export function UserDetail() {
                               {t("admin.revokeSessions")}
                             </Button>
                           )}
-                          {can("access.manage") && <Link to="/admin/access">{t("admin.accessTitle")}</Link>}
+                          {can("access.manage") && (
+                            <Button kind="btn ghost" href="/admin/access">
+                              {t("admin.accessTitle")}
+                            </Button>
+                          )}
                           {can("users.delete") && (
                             <Button
                               kind="btn danger"
