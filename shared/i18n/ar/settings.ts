@@ -26,7 +26,6 @@ export default {
   changeAvatar: "تغيير الصورة الرمزية",
   changePicture: "تغيير الصورة",
   uploadPicture: "رفع صورة",
-  avatarFormats: "PNG أو JPEG أو WebP أو GIF (بحد أقصى 8 ميغابايت).",
   profile: "الملف الشخصي",
   useProfileTheme: "استخدام ألوان ملفي في الموقع كله",
   displayName: "الاسم المعروض",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "نبذة عني",
   write: "كتابة",
   preview: "معاينة",
-  aboutHint:
-    "ارفع الصور بزر الصورة (PNG أو JPEG أو WebP أو GIF، بحد أقصى 8 ميغابايت). العناوين والقوائم والروابط مدعومة.",
   saveProfile: "حفظ الملف الشخصي",
   banner: "الغلاف",
   bannerRemoved: "تمت إزالة الغلاف.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "تغيير الغلاف",
   uploadBanner: "رفع غلاف",
   removeBanner: "إزالة الغلاف",
-  bannerHint:
-    "PNG أو JPEG أو WebP أو GIF (بحد أقصى 8 ميغابايت). الصورة العريضة أفضل، بحوالي 1200 × 300 بكسل. يُقص الغلاف ليناسب المساحة.",
   appearance: "المظهر",
   theme: "السمة",
   themeLight: "فاتح",

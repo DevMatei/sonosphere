@@ -26,7 +26,6 @@ export default {
   changeAvatar: "アバターを変更",
   changePicture: "画像を変更",
   uploadPicture: "画像をアップロード",
-  avatarFormats: "PNG、JPEG、WebP、GIF（最大8 MB）。",
   profile: "プロフィール",
   useProfileTheme: "プロフィールの色をサイト全体で使う",
   displayName: "表示名",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "自己紹介",
   write: "編集",
   preview: "プレビュー",
-  aboutHint:
-    "画像ボタンで画像をアップロードできます（PNG、JPEG、WebP、GIF、最大8 MB）。見出し、リスト、リンクに対応しています。",
   saveProfile: "プロフィールを保存",
   banner: "バナー",
   bannerRemoved: "バナーを削除しました。",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "バナーを変更",
   uploadBanner: "バナーをアップロード",
   removeBanner: "バナーを削除",
-  bannerHint:
-    "PNG、JPEG、WebP、GIF（最大8 MB）。1200 × 300ピクセル程度の横長の画像がおすすめです。バナーは枠に合わせて切り抜かれます。",
   appearance: "外観",
   theme: "テーマ",
   themeLight: "ライト",

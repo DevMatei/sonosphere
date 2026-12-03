@@ -892,7 +892,6 @@ export default {
   actionRelayRetry: "ListenBrainzのミラーサイトを再試行しました",
   permissionHigherTagLimit: "タグ設定の上限を引き上げる",
   permissionHigherImageLimit: "画像のアップロード上限を引き上げる",
-  accessContributionLimits: "時間当たりの拠出限度額",
   accessContributionLimitsHelp:
     "このロールで「マッチング」権限を有効にすると、そのロールのカスタム制限が適用されます。他のロールによって制限が引き上げられていない限り、フィールドを空白のままにしておくと、標準の制限が適用されます。",
   accessTagLimit: "1時間あたりのタグ付けリクエスト数",

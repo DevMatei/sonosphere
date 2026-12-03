@@ -1115,7 +1115,6 @@ export default {
   actionRelayRetry: "Ponówono próbę lustrzaną ListenBrainz",
   permissionHigherTagLimit: "Użyj wyższego limitu znakowania",
   permissionHigherImageLimit: "Użyj wyższego limitu przesyłania obrazów",
-  accessContributionLimits: "Limity składek godzinowych",
   accessContributionLimitsHelp:
     "Włącz odpowiednie uprawnienia dla tej roli, aby móc korzystać z jej niestandardowego limitu. Pozostaw pole puste, aby użyć standardowego limitu, chyba że inna rola go podniesie.",
   accessTagLimit: "Żądania tagowania na godzinę",

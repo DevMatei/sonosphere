@@ -209,7 +209,6 @@ export default {
   reset: "إعادة تعيين",
   imageTooLarge: "هذه الصورة كبيرة جدًا. اختر صورة أقل من 40 ميغابكسل.",
   pictureOpenFailed: "تعذّر فتح هذه الصورة. جرّب صورة PNG أو JPEG أو WebP.",
-  imageUnder8: "اختر صورة أصغر من 8 ميغابايت.",
   picturePrepareFailed: "تعذّر على متصفحك تجهيز الصورة.",
   pictureExportFailed: "تعذّر تصدير هذه الصورة.",
 
@@ -258,7 +257,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "رفع صورة",
   mdUploading: "جارٍ رفع الصورة…",
-  mdImagesUnder8: "يجب أن تكون الصور أقل من 8 ميغابايت",
   mdNoRoom: "لا توجد مساحة كافية في هذا المنشور لصورة أخرى.",
   mdUploadFailed: "فشل رفع الصورة. حاول مجددًا.",
   mdExternalImage: "صورة خارجية",

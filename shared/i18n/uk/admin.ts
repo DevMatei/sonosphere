@@ -1075,7 +1075,6 @@ export default {
   actionRelayRetry: "Повторна спроба дзеркала ListenBrainz",
   permissionHigherTagLimit: "Використовуйте вищий ліміт тегування",
   permissionHigherImageLimit: "Використовуйте вищий ліміт завантаження зображень",
-  accessContributionLimits: "Ліміти погодинних внесків",
   accessContributionLimitsHelp:
     "Увімкніть відповідний дозвіл для цієї ролі, щоб використовувати її настроюване обмеження. Залиште поле порожнім, щоб використовувати стандартний ліміт, якщо інша роль не підвищує його.",
   accessTagLimit: "Тегування запитів на годину",

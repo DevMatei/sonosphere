@@ -907,7 +907,6 @@ export default {
   actionRelayRetry: "Mencoba lagi cermin ListenBrainz",
   permissionHigherTagLimit: "Gunakan batas penandaan yang lebih tinggi",
   permissionHigherImageLimit: "Gunakan batas unggah gambar yang lebih tinggi",
-  accessContributionLimits: "Batas kontribusi per jam",
   accessContributionLimitsHelp:
     "Aktifkan izin pencocokan pada peran ini untuk menggunakan batas kustomnya. Biarkan bidang kosong untuk menggunakan batas standar kecuali ada peran lain yang menaikkannya.",
   accessTagLimit: "Menandai permintaan per jam",

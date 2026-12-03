@@ -1184,7 +1184,6 @@ export default {
   actionRelayRetry: "تمت إعادة محاولة مرآة الاستماع برينز",
   permissionHigherTagLimit: "استخدم حدًا أعلى لوضع العلامات",
   permissionHigherImageLimit: "استخدم حدًا أعلى لتحميل الصور",
-  accessContributionLimits: "حدود المساهمة بالساعة",
   accessContributionLimitsHelp:
     "قم بتمكين إذن المطابقة لهذا الدور لاستخدام الحد المخصص له. اترك حقلاً فارغًا لاستخدام الحد القياسي ما لم يرفعه دور آخر.",
   accessTagLimit: "طلبات وضع العلامات في الساعة",

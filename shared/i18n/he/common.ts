@@ -195,7 +195,6 @@ export default {
   reset: "איפוס",
   imageTooLarge: "התמונה גדולה מדי. יש לבחור תמונה של פחות מ־40 מגה־פיקסל.",
   pictureOpenFailed: "לא הצלחנו לפתוח את התמונה. כדאי לנסות תמונת PNG, JPEG או WebP.",
-  imageUnder8: "יש לבחור תמונה קטנה מ־8MB.",
   picturePrepareFailed: "הדפדפן לא הצליח להכין את התמונה.",
   pictureExportFailed: "לא הצלחנו לייצא את התמונה.",
 
@@ -244,7 +243,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "העלאת תמונה",
   mdUploading: "מעלים תמונה…",
-  mdImagesUnder8: "תמונות צריכות להיות קטנות מ־8MB",
   mdNoRoom: "אין מספיק מקום בפוסט הזה לתמונה נוספת.",
   mdUploadFailed: "העלאת התמונה נכשלה. אפשר לנסות שוב.",
   mdExternalImage: "תמונה חיצונית",

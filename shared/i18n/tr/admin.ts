@@ -917,7 +917,6 @@ export default {
   actionRelayRetry: "ListenBrainz aynası yeniden denendi",
   permissionHigherTagLimit: "Daha yüksek bir etiketleme sınırı kullanın",
   permissionHigherImageLimit: "Daha yüksek bir resim yükleme sınırı kullanın",
-  accessContributionLimits: "Saatlik katkı limitleri",
   accessContributionLimitsHelp:
     "Özel sınırını kullanmak için bu rolün eşleştirme iznini etkinleştirin. Başka bir rol tarafından yükseltilmediği sürece standart sınırı kullanmak için bir alanı boş bırakın.",
   accessTagLimit: "Saat başına etiketleme istekleri",

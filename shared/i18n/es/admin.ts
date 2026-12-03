@@ -924,7 +924,6 @@ export default {
   actionRelayRetry: "Se ha vuelto a intentar el mirror de ListenBrainz",
   permissionHigherTagLimit: "Utiliza un límite de etiquetas más alto",
   permissionHigherImageLimit: "Aumenta el límite de subida de imágenes",
-  accessContributionLimits: "Límites de aportación por hora",
   accessContributionLimitsHelp:
     "Activa el permiso correspondiente en este rol para utilizar su límite personalizado. Deja un campo en blanco para utilizar el límite estándar, a menos que otro rol lo aumente.",
   accessTagLimit: "Solicitudes de etiquetado por hora",

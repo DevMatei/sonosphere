@@ -864,7 +864,6 @@ export default {
   actionRelayRetry: "重试 ListenBrainz 镜像",
   permissionHigherTagLimit: "使用更高的标记限制",
   permissionHigherImageLimit: "使用更高的图片上传限制",
-  accessContributionLimits: "每小时供款限额",
   accessContributionLimitsHelp:
     "启用此角色的匹配权限以使用其自定义限制。将字段留空以使用标准限制，除非其他角色提出该限制。",
   accessTagLimit: "每小时标记请求",

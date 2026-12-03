@@ -26,7 +26,6 @@ export default {
   changeAvatar: "아바타 변경",
   changePicture: "사진 변경",
   uploadPicture: "사진 업로드",
-  avatarFormats: "PNG, JPEG, WebP 또는 GIF (최대 8MB).",
   profile: "프로필",
   useProfileTheme: "내 프로필 색상을 사이트 전체에 적용",
   displayName: "표시 이름",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "자기소개",
   write: "작성",
   preview: "미리보기",
-  aboutHint:
-    "이미지 버튼으로 이미지를 올릴 수 있어요 (PNG, JPEG, WebP 또는 GIF, 최대 8MB). 제목, 목록, 링크를 지원해요.",
   saveProfile: "프로필 저장",
   banner: "배너",
   bannerRemoved: "배너를 삭제했어요.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "배너 변경",
   uploadBanner: "배너 업로드",
   removeBanner: "배너 삭제",
-  bannerHint:
-    "PNG, JPEG, WebP 또는 GIF (최대 8MB). 1200 × 300픽셀 정도의 가로로 긴 이미지가 가장 좋아요. 배너는 크기에 맞게 잘려요.",
   appearance: "화면 스타일",
   theme: "테마",
   themeLight: "라이트",

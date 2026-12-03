@@ -26,7 +26,6 @@ export default {
   changeAvatar: "Cambia avatar",
   changePicture: "Cambia immagine",
   uploadPicture: "Carica immagine",
-  avatarFormats: "PNG, JPEG, WebP o GIF (max 8 MB).",
   profile: "Profilo",
   useProfileTheme: "Usa i colori del mio profilo su tutto il sito",
   displayName: "Nome visualizzato",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "Su di me",
   write: "Scrivi",
   preview: "Anteprima",
-  aboutHint:
-    "Carica immagini con il pulsante immagine (PNG, JPEG, WebP o GIF, max 8 MB). Puoi usare titoli, elenchi e link.",
   saveProfile: "Salva profilo",
   banner: "Banner",
   bannerRemoved: "Banner rimosso.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "Cambia banner",
   uploadBanner: "Carica banner",
   removeBanner: "Rimuovi banner",
-  bannerHint:
-    "PNG, JPEG, WebP o GIF (max 8 MB). Funziona meglio un'immagine larga, circa 1200 × 300 pixel. I banner vengono ritagliati per adattarsi.",
   appearance: "Aspetto",
   theme: "Tema",
   themeLight: "Chiaro",

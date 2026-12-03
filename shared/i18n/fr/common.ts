@@ -196,7 +196,6 @@ export default {
   reset: "Réinitialiser",
   imageTooLarge: "Cette image est trop grande. Choisis-en une de moins de 40 mégapixels.",
   pictureOpenFailed: "Impossible d'ouvrir cette image. Essaie une image PNG, JPEG ou WebP.",
-  imageUnder8: "Choisis une image de moins de 8 Mo.",
   picturePrepareFailed: "Ton navigateur n'a pas pu préparer l'image.",
   pictureExportFailed: "Impossible d'exporter cette image.",
 
@@ -245,7 +244,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Importer une image",
   mdUploading: "Importation de l'image…",
-  mdImagesUnder8: "Les images doivent faire moins de 8 Mo",
   mdNoRoom: "Il n'y a plus assez de place dans ce message pour une autre image.",
   mdUploadFailed: "L'importation de l'image a échoué. Réessaie.",
   mdExternalImage: "Image externe",

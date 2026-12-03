@@ -26,7 +26,6 @@ export default {
   changeAvatar: "Ganti avatar",
   changePicture: "Ganti gambar",
   uploadPicture: "Unggah gambar",
-  avatarFormats: "PNG, JPEG, WebP atau GIF (maks 8 MB).",
   profile: "Profil",
   useProfileTheme: "Gunakan warna profilmu di seluruh situs",
   displayName: "Nama tampilan",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "Tentangku",
   write: "Tulis",
   preview: "Pratinjau",
-  aboutHint:
-    "Unggah gambar dengan tombol gambar (PNG, JPEG, WebP atau GIF, maks 8 MB). Judul, daftar, dan tautan didukung.",
   saveProfile: "Simpan profil",
   banner: "Banner",
   bannerRemoved: "Banner dihapus.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "Ganti banner",
   uploadBanner: "Unggah banner",
   removeBanner: "Hapus banner",
-  bannerHint:
-    "PNG, JPEG, WebP atau GIF (maks 8 MB). Gambar lebar paling cocok, sekitar 1200 × 300 piksel. Banner dipangkas agar pas.",
   appearance: "Tampilan",
   theme: "Tema",
   themeLight: "Terang",

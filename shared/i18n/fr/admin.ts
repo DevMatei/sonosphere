@@ -929,7 +929,6 @@ export default {
   actionRelayRetry: "Nouvelle tentative de connexion au miroir ListenBrainz",
   permissionHigherTagLimit: "Augmentez la limite de balises",
   permissionHigherImageLimit: "Augmentez la limite de taille des images à télécharger",
-  accessContributionLimits: "Plafonds de cotisation horaires",
   accessContributionLimitsHelp:
     "Activez l'autorisation correspondante pour ce rôle afin d'utiliser sa limite personnalisée. Laissez un champ vide pour utiliser la limite par défaut, sauf si un autre rôle l'augmente.",
   accessTagLimit: "Nombre de demandes de balisage par heure",

@@ -200,7 +200,6 @@ export default {
   reset: "Resetuj",
   imageTooLarge: "Ten obraz jest za duży. Wybierz taki, który ma mniej niż 40 megapikseli.",
   pictureOpenFailed: "Nie udało się otworzyć tego zdjęcia. Spróbuj obrazu PNG, JPEG lub WebP.",
-  imageUnder8: "Wybierz obraz mniejszy niż 8 MB.",
   picturePrepareFailed: "Twoja przeglądarka nie mogła przygotować zdjęcia.",
   pictureExportFailed: "Nie udało się wyeksportować tego zdjęcia.",
 
@@ -249,7 +248,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Prześlij obraz",
   mdUploading: "Przesyłanie obrazu…",
-  mdImagesUnder8: "Obrazy muszą mieć mniej niż 8 MB",
   mdNoRoom: "W tym wpisie nie ma już miejsca na kolejny obraz.",
   mdUploadFailed: "Nie udało się przesłać obrazu. Spróbuj ponownie.",
   mdExternalImage: "Obraz zewnętrzny",

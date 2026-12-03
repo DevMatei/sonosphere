@@ -918,7 +918,6 @@ export default {
   actionRelayRetry: "Mirror di ListenBrainz riprovato",
   permissionHigherTagLimit: "Utilizzare un limite di tag più elevato",
   permissionHigherImageLimit: "Utilizzare un limite di caricamento immagini più elevato",
-  accessContributionLimits: "Limiti di contribuzione oraria",
   accessContributionLimitsHelp:
     "Abilita l'autorizzazione corrispondente su questo ruolo per utilizzare il suo limite personalizzato. Lascia un campo vuoto per utilizzare il limite standard a meno che un altro ruolo non lo aumenti.",
   accessTagLimit: "Richieste di codifica all'ora",

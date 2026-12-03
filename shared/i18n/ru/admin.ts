@@ -1113,7 +1113,6 @@ export default {
   actionRelayRetry: "Повторная попытка зеркала ListenBrainz",
   permissionHigherTagLimit: "Используйте более высокий лимит тегов",
   permissionHigherImageLimit: "Используйте более высокий лимит загрузки изображений.",
-  accessContributionLimits: "Почасовые лимиты взносов",
   accessContributionLimitsHelp:
     "Включите разрешение на сопоставление для этой роли, чтобы использовать ее настраиваемый предел. Оставьте поле пустым, чтобы использовать стандартный лимит, если другая роль не повысит его.",
   accessTagLimit: "Запросов на маркировку в час",

@@ -918,7 +918,6 @@ export default {
   actionRelayRetry: "ניסיתי שוב את המראה של ListenBrainz",
   permissionHigherTagLimit: "השתמש במגבלת תיוג גבוהה יותר",
   permissionHigherImageLimit: "השתמש במגבלת העלאת תמונות גבוהה יותר",
-  accessContributionLimits: "מגבלות תרומה לפי שעה",
   accessContributionLimitsHelp:
     "אפשר את הרשאת ההתאמה בתפקיד זה כדי להשתמש במגבלה המותאמת אישית שלו. השאר שדה ריק כדי להשתמש במגבלה הסטנדרטית אלא אם תפקיד אחר מעלה אותה.",
   accessTagLimit: "בקשות תיוג לשעה",

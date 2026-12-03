@@ -26,7 +26,6 @@ export default {
   changeAvatar: "Mainīt avatāru",
   changePicture: "Mainīt attēlu",
   uploadPicture: "Augšupielādēt attēlu",
-  avatarFormats: "PNG, JPEG, WebP vai GIF (līdz 8 MB).",
   profile: "Profils",
   useProfileTheme: "Izmantot mana profila krāsas visā vietnē",
   displayName: "Attēlojamais vārds",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "Par mani",
   write: "Rakstīt",
   preview: "Priekšskatījums",
-  aboutHint:
-    "Augšupielādē attēlus ar attēla pogu (PNG, JPEG, WebP vai GIF, līdz 8 MB). Var izmantot virsrakstus, sarakstus un saites.",
   saveProfile: "Saglabāt profilu",
   banner: "Baneris",
   bannerRemoved: "Baneris noņemts.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "Mainīt baneri",
   uploadBanner: "Augšupielādēt baneri",
   removeBanner: "Noņemt baneri",
-  bannerHint:
-    "PNG, JPEG, WebP vai GIF (līdz 8 MB). Vislabāk der plats attēls, aptuveni 1200 × 300 pikseļi. Baneri tiek apgriezti, lai ietilptu.",
   appearance: "Izskats",
   theme: "Motīvs",
   themeLight: "Gaišs",

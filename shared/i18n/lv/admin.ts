@@ -996,7 +996,6 @@ export default {
   actionRelayRetry: "Atkārtoti mēģināts piekļūt „ListenBrainz” spoguļserverim",
   permissionHigherTagLimit: "Izmantojiet lielāku marķēšanas limitu",
   permissionHigherImageLimit: "Izmantojiet lielāku attēlu augšupielādes limitu",
-  accessContributionLimits: "Iemaksu ierobežojumi stundas likmē",
   accessContributionLimitsHelp:
     "Iespējojiet šai lomai atbilstības atļauju, lai izmantotu tās pielāgoto limitu. Lai izmantotu standarta limitu, atstājiet lauku tukšu, ja vien cita loma to nepalielina.",
   accessTagLimit: "Marķēšanas pieprasījumi stundā",

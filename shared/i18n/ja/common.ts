@@ -195,7 +195,6 @@ export default {
   reset: "リセット",
   imageTooLarge: "画像が大きすぎます。4000万画素未満の画像を選んでください。",
   pictureOpenFailed: "この画像を開けませんでした。PNG、JPEG、WebP画像をお試しください。",
-  imageUnder8: "8 MB未満の画像を選んでください。",
   picturePrepareFailed: "ブラウザで画像を準備できませんでした。",
   pictureExportFailed: "この画像を書き出せませんでした。",
 
@@ -244,7 +243,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "画像をアップロード",
   mdUploading: "画像をアップロード中…",
-  mdImagesUnder8: "画像は8 MB未満にしてください",
   mdNoRoom: "この投稿にはこれ以上画像を追加できません。",
   mdUploadFailed: "画像のアップロードに失敗しました。もう一度お試しください。",
   mdExternalImage: "外部画像",

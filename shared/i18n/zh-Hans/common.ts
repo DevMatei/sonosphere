@@ -195,7 +195,6 @@ export default {
   reset: "重置",
   imageTooLarge: "图片太大了。请选择 4000 万像素以下的图片。",
   pictureOpenFailed: "无法打开这张图片。请尝试 PNG、JPEG 或 WebP 格式。",
-  imageUnder8: "请选择小于 8 MB 的图片。",
   picturePrepareFailed: "你的浏览器无法处理这张图片。",
   pictureExportFailed: "无法导出这张图片。",
 
@@ -244,7 +243,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "上传图片",
   mdUploading: "正在上传图片…",
-  mdImagesUnder8: "图片必须小于 8 MB",
   mdNoRoom: "这篇帖子已经放不下更多图片了。",
   mdUploadFailed: "图片上传失败。请重试。",
   mdExternalImage: "外部图片",

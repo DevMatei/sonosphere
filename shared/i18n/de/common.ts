@@ -195,7 +195,6 @@ export default {
   reset: "Zurücksetzen",
   imageTooLarge: "Dieses Bild ist zu groß. Wähle eins unter 40 Megapixeln.",
   pictureOpenFailed: "Dieses Bild konnte nicht geöffnet werden. Versuch es mit PNG, JPEG oder WebP.",
-  imageUnder8: "Wähle ein Bild unter 8 MB.",
   picturePrepareFailed: "Dein Browser konnte das Bild nicht vorbereiten.",
   pictureExportFailed: "Dieses Bild konnte nicht exportiert werden.",
 
@@ -244,7 +243,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Bild hochladen",
   mdUploading: "Bild wird hochgeladen…",
-  mdImagesUnder8: "Bilder müssen kleiner als 8 MB sein",
   mdNoRoom: "In diesem Beitrag ist kein Platz für ein weiteres Bild.",
   mdUploadFailed: "Bild-Upload fehlgeschlagen. Versuch es erneut.",
   mdExternalImage: "Externes Bild",

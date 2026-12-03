@@ -196,7 +196,6 @@ export default {
   reset: "Resetează",
   imageTooLarge: "Imaginea este prea mare. Alege una sub 40 de megapixeli.",
   pictureOpenFailed: "Poza nu a putut fi deschisă. Încearcă o imagine PNG, JPEG sau WebP.",
-  imageUnder8: "Alege o imagine mai mică de 8 MB.",
   picturePrepareFailed: "Browserul tău nu a putut pregăti poza.",
   pictureExportFailed: "Poza nu a putut fi exportată.",
 
@@ -245,7 +244,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Încarcă imagine",
   mdUploading: "Se încarcă imaginea…",
-  mdImagesUnder8: "Imaginile trebuie să aibă sub 8 MB",
   mdNoRoom: "Nu mai este loc în această postare pentru încă o imagine.",
   mdUploadFailed: "Încărcarea imaginii a eșuat. Încearcă din nou.",
   mdExternalImage: "Imagine externă",

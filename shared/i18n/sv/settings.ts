@@ -26,7 +26,6 @@ export default {
   changeAvatar: "Byt profilbild",
   changePicture: "Byt bild",
   uploadPicture: "Ladda upp bild",
-  avatarFormats: "PNG, JPEG, WebP eller GIF (max 8 MB).",
   profile: "Profil",
   useProfileTheme: "Använd mina profilfärger på hela webbplatsen",
   displayName: "Visningsnamn",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "Om mig",
   write: "Skriv",
   preview: "Förhandsvisa",
-  aboutHint:
-    "Ladda upp bilder med bildknappen (PNG, JPEG, WebP eller GIF, max 8 MB). Rubriker, listor och länkar stöds.",
   saveProfile: "Spara profil",
   banner: "Banner",
   bannerRemoved: "Bannern togs bort.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "Byt banner",
   uploadBanner: "Ladda upp banner",
   removeBanner: "Ta bort banner",
-  bannerHint:
-    "PNG, JPEG, WebP eller GIF (max 8 MB). En bred bild fungerar bäst, runt 1200 × 300 pixlar. Banners beskärs för att passa.",
   appearance: "Utseende",
   theme: "Tema",
   themeLight: "Ljust",

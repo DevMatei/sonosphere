@@ -195,7 +195,6 @@ export default {
   reset: "초기화",
   imageTooLarge: "이미지가 너무 커요. 4000만 화소 미만의 이미지를 선택하세요.",
   pictureOpenFailed: "이 사진을 열 수 없어요. PNG, JPEG 또는 WebP 이미지로 시도해 보세요.",
-  imageUnder8: "8MB보다 작은 이미지를 선택하세요.",
   picturePrepareFailed: "브라우저에서 사진을 준비하지 못했어요.",
   pictureExportFailed: "이 사진을 내보내지 못했어요.",
 
@@ -244,7 +243,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "이미지 업로드",
   mdUploading: "이미지 업로드 중…",
-  mdImagesUnder8: "이미지는 8MB 미만이어야 해요",
   mdNoRoom: "이 글에는 이미지를 더 넣을 공간이 없어요.",
   mdUploadFailed: "이미지 업로드에 실패했어요. 다시 시도해 주세요.",
   mdExternalImage: "외부 이미지",

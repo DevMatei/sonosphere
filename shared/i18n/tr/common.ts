@@ -196,7 +196,6 @@ export default {
   reset: "Sıfırla",
   imageTooLarge: "Bu resim çok büyük. 40 megapikselden küçük bir resim seç.",
   pictureOpenFailed: "Bu resim açılamadı. PNG, JPEG veya WebP bir resim dene.",
-  imageUnder8: "8 MB'tan küçük bir resim seç.",
   picturePrepareFailed: "Tarayıcın resmi hazırlayamadı.",
   pictureExportFailed: "Bu resim dışa aktarılamadı.",
 
@@ -245,7 +244,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Resim yükle",
   mdUploading: "Resim yükleniyor…",
-  mdImagesUnder8: "Resimler 8 MB'tan küçük olmalı",
   mdNoRoom: "Bu gönderide başka bir resim için yer yok.",
   mdUploadFailed: "Resim yüklenemedi. Tekrar dene.",
   mdExternalImage: "Harici resim",

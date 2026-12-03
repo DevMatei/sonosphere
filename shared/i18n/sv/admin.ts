@@ -919,7 +919,6 @@ export default {
   actionRelayRetry: "Försökte igen LyssnaBrainz-spegel",
   permissionHigherTagLimit: "Använd en högre taggningsgräns",
   permissionHigherImageLimit: "Använd en högre bilduppladdningsgräns",
-  accessContributionLimits: "Timbidragsgränser",
   accessContributionLimitsHelp:
     "Aktivera matchningsbehörigheten för denna roll för att använda dess anpassade gräns. Lämna ett fält tomt för att använda standardgränsen om inte en annan roll höjer den.",
   accessTagLimit: "Taggningsförfrågningar per timme",

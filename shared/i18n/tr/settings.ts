@@ -26,7 +26,6 @@ export default {
   changeAvatar: "Avatarı değiştir",
   changePicture: "Resmi değiştir",
   uploadPicture: "Resim yükle",
-  avatarFormats: "PNG, JPEG, WebP veya GIF (en fazla 8 MB).",
   profile: "Profil",
   useProfileTheme: "Profil renklerimi tüm sitede kullan",
   displayName: "Görünen ad",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "Hakkımda",
   write: "Yaz",
   preview: "Önizleme",
-  aboutHint:
-    "Resim düğmesiyle resim yükle (PNG, JPEG, WebP veya GIF, en fazla 8 MB). Başlıklar, listeler ve bağlantılar desteklenir.",
   saveProfile: "Profili kaydet",
   banner: "Kapak görseli",
   bannerRemoved: "Kapak görseli kaldırıldı.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "Kapak görselini değiştir",
   uploadBanner: "Kapak görseli yükle",
   removeBanner: "Kapak görselini kaldır",
-  bannerHint:
-    "PNG, JPEG, WebP veya GIF (en fazla 8 MB). Yaklaşık 1200 × 300 piksellik geniş bir resim en iyisidir. Kapak görselleri sığacak şekilde kırpılır.",
   appearance: "Görünüm",
   theme: "Tema",
   themeLight: "Açık",

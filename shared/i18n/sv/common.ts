@@ -195,7 +195,6 @@ export default {
   reset: "Återställ",
   imageTooLarge: "Bilden är för stor. Välj en under 40 megapixel.",
   pictureOpenFailed: "Bilden kunde inte öppnas. Testa en PNG-, JPEG- eller WebP-bild.",
-  imageUnder8: "Välj en bild som är mindre än 8 MB.",
   picturePrepareFailed: "Din webbläsare kunde inte förbereda bilden.",
   pictureExportFailed: "Kunde inte exportera bilden.",
 
@@ -244,7 +243,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Ladda upp bild",
   mdUploading: "Laddar upp bild…",
-  mdImagesUnder8: "Bilder måste vara under 8 MB",
   mdNoRoom: "Det finns inte plats för fler bilder i det här inlägget.",
   mdUploadFailed: "Bilduppladdningen misslyckades. Försök igen.",
   mdExternalImage: "Extern bild",

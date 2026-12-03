@@ -880,7 +880,6 @@ export default {
   actionRelayRetry: "ListenBrainz 미러를 다시 시도했습니다.",
   permissionHigherTagLimit: "더 높은 태깅 한도를 사용하세요.",
   permissionHigherImageLimit: "더 높은 이미지 업로드 제한을 사용하세요.",
-  accessContributionLimits: "시간당 기여 한도",
   accessContributionLimitsHelp:
     "사용자 지정 제한을 사용하려면 이 역할에 대한 일치 권한을 활성화하세요. 다른 역할이 표준 제한을 제기하지 않는 한 표준 제한을 사용하려면 필드를 비워 두세요.",
   accessTagLimit: "시간당 태그 지정 요청",

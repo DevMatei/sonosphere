@@ -913,7 +913,6 @@ export default {
   actionRelayRetry: "Espelho ListenBrainz tentado novamente",
   permissionHigherTagLimit: "Use um limite de marcação mais alto",
   permissionHigherImageLimit: "Use um limite maior de upload de imagens",
-  accessContributionLimits: "Limites de contribuição por hora",
   accessContributionLimitsHelp:
     "Habilite a permissão correspondente nesta função para usar seu limite personalizado. Deixe um campo em branco para usar o limite padrão, a menos que outra função o aumente.",
   accessTagLimit: "Marcação de solicitações por hora",

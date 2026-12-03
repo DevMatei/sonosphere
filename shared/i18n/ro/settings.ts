@@ -26,7 +26,6 @@ export default {
   changeAvatar: "Schimbă avatarul",
   changePicture: "Schimbă poza",
   uploadPicture: "Încarcă o poză",
-  avatarFormats: "PNG, JPEG, WebP sau GIF (max. 8 MB).",
   profile: "Profil",
   useProfileTheme: "Folosește culorile profilului meu pe tot site-ul",
   displayName: "Nume afișat",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "Despre mine",
   write: "Scrie",
   preview: "Previzualizare",
-  aboutHint:
-    "Încarcă imagini cu butonul de imagine (PNG, JPEG, WebP sau GIF, max. 8 MB). Sunt acceptate titluri, liste și linkuri.",
   saveProfile: "Salvează profilul",
   banner: "Banner",
   bannerRemoved: "Banner eliminat.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "Schimbă bannerul",
   uploadBanner: "Încarcă un banner",
   removeBanner: "Elimină bannerul",
-  bannerHint:
-    "PNG, JPEG, WebP sau GIF (max. 8 MB). Merge cel mai bine o imagine lată, în jur de 1200 × 300 pixeli. Bannerele sunt decupate ca să se încadreze.",
   appearance: "Aspect",
   theme: "Temă",
   themeLight: "Luminoasă",

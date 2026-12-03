@@ -196,7 +196,6 @@ export default {
   reset: "Скинути",
   imageTooLarge: "Зображення завелике. Вибери менше за 40 мегапікселів.",
   pictureOpenFailed: "Не вдалося відкрити зображення. Спробуй PNG, JPEG або WebP.",
-  imageUnder8: "Вибери зображення, менше за 8 МБ.",
   picturePrepareFailed: "Браузер не зміг підготувати зображення.",
   pictureExportFailed: "Не вдалося експортувати зображення.",
 
@@ -245,7 +244,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Завантажити зображення",
   mdUploading: "Завантажуємо зображення…",
-  mdImagesUnder8: "Зображення мають бути менші за 8 МБ",
   mdNoRoom: "У цьому дописі немає місця для ще одного зображення.",
   mdUploadFailed: "Не вдалося завантажити зображення. Спробуй ще раз.",
   mdExternalImage: "Зовнішнє зображення",

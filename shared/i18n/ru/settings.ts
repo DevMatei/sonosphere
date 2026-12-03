@@ -26,7 +26,6 @@ export default {
   changeAvatar: "Сменить аватар",
   changePicture: "Сменить изображение",
   uploadPicture: "Загрузить изображение",
-  avatarFormats: "PNG, JPEG, WebP или GIF (до 8 МБ).",
   profile: "Профиль",
   useProfileTheme: "Использовать цвета профиля на всём сайте",
   displayName: "Отображаемое имя",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "Обо мне",
   write: "Текст",
   preview: "Предпросмотр",
-  aboutHint:
-    "Загружай изображения кнопкой картинки (PNG, JPEG, WebP или GIF, до 8 МБ). Поддерживаются заголовки, списки и ссылки.",
   saveProfile: "Сохранить профиль",
   banner: "Баннер",
   bannerRemoved: "Баннер удалён.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "Сменить баннер",
   uploadBanner: "Загрузить баннер",
   removeBanner: "Удалить баннер",
-  bannerHint:
-    "PNG, JPEG, WebP или GIF (до 8 МБ). Лучше всего подходит широкое изображение, примерно 1200 × 300 пикселей. Баннер обрезается по размеру.",
   appearance: "Внешний вид",
   theme: "Тема",
   themeLight: "Светлая",

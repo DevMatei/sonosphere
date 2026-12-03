@@ -195,7 +195,6 @@ export default {
   reset: "Сбросить",
   imageTooLarge: "Изображение слишком большое. Выбери до 40 мегапикселей.",
   pictureOpenFailed: "Не удалось открыть изображение. Попробуй PNG, JPEG или WebP.",
-  imageUnder8: "Выбери изображение меньше 8 МБ.",
   picturePrepareFailed: "Браузеру не удалось подготовить изображение.",
   pictureExportFailed: "Не удалось экспортировать изображение.",
 
@@ -244,7 +243,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Загрузить изображение",
   mdUploading: "Загружаем изображение…",
-  mdImagesUnder8: "Изображения должны быть меньше 8 МБ",
   mdNoRoom: "В этом посте не хватает места для ещё одного изображения.",
   mdUploadFailed: "Не удалось загрузить изображение. Попробуй снова.",
   mdExternalImage: "Внешнее изображение",

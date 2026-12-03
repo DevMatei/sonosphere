@@ -196,7 +196,6 @@ export default {
   reset: "Atur ulang",
   imageTooLarge: "Gambar ini terlalu besar. Pilih yang di bawah 40 megapiksel.",
   pictureOpenFailed: "Gambar ini tidak dapat dibuka. Coba gambar PNG, JPEG atau WebP.",
-  imageUnder8: "Pilih gambar kurang dari 8 MB.",
   picturePrepareFailed: "Perambanmu tidak dapat menyiapkan gambar.",
   pictureExportFailed: "Tidak dapat mengekspor gambar ini.",
 
@@ -245,7 +244,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Unggah gambar",
   mdUploading: "Mengunggah gambar…",
-  mdImagesUnder8: "Gambar harus di bawah 8 MB",
   mdNoRoom: "Tidak cukup ruang di pos ini untuk gambar lain.",
   mdUploadFailed: "Unggah gambar gagal. Coba lagi.",
   mdExternalImage: "Gambar eksternal",

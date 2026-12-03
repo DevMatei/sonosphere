@@ -992,7 +992,6 @@ export default {
   actionRelayRetry: "S-a încercat din nou accesarea serverului oglindă ListenBrainz",
   permissionHigherTagLimit: "Utilizați o limită mai mare pentru etichetare",
   permissionHigherImageLimit: "Utilizați o limită mai mare pentru încărcarea imaginilor",
-  accessContributionLimits: "Limitele contribuțiilor pe oră",
   accessContributionLimitsHelp:
     "Activați permisiunea de potrivire pentru acest rol pentru a utiliza limita sa personalizată. Lăsați un câmp necompletat pentru a utiliza limita standard, cu excepția cazului în care un alt rol o majorează.",
   accessTagLimit: "Solicitări de etichetare pe oră",

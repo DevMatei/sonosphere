@@ -195,7 +195,6 @@ export default {
   reset: "Atiestatīt",
   imageTooLarge: "Attēls ir pārāk liels. Izvēlies attēlu, kas mazāks par 40 megapikseļiem.",
   pictureOpenFailed: "Šo attēlu neizdevās atvērt. Izmēģini PNG, JPEG vai WebP attēlu.",
-  imageUnder8: "Izvēlies attēlu, kas mazāks par 8 MB.",
   picturePrepareFailed: "Tava pārlūkprogramma nevarēja sagatavot attēlu.",
   pictureExportFailed: "Šo attēlu neizdevās eksportēt.",
 
@@ -244,7 +243,6 @@ export default {
   mdCtrl: "Ctrl+",
   mdUploadImage: "Augšupielādēt attēlu",
   mdUploading: "Augšupielādē attēlu…",
-  mdImagesUnder8: "Attēliem jābūt mazākiem par 8 MB",
   mdNoRoom: "Šajā ierakstā vairs nav vietas vēl vienam attēlam.",
   mdUploadFailed: "Attēla augšupielāde neizdevās. Mēģini vēlreiz.",
   mdExternalImage: "Ārējs attēls",

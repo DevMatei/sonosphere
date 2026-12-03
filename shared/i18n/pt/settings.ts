@@ -26,7 +26,6 @@ export default {
   changeAvatar: "Trocar avatar",
   changePicture: "Trocar foto",
   uploadPicture: "Enviar foto",
-  avatarFormats: "PNG, JPEG, WebP ou GIF (máx. 8 MB).",
   profile: "Perfil",
   useProfileTheme: "Usar as cores do meu perfil no site todo",
   displayName: "Nome de exibição",
@@ -36,8 +35,6 @@ export default {
   aboutMe: "Sobre mim",
   write: "Escrever",
   preview: "Prévia",
-  aboutHint:
-    "Envie imagens com o botão de imagem (PNG, JPEG, WebP ou GIF, máx. 8 MB). Títulos, listas e links são suportados.",
   saveProfile: "Salvar perfil",
   banner: "Banner",
   bannerRemoved: "Banner removido.",
@@ -47,8 +44,6 @@ export default {
   changeBanner: "Trocar banner",
   uploadBanner: "Enviar banner",
   removeBanner: "Remover banner",
-  bannerHint:
-    "PNG, JPEG, WebP ou GIF (máx. 8 MB). Uma imagem larga funciona melhor, por volta de 1200 × 300 pixels. Os banners são recortados para caber.",
   appearance: "Aparência",
   theme: "Tema",
   themeLight: "Claro",

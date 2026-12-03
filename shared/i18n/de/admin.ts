@@ -925,7 +925,6 @@ export default {
   actionRelayRetry: "Erneuter Versuch mit dem ListenBrainz-Mirror",
   permissionHigherTagLimit: "Verwenden Sie ein höheres Tagging-Limit",
   permissionHigherImageLimit: "Verwenden Sie ein höheres Limit für das Hochladen von Bildern",
-  accessContributionLimits: "Stündliche Beitragsgrenzen",
   accessContributionLimitsHelp:
     "Aktivieren Sie die entsprechende Berechtigung für diese Rolle, um deren benutzerdefiniertes Limit zu verwenden. Lassen Sie ein Feld leer, um das Standardlimit zu verwenden, sofern keine andere Rolle dieses Limit erhöht.",
   accessTagLimit: "Anfragen zur Kennzeichnung pro Stunde",
