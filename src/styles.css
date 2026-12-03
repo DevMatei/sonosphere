@@ -9735,20 +9735,24 @@ html[data-profile-shell="custom"] :focus-visible {
   gap: 4px;
 }
 .cos-slot-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   text-transform: capitalize;
+}
+.cos-slot-tabs button.active .cos-item-icon {
+  color: inherit;
 }
 .cos-slot-tabs button[data-equipped]::after {
   content: "";
   display: inline-block;
   width: 6px;
   height: 6px;
-  margin-inline-start: 6px;
   background: currentColor;
   opacity: 0.6;
   vertical-align: middle;
 }
 .cos-count {
-  margin-inline-start: 6px;
   font-size: 0.75em;
   opacity: 0.6;
 }

@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { COSMETICS, COSMETIC_SLOTS, type CosmeticsState } from "../../shared/cosmetics";
 import { db, transact } from "../db/client";
 import { cosmetics, userCosmetics, userEquipped, users } from "../db/schema";
+import { invalidateSessionViewer } from "../auth/session";
 import { auditManyTx, type AuditEntry } from "../site/audit";
 import { inviteGrant, seedCatalog } from "./catalog";
 import { adminOnly, need } from "../guards";
@@ -38,6 +39,7 @@ router.patch<CosmeticsState>("/api/me/cosmetics", async (c) => {
   if (c.body.showCosmetics !== undefined) {
     if (typeof c.body.showCosmetics !== "boolean") return bad("chooseWhetherShowAnimations");
     await db.update(users).set({ showCosmetics: c.body.showCosmetics }).where(eq(users.id, u.id));
+    invalidateSessionViewer(u.id);
     return state({ id: u.id, showCosmetics: c.body.showCosmetics });
   } else {
     const slot = String(c.body.slot);

@@ -40,6 +40,7 @@ const state = {
   queries: [] as Query[],
   audits: [] as Audit[],
   lookups: [] as string[],
+  invalidated: [] as number[],
 };
 
 const tx = drizzle(async (sql, params) => {
@@ -84,6 +85,7 @@ mock.module("../auth/session", () => ({
   viewerOf: async () => ({ user: state.user, actor: state.actor }),
   impersonating: (user: Viewer | null, actor: Viewer | null) => !!user && !!actor && user.id !== actor.id,
   tokenOf: () => "",
+  invalidateSessionViewer: (userId: number) => state.invalidated.push(userId),
 }));
 mock.module("../site/roles", () => ({
   isStaff: (u: Viewer | null) => !!u && !u.banned && (u.isAdmin || u.role === "moderator"),
@@ -121,6 +123,7 @@ beforeEach(() => {
   state.queries = [];
   state.audits = [];
   state.lookups = [];
+  state.invalidated = [];
 });
 
 test("the owner reads owned cosmetics with equipped options and the animation preference", async () => {
@@ -161,6 +164,7 @@ test("the owner can turn off animated cosmetics", async () => {
   expect(response.status).toBe(200);
   expect((await response.json()) as { showCosmetics: boolean }).toMatchObject({ showCosmetics: false });
   expect(query('update "users"')!.params).toEqual([false, member.id]);
+  expect(state.invalidated).toEqual([member.id]);
 });
 
 test("an unknown slot is refused before the database is touched", async () => {
