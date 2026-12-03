@@ -107,7 +107,7 @@ function fetchPublic(url, cache = "default") {
   return fetch(url, { credentials: "omit", redirect: "error", cache });
 }
 
-function isPublicImmutable(response) {
+function isPublicImmutable(response, encodingOnly = false) {
   const control =
     response.headers
       .get("Cache-Control")
@@ -116,7 +116,8 @@ function isPublicImmutable(response) {
   return (
     response.status === 200 &&
     !response.redirected &&
-    !response.headers.has("Vary") &&
+    (!response.headers.has("Vary") ||
+      (encodingOnly && response.headers.get("Vary")?.trim().toLowerCase() === "accept-encoding")) &&
     control.includes("public") &&
     control.includes("immutable") &&
     !control.includes("private") &&
@@ -132,7 +133,7 @@ async function cacheAsset(event) {
     const hit = await cache.match(request.url);
     if (hit) return hit;
     const response = await fetchPublic(request.url);
-    if (!isPublicImmutable(response)) return fetch(request);
+    if (!isPublicImmutable(response, true)) return fetch(request);
     event.waitUntil(cache.put(request.url, response.clone()).catch(() => {}));
     return response;
   } catch {
