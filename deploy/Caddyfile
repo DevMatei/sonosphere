@@ -72,6 +72,16 @@ https://plausible.sonosphere.fm, http://plausible.sonosphere.fm {
 	}
 }
 
+# Rustrak error tracking, run from /opt/rustrak
+https://rustrak.sonosphere.fm, http://rustrak.sonosphere.fm {
+	tls internal
+	import cloudflare
+	encode zstd gzip
+	reverse_proxy 10.0.2.2:8090 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
 https://www.sonosphere.fm, http://www.sonosphere.fm {
 	tls internal
 	import cloudflare

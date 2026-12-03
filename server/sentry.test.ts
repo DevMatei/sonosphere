@@ -94,7 +94,7 @@ test("uses Cloudflare's default DSN only for the deployed site", async () => {
   delete process.env.SENTRY_DISABLED;
 
   const options = await load();
-  expect(options.dsn).toBe("https://62e81253f648439c9e4564bb857a504b@rustrak.edideaur.works/3");
+  expect(options.dsn).toBe("https://62e81253f648439c9e4564bb857a504b@rustrak.sonosphere.fm/3");
   expect(options.enabled).toBe(true);
   expect(options.environment).toBe("production");
   expect(options.tracesSampleRate).toBe(0.1);

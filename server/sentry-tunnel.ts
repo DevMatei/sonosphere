@@ -1,6 +1,6 @@
 import { HttpError, ipOf, limit, readCapped } from "./http";
 
-const HOST = "rustrak.edideaur.works";
+const HOST = "rustrak.sonosphere.fm";
 const PROJECT = "2";
 const MAX_BYTES = 4 * 1024 * 1024;
 

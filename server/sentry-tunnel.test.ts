@@ -54,7 +54,7 @@ const post = (body: Uint8Array<ArrayBuffer>, headers: Record<string, string> = {
   });
 };
 
-const validDsn = "https://public-key@rustrak.edideaur.works/2";
+const validDsn = "https://public-key@rustrak.sonosphere.fm/2";
 
 test("only accepts POST", async () => {
   for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
@@ -117,9 +117,9 @@ test("rejects a missing or malformed envelope header", async () => {
 test("only forwards envelopes for the configured Sentry host and project", async () => {
   const cases = [
     "https://key@elsewhere.example/2",
-    "https://key@rustrak.edideaur.works/3",
-    "https://key@rustrak.edideaur.works/",
-    "https://key@rustrak.edideaur.works/2/extra",
+    "https://key@rustrak.sonosphere.fm/3",
+    "https://key@rustrak.sonosphere.fm/",
+    "https://key@rustrak.sonosphere.fm/2/extra",
   ];
   for (const dsn of cases) {
     expect((await sentryTunnel(post(envelope(dsn)))).status).toBe(400);
@@ -137,7 +137,7 @@ test("forwards a valid envelope with the Sentry auth parameters", async () => {
   expect(state.calls).toHaveLength(1);
 
   const [call] = state.calls;
-  expect(call!.url).toBe("https://rustrak.edideaur.works/api/2/envelope/?sentry_key=public-key&sentry_version=7");
+  expect(call!.url).toBe("https://rustrak.sonosphere.fm/api/2/envelope/?sentry_key=public-key&sentry_version=7");
   expect(call!.init?.method).toBe("POST");
   expect(call!.init?.headers).toEqual({ "Content-Type": "application/x-sentry-envelope" });
   expect(call!.init?.signal).toBeInstanceOf(AbortSignal);

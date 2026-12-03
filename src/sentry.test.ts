@@ -57,7 +57,7 @@ afterAll(() => {
 test("initializes Sentry once for the deployed site", () => {
   expect(getClient).toHaveBeenCalled();
   expect(init).toHaveBeenCalledTimes(1);
-  expect(options.dsn).toContain("@rustrak.edideaur.works");
+  expect(options.dsn).toContain("@rustrak.sonosphere.fm");
   expect(options.tunnel).toBe("/api/diag");
   expect(options.enabled).toBe(true);
   expect(options.environment).toBeTruthy();

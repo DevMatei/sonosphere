@@ -15,7 +15,7 @@ const dsn = process.env.SENTRY_DSN;
 // only deployed sonosphere.fm Docker builds fall back to the default DSN
 const deployed = !!process.env.SENTRY_RELEASE && /^https?:\/\/sonosphere\.fm(\/|$)/.test(process.env.SITE_URL ?? "");
 Sentry.init({
-  dsn: dsn ?? (deployed ? "https://62e81253f648439c9e4564bb857a504b@rustrak.edideaur.works/3" : undefined),
+  dsn: dsn ?? (deployed ? "https://62e81253f648439c9e4564bb857a504b@rustrak.sonosphere.fm/3" : undefined),
   enabled: process.env.SENTRY_DISABLED !== "1" && (deployed || !!dsn),
   environment: process.env.NODE_ENV,
   release,

@@ -6,7 +6,7 @@ const customDsn = import.meta.env?.VITE_SENTRY_DSN;
 const deployed = location.hostname === "sonosphere.fm";
 export const reportingEnabled = import.meta.env?.VITE_SENTRY_DISABLED !== "1" && (deployed || !!customDsn);
 export const dsn =
-  customDsn ?? (deployed ? "https://871bed67ac8e4f45ad7eaa2c78c19646@rustrak.edideaur.works/2" : undefined);
+  customDsn ?? (deployed ? "https://871bed67ac8e4f45ad7eaa2c78c19646@rustrak.sonosphere.fm/2" : undefined);
 export const tunnel = customDsn ? undefined : "/api/diag";
 
 type Report = { error: unknown; info?: ErrorInfo };
