@@ -16,7 +16,6 @@ import { router as blocks } from "./blocks/routes";
 import { router as catalog } from "./catalog/routes";
 import { router as changelog } from "./changelog/routes";
 import { router as charts } from "./charts/routes";
-import { router as storyCards } from "./charts/story-routes";
 import { router as dm } from "./dm/routes";
 import { router as spotify } from "./spotify/routes";
 import { router as music } from "./music/routes";
@@ -71,7 +70,6 @@ export const api = new Router().include(
   mail,
   changelog,
   charts,
-  storyCards,
   home,
   search,
   catalog,

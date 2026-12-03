@@ -21,13 +21,12 @@ import { inParallel } from "../util";
 import { gather, type ChartItem } from "./data";
 import type { RenderCell, RenderJob } from "./render";
 import type { CardJob } from "./year-card";
-import type { StoryJob } from "./story-card";
 
 export const router = new Router();
 const YEAR_CARD_TTL = 3 * 60_000;
 const pendingCards = new Map<string, Promise<string>>();
 
-export function yearCard(key: string, draw: () => Promise<string>): Promise<string> {
+function yearCard(key: string, draw: () => Promise<string>): Promise<string> {
   const pending = pendingCards.get(key);
   if (pending) return pending;
   const value = (async () => {
@@ -79,7 +78,7 @@ function nextPoller(): void {
 }
 
 // render slots are shared locks, so every replica together runs at most MAX_RUNNING renders
-export async function slot<T>(job: () => Promise<T>): Promise<T> {
+async function slot<T>(job: () => Promise<T>): Promise<T> {
   if (waiting >= MAX_WAITING) throw new HttpError(503, "tooManyRequestsTryAgain", 30);
   waiting++;
   let handed = false;
@@ -214,8 +213,8 @@ async function cells(items: ChartItem[], req: ChartRequest, size: number, locale
 }
 
 // Decoding pictures and drawing runs in its own process, with no environment and a hard time limit.
-export async function draw<T>(script: string, job: RenderJob | CardJob | StoryJob, fonts = FONTS): Promise<T> {
-  const child = Bun.spawn([process.execPath, script, fonts], {
+async function draw<T>(script: string, job: RenderJob | CardJob): Promise<T> {
+  const child = Bun.spawn([process.execPath, script, FONTS], {
     stdin: new TextEncoder().encode(JSON.stringify(job)),
     stdout: "pipe",
     stderr: "pipe",

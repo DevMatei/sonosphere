@@ -54,7 +54,7 @@ export function PosterPanel({ name, year }: { name: string; year: number }) {
 
   return (
     <div className="o-poster">
-      <p className="o-kicker">{t("user.orbitPoster")}</p>
+      <h2 className="o-big">{t("user.orbitPoster")}</h2>
       <div className={`o-poster-stage ${current && !rendered ? "loading" : ""}`}>
         {rendered ? (
           <img key={rendered.url} src={rendered.url} alt={t("user.orbitPosterAlt", { name, year })} />

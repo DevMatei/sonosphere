@@ -13,14 +13,16 @@ type ApiTemplate = {
   links: { preview: string };
 };
 
-// Official templates only. This year's go first, then the most used ones fill the row.
+// Official templates only: our own first, then this year's, then the most used ones fill the row.
 export async function listTemplates(year: number): Promise<Template[]> {
   const r = await fetch(`${WRAPPED}/api/v1/templates?limit=50&sort=popular`);
   if (!r.ok) throw new Error(`templates: HTTP ${r.status}`);
   const { templates } = (await r.json()) as { templates: ApiTemplate[] };
   const official = templates.filter((t) => t.origin === "official");
-  const current = official.filter((t) => t.name.includes(String(year)) || t.slug.includes(String(year)));
-  return [...current, ...official.filter((t) => !current.includes(t))].slice(0, SHOWN).map((t) => ({
+  const has = (t: ApiTemplate, word: string) => `${t.slug} ${t.name}`.toLowerCase().includes(word);
+  const rank = (t: ApiTemplate) => (has(t, "sonosphere") ? 0 : has(t, String(year)) ? 1 : 2);
+  const ordered = official.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i);
+  return ordered.slice(0, SHOWN).map(({ t }) => ({
     slug: t.slug,
     name: t.name,
     preview: t.links.preview,

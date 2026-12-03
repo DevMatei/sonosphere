@@ -1,30 +1,37 @@
 import orbitCss from "./orbit.css" with { type: "text" };
-import {
-  type CSSProperties,
-  type PointerEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { ListeningStats, Report } from "../../../shared/listening";
-import { type Orbit, type OrbitCard, type OrbitExtras, orbitOf } from "../../../shared/orbit";
+import { type Orbit, type OrbitExtras, orbitOf } from "../../../shared/orbit";
 import { artistUrl, userUrl } from "../../../shared/paths";
 import { CloseIcon, LeftIcon, PauseIcon, PlayIcon, RightIcon } from "../../icons";
 import { locale, t } from "../../i18n";
-import { clock, imageUrl, num, qs, useApi } from "../../lib";
+import { clock, num, qs, useApi } from "../../lib";
 import { ErrorBox } from "../../ui/base";
 import { Mark } from "../../ui/brand";
 import { NotFound } from "../notfound";
 import { PosterPanel } from "./poster";
+import {
+  Backdrop,
+  Binary,
+  Calendar,
+  Cover,
+  Emblem,
+  Fan,
+  Odometer,
+  PlanetRing,
+  System,
+  Target,
+  Vinyl,
+  Wall,
+  Wheel,
+  vars,
+} from "./visuals";
 
 type Theme = "sun" | "blue" | "ink" | "paper" | "solar";
-type Slide = { id: string; theme: Theme; card?: OrbitCard; hold?: boolean; body: ReactNode };
+type Slide = { id: string; theme: Theme; hold?: boolean; body: ReactNode };
 
-const DURATION = 6500;
+const DURATION = 7000;
 const HOLD_MS = 220;
 const NO_EXTRAS: OrbitExtras = { firstTrack: null, topPercent: null, twin: null };
 
@@ -37,7 +44,6 @@ const monthName = (year: number, m: number, style: "short" | "long") =>
 const weekdayName = (d: number) =>
   new Date(Date.UTC(2023, 0, 1 + d)).toLocaleDateString(locale(), { weekday: "long", timeZone: "UTC" });
 const dayName = (ts: number) => new Date(ts * 1000).toLocaleDateString(locale(), { month: "long", day: "numeric" });
-const vars = (v: Record<string, string | number>) => v as CSSProperties;
 const plays = (count: number) => t("user.orbitPlaysCount", { count, n: num(count) });
 
 export function FullOrbit() {
@@ -88,89 +94,53 @@ export function FullOrbit() {
   );
 }
 
-function Count({ value, on }: { value: number; on: boolean }) {
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    if (!on) return setShown(0);
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(value);
-    let raf = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - start) / 1600);
-      setShown(Math.round(value * (1 - (1 - p) ** 3)));
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [value, on]);
-  return <>{num(shown)}</>;
-}
-
-function Cover({ image, round, label }: { image: string | null; round?: boolean; label: string }) {
-  const [broken, setBroken] = useState(false);
+function Scene({
+  visual,
+  children,
+  layout = "split",
+}: {
+  visual?: ReactNode;
+  children: ReactNode;
+  layout?: "split" | "flip" | "center" | "stack";
+}) {
   return (
-    <div className={`o-cover${round ? " round" : ""}`}>
-      {image && !broken ? (
-        <img src={imageUrl(image)} alt="" onError={() => setBroken(true)} />
-      ) : (
-        <span>{label.slice(0, 1).toUpperCase()}</span>
-      )}
+    <div className={`o-scene ${layout}`}>
+      {visual && <div className="o-visual">{visual}</div>}
+      <div className="o-copy">{children}</div>
     </div>
   );
 }
 
-const Bars = ({ values, peak, ticks }: { values: number[]; peak: number; ticks: string[] }) => {
-  const max = Math.max(1, ...values);
-  return (
-    <div className="o-bars" aria-hidden="true">
-      <div className="o-bars-row">
-        {values.map((v, i) => (
-          <i key={i} className={i === peak ? "peak" : ""} style={vars({ "--h": Math.max(0.02, v / max), "--i": i })} />
-        ))}
-      </div>
-      <div className="o-ticks">
-        {ticks.map((tick) => (
-          <span key={tick}>{tick}</span>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active: string): Slide[] {
+function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[] {
   const top = o.topArtists[0];
   const list: Slide[] = [
     {
       id: "intro",
       theme: "sun",
       body: (
-        <div className="o-stack">
-          <div className="o-planet">
-            <Mark />
-          </div>
+        <Scene visual={<PlanetRing items={o.topArtists} />}>
           <p className="o-kicker">@{name}</p>
           <h1 className="o-huge">{t("user.orbitTitle", { year })}</h1>
           <p className="o-sub">{t("user.orbitIntro")}</p>
           <p className="o-hint">{t("user.orbitTapToStart")}</p>
-        </div>
+        </Scene>
       ),
     },
   ];
   if (x.firstTrack) {
+    const f = x.firstTrack;
     list.push({
       id: "first",
       theme: "ink",
       body: (
-        <div className="o-stack center">
-          <p className="o-kicker">{t("user.orbitFirstTrack", { year })}</p>
-          <div className="o-disc">
-            <Cover image={x.firstTrack.image} label={x.firstTrack.title} round />
-          </div>
-          <h2 className="o-big">{x.firstTrack.title}</h2>
-          <p className="o-sub">
-            {t("user.orbitFirstTrackSub", { artist: x.firstTrack.artist, date: dayName(x.firstTrack.playedAt) })}
-          </p>
-        </div>
+        <>
+          <Backdrop image={f.image} />
+          <Scene layout="flip" visual={<Vinyl image={f.image} label={f.title} />}>
+            <p className="o-kicker">{t("user.orbitFirstTrack", { year })}</p>
+            <h2 className="o-big">{f.title}</h2>
+            <p className="o-sub">{t("user.orbitFirstTrackSub", { artist: f.artist, date: dayName(f.playedAt) })}</p>
+          </Scene>
+        </>
       ),
     });
   }
@@ -178,28 +148,32 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
     {
       id: "minutes",
       theme: "blue",
-      card: "minutes",
       body: (
-        <div className="o-stack">
+        <Scene layout="center">
           <p className="o-kicker">{t("user.orbitMinutes")}</p>
-          <h2 className="o-huge num">
-            <Count value={o.minutes} on={active === "minutes"} />
+          <h2 className="o-giant">
+            <Odometer value={num(o.minutes)} />
           </h2>
           <p className="o-sub">{t("user.orbitMinutesSub", { count: Math.floor(o.minutes / 1440) })}</p>
-        </div>
+        </Scene>
       ),
     },
     {
       id: "artistCount",
       theme: "paper",
       body: (
-        <div className="o-stack">
-          <p className="o-kicker">{t("user.orbitArtists")}</p>
-          <h2 className="o-huge num">
-            <Count value={o.artists} on={active === "artistCount"} />
-          </h2>
-          {o.newArtists > 0 && <p className="o-sub">{t("user.orbitArtistsSub", { count: o.newArtists })}</p>}
-        </div>
+        <>
+          <Wall items={o.topArtists} />
+          <Scene layout="center">
+            <div className="o-plate">
+              <p className="o-kicker">{t("user.orbitArtists")}</p>
+              <h2 className="o-giant">
+                <Odometer value={num(o.artists)} />
+              </h2>
+              {o.newArtists > 0 && <p className="o-sub">{t("user.orbitArtistsSub", { count: o.newArtists })}</p>}
+            </div>
+          </Scene>
+        </>
       ),
     }
   );
@@ -207,18 +181,19 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
     list.push({
       id: "topArtist",
       theme: "ink",
-      card: "artist",
       body: (
-        <div className="o-stack">
-          <div className="o-photo">
+        <>
+          <div className="o-duo" aria-hidden="true">
             <Cover image={top.image} label={top.name} />
           </div>
-          <p className="o-kicker">{t("user.orbitTopArtist")}</p>
-          <h2 className="o-big">
-            <Link to={artistUrl(top.name)}>{top.name}</Link>
-          </h2>
-          <p className="o-sub">{t("user.orbitArtistMeta", { plays: num(top.playcount), share: pct(o.topShare) })}</p>
-        </div>
+          <Scene layout="stack">
+            <p className="o-kicker">{t("user.orbitTopArtist")}</p>
+            <h2 className="o-huge">
+              <Link to={artistUrl(top.name)}>{top.name}</Link>
+            </h2>
+            <p className="o-sub">{t("user.orbitArtistMeta", { plays: num(top.playcount), share: pct(o.topShare) })}</p>
+          </Scene>
+        </>
       ),
     });
     if (x.topPercent) {
@@ -226,52 +201,48 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
         id: "fan",
         theme: "solar",
         body: (
-          <div className="o-stack">
+          <Scene layout="flip" visual={<Target pct={x.topPercent} />}>
             <p className="o-kicker">{t("user.orbitFanLabel")}</p>
             <h2 className="o-huge">{t("user.orbitTopPercent", { pct: x.topPercent })}</h2>
             <p className="o-sub">{t("user.orbitFan", { pct: x.topPercent, artist: top.name })}</p>
-          </div>
+          </Scene>
         ),
       });
     }
     list.push({
       id: "topArtists",
-      theme: "sun",
-      card: "artists",
+      theme: "blue",
       body: (
-        <div className="o-stack">
+        <Scene visual={<System items={o.topArtists} />}>
           <p className="o-kicker">{t("user.orbitTopArtists")}</p>
-          <ol className="o-list">
-            {o.topArtists.map((a, i) => (
+          <ol className="o-rank">
+            {o.topArtists.slice(0, 5).map((a, i) => (
               <li key={a.id} style={vars({ "--i": i })}>
                 <b>{i + 1}</b>
-                <Cover image={a.image} label={a.name} />
                 <span>
-                  <strong>{a.name}</strong>
+                  <Link to={artistUrl(a.name)}>{a.name}</Link>
                   <small>{plays(a.playcount)}</small>
                 </span>
               </li>
             ))}
           </ol>
-        </div>
+        </Scene>
       ),
     });
   }
   if (o.topTracks.length) {
     list.push({
       id: "topTracks",
-      theme: "blue",
-      card: "tracks",
+      theme: "sun",
       body: (
-        <div className="o-stack">
+        <Scene layout="flip" visual={<Fan items={o.topTracks} />}>
           <p className="o-kicker">{t("user.orbitTopTracks")}</p>
-          <ol className="o-list">
+          <ol className="o-rank">
             {o.topTracks.map((tr, i) => (
               <li key={tr.id} style={vars({ "--i": i })}>
                 <b>{i + 1}</b>
-                <Cover image={tr.image} label={tr.title} />
                 <span>
-                  <strong>{tr.title}</strong>
+                  {tr.title}
                   <small>
                     {tr.artist} · {plays(tr.playcount)}
                   </small>
@@ -279,25 +250,30 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
               </li>
             ))}
           </ol>
-        </div>
+        </Scene>
       ),
     });
   }
   if (o.topAlbum) {
+    const album = o.topAlbum;
     list.push({
       id: "album",
       theme: "ink",
       body: (
-        <div className="o-stack">
-          <div className="o-photo">
-            <Cover image={o.topAlbum.image} label={o.topAlbum.title} />
-          </div>
-          <p className="o-kicker">{t("user.orbitTopAlbum")}</p>
-          <h2 className="o-big">{o.topAlbum.title}</h2>
-          <p className="o-sub">
-            {t("user.orbitTrackMeta", { artist: o.topAlbum.artist, plays: num(o.topAlbum.playcount) })}
-          </p>
-        </div>
+        <>
+          <Backdrop image={album.image} />
+          <Scene
+            visual={
+              <div className="o-tilt" aria-hidden="true">
+                <Cover image={album.image} label={album.title} />
+              </div>
+            }
+          >
+            <p className="o-kicker">{t("user.orbitTopAlbum")}</p>
+            <h2 className="o-big">{album.title}</h2>
+            <p className="o-sub">{t("user.orbitTrackMeta", { artist: album.artist, plays: num(album.playcount) })}</p>
+          </Scene>
+        </>
       ),
     });
   }
@@ -305,27 +281,32 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
     {
       id: "month",
       theme: "paper",
-      card: "month",
       body: (
-        <div className="o-stack top">
+        <Scene
+          layout="flip"
+          visual={
+            <Wheel values={o.months} peak={o.peakMonth} labels={o.months.map((_, m) => monthName(year, m, "short"))} />
+          }
+        >
           <p className="o-kicker">{t("user.orbitBiggestMonth")}</p>
           <h2 className="o-huge">{monthName(year, o.peakMonth, "long")}</h2>
           <p className="o-sub">{plays(o.months[o.peakMonth] ?? 0)}</p>
-          <Bars values={o.months} peak={o.peakMonth} ticks={[0, 3, 6, 9, 11].map((m) => monthName(year, m, "short"))} />
-        </div>
+        </Scene>
       ),
     },
     {
       id: "clock",
       theme: "solar",
-      card: "clock",
       body: (
-        <div className="o-stack top">
+        <Scene
+          visual={
+            <Wheel values={o.hours} peak={o.peakHour} labels={o.hours.map((_, h) => (h % 6 ? "" : hourName(h)))} />
+          }
+        >
           <p className="o-kicker">{t("user.orbitPeakHour")}</p>
           <h2 className="o-huge">{hourName(o.peakHour)}</h2>
           <p className="o-sub">{t("user.orbitPeakDay", { day: weekdayName(o.peakWeekday) })}</p>
-          <Bars values={o.hours} peak={o.peakHour} ticks={[0, 6, 12, 18, 23].map(hourName)} />
-        </div>
+        </Scene>
       ),
     }
   );
@@ -334,11 +315,12 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
       id: "streak",
       theme: "blue",
       body: (
-        <div className="o-stack">
+        <Scene layout="stack">
           <p className="o-kicker">{t("user.orbitStreak")}</p>
           <h2 className="o-huge">{t("user.orbitStreakDays", { count: o.longestStreak })}</h2>
           <p className="o-sub">{t("user.orbitActiveDays", { count: o.activeDays })}</p>
-        </div>
+          <Calendar year={year} days={o.calendar} streak={o.longestStreak} end={o.streakEnd} />
+        </Scene>
       ),
     });
   }
@@ -350,29 +332,19 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
         id: "twinIntro",
         theme: "ink",
         body: (
-          <div className="o-stack center">
-            <div className="o-planet small">
-              <Mark />
-            </div>
-            <h2 className="o-big">{t("user.orbitTwinIntro")}</h2>
+          <div className="o-stars">
+            <Scene layout="center">
+              <h2 className="o-big">{t("user.orbitTwinIntro")}</h2>
+            </Scene>
           </div>
         ),
       },
       {
         id: "twin",
         theme: "paper",
-        card: "twin",
         body: (
-          <div className="o-stack center">
+          <Scene layout="flip" visual={<Binary me={name} them={{ name: twin.username, image: twin.image }} />}>
             <p className="o-kicker">{t("user.orbitTwinLabel")}</p>
-            <div className="o-twins">
-              <span className="o-me">
-                <Mark />
-              </span>
-              <Link to={userUrl(twin.username)} className="o-them" aria-label={twin.username}>
-                <Cover image={twin.image} label={twin.username} round />
-              </Link>
-            </div>
             <h2 className="o-big">
               <Link to={userUrl(twin.username)}>@{twin.username}</Link>
             </h2>
@@ -381,7 +353,7 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
                 ? t("user.orbitTwinShared", { pct: match, artists: twin.shared.join(", ") })
                 : t("user.orbitTwinMatch", { pct: match })}
             </p>
-          </div>
+          </Scene>
         ),
       }
     );
@@ -390,53 +362,12 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
     {
       id: "status",
       theme: "sun",
-      card: "status",
       body: (
-        <div className="o-stack">
+        <Scene visual={<Emblem status={o.status} />}>
           <p className="o-kicker">{t("user.orbitStatusLabel")}</p>
           <h2 className="o-huge">{t(`user.orbitStatus_${o.status}`)}</h2>
           <p className="o-sub">{t(`user.orbitStatus_${o.status}Sub`)}</p>
-        </div>
-      ),
-    },
-    {
-      id: "summary",
-      theme: "blue",
-      card: "summary",
-      hold: true,
-      body: (
-        <div className="o-summary">
-          <div className="o-photo">
-            <Cover image={top?.image ?? null} label={top?.name ?? name} />
-          </div>
-          <h2 className="o-big">{t("user.orbitSummary", { year })}</h2>
-          <div className="o-cols">
-            <div>
-              <p className="o-kicker">{t("user.orbitTopArtistsShort")}</p>
-              <ol>
-                {o.topArtists.map((a) => (
-                  <li key={a.id}>{a.name}</li>
-                ))}
-              </ol>
-            </div>
-            <div>
-              <p className="o-kicker">{t("user.orbitTopSongsShort")}</p>
-              <ol>
-                {o.topTracks.map((tr) => (
-                  <li key={tr.id}>{tr.title}</li>
-                ))}
-              </ol>
-            </div>
-            <div>
-              <p className="o-kicker">{t("user.orbitMinutesShort")}</p>
-              <strong>{num(o.minutes)}</strong>
-            </div>
-            <div>
-              <p className="o-kicker">{t("user.orbitStatusLabel")}</p>
-              <strong>{t(`user.orbitStatus_${o.status}`)}</strong>
-            </div>
-          </div>
-        </div>
+        </Scene>
       ),
     },
     { id: "poster", theme: "ink", hold: true, body: <PosterPanel name={name} year={year} /> },
@@ -445,12 +376,12 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras, active:
       theme: "sun",
       hold: true,
       body: (
-        <div className="o-stack center">
-          <div className="o-planet">
+        <Scene layout="center">
+          <div className="o-mark">
             <Mark />
           </div>
           <h2 className="o-huge">{t("user.orbitOutro")}</h2>
-        </div>
+        </Scene>
       ),
     }
   );
@@ -462,13 +393,11 @@ function Story({ name, year, o, x }: { name: string; year: number; o: Orbit; x: 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(false);
-  const [sharing, setSharing] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const press = useRef<{ at: number; timer: number } | null>(null);
-  const ids = useMemo(() => slidesFor(name, year, o, x, "").map((s) => s.id), [name, year, o, x]);
-  const slides = slidesFor(name, year, o, x, ids[index] ?? "");
-  const slide = slides[Math.min(index, slides.length - 1)]!;
+  const slides = useMemo(() => slidesFor(name, year, o, x), [name, year, o, x]);
   const last = slides.length - 1;
+  const slide = slides[Math.min(index, last)]!;
   const stopped = paused || held || !!slide.hold;
 
   const go = useCallback((i: number) => setIndex(Math.max(0, Math.min(last, i))), [last]);
@@ -529,117 +458,77 @@ function Story({ name, year, o, x }: { name: string; year: number; o: Orbit; x: 
     setHeld(false);
   };
 
-  const share = async () => {
-    if (!slide.card || sharing) return;
-    setSharing(true);
-    setPaused(true);
-    try {
-      const res = await fetch(`/api/user/story-card${qs({ name, year, card: slide.card, ...clock() })}`);
-      if (!res.ok) throw new Error(String(res.status));
-      const file = new File([await res.blob()], `sonosphere-${year}-${name}-${slide.card}.png`, { type: "image/png" });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: t("user.orbitTitle", { year }) }).catch(() => {});
-      } else {
-        const url = URL.createObjectURL(file);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = file.name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-    } catch {
-      // the card stays put, only the share failed
-    } finally {
-      setSharing(false);
-    }
-  };
-
   return (
-    <div className="o-stage">
-      <section className={`o-frame t-${slide.theme}`} aria-label={t("user.orbitTitle", { year })}>
-        <div className="o-progress" ref={barRef}>
-          {slides.map((s, i) => (
-            <span key={s.id} className={i < index ? "done" : i === index ? "now" : ""}>
-              <i />
-            </span>
-          ))}
-        </div>
-        <header className="o-top">
-          <span className="o-brand">
-            <Mark /> sonosphere
+    <section className={`o-stage t-${slide.theme}`} aria-label={t("user.orbitTitle", { year })}>
+      <div className="o-progress" ref={barRef}>
+        {slides.map((s, i) => (
+          <span key={s.id} className={i < index ? "done" : i === index ? "now" : ""}>
+            <i />
           </span>
-          <span className="o-tools">
-            {!slide.hold && (
-              <button
-                type="button"
-                onClick={() => setPaused((p) => !p)}
-                aria-label={paused ? t("user.orbitPlay") : t("user.orbitPause")}
-              >
-                {paused ? <PlayIcon /> : <PauseIcon />}
-              </button>
-            )}
-            <Link to={userUrl(name)} aria-label={t("user.orbitClose")}>
-              <CloseIcon />
-            </Link>
-          </span>
-        </header>
-        <div
-          className="o-slides"
-          onPointerDown={down}
-          onPointerUp={up}
-          onPointerCancel={cancel}
-          onPointerLeave={cancel}
-        >
-          {slides.map((s, i) => (
-            <div
-              key={s.id}
-              className={`o-slide t-${s.theme}${i === index ? " on" : ""}`}
-              aria-hidden={i !== index}
-              inert={i !== index}
-              role="group"
-              aria-label={t("user.orbitProgress", { n: i + 1, total: slides.length })}
+        ))}
+      </div>
+      <header className="o-top">
+        <span className="o-brand">
+          <Mark /> sonosphere
+          <small>{t("user.orbitTitle", { year })}</small>
+        </span>
+        <span className="o-tools">
+          {!slide.hold && (
+            <button
+              type="button"
+              onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? t("user.orbitPlay") : t("user.orbitPause")}
             >
-              {Math.abs(i - index) <= 1 && s.body}
-            </div>
-          ))}
-        </div>
-        <footer className="o-bottom">
-          <button
-            type="button"
-            className="o-nav"
-            onClick={() => go(index - 1)}
-            disabled={index === 0}
-            aria-label={t("user.orbitPrevious")}
-          >
-            <LeftIcon />
-          </button>
-          {slide.card ? (
-            <button type="button" className="o-btn primary" onClick={share} disabled={sharing}>
-              {t("user.orbitShareCard")}
+              {paused ? <PlayIcon /> : <PauseIcon />}
             </button>
-          ) : slide.id === "outro" ? (
-            <span className="o-row">
-              <button type="button" className="o-btn primary" onClick={() => go(0)}>
-                {t("user.orbitReplay")}
-              </button>
-              <Link className="o-btn" to={userUrl(name)}>
-                {t("user.orbitProfile")}
-              </Link>
-            </span>
-          ) : (
-            <span />
           )}
-          <button
-            type="button"
-            className="o-nav"
-            onClick={() => go(index + 1)}
-            disabled={index === last}
-            aria-label={t("user.orbitNext")}
+          <Link to={userUrl(name)} aria-label={t("user.orbitClose")}>
+            <CloseIcon />
+          </Link>
+        </span>
+      </header>
+      <div className="o-slides" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={cancel}>
+        {slides.map((s, i) => (
+          <div
+            key={s.id}
+            className={`o-slide t-${s.theme}${i === index ? " on" : ""}`}
+            aria-hidden={i !== index}
+            inert={i !== index}
+            role="group"
+            aria-label={t("user.orbitProgress", { n: i + 1, total: slides.length })}
           >
-            <RightIcon />
+            {Math.abs(i - index) <= 1 && s.body}
+          </div>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="o-nav prev"
+        onClick={() => go(index - 1)}
+        disabled={index === 0}
+        aria-label={t("user.orbitPrevious")}
+      >
+        <LeftIcon />
+      </button>
+      <button
+        type="button"
+        className="o-nav next"
+        onClick={() => go(index + 1)}
+        disabled={index === last}
+        aria-label={t("user.orbitNext")}
+      >
+        <RightIcon />
+      </button>
+      {slide.id === "outro" && (
+        <div className="o-outro-actions">
+          <button type="button" className="o-btn primary" onClick={() => go(0)}>
+            {t("user.orbitReplay")}
           </button>
-        </footer>
-      </section>
-    </div>
+          <Link className="o-btn" to={userUrl(name)}>
+            {t("user.orbitProfile")}
+          </Link>
+        </div>
+      )}
+    </section>
   );
 }

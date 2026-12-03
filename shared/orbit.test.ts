@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ListeningStats, Report } from "./listening";
-import { orbitCard, orbitOf } from "./orbit";
+import { orbitOf } from "./orbit";
 
 const DAY = 86400;
 const start = Date.UTC(2026, 0, 1) / 1000;
@@ -61,7 +61,8 @@ test("the orbit picks peaks and converts listening time to minutes", () => {
   expect(o.peakMonth).toBe(5);
   expect(o.peakHour).toBe(19);
   expect(o.peakWeekday).toBe(6);
-  expect(o.longestStreak).toBe(12);
+  expect(o.longestStreak).toBe(2);
+  expect(o.activeDays).toBe(2);
   expect(o.status).toBe("wideOrbit");
 });
 
@@ -89,16 +90,35 @@ test("late night listening, new artists, repeats and daily plays each get their 
     ],
   });
   expect(orbitOf(repeat, stats, later).status).toBe("onRepeat");
-  expect(orbitOf(report(), { ...stats, activeDays: 360 }, later).status).toBe("dailyRotation");
+  const daily = Array.from({ length: 360 }, (_, i) => ({
+    date: new Date((start + i * DAY) * 1000).toISOString().slice(0, 10),
+    count: 1,
+  }));
+  expect(orbitOf(report(), { ...stats, days: daily }, later).status).toBe("dailyRotation");
 });
 
 test("daily rotation only counts the days of the year so far", () => {
   const midYear = (start + 100 * DAY) * 1000;
-  expect(orbitOf(report(), { ...stats, activeDays: 95 }, midYear).status).toBe("dailyRotation");
+  const days = Array.from({ length: 95 }, (_, i) => ({
+    date: new Date((start + i * DAY) * 1000).toISOString().slice(0, 10),
+    count: 1,
+  }));
+  expect(orbitOf(report(), { ...stats, days }, midYear).status).toBe("dailyRotation");
 });
 
-test("only known card names are accepted", () => {
-  expect(orbitCard("twin")).toBe("twin");
-  expect(orbitCard("nope")).toBeNull();
-  expect(orbitCard(null)).toBeNull();
+test("streaks and active days only count this year", () => {
+  const days = [
+    { date: "2025-12-29", count: 3 },
+    { date: "2025-12-30", count: 3 },
+    { date: "2025-12-31", count: 3 },
+    { date: "2026-01-01", count: 1 },
+    { date: "2026-03-10", count: 1 },
+    { date: "2026-03-11", count: 2 },
+    { date: "2026-03-12", count: 0 },
+    { date: "2026-03-13", count: 4 },
+  ];
+  const o = orbitOf(report(), { ...stats, days }, later);
+  expect(o.activeDays).toBe(4);
+  expect(o.longestStreak).toBe(2);
+  expect(o.streakEnd).toBe("2026-03-11");
 });
