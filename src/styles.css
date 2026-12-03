@@ -2127,7 +2127,7 @@
   }
   .rcard-cap {
     position: absolute;
-    z-index: -1;
+    z-index: 2;
     inset-inline-start: 12px;
     inset-inline-end: 12px;
     bottom: 10px;
