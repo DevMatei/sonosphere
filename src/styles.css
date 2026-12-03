@@ -7716,6 +7716,9 @@
     color: var(--sun);
     font-weight: 700;
   }
+  .orbit-banner-link:hover {
+    color: inherit;
+  }
   .orbit-banner-link:hover .orbit-banner-go {
     background: var(--bar);
   }
