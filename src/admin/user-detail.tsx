@@ -22,6 +22,7 @@ import { ago, api, dateTime, num, qs, useApi, useAuth, userUrl, useTitle } from 
 import { Async, Avatar, Section, Stat } from "../ui/base";
 import { CountryLabel } from "../ui/country-label";
 import { Username } from "../ui/username";
+import { UserAccessSection } from "./access";
 import { AuditList } from "./audit";
 import {
   type AdminKey,
@@ -287,6 +288,7 @@ export function UserDetail() {
                 <div className="main">
                   {can("labels.manage") && <ManageUserLabels name={u.username} />}
                   {can("users.rename") && <ManageUsernames key={u.username} name={u.username} onChange={q.reload} />}
+                  {can("access.manage") && <UserAccessSection key={u.username} username={u.username} />}
                   <Section title={t("admin.internalNotes")}>
                     <p id="internal-note-description" className="muted small">
                       {t("admin.onlyStaffSee")}
@@ -531,11 +533,6 @@ export function UserDetail() {
                               onClick={revokeSessions}
                             >
                               {t("admin.revokeSessions")}
-                            </Button>
-                          )}
-                          {can("access.manage") && (
-                            <Button kind="btn ghost" href="/admin/access">
-                              {t("admin.accessTitle")}
                             </Button>
                           )}
                           {can("users.delete") && (

@@ -28,6 +28,7 @@ mock.module("../lib", () => ({
   },
   useParam: () => ["", () => {}],
   api: async () => ({}),
+  invalidateMatching: () => {},
   useTitle: () => {},
   ago: () => "5m ago",
   date: () => "1 Jan 2024",

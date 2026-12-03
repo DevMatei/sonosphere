@@ -35,7 +35,7 @@ test("access controls show grouped permissions with protected built-in deletion"
     $("h3")
       .map((_, heading) => $(heading).text())
       .get()
-  ).toEqual(["Roles", "User access"]);
+  ).toEqual(["Roles"]);
   expect($("details")).toHaveLength(2);
   expect($("details").first().text()).toContain("Every account inherits this role.");
   expect($("button[aria-expanded='false']").filter((_, button) => $(button).text() === "View members")).toHaveLength(1);

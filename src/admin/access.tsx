@@ -3,8 +3,7 @@ import { api, invalidateMatching, qs, useApi, userUrl } from "../lib";
 import { Link } from "react-router-dom";
 import { Spinner } from "../icons";
 import { Button, Input, Select, useConfirm } from "../kit";
-import { Async, useAction } from "../ui/base";
-import { t as common } from "../i18n";
+import { Async, Section, useAction } from "../ui/base";
 import { t } from "./i18n";
 import { permissionLabel } from "./permission-labels";
 import { AccessProvenance } from "./access-provenance";
@@ -89,8 +88,6 @@ const limitFor = (permission: Permission) =>
 export function AccessSettings() {
   const q = useApi<AccessOverview>("/admin/access");
   const [name, setName] = useState("");
-  const [username, setUsername] = useState("");
-  const [selectedUser, setSelectedUser] = useState("");
   const act = useAction({ immediate: true });
   const create = (event: FormEvent) => {
     event.preventDefault();
@@ -140,34 +137,6 @@ export function AccessSettings() {
               </Button>
               {act.note}
             </form>
-          </section>
-          <section className="access-section" aria-labelledby="access-user-heading">
-            <h3 id="access-user-heading">{t("admin.accessUser")}</h3>
-            <form
-              className="access-inline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setSelectedUser(username.trim());
-              }}
-            >
-              <label>
-                {t("admin.accessUsername")}
-                <Input
-                  aria-label={t("admin.accessUsername")}
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                />
-              </label>
-              <Button kind="btn ghost" type="submit" disabled={!username.trim()}>
-                {t("admin.accessFind")}
-              </Button>
-            </form>
-            {selectedUser && (
-              <Suspense key={selectedUser} fallback={<p role="status">{common("common.loading")}</p>}>
-                <UserEditor username={selectedUser} data={data} />
-              </Suspense>
-            )}
           </section>
         </div>
       )}
@@ -416,10 +385,19 @@ function RoleEditor({ role, data, reload }: { role: AccessRole; data: AccessOver
   );
 }
 
-function UserEditor({ username, data }: { username: string; data: AccessOverview }) {
+export function UserAccessSection({ username }: { username: string }) {
+  const overview = useApi<AccessOverview>("/admin/access");
   const q = useApi<UserAccess>(`/admin/access/users/${encodeURIComponent(username)}`);
   return (
-    <Async q={q}>{(user) => <UserForm key={JSON.stringify(user)} user={user} data={data} reload={q.reload} />}</Async>
+    <Section title={t("admin.accessTitle")}>
+      <Async q={overview}>
+        {(data) => (
+          <Async q={q}>
+            {(user) => <UserForm key={JSON.stringify(user)} user={user} data={data} reload={q.reload} />}
+          </Async>
+        )}
+      </Async>
+    </Section>
   );
 }
 
@@ -445,12 +423,7 @@ function UserForm({ user, data, reload }: { user: UserAccess; data: AccessOvervi
         });
       }}
     >
-      <header>
-        <h4>
-          <Link to={userUrl(user.username)}>{user.username}</Link>
-        </h4>
-        {user.owner && <p>{t("admin.accessOwner")}</p>}
-      </header>
+      {user.owner && <p className="muted">{t("admin.accessOwner")}</p>}
       <fieldset className="access-fields" disabled={locked}>
         <fieldset className="access-group">
           <legend>{t("admin.accessRoles")}</legend>

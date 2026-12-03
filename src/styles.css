@@ -1502,9 +1502,9 @@
   }
   .astryx-dropdown-menu,
   [role="listbox"] {
-    border: 1px solid var(--ink);
+    border: 1px solid var(--line);
     background: var(--card);
-    box-shadow: none;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
     border-radius: 0;
   }
   .astryx-dropdown-menu-item:hover,
@@ -10300,8 +10300,7 @@ html[data-profile-shell="custom"] :focus-visible {
 .access-header h2 {
   font-size: clamp(1.75rem, 4vw, 2.5rem);
 }
-.access-header p,
-.access-user-editor header p {
+.access-header p {
   max-width: 62ch;
   margin: 0.5rem 0 0;
   color: var(--muted);
@@ -10342,7 +10341,6 @@ html[data-profile-shell="custom"] :focus-visible {
 }
 .access-role {
   border: 1px solid var(--line);
-  border-radius: 8px;
   background: var(--card);
 }
 .access-role summary {
@@ -10367,8 +10365,7 @@ html[data-profile-shell="custom"] :focus-visible {
 .access-role[open] > summary {
   border-bottom: 1px solid var(--line);
 }
-.access-role h4,
-.access-user-editor h4 {
+.access-role h4 {
   margin: 0;
   color: var(--ink);
   font-size: 1.05rem;
@@ -10386,9 +10383,7 @@ html[data-profile-shell="custom"] :focus-visible {
   padding: 1.25rem 1rem;
 }
 .access-user-editor {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--card);
+  padding: 0;
 }
 .access-fields,
 .access-group {
@@ -10421,7 +10416,6 @@ html[data-profile-shell="custom"] :focus-visible {
   gap: 0.45rem;
   padding: 0.4rem 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 999px;
   cursor: pointer;
 }
 .access-chip:has(input:checked) {

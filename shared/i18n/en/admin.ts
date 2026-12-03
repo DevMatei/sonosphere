@@ -67,7 +67,7 @@ export default {
   accessNoRoleBadge: "No badge",
   permissionListening: "Submit and manage listening data",
   accessTitle: "Roles and permissions",
-  accessIntro: "Everyone has the Default role. Give people extra roles to grant more permissions.",
+  accessIntro: "Everyone has the Default role. Assign other roles from a user's admin page.",
   accessNewRole: "New role",
   accessFind: "Find user",
   accessIncludes: "Also includes everything from",
