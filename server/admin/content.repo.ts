@@ -131,14 +131,14 @@ export async function wikiRows(f: ContentFilter, pg: Page, excerptLength: number
   // wiki_versions allocates numbers; its last allocated revision may have been deleted.
   const latest = db.$with("wiki_page_latest").as(
     db
-      .select({ itemType: items.itemType, itemId: items.itemId, version: max(wikis.version).as("version") })
+      .select({ itemType: items.itemType, itemId: items.itemId, version: max(wikis.version).as("latest_version") })
       .from(items)
       .innerJoin(wikis, and(eq(wikis.itemType, items.itemType), eq(wikis.itemId, items.itemId)))
       .groupBy(items.itemType, items.itemId)
   );
   const reportCounts = db.$with("wiki_page_reports").as(
     db
-      .select({ targetId: reports.targetId, total: count().as("total") })
+      .select({ targetId: reports.targetId, total: count().as("open_reports") })
       .from(reports)
       .innerJoin(page, eq(reports.targetId, page.id))
       .where(and(eq(reports.status, "open"), eq(reports.targetType, "wiki")))
