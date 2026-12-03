@@ -957,7 +957,6 @@ export default {
   accessRoleName: "Lomas nosaukums",
   accessCreate: "Izveidot lomu",
   accessUser: "Lietotāju piekļuve",
-  accessUsername: "Lietotājvārds",
   accessPermissions: "Atļaujas",
   accessSave: "Saglabāt piekļuvi",
   accessDelete: "Dzēst lomu",

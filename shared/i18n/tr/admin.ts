@@ -878,7 +878,6 @@ export default {
   accessRoleName: "Rol adı",
   accessCreate: "Rol oluştur",
   accessUser: "Kullanıcı erişimi",
-  accessUsername: "Kullanıcı adı",
   accessPermissions: "İzinler",
   accessSave: "Erişimi kaydet",
   accessDelete: "Rolü sil",

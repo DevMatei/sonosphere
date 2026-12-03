@@ -880,7 +880,6 @@ export default {
   accessRoleName: "Rollnamn",
   accessCreate: "Skapa roll",
   accessUser: "Användaråtkomst",
-  accessUsername: "Användarnamn",
   accessPermissions: "Behörigheter",
   accessSave: "Spara åtkomst",
   accessDelete: "Ta bort roll",

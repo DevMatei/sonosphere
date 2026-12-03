@@ -1145,7 +1145,6 @@ export default {
   accessRoleName: "اسم الدور",
   accessCreate: "إنشاء دور",
   accessUser: "وصول المستخدمين",
-  accessUsername: "اسم المستخدم",
   accessPermissions: "الأذونات",
   accessSave: "حفظ حق الوصول",
   accessDelete: "حذف الدور",

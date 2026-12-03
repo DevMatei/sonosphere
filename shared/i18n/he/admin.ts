@@ -879,7 +879,6 @@ export default {
   accessRoleName: "שם התפקיד",
   accessCreate: "יצירת תפקיד",
   accessUser: "גישת משתמשים",
-  accessUsername: "שם משתמש",
   accessPermissions: "הרשאות",
   accessSave: "שמור גישה",
   accessDelete: "מחיקת תפקיד",

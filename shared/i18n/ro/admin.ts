@@ -953,7 +953,6 @@ export default {
   accessRoleName: "Denumirea rolului",
   accessCreate: "Creează rol",
   accessUser: "Accesul utilizatorilor",
-  accessUsername: "Nume de utilizator",
   accessPermissions: "Permisiuni",
   accessSave: "Salvare acces",
   accessDelete: "Șterge rolul",

@@ -890,7 +890,6 @@ export default {
   accessRoleName: "Nom du rôle",
   accessCreate: "Créer un rôle",
   accessUser: "Accès des utilisateurs",
-  accessUsername: "Nom d'utilisateur",
   accessPermissions: "Autorisations",
   accessSave: "Enregistrer l'accès",
   accessDelete: "Supprimer un rôle",

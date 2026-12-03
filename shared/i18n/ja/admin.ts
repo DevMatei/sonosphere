@@ -853,7 +853,6 @@ export default {
   accessRoleName: "役割名",
   accessCreate: "ロールの作成",
   accessUser: "ユーザーのアクセス権限",
-  accessUsername: "ユーザー名",
   accessPermissions: "権限",
   accessSave: "アクセスを保存",
   accessDelete: "ロールの削除",

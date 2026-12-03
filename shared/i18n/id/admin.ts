@@ -868,7 +868,6 @@ export default {
   accessRoleName: "Nama peran",
   accessCreate: "Buat peran",
   accessUser: "Akses pengguna",
-  accessUsername: "Nama Pengguna",
   accessPermissions: "Izin",
   accessSave: "Simpan akses",
   accessDelete: "Hapus peran",

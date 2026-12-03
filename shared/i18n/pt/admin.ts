@@ -874,7 +874,6 @@ export default {
   accessRoleName: "Nome da função",
   accessCreate: "Criar função",
   accessUser: "Acesso do usuário",
-  accessUsername: "Nome de usuário",
   accessPermissions: "Permissões",
   accessSave: "Salvar acesso",
   accessDelete: "Excluir função",

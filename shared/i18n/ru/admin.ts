@@ -1074,7 +1074,6 @@ export default {
   accessRoleName: "Название роли",
   accessCreate: "Создать роль",
   accessUser: "Доступ пользователей",
-  accessUsername: "Имя пользователя",
   accessPermissions: "Права доступа",
   accessSave: "Сохранить доступ",
   accessDelete: "Удалить роль",

@@ -825,7 +825,6 @@ export default {
   accessRoleName: "角色名称",
   accessCreate: "创建角色",
   accessUser: "用户访问",
-  accessUsername: "用户名",
   accessPermissions: "权限",
   accessSave: "保存访问权限",
   accessDelete: "删除角色",

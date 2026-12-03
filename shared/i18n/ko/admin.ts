@@ -841,7 +841,6 @@ export default {
   accessRoleName: "역할 이름",
   accessCreate: "역할 생성",
   accessUser: "사용자 접근 권한",
-  accessUsername: "사용자 이름",
   accessPermissions: "권한",
   accessSave: "접근 권한 저장",
   accessDelete: "역할 삭제",
