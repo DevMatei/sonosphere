@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { locale, t } from "../i18n";
 import { Empty } from "./base";
+import { CountryLabel } from "./country-label";
 import type { EventSummary } from "../../shared/events";
 import type { EventSummary as ArtistEvent } from "../../shared/catalog";
 
@@ -9,8 +10,16 @@ const calMonth =
 const calYear = "block font-site text-[10px] font-semibold uppercase text-site-muted mt-[3px]";
 
 export function eventLocation({ venue, city, country }: Pick<EventSummary, "venue" | "city" | "country">) {
-  const locality = [city, country].filter(Boolean).join(", ");
-  return [venue, locality].filter(Boolean).join(" · ");
+  if (!venue && !city && !country) return null;
+  return (
+    <>
+      {venue}
+      {venue && (city || country) && " · "}
+      {city}
+      {city && country && ", "}
+      {country && <CountryLabel country={country} />}
+    </>
+  );
 }
 
 export function EventList({ items }: { items: (EventSummary | ArtistEvent)[] }) {

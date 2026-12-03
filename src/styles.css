@@ -7287,6 +7287,13 @@
     display: block;
     box-shadow: 0 0 0 1px var(--inset);
   }
+  .country-flag {
+    display: inline-block;
+    width: 21px;
+    height: 14px;
+    margin-inline-end: 0.35em;
+    vertical-align: -0.15em;
+  }
 
   .oauth {
     display: flex;

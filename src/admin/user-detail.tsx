@@ -20,6 +20,7 @@ import { LeftIcon, RightIcon } from "../icons";
 import { Button, Textarea } from "../kit";
 import { ago, api, dateTime, num, qs, useApi, useAuth, userUrl, useTitle } from "../lib";
 import { Async, Avatar, Section, Stat } from "../ui/base";
+import { CountryLabel } from "../ui/country-label";
 import { Username } from "../ui/username";
 import { AuditList } from "./audit";
 import {
@@ -242,7 +243,10 @@ export function UserDetail() {
                     <Username name={u.username} /> <StatusBadges u={{ ...u, probation: d.trust.probation }} />
                   </h2>
                   <p className={`muted ${USER_HEAD_SUB}`}>
-                    {[u.realname, u.country].filter(Boolean).join(" · ") || t("admin.noNameOrCountry")}
+                    {u.realname}
+                    {u.realname && u.country && " · "}
+                    {u.country && <CountryLabel country={u.country} />}
+                    {!u.realname && !u.country && t("admin.noNameOrCountry")}
                   </p>
                 </div>
                 {!u.banned && (
@@ -378,7 +382,7 @@ export function UserDetail() {
                       {d.seen !== undefined && (
                         <>
                           <dt>{t("admin.seenFrom")}</dt>
-                          <dd>{d.seen ? `${seenPlace(d.seen)} · ${ago(d.seen.at)}` : t("admin.notYet")}</dd>
+                          <dd>{d.seen ? <SeenPlace seen={d.seen} /> : t("admin.notYet")}</dd>
                         </>
                       )}
                       {d.ips !== undefined && (
@@ -684,7 +688,13 @@ function IpList({ ips }: { ips: StaffUserIp[] }) {
 }
 
 // Cloudflare reports Tor exits as T1
-function seenPlace(s: StaffUserSeen) {
+function SeenPlace({ seen: s }: { seen: StaffUserSeen }) {
   const country = s.country === "T1" ? t("admin.torNetwork") : countryNameOf(s.country) || s.country;
-  return s.region ? `${s.region}, ${country}` : country;
+  return (
+    <>
+      {s.region && `${s.region}, `}
+      <CountryLabel country={s.country} label={country} />
+      {` · ${ago(s.at)}`}
+    </>
+  );
 }

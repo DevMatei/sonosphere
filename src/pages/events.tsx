@@ -2,11 +2,12 @@ import { lazy, useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { EventList as Events } from "../../shared/events";
 import { PlusIcon } from "../icons";
-import { t } from "../i18n";
+import { t, tx } from "../i18n";
 import { Button, Input } from "../kit";
 import { qs, TITLES, useApi, useAuth, useParam, useTitle } from "../lib";
 import { logger } from "../../shared/log";
 import { Async, Pager } from "../ui/base";
+import { CountryLabel } from "../ui/country-label";
 import { EventCalendar } from "../ui/event-calendar";
 import { EventList } from "../ui/events";
 
@@ -40,10 +41,23 @@ function NearNote({
   const [editing, setEditing] = useState(false);
   const [country, setCountry] = useState("");
   const [city, setCity] = useState("");
-  const place = near ? (near.city ? `${near.city}, ${near.country}` : near.country) : "";
-  let line = t("events.nearUnknown");
-  if (near?.manual) line = t(near.wide ? "events.nearPickedWide" : "events.nearPicked", { place });
-  else if (near) line = t(near.wide ? "events.nearWide" : "events.near", { place });
+  let line: React.ReactNode = t("events.nearUnknown");
+  if (near) {
+    const place = (
+      <>
+        {near.city && `${near.city}, `}
+        <CountryLabel country={near.country} />
+      </>
+    );
+    const message = near.manual
+      ? near.wide
+        ? "events.nearPickedWide"
+        : "events.nearPicked"
+      : near.wide
+        ? "events.nearWide"
+        : "events.near";
+    line = tx(message, { place });
+  }
   const toggle = () => {
     if (!editing) {
       setCountry(picked?.country ?? "");

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { load } from "cheerio";
-import { renderToStaticMarkup } from "react-dom/server";
-import { CountryInput, Flag, PlaceInput } from "./country";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
+import { CountryInput, PlaceInput } from "./country";
+import { CountryLabel } from "./country-label";
+import { Flag } from "./flag";
 
 test("a known country starts as its localized name with a flag", () => {
   const $ = load(renderToStaticMarkup(<CountryInput value="United States" onChange={() => {}} />));
@@ -39,4 +41,28 @@ test("place inputs are labelled by field and never suggest before typing", () =>
 test("flags render only for codes the icon set knows", () => {
   expect(renderToStaticMarkup(<Flag code="JP" />)).toContain('class="flag"');
   expect(renderToStaticMarkup(<Flag code="ZZ" />)).toBe("");
+});
+
+test("country labels show decorative flags for names, aliases and legacy codes", async () => {
+  const stream = await renderToReadableStream(
+    <ul>
+      {["Japan", "UK", "fr", "Atlantis", ""].map((country) => (
+        <li key={country}>
+          <CountryLabel country={country} />
+        </li>
+      ))}
+    </ul>
+  );
+  await stream.allReady;
+  const $ = load(await new Response(stream).text());
+  expect(
+    $("li")
+      .map((_, item) => $(item).text())
+      .get()
+  ).toEqual(["Japan", "UK", "fr", "Atlantis", ""]);
+  expect(
+    $("li")
+      .map((_, item) => $(item).find('svg.flag[aria-hidden="true"]').length)
+      .get()
+  ).toEqual([1, 1, 1, 0, 0]);
 });

@@ -1,28 +1,13 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentType,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import * as Flags from "country-flag-icons/react/3x2";
 import { api, num } from "../lib";
 import { canSuggestEventPlace, type EventPlace, type EventPlaces } from "../../shared/events";
 import { COUNTRIES, COUNTRY_ALIASES, countryCode, countryName, countryNameOf } from "../../shared/countries";
 import { locale, t } from "../i18n";
+import { CountryLabel } from "./country-label";
+import { Flag } from "./flag";
 
-type Row = { key: string; label: string; sub?: string; count: number; icon?: ReactNode; place?: EventPlace };
-
-const FLAGS = Flags as unknown as Record<string, ComponentType<{ title?: string; className?: string }>>;
-
-export function Flag({ code }: { code: string }) {
-  const F = FLAGS[code];
-  return F ? <F className="flag" /> : null;
-}
+type Row = { key: string; label: string; sub?: ReactNode; count: number; icon?: ReactNode; place?: EventPlace };
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -226,7 +211,13 @@ export function PlaceInput({
     label: p.name,
     count: p.count,
     place: p,
-    sub: [p.city, p.country && localCountry(p.country)].filter(Boolean).join(", ") || undefined,
+    sub: (p.city || p.country) && (
+      <>
+        {p.city}
+        {p.city && p.country && ", "}
+        {p.country && <CountryLabel country={p.country} label={localCountry(p.country)} />}
+      </>
+    ),
   }));
   const pick = (r: Row) => {
     onChange(r.label);

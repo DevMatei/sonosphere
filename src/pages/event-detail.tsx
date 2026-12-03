@@ -70,13 +70,20 @@ export function EventPage() {
       {(e) => {
         const going = e.status === "going";
         const interested = e.status === "interested";
+        const location = eventLocation(e);
         return (
           <>
             {c.dialog}
             <Hero
               kicker={t("events.event")}
               title={e.title}
-              sub={[eventTime(e), eventLocation(e)].filter(Boolean).join(" · ")}
+              sub={
+                <>
+                  {eventTime(e)}
+                  {location && " · "}
+                  {location}
+                </>
+              }
               stats={
                 <>
                   <Stat label={t("events.going")} value={num(e.going)} />

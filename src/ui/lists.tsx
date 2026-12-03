@@ -18,6 +18,7 @@ import {
 } from "../lib";
 import { PlayButton, type PTrack } from "../player";
 import { Art, Empty, Avatar } from "./base";
+import { CountryLabel } from "./country-label";
 import { UserLabels } from "./user-labels";
 import { Username } from "./username";
 import { t, tx } from "../i18n";
@@ -718,7 +719,11 @@ export function UserList<U extends PublicUser & { playcount?: number }>({
               <UserLabels name={u.username} />
             </span>
             {(u.realname || u.country) && (
-              <span className="muted small">{[u.realname, u.country].filter(Boolean).join(" · ")}</span>
+              <span className="muted small">
+                {u.realname}
+                {u.realname && u.country && " · "}
+                {u.country && <CountryLabel country={u.country} />}
+              </span>
             )}
             {extra?.(u)}
           </div>

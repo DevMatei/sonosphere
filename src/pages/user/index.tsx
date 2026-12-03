@@ -25,6 +25,7 @@ import {
   userTitle,
 } from "../../lib";
 import { Art, Async, DateRange, Empty, Pane, Section, Stat, Tabs, useRange } from "../../ui/base";
+import { CountryLabel } from "../../ui/country-label";
 import { EventList } from "../../ui/events";
 import { FollowButton, Grid, TrackList } from "../../ui/lists";
 import { MoreMenu } from "../../ui/more-menu";
@@ -202,9 +203,8 @@ export function UserPage({ tab }: { tab: Tab }) {
           return <Navigate to={mine ? "/settings/appearance#cosmetics" : userUrl(u.username)} replace />;
         }
         const locked = u.locked && !mine;
-        const details = [u.realname, u.pronouns, u.country].filter(Boolean).join(" · ");
+        const details = [u.realname, u.pronouns].filter(Boolean).join(" · ");
         const since = t("user.scrobblingSince", { date: date(u.registeredAt) });
-        const sub = details ? `${details} · ${since}` : since;
         return (
           <div
             className="profile-theme"
@@ -231,7 +231,18 @@ export function UserPage({ tab }: { tab: Tab }) {
                   <UserLabels name={u.username} all large />
                 </span>
               }
-              sub={sub}
+              sub={
+                <>
+                  {details && `${details} · `}
+                  {u.country && (
+                    <>
+                      <CountryLabel country={u.country} />
+                      {" · "}
+                    </>
+                  )}
+                  {since}
+                </>
+              }
               stats={<ProfileStats u={u} base={base} locked={locked} overview={tab === "overview"} />}
               actions={<ProfileActions u={u} mine={mine} onChange={q.reload} />}
             />
