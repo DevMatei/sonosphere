@@ -35,7 +35,6 @@ type Live = {
   functions: string[];
 };
 type Executor = ((strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>) & {
-  unsafe?: (statement: string) => Promise<void>;
   begin?: (fn: (tx: Executor) => Promise<unknown>) => Promise<unknown>;
   end?: () => Promise<void>;
 };
@@ -55,7 +54,6 @@ const state = {
   lastApplied: 0 as number,
   live: freshLive(),
   queries: [] as Query[],
-  unsafe: 0,
   migrated: 0,
   ended: 0,
   beginFailure: null as Error | null,
@@ -84,10 +82,6 @@ const executor = (label: string): Executor => {
     void values;
     return respond(text);
   }) as Executor;
-  run.unsafe = async (statement: string) => {
-    state.unsafe++;
-    state.queries.push({ label, text: statement });
-  };
   run.begin = async (fn: (tx: Executor) => Promise<unknown>) => {
     if (state.beginFailure) throw state.beginFailure;
     return fn(executor(`${label}:tx`));
@@ -109,13 +103,12 @@ mock.module("drizzle-orm/postgres-js/migrator", () => ({
   },
 }));
 
-const { applyMigrations, checkMigrations } = await import("./migrate");
+const { applyMigrations } = await import("./migrate");
 
 beforeEach(() => {
   state.lastApplied = latest;
   state.live = freshLive();
   state.queries = [];
-  state.unsafe = 0;
   state.migrated = 0;
   state.ended = 0;
   state.beginFailure = null;
@@ -142,25 +135,6 @@ test("pending migrations are applied under an exclusive lock and then verified",
   expect(
     state.queries.some((query) => query.text.includes("information_schema.columns") && query.label === "root")
   ).toBe(true);
-  expect(state.ended).toBe(1);
-});
-
-test("checkMigrations runs pending SQL then rolls the whole rehearsal back", async () => {
-  state.lastApplied = 0;
-
-  await checkMigrations("postgres://fixture/db");
-
-  expect(state.unsafe).toBe(statements.length);
-  expect(state.migrated).toBe(0);
-  expect(state.ended).toBe(1);
-  expect(state.queries.some((query) => query.text.includes("information_schema.columns"))).toBe(true);
-});
-
-test("checkMigrations skips SQL when the database is already current", async () => {
-  await checkMigrations("postgres://fixture/db");
-
-  expect(state.unsafe).toBe(0);
-  expect(state.migrated).toBe(0);
   expect(state.ended).toBe(1);
 });
 

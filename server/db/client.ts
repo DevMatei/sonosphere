@@ -1,7 +1,7 @@
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
-import { applyMigrations, checkMigrations } from "./migrate";
+import { applyMigrations } from "./migrate";
 import { retrySql } from "./retry";
 
 export const databaseUrl = process.env.DATABASE_URL || "postgres://localhost/sonosphere";
@@ -37,10 +37,9 @@ export const housekeepingPg = (g.__spinHousekeepingPg ??= postgres(
   databaseUrl,
   options(Number(process.env.DB_HOUSEKEEPING_POOL) || 2, HOUSEKEEPING_TIMEOUT)
 ));
-const legacyPreflight = process.env.MIGRATIONS === "check";
-export const preflight = legacyPreflight || process.env.PREFLIGHT === "1";
-if (legacyPreflight) await checkMigrations(databaseUrl);
-else await applyMigrations(databaseUrl);
+export const preflight = process.env.PREFLIGHT === "1";
+if (process.env.MIGRATIONS === "check") throw new Error("Use PREFLIGHT=1 with a restored database copy.");
+await applyMigrations(databaseUrl);
 
 export const db = drizzle(pg, { schema });
 export const importDb = drizzle(importPg, { schema });

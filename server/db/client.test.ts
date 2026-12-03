@@ -16,7 +16,6 @@ const state = {
   urls: [] as string[],
   options: [] as PostgresOptions[],
   applied: [] as string[],
-  checked: [] as string[],
   drizzleArgs: [] as unknown[][],
   transactions: 0,
 };
@@ -47,9 +46,6 @@ mock.module("./migrate", () => ({
   applyMigrations: async (url: string) => {
     state.applied.push(url);
   },
-  checkMigrations: async (url: string) => {
-    state.checked.push(url);
-  },
 }));
 
 const load = async (tag: string) => (await import(`./client?${tag}`)) as typeof import("./client");
@@ -63,8 +59,8 @@ const cleanEnv = () => {
   delete process.env.DB_IMPORT_TIMEOUT;
   delete process.env.DB_HOUSEKEEPING_TIMEOUT;
   delete process.env.DB_PARALLEL_WORKERS;
-  delete process.env.MIGRATIONS;
   delete process.env.PREFLIGHT;
+  delete process.env.MIGRATIONS;
   delete (globalThis as { __spinPg?: unknown }).__spinPg;
   delete (globalThis as { __spinImportPg?: unknown }).__spinImportPg;
   delete (globalThis as { __spinHousekeepingPg?: unknown }).__spinHousekeepingPg;
@@ -75,7 +71,6 @@ beforeEach(() => {
   state.urls = [];
   state.options = [];
   state.applied = [];
-  state.checked = [];
   state.drizzleArgs = [];
   state.transactions = 0;
 });
@@ -117,7 +112,6 @@ test("the pool, numeric parsing and startup migrations follow the environment", 
   expect(numbers.parse("42")).toBe(42);
   expect(numbers.serialize?.(42)).toBe("42");
   expect(state.applied).toEqual(["postgres://db.example/sonosphere"]);
-  expect(state.checked).toEqual([]);
   expect(state.drizzleArgs[0]![0]).toBe(fakePg);
   expect(state.drizzleArgs[1]![0]).toBe(fakePg);
   expect(state.drizzleArgs[2]![0]).toBe(fakePg);
@@ -159,14 +153,10 @@ test("pool sizes and timeouts can be tuned per workload", async () => {
   });
 });
 
-test("the legacy MIGRATIONS=check mode only preflights the schema", async () => {
-  process.env.DATABASE_URL = "postgres://check.example/db";
+test("the retired migration check cannot accidentally apply migrations", async () => {
   process.env.MIGRATIONS = "check";
 
-  const client = await load("legacy-preflight");
-
-  expect(client.preflight).toBe(true);
-  expect(state.checked).toEqual(["postgres://check.example/db"]);
+  await expect(load("retired-preflight")).rejects.toThrow("Use PREFLIGHT=1 with a restored database copy.");
   expect(state.applied).toEqual([]);
 });
 
@@ -177,7 +167,6 @@ test("PREFLIGHT=1 marks the process as a preflight but still applies migrations"
   const client = await load("preflight");
 
   expect(client.preflight).toBe(true);
-  expect(state.checked).toEqual([]);
   expect(state.applied).toEqual(["postgres://preflight.example/db"]);
 });
 

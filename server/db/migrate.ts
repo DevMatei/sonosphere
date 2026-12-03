@@ -9,7 +9,6 @@ import { retrySql } from "./retry";
 import * as schema from "./schema";
 
 const migrationsFolder = join(import.meta.dir, "migrations");
-const ROLLBACK = new Error("rollback");
 
 const TABLES = Object.values(schema).filter(isTable);
 const COLUMNS = new Map<string, Set<string>>();
@@ -93,27 +92,6 @@ export async function applyMigrations(url: string) {
     await one`SELECT pg_advisory_lock(${migrationLock})`;
     await retrySql(() => migrate(drizzle(one), { migrationsFolder }));
     await assertSchema(one);
-  } finally {
-    await one.end();
-  }
-}
-
-// Deploy preflight: prove pending migrations apply, then roll back so the live release keeps its schema.
-export async function checkMigrations(url: string) {
-  const one = postgres(url, { max: 1, onnotice: () => {} });
-  try {
-    await one.begin(async (tx) => {
-      await tx`SELECT pg_advisory_xact_lock(${migrationLock})`;
-      const last = await lastAppliedMigration(tx);
-      for (const m of migrations) {
-        if (last >= m.folderMillis) continue;
-        for (const statement of m.sql) await tx.unsafe(statement);
-      }
-      await assertSchema(tx);
-      throw ROLLBACK;
-    });
-  } catch (e) {
-    if (e !== ROLLBACK) throw e;
   } finally {
     await one.end();
   }

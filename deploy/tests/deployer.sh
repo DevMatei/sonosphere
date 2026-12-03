@@ -124,7 +124,7 @@ for scenario in backup_failure preflight_failure unhealthy_replica unwritable_ma
       assert_call 'pg_restore --exit-on-error --data-only'
       assert_call '--table=__drizzle_migrations --table=__drizzle_migrations_id_seq'
       assert_call '--network container:spin-preflight-db'
-      assert_call '-e PREFLIGHT=1 -e MIGRATIONS= -e VALKEY_URL='
+      assert_call '-e PREFLIGHT=1 -e VALKEY_URL='
       test "$(grep -c '^rm -fv spin-preflight spin-preflight-db$' "$fixture/calls")" = 2
       no_call 'tag sonosphere:candidate sonosphere:live';;
     unhealthy_replica)

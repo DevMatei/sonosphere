@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import postgres from "postgres";
-import { applyMigrations, checkMigrations } from "./migrate";
+import { applyMigrations } from "./migrate";
 
 const fixture = process.env.SONOSPHERE_TEST_POSTGRES;
 const integration = test.skipIf(!fixture);
@@ -109,9 +109,6 @@ async function waitForBlocked(
 integration(
   "applies the full migration chain on a fresh database with two concurrent starters",
   async () => {
-    await checkMigrations(fixture!);
-    const [row] = await fresh`SELECT to_regclass('public.users') AS users`;
-    expect(row?.users).toBeNull();
     await Promise.all([applyMigrations(fixture!), applyMigrations(fixture!)]);
     expect(await migrationCount(fresh)).toBe(migrations.length);
   },
@@ -119,7 +116,7 @@ integration(
 );
 
 integration(
-  "preflights and upgrades the 0082 schema with existing credited plays",
+  "upgrades the 0082 schema with existing credited plays",
   async () => {
     await upgrade.begin(async (tx) => {
       await tx`CREATE SCHEMA drizzle`;
@@ -142,11 +139,6 @@ integration(
       INSERT INTO taggings (user_id, tag_id, item_type, item_id, created_at, weight)
       VALUES (1, 1, 'artist', 1, 0, 5), (NULL, 1, 'artist', 1, 0, 20)
     `;
-
-    await checkMigrations(upgradeUrl);
-    expect(await migrationCount(upgrade)).toBe(prior);
-    const [rolledBack] = await upgrade`SELECT to_regprocedure('lock_tally_tracks(integer,integer)') AS helper`;
-    expect(rolledBack?.helper).toBeNull();
 
     await applyMigrations(upgradeUrl);
     expect(await migrationCount(upgrade)).toBe(migrations.length);
