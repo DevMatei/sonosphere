@@ -57,6 +57,7 @@ const state = {
   wiki: null as { content: string; createdAt: number } | null,
   similarArtists: [] as Record<string, unknown>[],
   similarTracks: [] as Record<string, unknown>[],
+  releases: { recent: [] as Record<string, unknown>[], upcoming: [] as Record<string, unknown>[] },
   topTags: [] as { name: string; count: number }[],
   chartTags: [] as { name: string; taggings: number; reach: number }[],
   tagArtists: [] as { name: string; image: string | null }[],
@@ -109,6 +110,7 @@ function reset() {
   state.wiki = null;
   state.similarArtists = [];
   state.similarTracks = [];
+  state.releases = { recent: [], upcoming: [] };
   state.topTags = [];
   state.chartTags = [];
   state.tagArtists = [];
@@ -207,6 +209,16 @@ mock.module("../listening/service", () => ({
 mock.module("../recommend/service", () => ({
   similarArtists: async () => state.similarArtists,
   similarTracks: async () => state.similarTracks,
+  feedback: async () => ({ gone: new Set(), albums: new Set() }),
+}));
+mock.module("../releases/service", () => ({
+  newReleases: async (userId: number) => {
+    state.calls.push(`newReleases:${userId}`);
+    return state.releases;
+  },
+}));
+mock.module("../metadata/wanted", () => ({
+  wantCovers: <T>(rows: T[]) => rows,
 }));
 mock.module("../guards", () => ({
   confirmed: (u: typeof baseUser) => {
@@ -875,6 +887,43 @@ test("weekly chart lists start at the first week and stop before now", async () 
   expect(chart.length).toBeGreaterThan(100);
   expect(chart[0]).toMatchObject({ from: "1108296000", to: String(1108296000 + 7 * 86400) });
   expect(Number(chart.at(-1)!.to)).toBeLessThanOrEqual(now());
+});
+
+test("new releases need a signed session and list out-now albums before upcoming ones", async () => {
+  await expect(api(writeParams("user.getnewreleases"))).rejects.toMatchObject({ code: 13 });
+  state.sessionUser = null;
+  await expect(api(writeParams("user.getnewreleases"), true)).rejects.toMatchObject({ code: 9 });
+  state.sessionUser = 7;
+
+  state.releases = {
+    recent: [
+      {
+        id: 12,
+        title: "Tides",
+        artist: "Glass Harbor",
+        image: "album-img",
+        releaseDate: "2026-11-20",
+        releaseType: "Album",
+      },
+    ],
+    upcoming: [
+      { id: 15, title: "Undertow", artist: "Glass Harbor", image: null, releaseDate: "2027-01-08", releaseType: null },
+    ],
+  };
+  const result = await api(writeParams("user.getnewreleases"), true);
+  const { album, "@attr": attr } = result.newreleases as { album: Record<string, unknown>[]; "@attr": object };
+  expect(state.calls).toContain("newReleases:7");
+  expect(attr).toEqual({ user: "alice" });
+  expect(album).toHaveLength(2);
+  expect(album[0]).toMatchObject({
+    name: "Tides",
+    url: "https://sonosphere.test/music/Glass+Harbor/Tides",
+    artist: { name: "Glass Harbor", url: "https://sonosphere.test/music/Glass+Harbor" },
+    releasedate: "2026-11-20",
+    releasetype: "Album",
+    upcoming: "0",
+  });
+  expect(album[1]).toMatchObject({ name: "Undertow", releasedate: "2027-01-08", releasetype: "", upcoming: "1" });
 });
 
 test("the signed session must match the application", async () => {
