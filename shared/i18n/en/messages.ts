@@ -136,6 +136,7 @@ export default {
   yourWall: "your wall",
   inboxEmpty: "Nothing yet. Follows and posts on your wall will show up here.",
   inboxFilters: "Inbox filters",
+  inboxAll: "All",
   inboxActivity: "Activity",
   inboxEmptyUnread: "No unread notifications.",
   inboxEmptyMessages: "No message notifications.",

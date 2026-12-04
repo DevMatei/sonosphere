@@ -182,6 +182,7 @@ test("the shell covers literal keys in eager consumers and shared controls", asy
     "ui/base.tsx",
     "ui/lists.tsx",
     "ui/hud.tsx",
+    "ui/notice.tsx",
     "ui/account-menu.tsx",
     "ui/theme-toggle.tsx",
     "ui/language-picker.tsx",

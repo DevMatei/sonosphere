@@ -91,7 +91,7 @@ export function Inbox() {
 }
 
 const filterLabels = {
-  all: "user.all",
+  all: "messages.inboxAll",
   unread: "messages.unreadNotice",
   messages: "messages.title",
   activity: "messages.inboxActivity",
