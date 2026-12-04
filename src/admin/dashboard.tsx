@@ -71,7 +71,23 @@ export function Dashboard() {
               <Stat
                 label={t("admin.colScrobbles")}
                 value={num(totals.scrobbles)}
-                hint={t("admin.thisWeek", { count: totals.scrobbles7 })}
+                hint={
+                  <>
+                    <span>
+                      {t("admin.scrobbleSourceSplit", {
+                        recorded: num(totals.scrobbles - totals.importedScrobbles),
+                        imported: num(totals.importedScrobbles),
+                      })}
+                    </span>
+                    <br />
+                    <span>
+                      {t("admin.scrobbleSourceSplitWeek", {
+                        recorded: num(totals.scrobbles7 - totals.importedScrobbles7),
+                        imported: num(totals.importedScrobbles7),
+                      })}
+                    </span>
+                  </>
+                }
               />
               <Stat
                 label={t("admin.openReportsLabel")}

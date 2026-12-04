@@ -26,6 +26,8 @@ const totals = {
   active7: 3,
   scrobbles: 50,
   scrobbles7: 20,
+  importedScrobbles: 5,
+  importedScrobbles7: 2,
   openReports: 1,
   openFlags: 0,
   reports7: 1,

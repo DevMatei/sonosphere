@@ -522,6 +522,8 @@ export default {
   newThisWeek: "{count} new this week",
   activeListeners: "Active listeners",
   activeHint: "scrobbled in the last 7 days",
+  scrobbleSourceSplit: "{recorded} recorded · {imported} imported",
+  scrobbleSourceSplitWeek: "Past 7 days: {recorded} recorded · {imported} imported",
   thisWeek: "{count} this week",
   openReportsLabel: "Open reports",
   filedThisWeek: "{count} filed this week",

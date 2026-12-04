@@ -71,6 +71,8 @@ export type Dashboard = {
     active7: number;
     scrobbles: number;
     scrobbles7: number;
+    importedScrobbles: number;
+    importedScrobbles7: number;
     openReports: number;
     openFlags: number;
     reports7: number;

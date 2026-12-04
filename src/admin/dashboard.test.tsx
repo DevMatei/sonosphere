@@ -31,6 +31,8 @@ const data: DashboardData = {
     active7: 300,
     scrobbles: 98765,
     scrobbles7: 4321,
+    importedScrobbles: 5,
+    importedScrobbles7: 2,
     openReports: 7,
     openFlags: 2,
     reports7: 9,

@@ -32,7 +32,7 @@ type Activity = Dashboard["series"];
 // Staff reopen the dashboard repeatedly, and whole-table counts only need to be roughly current.
 let cached: { at: number; pending: Promise<Totals> } | null = null;
 
-const totalsKey = (t: number) => `admin:totals:${Math.floor(t / TOTALS_TTL)}`;
+const totalsKey = (t: number) => `admin:totals:v2:${Math.floor(t / TOTALS_TTL)}`;
 
 async function sharedDashboard<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
   for (let waited = 0; waited < 5000; waited += 100) {
@@ -65,12 +65,13 @@ async function loadTotals(t: number): Promise<Totals> {
   const week = t - 7 * DAY;
   const staffOnly = and(staffSql(sql`${users.id}`), eq(users.banned, false));
   const counted = (condition: SQL) => sql<number>`count(*) filter (where ${condition})`.mapWith(Number);
+  const imported = eq(scrobbles.source, "import");
   const openReport = eq(reports.status, "open");
   const recentReport = gte(reports.createdAt, week);
   const [
     [listens],
     [accounts],
-    scrobblesTotal,
+    [scrobbleTotals],
     [reportCounts],
     openFlags,
     shouts7,
@@ -82,7 +83,7 @@ async function loadTotals(t: number): Promise<Totals> {
     lockedWikis,
   ] = await Promise.all([
     db
-      .select({ active: countDistinct(scrobbles.userId), plays: count() })
+      .select({ active: countDistinct(scrobbles.userId), plays: count(), imported: counted(imported) })
       .from(scrobbles)
       .where(gte(scrobbles.playedAt, week)),
     db
@@ -96,7 +97,7 @@ async function loadTotals(t: number): Promise<Totals> {
         moderators: counted(and(staffOnly, sql`NOT ${administratorSql(sql`${users.id}`)}`)!),
       })
       .from(users),
-    db.$count(scrobbles),
+    db.select({ total: count(), imported: counted(imported) }).from(scrobbles),
     db
       .select({ open: counted(openReport), recent: counted(recentReport) })
       .from(reports)
@@ -115,7 +116,9 @@ async function loadTotals(t: number): Promise<Totals> {
     newUsers7: accounts!.new7,
     newUsers30: accounts!.new30,
     active7: listens!.active,
-    scrobbles: scrobblesTotal,
+    scrobbles: scrobbleTotals!.total,
+    importedScrobbles: scrobbleTotals!.imported,
+    importedScrobbles7: listens!.imported,
     scrobbles7: listens!.plays,
     openReports: reportCounts!.open,
     openFlags,
