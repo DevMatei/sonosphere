@@ -157,6 +157,7 @@ export const shellKeys = {
     "notifyEventChange",
     "notifyFollow",
     "notifyMessage",
+    "notifyNewRelease",
     "notifyPageReply",
     "notifyWall",
     "notifyWallReply",
