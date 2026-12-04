@@ -4,7 +4,9 @@ import { correct, mbidOfAlbum, mbidOfArtist } from "../corrections/service";
 import { coarse, range } from "../listening/period";
 import { counts, nowPlaying, recentWithArt, setLoved, top } from "../listening/repo";
 import { resolve, scrobbleMany, setNowPlaying, type ScrobbleInput } from "../listening/service";
-import { similarArtists, similarTracks } from "../recommend/service";
+import { feedback, similarArtists, similarTracks } from "../recommend/service";
+import { newReleases } from "../releases/service";
+import { wantCovers } from "../metadata/wanted";
 import { confirmed } from "../guards";
 import { fail as refuse, limit } from "../http";
 import { addTags, myTags, relatedTags, removeTag, taggerCount, taggingCount, topTags } from "../tags/repo";
@@ -20,6 +22,7 @@ import { loginBanned } from "../auth/ips";
 import { tr } from "../i18n";
 import { latestWiki } from "../wiki/repo";
 import { countryCode, countryName } from "../../shared/countries";
+import type { NewRelease } from "../../shared/releases";
 import * as repo from "./repo";
 import { requiresApp } from "./access";
 
@@ -580,6 +583,25 @@ const methods: Record<string, Method> = {
       : await Promise.all([lovedCount(u.id), repo.lovedPage(u.id, c.pg.limit, c.pg.offset)]);
     const track = rows.map((t) => ({ ...trackShape(c)(t), date: { uts: String(t.at), "#text": shortDate(t.at) } }));
     return { lovedtracks: { track, "@attr": attr({ user: u.username }, c.pg, total) } };
+  },
+  "user.getnewreleases": async (c) => {
+    const me = await session(c);
+    const { recent, upcoming } = await newReleases(me.id, await feedback(me.id));
+    const shape = (soon: boolean) => (r: NewRelease) => ({
+      name: r.title,
+      mbid: "",
+      url: albumUrl(c, r.artist, r.title),
+      artist: { name: r.artist, mbid: "", url: artistUrl(c, r.artist) },
+      image: img(r.image, c.origin),
+      releasedate: r.releaseDate,
+      releasetype: r.releaseType ?? "",
+      upcoming: soon ? "1" : "0",
+    });
+    const album = [
+      ...wantCovers(recent, (r) => r.id).map(shape(false)),
+      ...wantCovers(upcoming, (r) => r.id).map(shape(true)),
+    ];
+    return { newreleases: { album, "@attr": { user: me.username } } };
   },
   "user.getfriends": async (c) => {
     const u = await userOf(c.p.user);

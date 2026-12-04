@@ -91,6 +91,7 @@ export const METHODS: [DocKey, string[]][] = [
       "user.getTopAlbums",
       "user.getTopTracks",
       "user.getLovedTracks",
+      "user.getNewReleases",
       "user.getFriends",
       "user.getTopTags",
     ],
