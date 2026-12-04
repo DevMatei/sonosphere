@@ -2,10 +2,10 @@ import orbitCss from "./orbit.css" with { type: "text" };
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { ListeningStats, Report } from "../../../shared/listening";
-import { type Orbit, type OrbitExtras, orbitOf } from "../../../shared/orbit";
+import { type Orbit, type OrbitExtras, type OrbitStatus, orbitOf } from "../../../shared/orbit";
 import { artistUrl, userUrl } from "../../../shared/paths";
 import { CloseIcon, LeftIcon, PauseIcon, PlayIcon, RightIcon } from "../../icons";
-import { locale, t } from "../../i18n";
+import { locale, t, type MessageKey } from "../../i18n";
 import { clock, num, qs, useApi } from "../../lib";
 import { ErrorBox } from "../../ui/base";
 import { Mark } from "../../ui/brand";
@@ -34,6 +34,15 @@ type Slide = { id: string; theme: Theme; hold?: boolean; body: ReactNode };
 const DURATION = 7000;
 const HOLD_MS = 220;
 const NO_EXTRAS: OrbitExtras = { firstTrack: null, topPercent: null, twin: null };
+// Full keys, so the translate script sees them in use and doesn't prune them.
+const STATUS_TEXT: Record<OrbitStatus, { title: MessageKey; sub: MessageKey }> = {
+  singleStar: { title: "user.orbitStatus_singleStar", sub: "user.orbitStatus_singleStarSub" },
+  nightSide: { title: "user.orbitStatus_nightSide", sub: "user.orbitStatus_nightSideSub" },
+  explorer: { title: "user.orbitStatus_explorer", sub: "user.orbitStatus_explorerSub" },
+  onRepeat: { title: "user.orbitStatus_onRepeat", sub: "user.orbitStatus_onRepeatSub" },
+  dailyRotation: { title: "user.orbitStatus_dailyRotation", sub: "user.orbitStatus_dailyRotationSub" },
+  wideOrbit: { title: "user.orbitStatus_wideOrbit", sub: "user.orbitStatus_wideOrbitSub" },
+};
 
 const pct = (v: number) => new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 1 }).format(v);
 const hourName = (h: number) =>
@@ -377,10 +386,10 @@ function slidesFor(name: string, year: number, o: Orbit, x: OrbitExtras): Slide[
       body: (
         <Scene visual={<Emblem status={o.status} />}>
           <p className="o-kicker">{t("user.orbitStatusLabel")}</p>
-          <h2 className="o-huge" style={fit(t(`user.orbitStatus_${o.status}`))}>
-            {t(`user.orbitStatus_${o.status}`)}
+          <h2 className="o-huge" style={fit(t(STATUS_TEXT[o.status].title))}>
+            {t(STATUS_TEXT[o.status].title)}
           </h2>
-          <p className="o-sub">{t(`user.orbitStatus_${o.status}Sub`)}</p>
+          <p className="o-sub">{t(STATUS_TEXT[o.status].sub)}</p>
         </Scene>
       ),
     },
